@@ -10,6 +10,7 @@ interface Connection {
   version: number
   name: string
   server: string
+  endpoint?: string
 }
 const connections = shallowRef<Connection[]>([])
 const error = shallowRef('')
@@ -21,6 +22,17 @@ const key = (row: Connection) => `${row.id}/${row.version}`
 const selected = computed(() => model.value.erp_base_registry_id
   ? `${model.value.erp_base_registry_id}/${model.value.erp_base_registry_version}`
   : undefined)
+const latestForSelected = computed(() => {
+  const id = Number(model.value.erp_base_registry_id || 0)
+  const pinned = Number(model.value.erp_base_registry_version || 0)
+  if (!id || !pinned) return undefined
+  const match = options.value.find(row => row.id === id)
+  return match && match.version > pinned ? match : undefined
+})
+function upgradeConnection() {
+  if (!latestForSelected.value) return
+  setConnection(key(latestForSelected.value))
+}
 
 watch([() => model.value.id, () => model.value.tier], async ([id, tier], _, onCleanup) => {
   const controller = new AbortController()
@@ -80,9 +92,13 @@ function setConnection(value?: string) {
         no-data-text="没有适用此域名的拉取连接"
         @update:model-value="setConnection"
       >
-        <el-option v-for="row in options" :key="key(row)" :value="key(row)" :label="`${row.name} · v${row.version}`" />
+        <el-option v-for="row in options" :key="key(row)" :value="key(row)" :label="`${row.name} · v${row.version}${row.endpoint ? ' · ' + row.endpoint : ''}`" />
       </el-select>
       <p class="field-help">可选用同域的已配置连接，并锁定凭据版本。</p>
+      <el-alert v-if="latestForSelected" type="warning" show-icon :closable="false" class="mt-8"
+        :title="`当前锁定 v${model.erp_base_registry_version}，该仓库已更新至 v${latestForSelected.version}${latestForSelected.endpoint ? '（' + latestForSelected.endpoint + '）' : ''}`">
+        <el-button link type="primary" @click="upgradeConnection">切换到最新版 v{{ latestForSelected.version }}</el-button>
+      </el-alert>
     </el-form-item>
   </el-form>
 </template>

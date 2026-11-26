@@ -54,7 +54,7 @@ function submit(reset = false) {
 <template>
   <div class="workspace-filters">
     <el-alert v-if="context.error.value" :title="context.error.value" type="error" :closable="false">
-      <el-button link @click="context.load">重试筛选项</el-button>
+      <el-button link @click="context.load(true)">重试筛选项</el-button>
     </el-alert>
     <ListSearch v-model="query" label="搜索关键词" :placeholder="placeholder" :keyword="search"
       :expandable="search && !!advanced" :applied-advanced="activeAdvanced" :filled-advanced="filledAdvanced" @submit="submit()" @reset="submit(true)" v-slot="{ expanded }">

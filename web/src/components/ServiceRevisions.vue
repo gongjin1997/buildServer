@@ -52,6 +52,33 @@ function flatten(value: Row, prefix = ""): Row {
   }
   return out;
 }
+const fieldLabels: Record<string, string> = {
+  base: "对象基础名",
+  replicas: "副本数",
+  "workload.kind": "工作负载类型",
+  "workload.pre_stop_seconds": "退出等待（秒）",
+  "workload.termination_grace_period_seconds": "终止宽限期（秒）",
+  "container.name": "容器名称",
+  "resources.cpu_request": "CPU 请求",
+  "resources.cpu_limit": "CPU 上限",
+  "resources.memory_request": "内存请求",
+  "resources.memory_limit": "内存上限",
+  "service.enabled": "启用 Service",
+  "service.type": "Service 类型",
+  "service.ports": "服务端口",
+  "ingress.enabled": "启用 Ingress",
+  "ingress.host": "入口域名",
+  "hpa.enabled": "启用 HPA",
+  "hpa.min_replicas": "最小副本",
+  "hpa.max_replicas": "最大副本",
+};
+function fieldLabel(key: string) {
+  if (fieldLabels[key]) return fieldLabels[key];
+  if (key.startsWith("probes.startupProbe.")) return "启动探针 · " + key.slice("probes.startupProbe.".length);
+  if (key.startsWith("probes.readinessProbe.")) return "就绪探针 · " + key.slice("probes.readinessProbe.".length);
+  if (key.startsWith("probes.livenessProbe.")) return "存活探针 · " + key.slice("probes.livenessProbe.".length);
+  return key;
+}
 const changes = computed(() => {
   const left = flatten(rows.value.find((r) => r.id === from.value)?.spec || {}),
     right = flatten(rows.value.find((r) => r.id === to.value)?.spec || {});
@@ -59,6 +86,7 @@ const changes = computed(() => {
     .filter((key) => left[key] !== right[key])
     .map((key) => ({
       key,
+      label: fieldLabel(key),
       before: left[key] ?? "未设置",
       after: right[key] ?? "未设置",
     }));
@@ -87,10 +115,11 @@ const changes = computed(() => {
       v-if="from && to"
       :data="changes"
       empty-text="所选修订没有规格差异"
-      ><el-table-column
-        prop="key"
+      <el-table-column
+        prop="label"
         label="变更字段"
-        min-width="180" /><el-table-column
+        min-width="180"
+      ><template #default="{ row }"><div>{{ row.label }}</div><small v-if="row.label !== row.key" class="muted mono">{{ row.key }}</small></template></el-table-column><el-table-column
         prop="before"
         label="旧值"
         min-width="200"

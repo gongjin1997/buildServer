@@ -9,7 +9,7 @@ const tone = computed(() =>
       ? 'danger'
       : ['pending_approval', 'unknown'].includes(props.status || '')
         ? 'warning'
-        : ['running', 'applying', 'verifying', 'queued'].includes(props.status || '')
+        : ['running', 'uploading', 'applying', 'verifying', 'queued'].includes(props.status || '')
           ? 'primary'
           : 'info',
 )

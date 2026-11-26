@@ -3,14 +3,21 @@ import { computed } from 'vue'
 import { Box, Cpu, Connection, FirstAidKit } from '@element-plus/icons-vue'
 import type { Row } from '@/api/types'
 
-const props = defineProps<{ record: Row }>()
+const props = defineProps<{ record: Row; expanded?: boolean }>()
 const spec = computed(() => props.record.spec || {})
 const inherited = '继承环境规格'
-function probe(key: string) {
+function probe(key: string, verbose = false) {
   const p = { ...spec.value.probe, ...spec.value.probes?.[key] }
   if (!p.type) return '按模板生成'
   if (p.type === 'none') return '关闭'
-  return p.type === 'http' ? `${p.scheme || 'HTTP'} ${p.path || '/'} · ${p.port || '默认端口'}` : `TCP · ${p.port || '默认端口'}`
+  const base = p.type === 'http' ? `${p.scheme || 'HTTP'} ${p.path || '/'} · ${p.port || '默认端口'}` : `TCP · ${p.port || '默认端口'}`
+  if (!verbose) return base
+  const timing = [
+    p.periodSeconds != null && `周期 ${p.periodSeconds}s`,
+    p.timeoutSeconds != null && `超时 ${p.timeoutSeconds}s`,
+    p.failureThreshold != null && `阈值 ${p.failureThreshold} 次`,
+  ].filter(Boolean).join(' / ')
+  return timing ? `${base}（${timing}）` : base
 }
 const groups = computed(() => {
   const s = spec.value
@@ -20,16 +27,41 @@ const groups = computed(() => {
   }]
   const daemon = s.workload?.kind === 'DaemonSet'
   const network = s.service || {}
+  const serviceEnabled = network.enabled !== false
   const ports = (network.ports || []).map((p: Row) => `${p.port} → ${p.target_port ?? p.port}`).join('、')
+  const hpaMetrics = s.hpa?.enabled
+    ? Object.entries<Row>(s.hpa.metrics || {})
+        .filter(([, m]) => m?.enabled)
+        .map(([k, m]) => `${({ cpu: 'CPU', memory: '内存', jvmMemory: 'JVM内存', qps: 'QPS' } as Record<string, string>)[k] || k} ${m.target}`)
+        .join('、')
+    : ''
   return [
     { title: '工作负载', icon: Box, help: '决定运行哪些容器，以及由副本数还是节点数控制规模。',
-      rows: [['类型', s.workload?.kind || 'Deployment'], ['对象基础名', s.base || props.record.name], ['容器名称', s.container?.name || s.base || props.record.name], ['目标规模', daemon ? '按匹配节点调度' : (s.replicas == null ? inherited : s.replicas + ' 个副本')]] },
+      rows: [
+        ['类型', s.workload?.kind || 'Deployment'],
+        ['对象基础名', s.base || props.record.name],
+        ['容器名称', s.container?.name || s.base || props.record.name],
+        ['目标规模', daemon ? '按匹配节点调度' : (s.replicas == null ? inherited : s.replicas + ' 个副本')],
+        ...(props.expanded ? [
+          ['退出等待', `${s.workload?.pre_stop_seconds ?? 0} 秒`],
+          ['终止宽限期', `${s.workload?.termination_grace_period_seconds ?? 30} 秒`],
+        ] : []),
+      ] },
     { title: '计算资源', icon: Cpu, help: '请求值用于调度，上限约束单个容器可用的 CPU 和内存。',
       rows: [['CPU 请求', s.resources?.cpu_request || inherited], ['CPU 上限', s.resources?.cpu_limit || inherited], ['内存请求', s.resources?.memory_request || inherited], ['内存上限', s.resources?.memory_limit || inherited]] },
     { title: '网络访问', icon: Connection, help: 'Service 将请求转发到容器端口，Ingress 提供域名入口。',
-      rows: [['Service', network.enabled ? network.type || 'ClusterIP' : '关闭'], ['服务端口 → 容器端口', network.enabled ? ports || '待配置' : '未启用'], ['Ingress', s.ingress?.enabled ? s.ingress.host || '按环境生成域名' : '关闭']] },
+      rows: [
+        ['Service', serviceEnabled ? network.type || 'ClusterIP' : '关闭'],
+        ['服务端口 → 容器端口', serviceEnabled ? ports || '8080 → 8080（默认）' : '未启用'],
+        ['Ingress', s.ingress?.enabled ? s.ingress.host || '按环境生成域名' : '关闭'],
+      ] },
     { title: '健康检查与伸缩', icon: FirstAidKit, help: '启动探针检查启动进度，就绪探针控制接流量，存活探针决定何时重启容器。',
-      rows: [['启动探针', probe('startupProbe')], ['就绪探针', probe('readinessProbe')], ['存活探针', probe('livenessProbe')], ['自动伸缩', daemon ? '按节点调度' : s.hpa?.enabled ? `${s.hpa.min_replicas} 至 ${s.hpa.max_replicas} 个副本` : '关闭']] },
+      rows: [
+        ['启动探针', probe('startupProbe', props.expanded)],
+        ['就绪探针', probe('readinessProbe', props.expanded)],
+        ['存活探针', probe('livenessProbe', props.expanded)],
+        ['自动伸缩', daemon ? '按节点调度' : s.hpa?.enabled ? `${s.hpa.min_replicas ?? 1} 至 ${s.hpa.max_replicas ?? 4} 个副本${props.expanded && hpaMetrics ? `（${hpaMetrics}）` : ''}` : '关闭'],
+      ] },
   ]
 })
 </script>

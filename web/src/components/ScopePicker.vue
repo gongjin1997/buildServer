@@ -99,7 +99,7 @@ function kind(value: string) {
       :title="context.error.value"
       type="error"
       :closable="false"
-      ><el-button link @click="context.load">重试</el-button></el-alert
+      ><el-button link @click="context.load(true)">重试</el-button></el-alert
     >
   </div>
 </template>

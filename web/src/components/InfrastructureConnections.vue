@@ -52,6 +52,7 @@ const columns = computed(() => [
   { field: 'last_test_at', title: '最近检测', minWidth: 150 },
 ])
 const editing = ref<Row>()
+const staleNotice = ref<{ name: string; version: number; environments: Row[] }>()
 const draft = ref<Row>({})
 const editorOpen = ref(false)
 const error = ref('')
@@ -164,11 +165,19 @@ async function save() {
   for (const key of ['password', 'pull_password', 'kubeconfig']) if (!data[key]) delete data[key]
   saving.value = true
   try {
-    if (row) await api.put(endpoint.value + '/' + row.id, { ...data, base_version: row.version })
-    else await api.post(endpoint.value, data)
+    let saved: Row | undefined
+    if (row) saved = await api.put(endpoint.value + '/' + row.id, { ...data, base_version: row.version })
+    else saved = await api.post(endpoint.value, data)
     dismissed(false)
     await reload()
-    ElMessage.success('连接已保存')
+    const staleEnvs = Array.isArray(saved?.stale_environments) ? saved.stale_environments : []
+    if (staleEnvs.length > 0) {
+      staleNotice.value = { name: String(data.name || row?.name || ''), version: Number(saved?.version || 0), environments: staleEnvs }
+      ElMessage.warning(`连接已保存为 v${saved?.version}，${staleEnvs.length} 个环境仍固定使用旧版本，请按需在环境配置中更新`)
+    } else {
+      staleNotice.value = undefined
+      ElMessage.success('连接已保存')
+    }
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : '连接保存失败'
   } finally {
@@ -266,7 +275,7 @@ function audit(row: Row) {
 function usageLink(row: Row) {
   if (!row.id) return
   if (row.type === 'project' && session.scoped('project', row.id, 'project.view')) return '/projects/' + row.id
-  if (row.type === 'environment' && session.can('environment.config', 'namespace.view')) return '/environments/' + row.id
+  if (row.type === 'environment' && session.can('environment.config', 'namespace.view')) return { path: '/environments/' + row.id, query: { tab: 'resources', panel: 'slots' } }
   if (row.type === 'namespace' && session.scoped('namespace', row.id, 'namespace.view')) return '/namespaces/' + row.id
   if (row.type === 'build' && session.can('job.view')) return '/jobs/' + row.id
   if (row.type === 'deployment' && session.user?.deploy_enabled && session.can('deploy.view')) return '/releases/' + row.id
@@ -274,6 +283,16 @@ function usageLink(row: Row) {
 </script>
 
 <template>
+  <el-alert v-if="staleNotice" type="warning" show-icon class="stale-env-notice"
+    :title="`「${staleNotice.name}」已更新至 v${staleNotice.version}，以下 ${staleNotice.environments.length} 个环境仍固定使用旧版本：`"
+    @close="staleNotice = undefined">
+    <div class="stale-env-links">
+      <RouterLink v-for="env in staleNotice.environments" :key="env.id"
+        :to="{ path: '/environments/' + env.id, query: { tab: 'resources', panel: 'slots', focus_slot: registry ? 'swr' : 'cluster' } }">
+        {{ env.name }}（当前 v{{ env.pinned_version }}）
+      </RouterLink>
+    </div>
+  </el-alert>
   <DataTable ref="table" :aria-label="noun" :endpoint="endpoint" :params="{ q: location.value('q'), status: statusFilter, tier: tierFilter }"
     :columns="columns" :editing-row-key="editorOpen ? editing?.id : undefined" :mobile-fields="['name', 'server', 'tiers', ...(registry ? [] : ['auth_type']), 'status', 'last_test_at']" :action-width="210"
     :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate">
@@ -375,4 +394,6 @@ function usageLink(row: Row) {
 <style scoped>
 .connection-inline { display: grid; min-width: 0; gap: 10px; }
 .connection-marker { display: block; margin-top: 3px; }
+.stale-env-notice { margin-bottom: 12px; }
+.stale-env-links { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 4px; font-size: 13px; }
 </style>

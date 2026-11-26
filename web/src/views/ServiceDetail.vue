@@ -8,7 +8,7 @@ import type { PageResult, Row } from "@/api/types";
 import { useSession } from "@/stores/session";
 import { clone } from "@/domain/forms";
 import { formatValue, requestErrorText } from "@/domain/format";
-import { confirmAction, operationKeys, useDraft } from "@/composables/workflow";
+import { confirmAction, operationKeys, useDraft, usePolling } from "@/composables/workflow";
 import PageHeader from "@/components/PageHeader.vue";
 import { loadWorkspaceRecord } from "@/composables/useWorkspace";
 import ContextTrail from "@/components/ContextTrail.vue";
@@ -40,6 +40,7 @@ const record = ref<Row>(),
   runtimeError = ref(""),
   runtimeCode = ref(""),
   runtimeUpdated = ref(""),
+  runtimeAutoRefresh = ref(false),
   editingSpec = ref(false),
   manifest = ref<Row>(),
   dryImage = ref(""),
@@ -186,8 +187,19 @@ async function loadTab() {
       error.value = e instanceof Error ? e.message : "读取失败";
   }
 }
+const runtimePoller = usePolling(async () => {
+  if (tab.value !== "runtime" || !runtimeAutoRefresh.value || !canReadRuntime.value) return false;
+  await loadTab();
+  return runtimeAutoRefresh.value;
+}, 10000, { immediate: false, backoff: true });
+watch([runtimeAutoRefresh, tab], ([enabled, activeTab]) => {
+  if (enabled && activeTab === "runtime" && canReadRuntime.value) runtimePoller.start();
+  else runtimePoller.stop();
+});
 watch(id, () => {
   tabController?.abort()
+  runtimePoller.stop()
+  runtimeAutoRefresh.value = false
   record.value = undefined
   runtime.value = undefined
   runtimeError.value = runtimeCode.value = runtimeUpdated.value = ''
@@ -421,6 +433,7 @@ function configs() {
                 }}</el-descriptions-item></el-descriptions
               >
               <div class="table-actions">
+                <el-button v-if="canReadRuntime" type="primary" plain @click="tab = 'runtime'">查看运行状态</el-button>
                 <el-button v-if="record.mode !== 'image_only' && can('service.config')" @click="configs"
                   >{{ boundUnit ? '部署单元配置' : '维护应用配置' }}</el-button
                 ><el-button
@@ -473,7 +486,7 @@ function configs() {
             </template>
             <template v-else>
               <ServiceSpecSummary :record="record" />
-              <details v-if="!imageOnly" class="all-spec"><summary>查看完整规格字段</summary><ServiceSpec existing :model-value="record.spec" disabled /></details>
+              <details v-if="!imageOnly" class="all-spec"><summary>查看完整规格详情</summary><ServiceSpecSummary :record="record" expanded /></details>
             </template>
           </el-tab-pane>
           <el-tab-pane v-if="record.mode!=='image_only'" label="资源绑定" name="bindings" lazy
@@ -572,7 +585,7 @@ function configs() {
           /></el-tab-pane>
           <el-tab-pane v-if="canReadRuntime" label="运行状态" name="runtime" lazy>
             <ServiceRuntime :runtime="runtime" :loading="runtimeLoading" :error="runtimeError" :error-code="runtimeCode"
-              :updated="runtimeUpdated" @refresh="loadTab" />
+              :updated="runtimeUpdated" v-model:auto-refresh="runtimeAutoRefresh" @refresh="loadTab" />
           </el-tab-pane>
           <el-tab-pane v-if="record.mode!=='image_only'" label="清单预览" name="manifest" lazy
             ><div class="stack">
@@ -677,9 +690,10 @@ function configs() {
 .service-facts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-  padding: 20px;
+  gap: 12px;
+  padding: 16px 20px;
   background: var(--hi-bg-soft);
+  border: 1px solid var(--hi-border-light);
   border-radius: 8px;
 }
 .service-facts > div {
@@ -694,6 +708,8 @@ function configs() {
 .service-facts b {
   font-size: 16px;
   font-weight: 500;
+  color: var(--hi-text-1);
+  overflow-wrap: anywhere;
 }
 .detail-section-title {margin:0;font-size:16px;color:var(--hi-text-1)}
 .spec-intro {display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 16px}
@@ -701,8 +717,6 @@ function configs() {
 .all-spec {margin-top:16px;border-top:1px solid var(--hi-border);padding-top:12px}
 .all-spec summary {cursor:pointer;color:var(--el-color-primary);font-size:13px}
 .all-spec[open] summary {margin-bottom:16px}
-.service-facts {border:1px solid var(--hi-border-light);padding:16px 20px;gap:12px}
-.service-facts b {color:var(--hi-text-1);overflow-wrap:anywhere}
 .service-tabs :deep(.el-descriptions__label) {width:148px}
 @media(max-width:600px){.service-tabs :deep(.el-descriptions__label){width:100px}.record-heading .table-actions{flex-wrap:wrap}}
 .binding-form {

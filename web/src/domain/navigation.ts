@@ -91,7 +91,7 @@ const settings: NavItem = {
   globalOnly: true,
 }
 const connections: NavItem = {
-  path: '/connections', title: '基础设施', permission: ['cluster.manage', 'settings.manage'], icon: 'network',
+  path: '/connections', title: '基础设施', permission: ['cluster.manage', 'settings.manage'], icon: 'network', globalOnly: true,
 }
 const templates: NavItem = {
   path: '/templates', title: '配置模板', permission: ['config.manage', 'environment.config'], icon: 'files',

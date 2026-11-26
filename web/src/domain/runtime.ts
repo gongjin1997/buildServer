@@ -1,7 +1,7 @@
 import type { Row } from '@/api/types'
 
 type Tone = 'success' | 'warning' | 'danger' | 'info'
-function badge(label: string, tone: Tone, reason = '') { return { label, tone, reason } }
+function badge(label: string, tone: Tone, reason = '', detail = '') { return { label, tone, reason, detail } }
 
 export function workloadStatus(work: Row) {
   const status = work.status || {}
@@ -21,7 +21,7 @@ export function workloadStatus(work: Row) {
   let state = badge('等待集群上报', 'info')
   if (work.metadata?.deletionTimestamp) state = badge('正在删除', 'warning')
   else if (observed && (status.observedGeneration ?? 0) >= (work.metadata?.generation ?? 0)) {
-    if (failure) state = badge('工作负载异常', 'danger', failure.reason)
+    if (failure) state = badge('工作负载异常', 'danger', failure.reason || '', failure.message || '')
     else if (daemon && status.numberMisscheduled > 0) state = badge('存在错调度节点', 'warning')
     else if (desired === 0) state = daemon ? badge('暂无匹配节点', 'info') : status.replicas > 0 ? badge('缩容中', 'warning') : badge('已缩容至零', 'info')
     else if (desired != null && ready === desired && available === desired && updated === desired && (daemon || (status.replicas ?? 0) <= desired)) state = badge('已就绪', 'success')
@@ -35,13 +35,30 @@ const reasons: Record<string,string> = {
   CreateContainerConfigError:'容器配置错误', CreateContainerError:'容器创建失败', ContainerCreating:'创建容器中',
   PodInitializing:'初始化中', Unschedulable:'无法调度', OOMKilled:'内存超限', Error:'容器异常退出',
 }
+function formatAge(timestamp?: string): string {
+  if (!timestamp) return ''
+  const ms = Date.now() - Date.parse(timestamp)
+  if (!Number.isFinite(ms) || ms < 0) return ''
+  const mins = Math.floor(ms / 60000)
+  if (mins < 1) return '刚刚'
+  if (mins < 60) return `${mins} 分钟前`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours} 小时前`
+  return `${Math.floor(hours / 24)} 天前`
+}
 export function podStatus(pod: Row) {
   const status = pod.status || {}
   const containers: Row[] = status.containerStatuses || []
   const init: Row[] = status.initContainerStatuses || []
-  const total: number = pod.spec?.containers?.length ?? containers.length
+  const specContainers: Row[] = pod.spec?.containers || []
+  const total: number = specContainers.length || containers.length
   const ready = containers.filter(c => c.ready).length
   const restarts = [...init,...containers].reduce((n,c) => n + (c.restartCount || 0),0)
+  const images = (containers.length ? containers : specContainers).map(c => String(c.image || '')).filter(Boolean)
+  const lastTerm = [...init, ...containers].find(c => c.lastState?.terminated?.reason)?.lastState?.terminated
+  const lastTerminated = lastTerm?.reason
+    ? `${reasons[lastTerm.reason] || lastTerm.reason}（${lastTerm.reason}）`
+    : ''
   function condition() {
     if (pod.metadata?.deletionTimestamp) return badge('终止中','info')
     if (status.phase === 'Succeeded') return badge('已完成','success')
@@ -57,7 +74,18 @@ export function podStatus(pod: Row) {
     }
     return status.phase === 'Pending' ? badge('等待启动','info') : badge('状态未知','info',status.phase)
   }
-  return { name: pod.metadata?.name, state: condition(), ready, total, restarts, node: pod.spec?.nodeName, ip: status.podIP }
+  return {
+    name: pod.metadata?.name,
+    state: condition(),
+    ready,
+    total,
+    restarts,
+    node: pod.spec?.nodeName,
+    ip: status.podIP,
+    images,
+    age: formatAge(pod.metadata?.creationTimestamp),
+    lastTerminated,
+  }
 }
 
 export function eventTime(event: Row): string {

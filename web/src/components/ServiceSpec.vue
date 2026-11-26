@@ -95,13 +95,14 @@ function port(value: number) {
         ><el-input-number
           :min="0"
           :model-value="read('workload.pre_stop_seconds', 0)"
-          @update:model-value="(v) => write('workload.pre_stop_seconds', v)" /></el-form-item
+          @update:model-value="(v) => write('workload.pre_stop_seconds', v)" />
+        <p class="field-help">Pod 摘流后等待在途请求完成的时间。</p></el-form-item
       ><el-form-item label="终止宽限期（秒）"
         ><el-input-number
           :min="0"
           :model-value="read('workload.termination_grace_period_seconds', 30)"
-          @update:model-value="(v) => write('workload.termination_grace_period_seconds', v)"
-      /></el-form-item>
+          @update:model-value="(v) => write('workload.termination_grace_period_seconds', v)" />
+        <p class="field-help">发送 SIGTERM 后最长等待时间，应大于退出等待。</p></el-form-item>
     </section>
     <div><h3>计算资源</h3><p class="section-help">CPU 可填写 500m 表示半核，内存可填写 256Mi。留空时继承环境规格。</p></div>
     <section class="spec-grid">

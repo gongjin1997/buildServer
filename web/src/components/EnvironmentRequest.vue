@@ -196,7 +196,7 @@ async function check(key: string) {
 <template>
   <div class="stack">
     <el-alert v-if="loadError" :title="loadError" type="error" show-icon :closable="false">
-      <el-button link type="primary" @click="load">重试</el-button>
+      <el-button link type="primary" @click="load()">重试</el-button>
     </el-alert>
     <el-alert v-if="error && !editing" :title="error" type="error" show-icon :closable="false" />
     <section v-if="mode === 'resources'" class="hi-card resource-slot-sheet">

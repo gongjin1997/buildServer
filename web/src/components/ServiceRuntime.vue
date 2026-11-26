@@ -5,8 +5,8 @@ import type { Row } from '@/api/types'
 import { eventTime, podStatus, workloadStatus } from '@/domain/runtime'
 import { formatValue } from '@/domain/format'
 
-const props = defineProps<{ runtime?: Row; loading: boolean; error: string; errorCode: string; updated: string }>()
-defineEmits<{ refresh: [] }>()
+const props = defineProps<{ runtime?: Row; loading: boolean; error: string; errorCode: string; updated: string; autoRefresh?: boolean }>()
+defineEmits<{ refresh: []; 'update:autoRefresh': [value: boolean] }>()
 const work = computed(() => props.runtime?.deployment)
 const health = computed(() => workloadStatus(work.value || {}))
 const pods = computed(() => (props.runtime?.pods || []).map(podStatus))
@@ -17,7 +17,10 @@ const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', 
   <div class="runtime-panel" :aria-busy="loading">
     <header class="runtime-head">
       <div><h3><el-icon><Monitor /></el-icon>集群运行状态</h3><p>{{ updated ? '上次成功读取 ' + updated + '（北京时间）' : '从目标集群读取工作负载、Pod 和事件。' }}</p></div>
-      <el-button :icon="Refresh" :loading="loading" @click="$emit('refresh')">刷新运行状态</el-button>
+      <div class="runtime-actions">
+        <el-switch v-if="work" :model-value="!!autoRefresh" active-text="自动刷新（10s）" @update:model-value="$emit('update:autoRefresh', !!$event)" />
+        <el-button :icon="Refresh" :loading="loading" @click="$emit('refresh')">刷新运行状态</el-button>
+      </div>
     </header>
     <el-alert v-if="error" :title="title" :type="errorCode === 'RUNTIME_NOT_FOUND' ? 'info' : 'warning'" :closable="false" show-icon>
       <p>{{ error }}</p><p v-if="work">下方保留上次成功读取的数据。</p>
@@ -28,13 +31,21 @@ const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', 
         <div class="work-identity"><div><strong>{{ work.metadata?.name }}</strong><small>{{ work.kind }} · {{ runtime?.namespace }}</small></div>
           <el-tag :type="health.state.tone" effect="light">{{ health.state.label }}</el-tag><code v-if="health.state.reason">{{ health.state.reason }}</code>
         </div>
+        <el-alert v-if="health.state.detail" :title="health.state.detail" type="error" :closable="false" show-icon class="mb-12" />
         <dl class="work-metrics"><div v-for="[label,value] in health.metrics" :key="label"><dt>{{ label }}</dt><dd>{{ value ?? '—' }}</dd></div></dl>
       </section>
       <section><h4>Pod 实例 <span v-if="!runtime?.pods_error">{{ pods.length }}</span></h4>
         <el-alert v-if="runtime?.pods_error" :title="runtime.pods_error" type="warning" :closable="false" show-icon />
         <p v-else-if="!pods.length" class="empty-runtime">当前工作负载没有 Pod。</p>
-        <ul v-else class="pod-list"><li v-for="p in pods" :key="p.name">
-          <div class="pod-identity"><strong>{{ p.name }}</strong><el-tag size="small" :type="p.state.tone">{{ p.state.label }}</el-tag><code v-if="p.state.reason">{{ p.state.reason }}</code></div>
+        <ul v-else class="pod-list"><li v-for="p in pods" :key="p.name" :class="'pod-tone-' + p.state.tone">
+          <div class="pod-identity">
+            <strong>{{ p.name }}</strong>
+            <el-tag size="small" :type="p.state.tone">{{ p.state.label }}</el-tag>
+            <code v-if="p.state.reason">{{ p.state.reason }}</code>
+            <small v-if="p.age" class="pod-age">{{ p.age }}</small>
+          </div>
+          <p v-if="p.lastTerminated" class="pod-last-term">上次容器退出：{{ p.lastTerminated }}</p>
+          <p v-if="p.images.length" class="pod-image mono">{{ p.images.join(' / ') }}</p>
           <dl><div><dt>就绪容器</dt><dd>{{ p.ready }} / {{ p.total }}</dd></div><div><dt>重启次数</dt><dd>{{ p.restarts }}</dd></div><div><dt>节点</dt><dd>{{ p.node || '待调度' }}</dd></div><div><dt>Pod IP</dt><dd>{{ p.ip || '待分配' }}</dd></div></dl>
         </li></ul>
       </section>
@@ -60,6 +71,14 @@ const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', 
 .runtime-panel h4 {margin-bottom:10px;font-size:14px}.runtime-panel h4 span,.events time,.events small,.runtime-panel code {font-size:12px;font-weight:400;color:var(--hi-text-3)}
 .pod-list,.events {list-style:none;margin:0;padding:0}.pod-list {display:grid;gap:8px}.pod-list li,.empty-runtime {padding:12px 16px;border:1px solid var(--hi-border);border-radius:6px}
 .pod-list dl {grid-template-columns:1fr 1fr 2fr 1.4fr;margin-top:10px;font-size:13px}.pod-identity strong {font:500 13px var(--hi-font-mono)}
+.runtime-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mb-12 {margin-bottom:12px}
+.pod-age {color:var(--hi-text-3);font-size:12px;margin-left:auto}
+.pod-image {margin:6px 0 0;font-size:12px;color:var(--hi-text-2);overflow-wrap:anywhere}
+.pod-last-term {margin:6px 0 0;font-size:12px;color:var(--el-color-danger)}
+.pod-tone-danger {border-left:3px solid var(--el-color-danger)}
+.pod-tone-warning {border-left:3px solid var(--el-color-warning)}
+.pod-tone-success {border-left:3px solid var(--el-color-success)}
 .empty-runtime {margin:0;color:var(--hi-text-2);font-size:13px}.events li {border-top:1px solid var(--hi-border-light);padding:10px 0}.events p {margin:5px 0;color:var(--hi-text-2);line-height:1.5;font-size:13px}
 @media(max-width:720px){.work-metrics,.pod-list dl {grid-template-columns:repeat(2,minmax(0,1fr))}.work-state{padding:14px}.pod-identity strong{width:100%}}
 </style>
