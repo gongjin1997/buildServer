@@ -1,0 +1,103 @@
+<script setup lang="ts">
+import { User, Lock, Monitor, Key } from "@element-plus/icons-vue";
+import SectionNav from "@/components/SectionNav.vue";
+import PageHeader from "@/components/PageHeader.vue";
+import type { Row } from "@/api/types";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { ElMessage as message } from "element-plus";
+import { api } from "@/api/http";
+import { useSession } from "@/stores/session";
+import { useDraft, confirmAction } from "@/composables/workflow";
+import { safeNext } from "@/domain/navigation";
+import Fields from "@/components/Fields.vue";
+import DataTable from "@/components/DataTable.vue";
+const route = useRoute(),
+  router = useRouter(),
+  session = useSession(),
+  tab = ref(route.path.endsWith("password") ? "password" : "profile"),
+  draft = ref<Row>({ display_name: session.user?.display_name, email: session.user?.email }),
+  error = ref(""),
+  token = ref(""),
+  busy = ref(false);
+const { clean, allowed } = useDraft(draft);
+const accountTabs=computed(()=>[
+  {key:'profile',title:'个人资料',icon:User},{key:'password',title:'修改密码',icon:Lock},
+  {key:'sessions',title:'登录会话',icon:Monitor},{key:'tokens',title:'API 令牌',icon:Key},
+].filter(item=>!session.user?.must_change_password || item.key==='password'))
+async function select(key:string){
+  if(tab.value===key || busy.value || !await allowed())return
+  if(key==='password'){await router.push('/account/password');return}
+  if(route.path==='/account/password'){await router.push({path:'/account',query:key==='profile'?{}:{tab:key}});return}
+  tab.value=key;token.value='';error.value='';draft.value={display_name:session.user?.display_name,email:session.user?.email};clean()
+  await router.replace({path:'/account',query:key==='profile'?{}:{tab:key}})
+}
+if(!session.user?.must_change_password && route.path==='/account' && ['tokens','sessions'].includes(String(route.query.tab)))tab.value=String(route.query.tab);
+watch(()=>route.query.tab,(value)=>{if(route.path==='/account' && !session.user?.must_change_password){tab.value=['tokens','sessions'].includes(String(value))?String(value):'profile';token.value=''}})
+onMounted(() => clean());
+async function save() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    if (tab.value === "password") {
+      if (draft.value.new_password !== draft.value.confirm_password)
+        throw new Error("两次新密码不一致");
+      await api.put("/api/account/password", {
+        old_password: draft.value.old_password,
+        new_password: draft.value.new_password,
+      });
+      draft.value = {};
+      clean();
+      await session.load();
+      await router.replace(safeNext(route.query.next, "/account"));
+    } else {
+      await api.put("/api/account/profile", {
+        display_name: draft.value.display_name,
+        email: draft.value.email,
+      });
+      await session.load();
+      clean();
+    }
+    message.success("已保存");
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "保存失败";
+  } finally {
+    busy.value = false;
+  }
+}
+async function revoke(path: string) {
+  if (await confirmAction("撤销此访问凭据？")) {
+    try {
+      await api.del(path);
+      await sessionsTable.value?.reload(); await tokensTable.value?.reload(); message.success("已撤销");
+    } catch (e) {
+      error.value = String(e);
+    }
+  }
+}
+async function createToken() {
+  if(busy.value)return
+  if(!String(draft.value.token_name||'').trim()){error.value='请填写令牌名称';return}
+  busy.value=true;error.value=''
+  try {
+    const result = await api.post("/api/account/tokens", {
+      name: draft.value.token_name,
+      expires_days: draft.value.expires_days || 30,
+    });
+    token.value = result.token;draft.value.token_name="";clean(); await tokensTable.value?.reload();
+  } catch (e) {
+    error.value = String(e);
+  } finally {busy.value=false}
+}
+const sessionsTable=ref<InstanceType<typeof DataTable>>(),tokensTable=ref<InstanceType<typeof DataTable>>();
+</script>
+<template><div class="stack"><PageHeader :title="route.path === '/account/password' ? '修改密码' : '个人账号'" :refresh="()=>session.load()"/><el-alert v-if="session.user?.must_change_password" title="请先修改初始密码，再使用其他功能。新密码需包含字母和数字。" type="warning" :closable="false"/><el-alert v-if="error" :title="error" type="error" :closable="false"/>
+<div class="settings-layout"><SectionNav label="账号设置" :items="accountTabs" :selected="tab" :disabled="busy" @select="select" /><div class="stack settings-form">
+<section v-if="tab!=='sessions'" class="hi-card" :aria-label="accountTabs.find(t=>t.key===tab)?.title">
+<template v-if="tab==='profile'||tab==='password'"><Fields layout="rows" v-model="draft" :fields="tab==='profile'?[{key:'display_name',label:'显示名称'},{key:'email',label:'邮箱'}]:[{key:'old_password',label:'原密码',type:'password',required:true},{key:'new_password',label:'新密码',type:'password',required:true},{key:'confirm_password',label:'确认新密码',type:'password',required:true}]"/><div class="form-actions"><el-button type="primary" :loading="busy" @click="save">{{tab==='password'?'修改密码':'保存资料'}}</el-button></div></template>
+<template v-if="tab==='tokens'"><Fields layout="rows" v-model="draft" :fields="[{key:'token_name',label:'令牌名称',required:true},{key:'expires_days',label:'有效天数',type:'number',min:1,max:365}]"/><div class="form-actions"><el-button type="primary" :loading="busy" @click="createToken">创建令牌</el-button></div><el-alert v-if="token" title="仅显示一次，请保存后关闭。" type="warning" :closable="false" class="mt-12"/><pre v-if="token" class="code mt-12">{{token}}</pre><el-button v-if="token" @click="token=''">清除显示</el-button></template>
+</section>
+<DataTable v-if="tab==='sessions'" ref="sessionsTable" title="登录会话" endpoint="/api/account/sessions" :columns="[{field:'created_at',title:'创建时间'},{field:'ip',title:'来源'},{field:'expires_at',title:'到期时间'},{field:'current',title:'当前会话'}]"><template #actions="{row}"><el-button link type="danger" @click="revoke(`/api/account/sessions/${row.id}`)">撤销</el-button></template></DataTable>
+<DataTable v-if="tab==='tokens'" ref="tokensTable" title="已创建的令牌" endpoint="/api/account/tokens" :columns="[{field:'name',title:'名称'},{field:'prefix',title:'前缀'},{field:'expires_at',title:'到期时间'}]"><template #actions="{row}"><el-button link type="danger" @click="revoke(`/api/account/tokens/${row.id}`)">撤销</el-button></template></DataTable>
+</div></div></div></template>

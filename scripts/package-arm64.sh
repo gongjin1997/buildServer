@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# 制包机运行。现场安装和更新使用预编译产物。
+set -Eeuo pipefail
+export LC_ALL=C
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$repo"
+out="$repo/artifacts/arm64"
+sql="$repo/deploy/offline/sql"
+pg=${SWR_PG_IMAGE:-swr-postgres:16.15-bookworm-arm64}
+cli=${SWR_CLI_IMAGE:-docker:28.5.2-cli}
+base='' docker_tgz='' netfilter='' full=false
+usage() { echo '用法：package-arm64.sh 发布号 [--out 目录] [--sql-dir 目录] [--base-manifest 文件] [--full --docker-tgz 文件 --netfilter-tgz 文件]' >&2; exit 2; }
+[[ $# -ge 1 ]] || usage
+version=$1; shift
+[[ $version =~ ^[a-z0-9][a-z0-9._-]{0,95}$ ]] || usage
+while (($#)); do
+    case $1 in
+        --full) full=true; shift;;
+        --out) out=$(realpath -m "$2"); shift 2;;
+        --sql-dir) sql=$(realpath "$2"); shift 2;;
+        --base-manifest) base=$(realpath "$2"); shift 2;;
+        --docker-tgz) docker_tgz=$(realpath "$2"); shift 2;;
+        --netfilter-tgz) netfilter=$(realpath "$2"); shift 2;;
+        *) usage;;
+    esac
+done
+if $full; then [[ -z $base && -s $docker_tgz && -s $netfilter ]] || usage; fi
+mkdir -p "$out"
+kind=code
+if [[ -n $base ]]; then kind=delta; fi
+name="swr-v4-$version-linux-arm64"
+code="$name-$kind.tgz"
+bundle="$name-install"
+[[ ! -e $out/$code && ! -e $out/$code.sha256 && ! -e $out/$code.manifest.json ]] || { echo '该代码包已存在。' >&2; exit 1; }
+if $full; then [[ ! -e $out/$bundle.tgz && ! -e $out/$name-images.tar ]] || { echo '首装包已存在。' >&2; exit 1; }; fi
+work=$(mktemp -d "$out/.build-XXXXXXXX")
+cid=''
+cleanup() { if [[ -n $cid ]]; then docker rm -v "$cid" >/dev/null; fi; rm -rf "$work"; }
+trap cleanup EXIT
+release="$work/context/release"
+mkdir -p "$release"/{bin,web/dist} "$work/frontend"
+export CGO_ENABLED=0
+for cmd in swr-builder swrctl; do
+    GOOS=linux GOARCH=arm64 go build -buildvcs=false -mod=readonly -trimpath -ldflags='-s -w' -o "$release/bin/$cmd" "./cmd/$cmd"
+done
+go build -buildvcs=false -mod=readonly -trimpath -o "$work/swrctl" ./cmd/swrctl
+cp -r web/{index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,src} "$work/frontend/"
+(cd "$work/frontend" && npm ci --prefer-offline --no-audit --no-fund && npm run build -- --outDir "$release/web/dist")
+[[ -d $sql ]] || { echo "缺少 SQL 目录 $sql" >&2; exit 1; }
+while IFS= read -r -d '' f; do
+    rel=${f#"$sql/"}
+    if [[ $rel == README.md && -f $f && ! -L $f ]]; then continue; fi
+    [[ -f $f && ! -L $f && $rel =~ ^[0-9]{8}_[0-9]{3}_[a-z0-9][a-z0-9_-]*/(ddl|dml)/[0-9]{3}_[a-z0-9][a-z0-9_-]*\.sql$ ]] || { echo "SQL 目录含无效文件 $rel" >&2; exit 1; }
+    install -D -m 644 "$f" "$release/sql/$rel"
+done < <(find "$sql" -mindepth 1 ! -type d -print0)
+"$work/swrctl" pack --source "$release" --out "$work/$code" --version "$version" --arch arm64 \
+    --contract linux-arm64-swr-v4-pg16-docker-v1 --base "$base"
+tar -xOzf "$work/$code" manifest.json > "$work/$code.manifest.json"
+
+if $full; then
+    dir="$work/$bundle"
+    mkdir -p "$dir"/{images,tools}
+    ctx="$work/context"
+    cid=$(docker create --pull=never --platform linux/arm64 "$cli" true)
+    docker cp -L "$cid:/usr/local/bin/docker" "$ctx/docker"
+    docker cp -L "$cid:/usr/local/libexec/docker/cli-plugins/docker-buildx" "$ctx/docker-buildx"
+    docker rm -v "$cid" >/dev/null; cid=''
+    cp deploy/offline/runtime.Dockerfile "$ctx/Dockerfile"
+    cp "$work/$code.manifest.json" "$release/manifest.json"
+    rt="swr-v4-app:$version-arm64"
+    dbtag="swr-v4-postgres:16.15-arm64"
+    docker buildx build --platform linux/arm64 --network none --provenance=false --load --pull=false \
+        --build-arg "PG_IMAGE=$pg" --build-arg "RELEASE_ID=$version" -t "$rt" "$ctx"
+    docker tag "$pg" "$dbtag"
+    docker image save -o "$dir/images/platform-arm64.tar" "$rt" "$dbtag"
+    python3 - "$dir" "$rt" "$dbtag" <<'PY'
+import hashlib, json, pathlib, subprocess, sys, tarfile
+root = pathlib.Path(sys.argv[1])
+with tarfile.open(root / 'images/platform-arm64.tar') as archive, (root / 'images.lock').open('w') as output:
+    manifest = json.load(archive.extractfile('manifest.json'))
+    for kind, tag in zip(('runtime', 'postgres'), sys.argv[2:]):
+        entry = next(m for m in manifest if tag in (m['RepoTags'] or []))
+        config = archive.extractfile(entry['Config']).read()
+        assert json.loads(config)['architecture'] == 'arm64'
+        image = subprocess.check_output(['docker','image','inspect','--format','{{.Id}}',tag],text=True).strip()
+        print(kind, tag, image, 'sha256:'+hashlib.sha256(config).hexdigest(), file=output)
+PY
+    cp deploy/offline/{install,common,update,rollback}.sh "$dir/"
+    cp docs/ARM64离线部署.md "$dir/安装与更新.md"
+    cp docs/ARM64现场制作差量包.md "$dir/"
+    cp "$release/bin/swrctl" "$dir/tools/"
+    cp "$docker_tgz" "$dir/tools/docker-arm64.tgz"
+    cp "$netfilter" "$dir/tools/netfilter.tgz"
+    cp "$work/$code" "$dir/code.tgz"
+    printf '%s\n' "$version" > "$dir/release-id"
+    (cd "$dir" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+    tar -cf - -C "$work" "$bundle" | gzip -1 > "$work/$bundle.tgz"
+    (cd "$work" && sha256sum "$bundle.tgz" > "$bundle.tgz.sha256")
+    mv "$dir/images/platform-arm64.tar" "$work/$name-images.tar"
+    (cd "$work" && sha256sum "$name-images.tar" > "$name-images.tar.sha256")
+    mv "$work/$bundle.tgz" "$work/$bundle.tgz.sha256" "$work/$name-images.tar" "$work/$name-images.tar.sha256" "$out/"
+fi
+(cd "$work" && sha256sum "$code" > "$code.sha256")
+mv "$work/$code" "$work/$code.sha256" "$work/$code.manifest.json" "$out/"
+printf '产物目录 %s\n' "$out"

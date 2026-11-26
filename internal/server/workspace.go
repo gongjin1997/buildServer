@@ -1,0 +1,545 @@
+package server
+
+import (
+	"fmt"
+	"strings"
+
+	buildengine "swr.local/swr-builder/internal/build"
+	"swr.local/swr-builder/internal/delivery"
+	"swr.local/swr-builder/internal/store"
+)
+
+// Read models share exactly the same scope and search rules across lists and the
+// workbench. Authorization is applied before filtering, counting or pagination.
+const serviceSelect = `SELECT s.*,ac.version AS config_artifact_version,ac.digest AS config_artifact_digest,r.spec_json,r.workload_template_version_id,r.workload_parameters,r.number AS revision,dr.number AS deployed_revision,
+ p.name AS project_name,a.name AS app_name,n.name AS namespace_name,
+ n.environment_id,n.cluster_id,n.tier,c.name AS cluster_name,e.name AS environment_name,
+ d.id AS latest_deployment_id,d.status AS deployment_status,d.image AS latest_image
+ FROM services s LEFT JOIN app_config_artifacts ac ON ac.id=s.config_artifact_version_id LEFT JOIN service_revisions r ON r.id=s.current_revision_id
+ LEFT JOIN service_revisions dr ON dr.id=s.deployed_revision_id
+ JOIN projects p ON p.id=s.project_id AND p.deleted_at IS NULL JOIN apps a ON a.id=s.app_id AND a.project_id=p.id AND a.deleted_at IS NULL
+ JOIN namespaces n ON n.id=s.namespace_id AND n.deleted_at IS NULL
+  AND (n.environment_id IS NULL OR EXISTS(SELECT 1 FROM environments active_env WHERE active_env.id=n.environment_id AND active_env.deleted_at IS NULL))
+ JOIN clusters c ON c.id=n.cluster_id AND c.deleted_at IS NULL
+ LEFT JOIN environments e ON e.id=n.environment_id AND e.deleted_at IS NULL
+ LEFT JOIN deployments d ON d.id=(SELECT MAX(x.id) FROM deployments x WHERE x.service_id=s.id)`
+
+const deploymentSelect = `SELECT d.*,se.name AS service_name,p.name AS project_name,
+ n.name AS namespace_name,n.environment_id,n.tier,n.policy_json AS namespace_policy,
+ e.name AS environment_name,c.name AS cluster_name,rg.name AS registry_name,cp.version AS cluster_version,
+ (SELECT COUNT(*) FROM approvals x WHERE x.deployment_id=d.id AND x.decision='approved') AS approval_count,
+ (SELECT COUNT(*) FROM approvals x WHERE x.deployment_id=d.id AND x.approver_id=$1) AS reviewed_by_me,
+ ` + releaseNeedsReconciliation + ` AS needs_reconciliation
+ FROM deployments d LEFT JOIN services se ON se.id=d.service_id
+ LEFT JOIN projects p ON p.id=d.project_id LEFT JOIN namespaces n ON n.id=d.namespace_id
+ LEFT JOIN environments e ON e.id=n.environment_id LEFT JOIN clusters c ON c.id=n.cluster_id LEFT JOIN resources rg ON rg.id=d.registry_id LEFT JOIN deployment_cluster_snapshots cp ON cp.deployment_id=d.id`
+
+// Keep only relationship predicates when resolving cross-entity membership.
+func contextRequest(q *Request) *Request {
+	copyQ := *q
+	copyQ.R = q.R.Clone(q.Context())
+	values := copyQ.R.URL.Query()
+	for key := range values {
+		if key != "project_id" && key != "app_id" && key != "service_id" && key != "namespace_id" && key != "environment_id" {
+			values.Del(key)
+		}
+	}
+	copyQ.R.URL.RawQuery = values.Encode()
+	return &copyQ
+}
+func matchContext(q *Request, r store.Row, keys ...string) bool {
+	for _, key := range keys {
+		if id := q.Int(key); id > 0 && id != store.Int(r[key]) {
+			return false
+		}
+	}
+	return true
+}
+func matchSearch(q *Request, r store.Row, keys ...string) bool {
+	needle := strings.ToLower(strings.TrimSpace(q.R.URL.Query().Get("q")))
+	if needle == "" {
+		return true
+	}
+	parts := []string{}
+	for _, key := range keys {
+		parts = append(parts, store.String(r[key]))
+	}
+	return strings.Contains(strings.ToLower(strings.Join(parts, " ")), needle)
+}
+func matchStatus(q *Request, r store.Row) bool {
+	value := q.R.URL.Query().Get("status")
+	return value == "" || value == store.String(r["status"]) || value == "active" && (r["status"] == "queued" || r["status"] == "running" || r["status"] == "applying" || r["status"] == "verifying")
+}
+func (s *Server) visibleServices(q *Request) ([]store.Row, error) {
+	where := []string{"s.deleted_at IS NULL"}
+	args := []any{}
+	arg := func(v any) string {
+		args = append(args, v)
+		return "$" + fmt.Sprint(len(args))
+	}
+	if id := q.Int("project_id"); id > 0 {
+		where = append(where, "s.project_id="+arg(id))
+	}
+	if id := q.Int("app_id"); id > 0 {
+		where = append(where, "s.app_id="+arg(id))
+	}
+	if id := q.Int("namespace_id"); id > 0 {
+		where = append(where, "s.namespace_id="+arg(id))
+	}
+	if id := q.Int("environment_id"); id > 0 {
+		where = append(where, "n.environment_id="+arg(id))
+	}
+	if id := q.Int("service_id"); id > 0 {
+		where = append(where, "s.id="+arg(id))
+	}
+	rows, err := s.DB.Query(q.Context(), serviceSelect+" WHERE "+strings.Join(where, " AND ")+" ORDER BY s.id DESC", args...)
+	if err != nil {
+		return nil, err
+	}
+	out := []store.Row{}
+	for _, r := range rows {
+		if !s.serviceAllowed(q, r, "view") || !matchContext(q, r, "project_id", "app_id", "namespace_id", "environment_id") || !matchSearch(q, r, "name", "project_name", "app_name", "namespace_name", "environment_name") {
+			continue
+		}
+		if id := q.Int("service_id"); id > 0 && id != store.Int(r["id"]) {
+			continue
+		}
+		r["spec"] = store.Object(r["spec_json"])
+		delete(r, "spec_json")
+		r["config_pending"] = store.Int(r["current_revision_id"]) != store.Int(r["deployed_revision_id"])
+		out = append(out, s.serviceView(q, r))
+	}
+	return out, nil
+}
+const jobListSelect = `SELECT j.id,j.project_id,j.app_id,j.app_name,j.repository,j.requested_mode,j.requested_tag,j.requested_base_tag,
+ j.mode,j.prev_tag,j.base_tag,j.base_image,j.new_tag,j.image,j.digest,j.status,j.step,j.operator,j.remark,j.files,j.notes,
+ j.error,j.created_by,j.created_at,j.started_at,j.finished_at,j.registry_version,j.registry_id,j.build_profile,
+ j.environment_id,j.environment_name,j.environment_version,j.platform,j.destination_repo,j.root_base_image,j.root_base_digest,
+ j.base_job_id,j.base_registry_id,j.base_registry_version,j.base_registry_name,j.target_registry_name,j.cancel_requested,
+ p.name AS project_name FROM jobs j LEFT JOIN projects p ON p.id=j.project_id`
+
+func (s *Server) visibleJobs(q *Request) ([]store.Row, error) {
+	where := []string{}
+	args := []any{}
+	arg := func(v any) string {
+		args = append(args, v)
+		return "$" + fmt.Sprint(len(args))
+	}
+	if id := q.Int("project_id"); id > 0 {
+		where = append(where, "j.project_id="+arg(id))
+	}
+	if id := q.Int("app_id"); id > 0 {
+		where = append(where, "j.app_id="+arg(id))
+	}
+	if st := q.R.URL.Query().Get("status"); st != "" {
+		if st == "active" {
+			where = append(where, "j.status IN ('queued','running','applying','verifying')")
+		} else {
+			where = append(where, "j.status="+arg(st))
+		}
+	}
+	if q.R.URL.Query().Get("mine") == "true" {
+		where = append(where, "j.created_by="+arg(q.User.ID()))
+	}
+	query := jobListSelect
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY j.id DESC"
+	rows, err := s.DB.Query(q.Context(), query, args...)
+	if err != nil {
+		return nil, err
+	}
+	env := q.Int("environment_id")
+	hasServiceScope := q.Int("namespace_id") > 0 || q.Int("service_id") > 0
+	var environmentsByApp map[int64]map[int64]bool
+	if env > 0 || hasServiceScope {
+		services, e := s.visibleServices(contextRequest(q))
+		if e != nil {
+			return nil, e
+		}
+		environmentsByApp = map[int64]map[int64]bool{}
+		for _, svc := range services {
+			app := store.Int(svc["app_id"])
+			if environmentsByApp[app] == nil {
+				environmentsByApp[app] = map[int64]bool{}
+			}
+			environmentsByApp[app][store.Int(svc["environment_id"])] = true
+		}
+	}
+	out := []store.Row{}
+	for _, r := range rows {
+		if !q.User.In("project", store.Int(r["project_id"]), "job.view") || !matchContext(q, r, "project_id", "app_id") || !matchStatus(q, r) || !matchSearch(q, r, "id", "app_name", "project_name", "environment_name", "new_tag", "image", "operator", "remark") {
+			continue
+		}
+		app := store.Int(r["app_id"])
+		if r["build_profile"] == buildengine.ERPProfile {
+			builtIn := store.Int(r["environment_id"])
+			if (env > 0 && builtIn != env) || (hasServiceScope && !environmentsByApp[app][builtIn]) {
+				continue
+			}
+		} else if environmentsByApp != nil && len(environmentsByApp[app]) == 0 {
+			continue
+		}
+		if q.R.URL.Query().Get("mine") == "true" && store.Int(r["created_by"]) != q.User.ID() {
+			continue
+		}
+		hideBuildInputs(r)
+		out = append(out, r)
+	}
+	return out, nil
+}
+func (s *Server) deploymentView(q *Request, r store.Row) store.Row {
+	policy := delivery.Policy(store.Object(r["namespace_policy"]))
+	snapshot := store.Object(r["policy_snapshot"])
+	required := delivery.RequiredApprovals(policy, store.String(r["tier"]))
+	if n := store.Int(snapshot["min_approvals"]); n > required {
+		required = n
+	}
+	admin := store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"]) || r["tier"] == "prod"
+	reason := ""
+	switch {
+	case r["status"] != "pending_approval":
+		reason = "此发布已不处于待审批状态"
+	case store.Int(r["created_by"]) == q.User.ID():
+		reason = "提交人不能审批自己的发布"
+	case !q.User.In("namespace", store.Int(r["namespace_id"]), "deploy.approve"):
+		reason = "没有此命名空间的审批权限"
+	case store.Int(r["reviewed_by_me"]) > 0:
+		reason = "你已处理此发布，等待其他审批人"
+	}
+	r["can_reject"] = reason == ""
+	r["can_approve"] = reason == "" && (!admin || q.User.Can("platform.admin"))
+	if reason == "" && admin && !q.User.Can("platform.admin") {
+		reason = "需要平台管理员批准；你可以拒绝"
+	}
+	r["review_reason"] = reason
+	r["require_admin_approval"] = admin
+	r["required_approvals"] = required
+	r["can_cancel"] = deploymentCancelOwner(q, r) && deploymentCanCancel(r)
+	delete(r, "needs_reconciliation")
+	delete(r, "namespace_policy")
+	return r
+}
+func (s *Server) visibleDeployments(q *Request) ([]store.Row, error) {
+	out := []store.Row{}
+	if !s.current().General.DeployEnabled {
+		return out, nil
+	}
+	where := []string{}
+	args := []any{q.User.ID()}
+	arg := func(v any) string {
+		args = append(args, v)
+		return "$" + fmt.Sprint(len(args))
+	}
+	if id := q.Int("project_id"); id > 0 {
+		where = append(where, "d.project_id="+arg(id))
+	}
+	if id := q.Int("app_id"); id > 0 {
+		where = append(where, "d.app_id="+arg(id))
+	}
+	if id := q.Int("service_id"); id > 0 {
+		where = append(where, "d.service_id="+arg(id))
+	}
+	if id := q.Int("namespace_id"); id > 0 {
+		where = append(where, "d.namespace_id="+arg(id))
+	}
+	if id := q.Int("environment_id"); id > 0 {
+		where = append(where, "n.environment_id="+arg(id))
+	}
+	if id := q.Int("job_id"); id > 0 {
+		where = append(where, "d.job_id="+arg(id))
+	}
+	if st := q.R.URL.Query().Get("status"); st != "" {
+		if st == "active" {
+			where = append(where, "d.status IN ('queued','running','applying','verifying')")
+		} else {
+			where = append(where, "d.status="+arg(st))
+		}
+	}
+	switch q.R.URL.Query().Get("attention") {
+	case "approvals":
+		where = append(where, "d.status='pending_approval'", "d.created_by<>$1")
+	case "mine":
+		where = append(where, "d.created_by=$1")
+	case "exceptions":
+		where = append(where, "d.status IN ('failed','unknown','rejected')")
+	}
+	query := deploymentSelect
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY d.id DESC"
+	rows, err := s.DB.Query(q.Context(), query, args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if !q.User.In("namespace", store.Int(r["namespace_id"]), "deploy.view") && !q.User.In("project", store.Int(r["project_id"]), "deploy.view") {
+			continue
+		}
+		if !matchContext(q, r, "project_id", "app_id", "service_id", "namespace_id", "environment_id", "job_id") || !matchStatus(q, r) || !matchSearch(q, r, "id", "service_name", "project_name", "app_name", "namespace_name", "environment_name", "image", "operator") {
+			continue
+		}
+		r = s.deploymentView(q, r)
+		switch q.R.URL.Query().Get("attention") {
+		case "approvals":
+			if !store.Bool(r["can_approve"]) && !store.Bool(r["can_reject"]) {
+				continue
+			}
+		case "mine":
+			if store.Int(r["created_by"]) != q.User.ID() {
+				continue
+			}
+		case "reviewed":
+			if store.Int(r["reviewed_by_me"]) == 0 {
+				continue
+			}
+		case "exceptions":
+			if r["status"] != "failed" && r["status"] != "unknown" && r["status"] != "rejected" {
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// Context contains only identifiers and display names, never credentials,
+// configuration values or unrelated entities outside the principal's scope.
+func (s *Server) workspaceContext(q *Request) (store.Row, error) {
+	out := store.Row{}
+	envHasVisibleNamespace := map[int64]bool{}
+	allEnvsVisible := globalEnvironmentVisible(q.User)
+	for _, kind := range []string{"projects", "apps", "namespaces", "environments"} {
+		query := "SELECT id,name FROM " + kind + " WHERE deleted_at IS NULL ORDER BY name,id"
+		if kind == "apps" {
+			query = "SELECT id,name,project_id FROM apps WHERE deleted_at IS NULL ORDER BY name,id"
+		}
+		if kind == "namespaces" {
+			query = "SELECT n.id,n.name,n.environment_id,n.cluster_id,n.tier,c.name AS cluster_name FROM namespaces n JOIN clusters c ON c.id=n.cluster_id WHERE n.deleted_at IS NULL ORDER BY n.name,n.id"
+		}
+		rows, e := s.DB.Query(q.Context(), query)
+		if e != nil {
+			return nil, e
+		}
+		items := []store.Row{}
+		for _, r := range rows {
+			visible := false
+			switch kind {
+			case "projects":
+				visible = q.User.In("project", store.Int(r["id"]), "project.view")
+			case "apps":
+				visible = q.User.In("project", store.Int(r["project_id"]), "app.view")
+			case "namespaces":
+				visible = q.User.In("namespace", store.Int(r["id"]), "namespace.view")
+				if visible && store.Int(r["environment_id"]) > 0 {
+					envHasVisibleNamespace[store.Int(r["environment_id"])] = true
+				}
+			case "environments":
+				visible = allEnvsVisible || envHasVisibleNamespace[store.Int(r["id"])]
+			}
+			if visible {
+				items = append(items, r)
+			}
+		}
+		out[kind] = items
+	}
+	links, e := s.DB.Query(q.Context(), "SELECT project_id,namespace_id FROM project_namespaces")
+	if e != nil {
+		return nil, e
+	}
+	allowed := []store.Row{}
+	for _, r := range links {
+		if q.User.In("project", store.Int(r["project_id"]), "project.view") && q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view") {
+			allowed = append(allowed, r)
+		}
+	}
+	out["project_namespaces"] = allowed
+	services, e := s.visibleServices(q)
+	if e != nil {
+		return nil, e
+	}
+	items := []store.Row{}
+	for _, r := range services {
+		item := store.Row{}
+		for _, key := range []string{"id", "name", "project_id", "app_id", "namespace_id", "environment_id", "project_name", "app_name", "namespace_name", "environment_name", "permissions"} {
+			item[key] = r[key]
+		}
+		items = append(items, item)
+	}
+	out["services"] = items
+	addIdentity := func(kind string, id int64, name any, extra store.Row) {
+		if id < 1 {
+			return
+		}
+		rows := out[kind].([]store.Row)
+		for _, r := range rows {
+			if store.Int(r["id"]) == id {
+				return
+			}
+		}
+		r := store.Row{"id": id, "name": name}
+		for k, v := range extra {
+			r[k] = v
+		}
+		out[kind] = append(rows, r)
+	}
+	for _, svc := range items {
+		addIdentity("projects", store.Int(svc["project_id"]), svc["project_name"], nil)
+		addIdentity("apps", store.Int(svc["app_id"]), svc["app_name"], store.Row{"project_id": svc["project_id"]})
+		addIdentity("environments", store.Int(svc["environment_id"]), svc["environment_name"], nil)
+	}
+	return out, nil
+}
+func (s *Server) workspaceRoutes() {
+	s.Handle("GET", "/api/product-tree", "authenticated", false, false, s.productTree)
+	s.Handle("GET", "/api/workspace/context", "authenticated", false, false, func(q *Request) (any, error) { return s.workspaceContext(q) })
+	s.Handle("GET", "/api/workspace/search", "authenticated", false, false, s.workspaceSearch)
+	s.Handle("GET", "/api/workspace/overview", "authenticated", false, false, func(q *Request) (any, error) {
+		ctx, e := s.workspaceContext(q)
+		if e != nil {
+			return nil, e
+		}
+		jobs, e := s.visibleJobs(q)
+		if e != nil {
+			return nil, e
+		}
+		deployments, e := s.visibleDeployments(q)
+		if e != nil {
+			return nil, e
+		}
+		counts := store.Row{"projects": 0, "apps": 0, "services": len(ctx["services"].([]store.Row)), "active_builds": 0, "failed_builds": 0, "pending_approvals": 0, "active_releases": 0, "failed_releases": 0}
+		projectSet, appSet := map[int64]bool{}, map[int64]bool{}
+		for _, svc := range ctx["services"].([]store.Row) {
+			projectSet[store.Int(svc["project_id"])] = true
+			appSet[store.Int(svc["app_id"])] = true
+		}
+		if eid := q.Int("environment_id"); eid > 0 {
+			namespaces := map[int64]bool{}
+			for _, n := range ctx["namespaces"].([]store.Row) {
+				if store.Int(n["environment_id"]) == eid {
+					namespaces[store.Int(n["id"])] = true
+				}
+			}
+			for _, link := range ctx["project_namespaces"].([]store.Row) {
+				if namespaces[store.Int(link["namespace_id"])] {
+					projectSet[store.Int(link["project_id"])] = true
+				}
+			}
+		}
+		for _, p := range ctx["projects"].([]store.Row) {
+			if (q.Int("project_id") == 0 || q.Int("project_id") == store.Int(p["id"])) && (q.Int("environment_id") == 0 || projectSet[store.Int(p["id"])]) {
+				counts["projects"] = store.Int(counts["projects"]) + 1
+			}
+		}
+		for _, a := range ctx["apps"].([]store.Row) {
+			if matchContext(q, a, "project_id") && (q.Int("app_id") == 0 || q.Int("app_id") == store.Int(a["id"])) && (q.Int("environment_id") == 0 || appSet[store.Int(a["id"])]) {
+				counts["apps"] = store.Int(counts["apps"]) + 1
+			}
+		}
+		approvals := []store.Row{}
+		for _, j := range jobs {
+			if j["status"] == "queued" || j["status"] == "running" {
+				counts["active_builds"] = store.Int(counts["active_builds"]) + 1
+			}
+			if j["status"] == "failed" {
+				counts["failed_builds"] = store.Int(counts["failed_builds"]) + 1
+			}
+		}
+		for _, d := range deployments {
+			if store.Bool(d["can_approve"]) || store.Bool(d["can_reject"]) {
+				approvals = append(approvals, d)
+			}
+			switch d["status"] {
+			case "queued", "applying", "verifying":
+				counts["active_releases"] = store.Int(counts["active_releases"]) + 1
+			case "failed", "unknown", "rejected":
+				counts["failed_releases"] = store.Int(counts["failed_releases"]) + 1
+			}
+		}
+		counts["pending_approvals"] = len(approvals)
+		recent := func(rows []store.Row) []store.Row {
+			if len(rows) > 6 {
+				return rows[:6]
+			}
+			return rows
+		}
+		return store.Row{"counts": counts, "jobs": recent(jobs), "deployments": recent(deployments), "approvals": recent(approvals), "deploy_enabled": s.current().General.DeployEnabled}, nil
+	})
+}
+
+func (s *Server) visibleResources(q *Request) ([]store.Row, error) {
+	rows, e := s.DB.Query(q.Context(), "SELECT r.*,v.attributes,v.number AS version,e.name AS environment_name,n.name AS namespace_name,n.environment_id AS namespace_environment_id FROM resources r LEFT JOIN resource_versions v ON r.current_version_id=v.id LEFT JOIN environments e ON r.scope_type='environment' AND e.id=r.scope_id LEFT JOIN namespaces n ON r.scope_type='namespace' AND n.id=r.scope_id WHERE r.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM registry_connections rc WHERE rc.resource_id=r.id AND (rc.status='draft' OR rc.enabled=FALSE)) ORDER BY r.id DESC")
+	if e != nil {
+		return nil, e
+	}
+	services, e := s.visibleServices(contextRequest(q))
+	if e != nil {
+		return nil, e
+	}
+	serviceIndex := map[int64]store.Row{}
+	for _, svc := range services {
+		serviceIndex[store.Int(svc["id"])] = svc
+	}
+	bindings, e := s.DB.Query(q.Context(), "SELECT service_id,resource_id FROM service_resource_bindings")
+	if e != nil {
+		return nil, e
+	}
+	usage := map[int64][]store.Row{}
+	for _, b := range bindings {
+		if svc := serviceIndex[store.Int(b["service_id"])]; svc != nil {
+			usage[store.Int(b["resource_id"])] = append(usage[store.Int(b["resource_id"])], store.Row{"id": svc["id"], "name": svc["name"], "app_id": svc["app_id"], "app_name": svc["app_name"], "project_id": svc["project_id"], "project_name": svc["project_name"], "environment_name": svc["environment_name"], "environment_id": svc["environment_id"], "namespace_name": svc["namespace_name"]})
+		}
+	}
+	var target store.Row
+	if id := q.Int("available_for_service_id"); id > 0 {
+		target, e = s.service(q.Context(), id)
+		if e != nil {
+			return nil, e
+		}
+		if !s.serviceAllowed(q, target, "view") {
+			return nil, missing()
+		}
+	}
+	out := []store.Row{}
+	for _, r := range rows {
+		if !s.resourceAllowed(q, r, false) || !matchSearch(q, r, "name", "description", "type", "environment_name", "namespace_name") {
+			continue
+		}
+		if t := q.R.URL.Query().Get("type"); t != "" && t != store.String(r["type"]) {
+			continue
+		}
+		if sc := q.R.URL.Query().Get("scope_type"); sc != "" && (sc != store.String(r["scope_type"]) || q.Int("scope_id") != store.Int(r["scope_id"])) {
+			continue
+		}
+		scoped := func(nid, eid int64) bool {
+			return r["scope_type"] == "platform" || (r["scope_type"] == "namespace" && store.Int(r["scope_id"]) == nid) || (r["scope_type"] == "environment" && store.Int(r["scope_id"]) == eid)
+		}
+		if target != nil && !scoped(store.Int(target["namespace_id"]), store.Int(target["environment_id"])) {
+			continue
+		}
+		if eid := q.Int("environment_id"); eid > 0 && r["scope_type"] != "platform" && !(r["scope_type"] == "environment" && store.Int(r["scope_id"]) == eid) && !(r["scope_type"] == "namespace" && store.Int(r["namespace_environment_id"]) == eid) {
+			continue
+		}
+		users := usage[store.Int(r["id"])]
+		if users == nil {
+			users = []store.Row{}
+		}
+		if (q.Int("project_id") > 0 || q.Int("app_id") > 0 || q.Int("service_id") > 0) && len(users) == 0 {
+			continue
+		}
+		r = publicResource(r)
+		r["bound_services"] = users
+		switch r["scope_type"] {
+		case "platform":
+			r["scope_name"] = "平台共享"
+		case "environment":
+			r["scope_name"] = r["environment_name"]
+		case "namespace":
+			r["scope_name"] = r["namespace_name"]
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}

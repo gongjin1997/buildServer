@@ -1,0 +1,91 @@
+{
+  "spec": {
+    "mode": "managed",
+    "template": "web",
+    "base": "",
+    "names": {},
+    "selector": {},
+    "container": {
+      "name": "",
+      "env": [],
+      "downward_api": true,
+      "image_pull_policy": "IfNotPresent"
+    },
+    "probe": {
+      "type": "http",
+      "scheme": "HTTP",
+      "path": "/actuator/health",
+      "port": 8080
+    },
+    "resources": {},
+    "replicas": null,
+    "workload": {
+      "termination_grace_period_seconds": 30
+    },
+    "service": {
+      "enabled": true,
+      "type": "ClusterIP",
+      "ports": [
+        {
+          "name": "http",
+          "port": 8080,
+          "target_port": 8080
+        }
+      ]
+    },
+    "ingress": {
+      "enabled": false,
+      "host": "",
+      "path": "/",
+      "port": null,
+      "url_match_mode": ""
+    },
+    "hpa": {
+      "enabled": false,
+      "min_replicas": 1,
+      "max_replicas": 4,
+      "cpu_utilization": 70
+    },
+    "mounts": [],
+    "log": {
+      "enabled": false,
+      "volume": "log"
+    },
+    "pod_annotations": {},
+    "probes": {},
+    "native_origin": false
+  },
+  "profile": {
+    "naming": {
+      "deployment": "{base}-app",
+      "service": "{base}-service",
+      "ingress": "{base}-ingress",
+      "configmap": "{base}-configmap",
+      "secret": "{base}-secrets",
+      "properties": "{base}-properties"
+    },
+    "host": "{base}-app.{namespace}",
+    "scheduling": {
+      "node_pool_label": "cce.cloud.com/cce-nodepool",
+      "node_pool": "",
+      "anti_affinity": true,
+      "zone_spread": true
+    },
+    "image_pull_secret": "default-secret",
+    "log": {
+      "enabled": false,
+      "host_path": "",
+      "mount_path": "/var/log/app",
+      "sub_path_expr": ""
+    },
+    "defaults": {
+      "replicas": 1,
+      "cpu_request": "500m",
+      "memory_request": "4Gi",
+      "cpu_limit": "2",
+      "memory_limit": "4Gi"
+    },
+    "required_params": [],
+    "required_resources": []
+  }
+}

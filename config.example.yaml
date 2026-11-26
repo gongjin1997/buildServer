@@ -1,0 +1,38 @@
+server:
+  session_cookie: swr_v4_session
+  host: 127.0.0.1
+  port: 12821
+  secure_cookie: false
+database:
+  driver: postgres
+  url: postgres://swr:<password>@127.0.0.1:5432/swr_v4?sslmode=disable
+  pool_size: 10
+general:
+  site_name: SWR 镜像构建平台
+  deploy_enabled: true
+registry:
+  server: swr.example
+  organization: team
+  username: ''
+  password: ''
+  # 使用 v2 SWR AK/SK 时，设置以下三项或 SWR_PROJECT、SWR_AK、SWR_SK。显式口令优先。
+  project: ''
+  ak: ''
+  sk: ''
+  timeout: 30
+build:
+  max_concurrent: 2
+  max_upload_mb: 1024
+  max_extract_mb: 4096
+  timeout_seconds: 3600
+  docker_binary: docker
+  keep_context: false
+  cleanup_local_images: false
+  extra_build_args: []
+security:
+  password_min_length: 10
+  session_hours: 8
+  max_login_failures: 5
+  lock_minutes: 15
+data_dir: data
+web_dir: web/dist

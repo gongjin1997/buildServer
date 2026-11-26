@@ -1,0 +1,13 @@
+.git
+.tools
+.runtime
+.env*
+data
+artifacts
+bin
+web/node_modules
+web/**/node_modules
+web/**/dist
+web/**/.turbo
+*.log
+config.yaml

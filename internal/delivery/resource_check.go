@@ -1,0 +1,87 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"swr.local/swr-builder/internal/store"
+)
+
+var errBlockedEndpoint = errors.New("禁止探测本机回环、链路本地或元数据地址")
+
+func checkEndpointIPAllowed(rawAddr string) error {
+	host, _, err := net.SplitHostPort(rawAddr)
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil {
+		return nil
+	}
+	allowLoopback := strings.EqualFold(strings.TrimSpace(os.Getenv("SWR_ALLOW_LOOPBACK_CHECK")), "true")
+	if (!allowLoopback && ip.IsLoopback()) || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return errBlockedEndpoint
+	}
+	return nil
+}
+
+// Only registered resource attributes are used as check targets.
+var endpointFields = map[string]struct{ field, port string }{
+	"etcd": {"endpoints", "2379"}, "swr": {"server", "443"}, "gauss_cluster": {"servers", "5432"}, "gauss_db": {"host", "5432"},
+	"redis": {"host", "6379"}, "kafka": {"brokers", "9092"}, "mqs": {"nameserver", "9876"},
+	"obs": {"endpoint", "443"}, "config_center": {"url", "443"}, "iam_endpoint": {"endpoint", "443"}, "endpoint": {"url", "443"},
+}
+
+func HasEndpointCheck(kind string) bool { _, ok := endpointFields[kind]; return ok }
+func CheckEndpoint(ctx context.Context, kind string, attributes store.Row) error {
+	field, ok := endpointFields[kind]
+	if !ok {
+		return fmt.Errorf("资源类型没有服务端点")
+	}
+	values := strings.FieldsFunc(store.String(attributes[field.field]), func(c rune) bool { return c == ',' || c == ';' || c == ' ' || c == '\n' })
+	if len(values) == 0 {
+		return fmt.Errorf("登记的服务端点为空")
+	}
+	target := values[0]
+	port := field.port
+	if v := store.Int(attributes["port"]); v > 0 {
+		port = strconv.FormatInt(v, 10)
+	}
+	if strings.Contains(target, "://") {
+		u, e := url.Parse(target)
+		if e != nil || u.Hostname() == "" {
+			return fmt.Errorf("服务端点格式无效")
+		}
+		target = u.Hostname()
+		if u.Port() != "" {
+			port = u.Port()
+		} else if u.Scheme == "http" {
+			port = "80"
+		}
+	} else if h, p, e := net.SplitHostPort(target); e == nil {
+		target, port = h, p
+	}
+	address := net.JoinHostPort(strings.Trim(target, "[]"), port)
+	dialer := net.Dialer{
+		Timeout: 3 * time.Second,
+		Control: func(_, addr string, _ syscall.RawConn) error {
+			return checkEndpointIPAllowed(addr)
+		},
+	}
+	conn, e := dialer.DialContext(ctx, "tcp", address)
+	if e != nil {
+		if errors.Is(e, errBlockedEndpoint) {
+			return errBlockedEndpoint
+		}
+		return fmt.Errorf("登记的 TCP 端点未连通")
+	}
+	return conn.Close()
+}

@@ -1,0 +1,485 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"swr.local/swr-builder/internal/access"
+	"swr.local/swr-builder/internal/security"
+	"swr.local/swr-builder/internal/store"
+	"swr.local/swr-builder/internal/version"
+	"time"
+)
+
+func (s *Server) Bootstrap(ctx context.Context) error {
+	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		if _, e := tx.ExecContext(ctx, "LOCK TABLE users IN EXCLUSIVE MODE"); e != nil {
+			return e
+		}
+		r, e := store.One(ctx, tx, "SELECT COUNT(*) AS count FROM users")
+		if e != nil {
+			return e
+		}
+		if store.Int(r["count"]) > 0 {
+			return nil
+		}
+		p := s.Config.Server.AdminPassword
+		generated := p == ""
+		if generated {
+			p = "Aa1" + security.Random(18)
+		}
+		minimum := s.current().Security.PasswordMinLength
+		compat := !generated && s.Config.Server.BootstrapPasswordCompat && len(p) < minimum
+		if compat {
+			minimum = 8
+		} // 仅空库首次引导；普通修改与重置仍遵循正常策略。
+		if e = security.PasswordPolicy(p, minimum); e != nil {
+			return e
+		}
+		id, e := store.Insert(ctx, tx, "users", store.Row{"username": "admin", "display_name": "管理员", "email": "", "password_hash": security.HashPassword(p), "role": "admin", "enabled": true, "must_change_password": generated || compat, "created_at": now(), "updated_at": now()})
+		if e != nil {
+			return e
+		}
+		_, e = store.Insert(ctx, tx, "role_bindings", store.Row{"subject_type": "user", "subject_id": id, "role": "platform_admin", "scope_type": "global", "scope_id": 0, "created_at": now(), "created_by": id})
+		if e != nil {
+			return e
+		}
+		if generated {
+			if e = os.MkdirAll(s.Config.DataDir, 0700); e != nil {
+				return e
+			}
+			return os.WriteFile(filepath.Join(s.Config.DataDir, "admin-initial-password.txt"), []byte("用户名：admin\n初始密码："+p+"\n首次登录后必须修改密码。\n"), 0600)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.upgradeEnvironmentCatalogs(ctx); err != nil {
+		return err
+	}
+	if err := s.seedArtifactTemplate(ctx); err != nil {
+		return err
+	}
+	if err := s.bootstrapConnections(ctx); err != nil {
+		return err
+	}
+	if err := s.isolateExisting(ctx); err != nil {
+		return err
+	}
+	if err := s.ensureWorkspaceSpecs(ctx); err != nil {
+		return err
+	}
+	if err := s.completeRequestDirectory(ctx); err != nil {
+		return err
+	}
+	return s.ensureResourceSlots(ctx)
+}
+func (s *Server) authenticate(r *http.Request) (*access.Principal, string, error) {
+	var user store.Row
+	var e error
+	session := ""
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		hash := security.HashToken(strings.TrimPrefix(h, "Bearer "))
+		user, e = s.DB.One(r.Context(), "SELECT u.* FROM users u JOIN api_tokens t ON t.user_id=u.id WHERE t.token_hash=$1 AND (t.expires_at IS NULL OR t.expires_at>CURRENT_TIMESTAMP) AND u.enabled=TRUE AND u.deleted_at IS NULL", hash)
+	} else {
+		cookie, err := r.Cookie(s.sessionCookie())
+		if err != nil {
+			return nil, "", fail(401, "AUTH_REQUIRED", "请先登录")
+		}
+		session = security.HashToken(cookie.Value)
+		user, e = s.DB.One(r.Context(), "SELECT u.* FROM users u JOIN sessions se ON se.user_id=u.id WHERE se.token_hash=$1 AND se.expires_at>CURRENT_TIMESTAMP AND u.enabled=TRUE AND u.deleted_at IS NULL", session)
+	}
+	if errors.Is(e, sql.ErrNoRows) {
+		return nil, "", fail(401, "AUTH_REQUIRED", "登录已过期，请重新登录")
+	}
+	if e != nil {
+		return nil, "", e
+	}
+	p, e := access.Load(r.Context(), s.DB, user)
+	return p, session, e
+}
+func publicUser(r store.Row) store.Row {
+	x := store.Clone(r)
+	delete(x, "password_hash")
+	delete(x, "deleted_at")
+	return x
+}
+func (s *Server) profile(ctx context.Context, p *access.Principal) (store.Row, error) {
+	projects, e := s.DB.Query(ctx, "SELECT id,name,slug FROM projects WHERE deleted_at IS NULL ORDER BY id")
+	if e != nil {
+		return nil, e
+	}
+	visibleP := []store.Row{}
+	for _, r := range projects {
+		id := store.Int(r["id"])
+		if p.In("project", id, "project.view") {
+			perms := map[string]bool{}
+			for k := range p.Global {
+				perms[k] = true
+			}
+			for k := range p.Projects[id] {
+				perms[k] = true
+			}
+			r["perms"] = access.Sorted(perms)
+			visibleP = append(visibleP, r)
+		}
+	}
+	namespaces, e := s.DB.Query(ctx, "SELECT id,name,cluster_id,tier,environment_id FROM namespaces WHERE deleted_at IS NULL ORDER BY id")
+	if e != nil {
+		return nil, e
+	}
+	visibleN := []store.Row{}
+	for _, r := range namespaces {
+		id := store.Int(r["id"])
+		if p.In("namespace", id, "namespace.view") {
+			perms := map[string]bool{}
+			for k := range p.Global {
+				perms[k] = true
+			}
+			for k := range p.Namespaces[id] {
+				perms[k] = true
+			}
+			r["perms"] = access.Sorted(perms)
+			visibleN = append(visibleN, r)
+		}
+	}
+	out := publicUser(p.User)
+	out["permissions"] = p.All()
+	out["global_permissions"] = access.Sorted(p.Global)
+	out["projects"] = visibleP
+	out["namespaces"] = visibleN
+	out["deploy_enabled"] = s.current().General.DeployEnabled
+	out["site_name"] = s.current().General.SiteName
+	out["platform_admin"] = p.Can("platform.admin")
+	return out, nil
+}
+
+func (s *Server) sessionProfile(ctx context.Context, p *access.Principal) (store.Row, error) {
+	if !store.Bool(p.User["must_change_password"]) {
+		return s.profile(ctx, p)
+	}
+	out := publicUser(p.User)
+	out["permissions"] = []string{}
+	out["global_permissions"] = []string{}
+	out["projects"] = []store.Row{}
+	out["namespaces"] = []store.Row{}
+	out["deploy_enabled"] = false
+	out["site_name"] = s.current().General.SiteName
+	out["platform_admin"] = false
+	return out, nil
+}
+
+func (s *Server) authRoutes() {
+	s.Handle("GET", "/api/auth/config", "", true, false, func(q *Request) (any, error) {
+		return store.Row{"site_name": s.current().General.SiteName, "version": version.Version}, nil
+	})
+	s.Handle("POST", "/api/auth/login", "", true, false, func(q *Request) (any, error) {
+		m, e := q.Body()
+		if e != nil {
+			return nil, e
+		}
+		name, e := required(m, "username", 32)
+		if e != nil {
+			return nil, e
+		}
+		password, ok := m["password"].(string)
+		if !ok || len(password) > 512 {
+			return nil, invalid("密码格式无效")
+		}
+		ip, _, splitErr := net.SplitHostPort(q.R.RemoteAddr)
+		if splitErr != nil {
+			ip = strings.TrimSpace(q.R.RemoteAddr)
+		}
+		lockWindow := time.Duration(s.current().Security.LockMinutes) * time.Minute
+		maxFailures := s.current().Security.MaxLoginFailures
+		key := strings.ToLower(name) + "|" + ip
+		userKey := "user:" + strings.ToLower(name)
+		s.mu.Lock()
+		pruneBucket := func(k string) []time.Time {
+			var recent []time.Time
+			for _, t := range s.failed[k] {
+				if time.Since(t) < lockWindow {
+					recent = append(recent, t)
+				}
+			}
+			if len(recent) == 0 {
+				delete(s.failed, k)
+			} else {
+				s.failed[k] = recent
+			}
+			return recent
+		}
+		recentKey := pruneBucket(key)
+		recentUser := pruneBucket(userKey)
+		// 对单账号+IP 维持原阈值；跨 IP 对同一账号的暴力尝试额外以 2 倍阈值限制。
+		locked := maxFailures > 0 && (len(recentKey) >= maxFailures || len(recentUser) >= maxFailures*2)
+		s.mu.Unlock()
+		if locked {
+			s.writeAudit(q.Context(), nil, "auth.login_denied", "", ip, store.Row{"result": "denied"})
+			return nil, fail(429, "ACCOUNT_LOCKED", "登录失败次数过多，请稍后再试")
+		}
+		user, e := s.DB.One(q.Context(), "SELECT * FROM users WHERE lower(username)=lower($1) AND deleted_at IS NULL", name)
+		hash := dummyHash
+		if e == nil {
+			hash = store.String(user["password_hash"])
+		}
+		valid := security.VerifyPassword(password, hash)
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return nil, e
+		}
+		if !valid || user == nil {
+			nowAt := time.Now()
+			s.mu.Lock()
+			if len(s.failed) > 4096 {
+				// 仅清理已过期条目，不清空仍在锁定窗口内的记录，防止通过大量无效用户名重置锁定表。
+				for k, times := range s.failed {
+					var keep []time.Time
+					for _, t := range times {
+						if nowAt.Sub(t) < lockWindow {
+							keep = append(keep, t)
+						}
+					}
+					if len(keep) == 0 {
+						delete(s.failed, k)
+					} else {
+						s.failed[k] = keep
+					}
+				}
+				// 若仍超过上限，只淘汰最早的未锁定记录，保留已达锁定阈值的条目。
+				for len(s.failed) > 4096 {
+					var oldestKey string
+					var oldestTime time.Time
+					for k, times := range s.failed {
+						if maxFailures > 0 && len(times) >= maxFailures {
+							continue
+						}
+						last := times[len(times)-1]
+						if oldestKey == "" || last.Before(oldestTime) {
+							oldestKey, oldestTime = k, last
+						}
+					}
+					if oldestKey == "" {
+						break
+					}
+					delete(s.failed, oldestKey)
+				}
+			}
+			s.failed[key] = append(s.failed[key], nowAt)
+			s.failed[userKey] = append(s.failed[userKey], nowAt)
+			s.mu.Unlock()
+			var account *access.Principal
+			if user != nil {
+				account = &access.Principal{User: user}
+			}
+			s.audit(q.Context(), account, "auth.login_failed", store.String(user["id"]), ip)
+			return nil, fail(401, "AUTH_FAILED", "用户名或密码错误")
+		}
+		if !store.Bool(user["enabled"]) {
+			s.writeAudit(q.Context(), &access.Principal{User: user}, "auth.login_denied", store.String(user["id"]), ip, store.Row{"result": "denied"})
+			return nil, fail(403, "ACCOUNT_DISABLED", "账号已停用，请联系管理员")
+		}
+		s.mu.Lock()
+		delete(s.failed, key)
+		delete(s.failed, userKey)
+		s.mu.Unlock()
+		token := security.Random(32)
+		hours := s.current().Security.SessionHours
+		remember := store.Bool(m["remember"])
+		if remember {
+			hours = 24 * 30
+		}
+		until := time.Now().Add(time.Duration(hours) * time.Hour)
+		e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
+			current, err := store.One(q.Context(), tx, "SELECT * FROM users WHERE id=$1 AND password_hash=$2 AND enabled=TRUE AND deleted_at IS NULL FOR UPDATE", user["id"], hash)
+			if errors.Is(err, sql.ErrNoRows) {
+				return fail(401, "AUTH_FAILED", "账号状态已变化，请重新登录")
+			}
+			if err != nil {
+				return err
+			}
+			user = current
+			_, err = tx.ExecContext(q.Context(), "INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,ip,user_agent) VALUES($1,$2,CURRENT_TIMESTAMP,$3,CURRENT_TIMESTAMP,$4,$5)",
+				security.HashToken(token), user["id"], until, ip, q.R.UserAgent())
+			return err
+		})
+		if e != nil {
+			return nil, e
+		}
+		cookie := &http.Cookie{Name: s.sessionCookie(), Value: token, Path: "/", HttpOnly: true, Secure: s.Config.Server.SecureCookie, SameSite: http.SameSiteLaxMode}
+		if remember {
+			cookie.MaxAge = hours * 3600
+		}
+		http.SetCookie(q.W, cookie)
+		p, e := access.Load(q.Context(), s.DB, user)
+		if e != nil {
+			return nil, e
+		}
+		s.audit(q.Context(), p, "auth.login", store.String(user["id"]), ip)
+		return s.sessionProfile(q.Context(), p)
+	})
+	s.Handle("GET", "/api/auth/me", "authenticated", false, false, func(q *Request) (any, error) { return s.sessionProfile(q.Context(), q.User) })
+	s.Handle("POST", "/api/auth/logout", "authenticated", false, false, func(q *Request) (any, error) {
+		_, e := s.DB.Exec(q.Context(), "DELETE FROM sessions WHERE token_hash=$1", q.Session)
+		if e != nil {
+			return nil, e
+		}
+		http.SetCookie(q.W, &http.Cookie{Name: s.sessionCookie(), Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.Config.Server.SecureCookie, SameSite: http.SameSiteLaxMode})
+		q.Audit("auth.logout", "")
+		return store.Row{"ok": true}, nil
+	})
+	s.Handle("PUT", "/api/account/profile", "authenticated", false, false, func(q *Request) (any, error) {
+		m, e := q.Body()
+		if e != nil {
+			return nil, e
+		}
+		if e = only(m, "display_name", "email"); e != nil {
+			return nil, e
+		}
+		name := strings.TrimSpace(store.String(m["display_name"]))
+		if name == "" {
+			name = store.String(q.User.User["username"])
+		}
+		if len([]rune(name)) > 120 {
+			return nil, invalid("显示名称不能超过 120 个字符")
+		}
+		email := strings.TrimSpace(store.String(m["email"]))
+		if len([]rune(email)) > 254 {
+			return nil, invalid("邮箱长度不能超过 254 个字符")
+		}
+		e = store.Update(q.Context(), s.DB.SQL, "users", q.User.ID(), store.Row{"display_name": name, "email": email, "updated_at": now()})
+		if e != nil {
+			return nil, e
+		}
+		q.Audit("account.profile", q.User.ID())
+		return store.Row{"display_name": name, "email": email}, nil
+	})
+	s.Handle("PUT", "/api/account/password", "authenticated", false, false, func(q *Request) (any, error) {
+		m, e := q.Body()
+		if e != nil {
+			return nil, e
+		}
+		old, newp := store.String(m["old_password"]), store.String(m["new_password"])
+		if !security.VerifyPassword(old, store.String(q.User.User["password_hash"])) {
+			return nil, invalid("原密码不正确")
+		}
+		if old == newp {
+			return nil, invalid("新密码不能与原密码相同")
+		}
+		e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
+			policy, err := s.lockAccountPasswordPolicy(q.Context(), tx)
+			if err != nil {
+				return err
+			}
+			if err = security.PasswordPolicy(newp, policy.minimum); err != nil {
+				return invalid(err.Error())
+			}
+			result, err := tx.ExecContext(q.Context(), "UPDATE users SET password_hash=$1,must_change_password=FALSE,password_changed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND password_hash=$3 AND enabled=TRUE AND deleted_at IS NULL",
+				security.HashPassword(newp), q.User.ID(), q.User.User["password_hash"])
+			if err != nil {
+				return err
+			}
+			if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+				if err != nil {
+					return err
+				}
+				return conflict("账号状态已变化，请重新登录后修改密码")
+			}
+			if _, err = tx.ExecContext(q.Context(), "DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", q.User.ID(), q.Session); err != nil {
+				return err
+			}
+			if store.Bool(q.User.User["must_change_password"]) {
+				_, err = tx.ExecContext(q.Context(), "DELETE FROM api_tokens WHERE user_id=$1", q.User.ID())
+			}
+			return err
+		})
+		if e != nil {
+			return nil, e
+		}
+		if store.String(q.User.User["username"]) == "admin" {
+			os.Remove(filepath.Join(s.Config.DataDir, "admin-initial-password.txt"))
+		}
+		q.Audit("account.password", q.User.ID())
+		return store.Row{"ok": true}, nil
+	})
+	s.Handle("GET", "/api/account/sessions", "authenticated", false, false, func(q *Request) (any, error) {
+		rows, e := s.DB.Query(q.Context(), "SELECT token_hash AS id,created_at,expires_at,last_seen_at,ip,user_agent FROM sessions WHERE user_id=$1 AND expires_at>CURRENT_TIMESTAMP ORDER BY created_at DESC", q.User.ID())
+		if e != nil {
+			return nil, e
+		}
+		for _, r := range rows {
+			r["current"] = store.String(r["id"]) == q.Session
+		}
+		return page(q, rows), nil
+	})
+	s.Handle("DELETE", "/api/account/sessions/{id}", "authenticated", false, false, func(q *Request) (any, error) {
+		_, e := s.DB.Exec(q.Context(), "DELETE FROM sessions WHERE token_hash=$1 AND user_id=$2", q.R.PathValue("id"), q.User.ID())
+		if e != nil {
+			return nil, e
+		}
+		q.Audit("account.session_revoke", "")
+		return nil, nil
+	})
+	s.Handle("GET", "/api/account/tokens", "authenticated", false, false, func(q *Request) (any, error) {
+		rows, e := s.DB.Query(q.Context(), "SELECT id,name,prefix,created_at,expires_at,last_used_at FROM api_tokens WHERE user_id=$1 ORDER BY id DESC", q.User.ID())
+		return page(q, rows), e
+	})
+	s.Handle("POST", "/api/account/tokens", "authenticated", false, false, func(q *Request) (any, error) {
+		if q.Session == "" {
+			return nil, forbidden()
+		}
+		m, e := q.Body()
+		if e != nil {
+			return nil, e
+		}
+		name, e := required(m, "name", 100)
+		if e != nil {
+			return nil, e
+		}
+		days := store.Int(m["expires_days"])
+		if days < 1 || days > 365 {
+			return nil, invalid("有效期为 1–365 天")
+		}
+		token := "swrb_" + security.Random(30)
+		var id int64
+		e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
+			ctx := q.Context()
+			if _, err := store.One(ctx, tx, "SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL AND enabled=TRUE FOR UPDATE", q.User.ID()); err != nil {
+				return err
+			}
+			if _, err := store.One(ctx, tx, "SELECT token_hash FROM sessions WHERE token_hash=$1 AND user_id=$2 AND expires_at>CURRENT_TIMESTAMP", q.Session, q.User.ID()); err != nil {
+				return err
+			}
+			var err error
+			id, err = store.Insert(ctx, tx, "api_tokens", store.Row{"user_id": q.User.ID(), "name": name, "token_hash": security.HashToken(token), "prefix": token[:12], "created_at": now(), "expires_at": time.Now().Add(time.Duration(days) * 24 * time.Hour)})
+			return err
+		})
+		if e != nil {
+			return nil, e
+		}
+		q.Audit("account.token_create", id)
+		return store.Row{"id": id, "token": token}, nil
+	})
+	s.Handle("DELETE", "/api/account/tokens/{id}", "authenticated", false, false, func(q *Request) (any, error) {
+		_, e := s.DB.Exec(q.Context(), "DELETE FROM api_tokens WHERE id=$1 AND user_id=$2", q.ID(), q.User.ID())
+		if e != nil {
+			return nil, e
+		}
+		q.Audit("account.token_revoke", q.ID())
+		return nil, nil
+	})
+}
+
+var dummyHash = security.HashPassword("dummy-nonexistent-account")
+
+func (s *Server) sessionCookie() string {
+	if s.Config.Server.SessionCookie != "" {
+		return s.Config.Server.SessionCookie
+	}
+	return "swr_v4_session"
+}

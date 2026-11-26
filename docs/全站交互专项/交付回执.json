@@ -1,0 +1,102 @@
+{
+  "环境": "隔离验证专用",
+  "原生集群": "K3s v1.32.4，每个集群一个真实工作节点",
+  "控制平面及回滚": {
+    "dev": {
+      "id": 1,
+      "kind": "deploy",
+      "status": "success",
+      "digest": "sha256:38b6bc7118cba601a8b5364fc28b3a1d3b77514f0826e55935a897ce12ca7cac",
+      "job_id": 1,
+      "registry_id": 1,
+      "registry_version": 2,
+      "source_registry_id": 1,
+      "source_registry_version": 2,
+      "source_image": "127.0.0.1:15234/source/orders:1.0.0",
+      "image": "127.0.0.1:15234/source/orders@sha256:38b6bc7118cba601a8b5364fc28b3a1d3b77514f0826e55935a897ce12ca7cac"
+    },
+    "prod1": {
+      "id": 2,
+      "kind": "deploy",
+      "status": "success",
+      "digest": "sha256:38b6bc7118cba601a8b5364fc28b3a1d3b77514f0826e55935a897ce12ca7cac",
+      "job_id": 1,
+      "registry_id": 3,
+      "registry_version": 2,
+      "source_registry_id": 1,
+      "source_registry_version": 2,
+      "source_image": "127.0.0.1:15234/source/orders:1.0.0",
+      "image": "127.0.0.1:15235/release/orders@sha256:38b6bc7118cba601a8b5364fc28b3a1d3b77514f0826e55935a897ce12ca7cac"
+    },
+    "prod2": {
+      "id": 3,
+      "kind": "deploy",
+      "status": "success",
+      "digest": "sha256:e30b274b0f6ba079aaccfe9fc6005150f7db3abeec5e955f368fb82c20ba3546",
+      "job_id": 2,
+      "registry_id": 3,
+      "registry_version": 4,
+      "source_registry_id": 1,
+      "source_registry_version": 2,
+      "source_image": "127.0.0.1:15234/source/orders:1.1.0",
+      "image": "127.0.0.1:15235/release/orders@sha256:e30b274b0f6ba079aaccfe9fc6005150f7db3abeec5e955f368fb82c20ba3546"
+    },
+    "rollback": {
+      "id": 4,
+      "kind": "rollback",
+      "status": "success",
+      "digest": "sha256:38b6bc7118cba601a8b5364fc28b3a1d3b77514f0826e55935a897ce12ca7cac",
+      "job_id": 1,
+      "registry_id": 3,
+      "registry_version": 2,
+      "source_registry_id": 1,
+      "source_registry_version": 2,
+      "source_image": "127.0.0.1:15234/source/orders:1.0.0",
+      "image": "127.0.0.1:15235/release/orders@sha256:38b6bc7118cba601a8b5364fc28b3a1d3b77514f0826e55935a897ce12ca7cac"
+    },
+    "dev_uid": "ef1d7cd7-8257-450f-8e77-fcd04197af2d",
+    "prod_uid": "7d33dbcb-8da5-46e8-acb5-dc43a56f8928",
+    "replicas": 0,
+    "blocked_wrong_digest": true,
+    "rotated_during_approval": true
+  },
+  "实际拉取与就绪": {
+    "development": {
+      "uid": "79be474f-f005-4ab5-80f2-4025528ceea5",
+      "image": "127.0.0.1:15234/source/orders@sha256:2519814142a2b0acda43348f9a75b0cabadf11fe6f1bb510150b9d23a50cf282",
+      "imageID": "127.0.0.1:15234/source/orders@sha256:2519814142a2b0acda43348f9a75b0cabadf11fe6f1bb510150b9d23a50cf282",
+      "ready": true,
+      "availableReplicas": 1
+    },
+    "production": {
+      "uid": "71e4afef-8006-4e95-b306-d7f567428659",
+      "image": "127.0.0.1:15235/release/orders@sha256:2519814142a2b0acda43348f9a75b0cabadf11fe6f1bb510150b9d23a50cf282",
+      "imageID": "127.0.0.1:15235/release/orders@sha256:2519814142a2b0acda43348f9a75b0cabadf11fe6f1bb510150b9d23a50cf282",
+      "ready": true,
+      "availableReplicas": 1
+    },
+    "rollback": {
+      "uid": "dd430db9-845f-4ab6-829a-c40907797505",
+      "image": "127.0.0.1:15235/release/orders@sha256:2519814142a2b0acda43348f9a75b0cabadf11fe6f1bb510150b9d23a50cf282",
+      "imageID": "127.0.0.1:15235/release/orders@sha256:2519814142a2b0acda43348f9a75b0cabadf11fe6f1bb510150b9d23a50cf282",
+      "ready": true,
+      "availableReplicas": 1
+    },
+    "releases": [
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "纳管结果": {
+    "service": 3,
+    "release": 5,
+    "uid": "e6ac64a0-c4be-4d36-8b49-4cb0e7308477",
+    "containers": {
+      "sidecar": "alpine:latest",
+      "main": "127.0.0.1:15234/source/orders@sha256:38b6bc7118cba601a8b5364fc28b3a1d3b77514f0826e55935a897ce12ca7cac"
+    },
+    "replicas": 0
+  }
+}

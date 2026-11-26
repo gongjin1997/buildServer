@@ -1,0 +1,482 @@
+[
+  {
+    "version": 1,
+    "name": "v2-postgresql-baseline",
+    "sql": [
+      "CREATE TABLE projects (\n        id BIGSERIAL PRIMARY KEY,\n        slug TEXT NOT NULL,\n        name TEXT NOT NULL,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL\n    )",
+      "CREATE UNIQUE INDEX uq_projects_slug ON projects (lower(slug))",
+      "CREATE UNIQUE INDEX uq_projects_name ON projects (lower(name))",
+      "CREATE TABLE users (\n        id BIGSERIAL PRIMARY KEY,\n        username TEXT NOT NULL,\n        display_name TEXT,\n        email TEXT,\n        password_hash TEXT NOT NULL,\n        role TEXT NOT NULL,\n        enabled BOOLEAN NOT NULL DEFAULT TRUE,\n        must_change_password BOOLEAN NOT NULL DEFAULT FALSE,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        last_login_at TIMESTAMPTZ,\n        password_changed_at TIMESTAMPTZ\n    )",
+      "CREATE UNIQUE INDEX uq_users_username ON users (lower(username))",
+      "CREATE TABLE sessions (\n        token_hash TEXT PRIMARY KEY,\n        user_id BIGINT NOT NULL,\n        created_at TIMESTAMPTZ NOT NULL,\n        expires_at TIMESTAMPTZ NOT NULL,\n        last_seen_at TIMESTAMPTZ,\n        ip TEXT,\n        user_agent TEXT\n    )",
+      "CREATE INDEX idx_sessions_user ON sessions (user_id)",
+      "CREATE TABLE api_tokens (\n        id BIGSERIAL PRIMARY KEY,\n        user_id BIGINT NOT NULL,\n        name TEXT NOT NULL,\n        token_hash TEXT NOT NULL,\n        prefix TEXT,\n        created_at TIMESTAMPTZ NOT NULL,\n        expires_at TIMESTAMPTZ,\n        last_used_at TIMESTAMPTZ,\n        CONSTRAINT uq_api_tokens_hash UNIQUE (token_hash)\n    )",
+      "CREATE INDEX idx_api_tokens_user ON api_tokens (user_id)",
+      "CREATE TABLE settings (\n        key TEXT PRIMARY KEY,\n        value TEXT,\n        updated_at TIMESTAMPTZ,\n        updated_by TEXT\n    )",
+      "CREATE TABLE audit_logs (\n        id BIGSERIAL PRIMARY KEY,\n        created_at TIMESTAMPTZ NOT NULL,\n        username TEXT,\n        action TEXT NOT NULL,\n        target TEXT,\n        detail TEXT,\n        ip TEXT\n    )",
+      "CREATE INDEX idx_audit_logs_username ON audit_logs (username, id)",
+      "CREATE TABLE apps (\n        id BIGSERIAL PRIMARY KEY,\n        name TEXT NOT NULL,\n        data TEXT NOT NULL,\n        project_id BIGINT NOT NULL REFERENCES projects(id),\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_apps_name UNIQUE (name)\n    )",
+      "CREATE INDEX idx_apps_project ON apps (project_id, id)",
+      "CREATE TABLE jobs (\n        id BIGSERIAL PRIMARY KEY,\n        project_id BIGINT NOT NULL REFERENCES projects(id),\n        app_id BIGINT,\n        app_name TEXT,\n        repository TEXT,\n        requested_mode TEXT,\n        requested_tag TEXT,\n        requested_base_tag TEXT,\n        mode TEXT,\n        prev_tag TEXT,\n        base_tag TEXT,\n        base_image TEXT,\n        new_tag TEXT,\n        image TEXT,\n        digest TEXT,\n        status TEXT NOT NULL,\n        step TEXT,\n        operator TEXT,\n        remark TEXT,\n        files TEXT,\n        notes TEXT,\n        app_snapshot TEXT,\n        dockerfile TEXT,\n        error TEXT,\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        started_at TIMESTAMPTZ,\n        finished_at TIMESTAMPTZ\n    )",
+      "CREATE INDEX idx_jobs_app ON jobs (app_id, id)",
+      "CREATE INDEX idx_jobs_status ON jobs (status)",
+      "CREATE INDEX idx_jobs_project ON jobs (project_id, id)",
+      "CREATE TABLE project_registry_orgs (\n        project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,\n        namespace TEXT NOT NULL,\n        base_prefixes_json TEXT NOT NULL DEFAULT '[]',\n        PRIMARY KEY (project_id, namespace)\n    )",
+      "CREATE TABLE custom_roles (\n        code TEXT PRIMARY KEY,\n        name TEXT NOT NULL,\n        scope_type TEXT NOT NULL CHECK (scope_type IN ('global', 'project', 'namespace')),\n        permissions TEXT NOT NULL,\n        description TEXT NOT NULL DEFAULT '',\n        enabled BOOLEAN NOT NULL DEFAULT TRUE,\n        updated_at TIMESTAMPTZ NOT NULL\n    )",
+      "CREATE TABLE role_bindings (\n        id BIGSERIAL PRIMARY KEY,\n        subject_type TEXT NOT NULL CHECK (subject_type IN ('user', 'group')),\n        subject_id BIGINT NOT NULL,\n        role TEXT NOT NULL,\n        scope_type TEXT NOT NULL CHECK (scope_type IN ('global', 'project', 'namespace')),\n        scope_id BIGINT NOT NULL DEFAULT 0,\n        expires_at TIMESTAMPTZ,\n        revoked_at TIMESTAMPTZ,\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        note TEXT NOT NULL DEFAULT '',\n        CONSTRAINT uq_role_bindings_grant UNIQUE (subject_type, subject_id, role, scope_type, scope_id)\n    )",
+      "CREATE INDEX idx_role_bindings_scope ON role_bindings (scope_type, scope_id, subject_type, subject_id)",
+      "CREATE INDEX idx_role_bindings_subject ON role_bindings (subject_type, subject_id)",
+      "CREATE TABLE clusters (\n        id BIGSERIAL PRIMARY KEY,\n        name TEXT NOT NULL,\n        auth_type TEXT NOT NULL CHECK (auth_type IN ('sa_token', 'client_cert', 'cce_cert')),\n        server TEXT NOT NULL,\n        credential_encrypted TEXT NOT NULL,\n        cce_cluster_id TEXT,\n        credential_expires_at TIMESTAMPTZ,\n        cert_duration_days INTEGER NOT NULL DEFAULT 30,\n        status TEXT NOT NULL DEFAULT 'unverified',\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL\n    )",
+      "CREATE UNIQUE INDEX uq_clusters_name ON clusters (lower(name))",
+      "CREATE TABLE namespaces (\n        id BIGSERIAL PRIMARY KEY,\n        cluster_id BIGINT NOT NULL REFERENCES clusters(id) ON DELETE RESTRICT,\n        name TEXT NOT NULL,\n        tier TEXT NOT NULL CHECK (tier IN ('dev', 'test', 'staging', 'prod')),\n        policy_json TEXT NOT NULL,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_namespaces_cluster_name UNIQUE (cluster_id, name)\n    )",
+      "CREATE TABLE project_namespaces (\n        project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,\n        namespace_id BIGINT NOT NULL REFERENCES namespaces(id) ON DELETE RESTRICT,\n        created_at TIMESTAMPTZ NOT NULL,\n        PRIMARY KEY (project_id, namespace_id)\n    )",
+      "CREATE INDEX idx_project_namespaces_namespace ON project_namespaces (namespace_id, project_id)",
+      "CREATE TABLE services (\n        id BIGSERIAL PRIMARY KEY,\n        name TEXT NOT NULL,\n        project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,\n        namespace_id BIGINT NOT NULL REFERENCES namespaces(id) ON DELETE RESTRICT,\n        app_id BIGINT NOT NULL REFERENCES apps(id) ON DELETE RESTRICT,\n        current_revision_id BIGINT,\n        deployed_revision_id BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_services_namespace_name UNIQUE (namespace_id, name)\n    )",
+      "CREATE INDEX idx_services_project ON services (project_id, id)",
+      "CREATE INDEX idx_services_namespace ON services (namespace_id, id)",
+      "CREATE TABLE service_revisions (\n        id BIGSERIAL PRIMARY KEY,\n        service_id BIGINT NOT NULL REFERENCES services(id) ON DELETE RESTRICT,\n        number INTEGER NOT NULL,\n        spec_json TEXT NOT NULL,\n        secret_versions_json TEXT NOT NULL DEFAULT '{}',\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_service_revisions_number UNIQUE (service_id, number)\n    )",
+      "CREATE TABLE service_secrets (\n        id BIGSERIAL PRIMARY KEY,\n        service_id BIGINT NOT NULL REFERENCES services(id) ON DELETE CASCADE,\n        key TEXT NOT NULL,\n        version INTEGER NOT NULL,\n        ciphertext TEXT NOT NULL,\n        created_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_service_secrets_version UNIQUE (service_id, key, version)\n    )",
+      "CREATE TABLE deploy_targets (\n        id BIGSERIAL PRIMARY KEY,\n        name TEXT NOT NULL,\n        type TEXT NOT NULL,\n        data TEXT NOT NULL,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_deploy_targets_name UNIQUE (name)\n    )",
+      "CREATE TABLE deployments (\n        id BIGSERIAL PRIMARY KEY,\n        project_id BIGINT NOT NULL REFERENCES projects(id),\n        target_id BIGINT,\n        target_name TEXT,\n        target_type TEXT,\n        environment TEXT,\n        app_id BIGINT,\n        app_name TEXT,\n        job_id BIGINT,\n        image TEXT NOT NULL,\n        service_id BIGINT,\n        namespace_id BIGINT,\n        revision_id BIGINT,\n        kind TEXT NOT NULL DEFAULT 'deploy',\n        digest TEXT,\n        idempotency_key TEXT,\n        request_hash TEXT,\n        policy_snapshot TEXT,\n        status TEXT NOT NULL,\n        trigger TEXT,\n        operator TEXT,\n        created_by BIGINT,\n        remark TEXT,\n        message TEXT,\n        error TEXT,\n        lease_owner TEXT,\n        lease_until TIMESTAMPTZ,\n        fencing_token BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        started_at TIMESTAMPTZ,\n        finished_at TIMESTAMPTZ,\n        CONSTRAINT uq_deployments_idempotency UNIQUE (created_by, service_id, idempotency_key)\n    )",
+      "CREATE INDEX idx_deployments_target ON deployments (target_id, id)",
+      "CREATE INDEX idx_deployments_project ON deployments (project_id, id)",
+      "CREATE INDEX idx_deployments_service ON deployments (service_id, id)",
+      "CREATE INDEX idx_deployments_status ON deployments (status, id)",
+      "CREATE UNIQUE INDEX uq_deployments_active_service ON deployments (service_id) WHERE service_id IS NOT NULL AND status IN ('applying', 'verifying')",
+      "CREATE TABLE approvals (\n        id BIGSERIAL PRIMARY KEY,\n        deployment_id BIGINT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE,\n        approver_id BIGINT NOT NULL,\n        decision TEXT NOT NULL CHECK (decision IN ('approved', 'rejected')),\n        comment TEXT NOT NULL DEFAULT '',\n        created_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_approvals_approver UNIQUE (deployment_id, approver_id)\n    )",
+      "INSERT INTO projects(slug,name,created_at,updated_at) VALUES ('default','默认项目',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
+    ]
+  },
+  {
+    "version": 2,
+    "name": "v2-environment-profiles-config-sets-certificates",
+    "sql": [
+      "CREATE TABLE ingress_profiles (\n        id BIGSERIAL PRIMARY KEY,\n        name TEXT NOT NULL,\n        description TEXT NOT NULL DEFAULT '',\n        spec TEXT NOT NULL,\n        version INTEGER NOT NULL DEFAULT 1,\n        updated_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_ingress_profiles_name UNIQUE (name)\n    )",
+      "CREATE TABLE environment_profiles (\n        namespace_id BIGINT PRIMARY KEY REFERENCES namespaces(id) ON DELETE CASCADE,\n        ingress_profile_id BIGINT REFERENCES ingress_profiles(id) ON DELETE RESTRICT,\n        profile TEXT NOT NULL,\n        version INTEGER NOT NULL DEFAULT 1,\n        updated_by BIGINT,\n        updated_at TIMESTAMPTZ NOT NULL\n    )",
+      "CREATE INDEX idx_environment_profiles_ingress ON environment_profiles (ingress_profile_id)",
+      "CREATE TABLE certificates (\n        id BIGSERIAL PRIMARY KEY,\n        name TEXT NOT NULL,\n        kind TEXT NOT NULL CHECK (kind IN ('x509', 'pkcs12', 'jks', 'key', 'file')),\n        description TEXT NOT NULL DEFAULT '',\n        current_version_id BIGINT,\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_certificates_name UNIQUE (name)\n    )",
+      "CREATE TABLE certificate_versions (\n        id BIGSERIAL PRIMARY KEY,\n        certificate_id BIGINT NOT NULL REFERENCES certificates(id) ON DELETE CASCADE,\n        number INTEGER NOT NULL,\n        filename TEXT NOT NULL,\n        ciphertext TEXT NOT NULL,\n        size INTEGER NOT NULL,\n        sha256 TEXT NOT NULL,\n        metadata TEXT NOT NULL,\n        not_after TIMESTAMPTZ,\n        note TEXT NOT NULL DEFAULT '',\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_certificate_versions_number UNIQUE (certificate_id, number)\n    )",
+      "CREATE TABLE config_sets (\n        id BIGSERIAL PRIMARY KEY,\n        scope_type TEXT NOT NULL CHECK (scope_type IN ('platform', 'project', 'environment', 'service')),\n        scope_id BIGINT NOT NULL DEFAULT 0,\n        name TEXT NOT NULL,\n        kind TEXT NOT NULL CHECK (kind IN ('env', 'secret_env', 'files', 'secret_files')),\n        description TEXT NOT NULL DEFAULT '',\n        current_version_id BIGINT,\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_config_sets_scope_name UNIQUE (scope_type, scope_id, name)\n    )",
+      "CREATE TABLE config_set_versions (\n        id BIGSERIAL PRIMARY KEY,\n        config_set_id BIGINT NOT NULL REFERENCES config_sets(id) ON DELETE CASCADE,\n        number INTEGER NOT NULL,\n        entries TEXT NOT NULL,\n        checksum TEXT NOT NULL,\n        note TEXT NOT NULL DEFAULT '',\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_config_set_versions_number UNIQUE (config_set_id, number)\n    )",
+      "CREATE TABLE config_certificate_refs (\n        config_set_version_id BIGINT NOT NULL REFERENCES config_set_versions(id) ON DELETE CASCADE,\n        certificate_id BIGINT NOT NULL REFERENCES certificates(id) ON DELETE RESTRICT,\n        certificate_version_id BIGINT NOT NULL REFERENCES certificate_versions(id) ON DELETE RESTRICT,\n        entry_key TEXT NOT NULL,\n        PRIMARY KEY (config_set_version_id, entry_key)\n    )",
+      "CREATE INDEX idx_config_certificate_refs_certificate ON config_certificate_refs (certificate_id)"
+    ]
+  },
+  {
+    "version": 3,
+    "name": "v2-managed-service-manifests",
+    "sql": [
+      "CREATE TABLE deployment_manifests (\n        deployment_id BIGINT PRIMARY KEY REFERENCES deployments(id) ON DELETE CASCADE,\n        service_id BIGINT NOT NULL,\n        inputs TEXT NOT NULL,\n        objects TEXT NOT NULL,\n        checksum TEXT NOT NULL,\n        created_at TIMESTAMPTZ NOT NULL\n    )",
+      "CREATE INDEX idx_deployment_manifests_service ON deployment_manifests (service_id, deployment_id)"
+    ]
+  },
+  {
+    "version": 4,
+    "name": "v2-patch-script-history",
+    "sql": [
+      "CREATE TABLE patch_scripts (\n        id BIGSERIAL PRIMARY KEY,\n        patch TEXT NOT NULL,\n        path TEXT NOT NULL,\n        sha256 TEXT NOT NULL,\n        transactional BOOLEAN NOT NULL,\n        duration_ms BIGINT NOT NULL,\n        applied_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_patch_scripts_patch_path UNIQUE (patch, path)\n    )"
+    ]
+  },
+  {
+    "version": 5,
+    "name": "v2-resource-management-and-bindings",
+    "sql": [
+      "CREATE TABLE resources (\n        id BIGSERIAL PRIMARY KEY,\n        scope_type TEXT NOT NULL CHECK (scope_type IN ('platform', 'environment')),\n        scope_id BIGINT NOT NULL DEFAULT 0,\n        type TEXT NOT NULL,\n        name TEXT NOT NULL,\n        description TEXT NOT NULL DEFAULT '',\n        current_version_id BIGINT,\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_resources_scope_name UNIQUE (scope_type, scope_id, name)\n    )",
+      "CREATE INDEX idx_resources_scope ON resources (scope_type, scope_id)",
+      "CREATE TABLE resource_versions (\n        id BIGSERIAL PRIMARY KEY,\n        resource_id BIGINT NOT NULL REFERENCES resources(id) ON DELETE CASCADE,\n        number INTEGER NOT NULL,\n        attributes TEXT NOT NULL,\n        checksum TEXT NOT NULL,\n        note TEXT NOT NULL DEFAULT '',\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_resource_versions_number UNIQUE (resource_id, number)\n    )",
+      "CREATE TABLE service_resource_bindings (\n        service_id BIGINT NOT NULL REFERENCES services(id) ON DELETE CASCADE,\n        resource_id BIGINT NOT NULL REFERENCES resources(id) ON DELETE RESTRICT,\n        alias TEXT NOT NULL,\n        PRIMARY KEY (service_id, alias)\n    )",
+      "CREATE INDEX idx_service_bindings_resource ON service_resource_bindings (resource_id)",
+      "CREATE TABLE environment_presets (\n        id BIGSERIAL PRIMARY KEY,\n        name TEXT NOT NULL,\n        description TEXT NOT NULL DEFAULT '',\n        profile_template TEXT NOT NULL,\n        default_config_sets TEXT NOT NULL,\n        version INTEGER NOT NULL DEFAULT 1,\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        updated_by BIGINT,\n        CONSTRAINT uq_environment_presets_name UNIQUE (name)\n    )",
+      "ALTER TABLE environment_profiles ADD COLUMN required_params TEXT NOT NULL DEFAULT '[]'"
+    ]
+  },
+  {
+    "version": 6,
+    "name": "v2-resource-parents-and-binding-keys",
+    "sql": [
+      "ALTER TABLE resources ADD COLUMN parent_id BIGINT",
+      "ALTER TABLE resources ADD CONSTRAINT fk_resources_parent FOREIGN KEY (parent_id) REFERENCES resources(id) ON DELETE RESTRICT",
+      "CREATE INDEX idx_resources_parent ON resources (parent_id)",
+      "ALTER TABLE service_resource_bindings RENAME TO service_resource_bindings_v5",
+      "CREATE TABLE service_resource_bindings (\n        service_id BIGINT NOT NULL,\n        resource_id BIGINT NOT NULL,\n        alias TEXT NOT NULL DEFAULT '',\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT pk_service_resource_bindings PRIMARY KEY (service_id, resource_id),\n        CONSTRAINT fk_service_resource_bindings_service FOREIGN KEY (service_id) REFERENCES services(id)\n            ON DELETE CASCADE,\n        CONSTRAINT fk_service_resource_bindings_resource FOREIGN KEY (resource_id) REFERENCES resources(id)\n            ON DELETE RESTRICT\n    )",
+      "INSERT INTO service_resource_bindings(service_id, resource_id, alias, created_at) SELECT service_id, resource_id, '', CURRENT_TIMESTAMP FROM service_resource_bindings_v5 GROUP BY service_id, resource_id",
+      "DROP TABLE service_resource_bindings_v5",
+      "CREATE INDEX idx_service_resource_bindings_resource ON service_resource_bindings (resource_id)",
+      "ALTER TABLE environment_presets DROP COLUMN IF EXISTS required_resource_types",
+      "ALTER TABLE environment_presets DROP COLUMN IF EXISTS required_params",
+      "ALTER TABLE environment_presets ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE environment_presets ADD COLUMN IF NOT EXISTS updated_by BIGINT"
+    ]
+  },
+  {
+    "version": 7,
+    "name": "v2-soft-delete",
+    "sql": [
+      "ALTER TABLE users ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE projects ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE apps ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE clusters ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE namespaces ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE services ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE ingress_profiles ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE certificates ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE config_sets ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE resources ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE environment_presets ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE custom_roles ADD COLUMN deleted_at TIMESTAMPTZ",
+      "DROP INDEX uq_users_username",
+      "CREATE UNIQUE INDEX uq_users_username ON users (lower(username)) WHERE deleted_at IS NULL",
+      "DROP INDEX uq_projects_slug",
+      "CREATE UNIQUE INDEX uq_projects_slug ON projects (lower(slug)) WHERE deleted_at IS NULL",
+      "DROP INDEX uq_projects_name",
+      "CREATE UNIQUE INDEX uq_projects_name ON projects (lower(name)) WHERE deleted_at IS NULL",
+      "ALTER TABLE apps DROP CONSTRAINT uq_apps_name",
+      "CREATE UNIQUE INDEX uq_apps_name ON apps (name) WHERE deleted_at IS NULL",
+      "DROP INDEX uq_clusters_name",
+      "CREATE UNIQUE INDEX uq_clusters_name ON clusters (lower(name)) WHERE deleted_at IS NULL",
+      "ALTER TABLE namespaces DROP CONSTRAINT uq_namespaces_cluster_name",
+      "CREATE UNIQUE INDEX uq_namespaces_cluster_name ON namespaces (cluster_id, name) WHERE deleted_at IS NULL",
+      "ALTER TABLE services DROP CONSTRAINT uq_services_namespace_name",
+      "CREATE UNIQUE INDEX uq_services_namespace_name ON services (namespace_id, name) WHERE deleted_at IS NULL",
+      "ALTER TABLE ingress_profiles DROP CONSTRAINT uq_ingress_profiles_name",
+      "CREATE UNIQUE INDEX uq_ingress_profiles_name ON ingress_profiles (name) WHERE deleted_at IS NULL",
+      "ALTER TABLE certificates DROP CONSTRAINT uq_certificates_name",
+      "CREATE UNIQUE INDEX uq_certificates_name ON certificates (name) WHERE deleted_at IS NULL",
+      "ALTER TABLE config_sets DROP CONSTRAINT uq_config_sets_scope_name",
+      "CREATE UNIQUE INDEX uq_config_sets_scope_name ON config_sets (scope_type, scope_id, name) WHERE deleted_at IS NULL",
+      "ALTER TABLE resources DROP CONSTRAINT uq_resources_scope_name",
+      "CREATE UNIQUE INDEX uq_resources_scope_name ON resources (scope_type, scope_id, name) WHERE deleted_at IS NULL",
+      "ALTER TABLE environment_presets DROP CONSTRAINT uq_environment_presets_name",
+      "CREATE UNIQUE INDEX uq_environment_presets_name ON environment_presets (name) WHERE deleted_at IS NULL"
+    ]
+  },
+  {
+    "version": 8,
+    "name": "v2-environments-namespace-scope-elb-resources",
+    "sql": [
+      "CREATE TABLE environments (\n        id BIGSERIAL PRIMARY KEY,\n        code TEXT NOT NULL,\n        name TEXT NOT NULL,\n        tier TEXT NOT NULL,\n        description TEXT NOT NULL DEFAULT '',\n        ingress TEXT NOT NULL DEFAULT '{}',\n        required_resources TEXT NOT NULL DEFAULT '[]',\n        preset_id BIGINT,\n        version INTEGER NOT NULL DEFAULT 1,\n        created_by BIGINT,\n        updated_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        updated_at TIMESTAMPTZ NOT NULL,\n        deleted_at TIMESTAMPTZ,\n        CONSTRAINT ck_environments_tier CHECK (tier IN ('dev', 'test', 'staging', 'prod'))\n    )",
+      "CREATE UNIQUE INDEX uq_environments_code ON environments (lower(code)) WHERE deleted_at IS NULL",
+      "ALTER TABLE namespaces ADD COLUMN environment_id BIGINT",
+      "ALTER TABLE namespaces ADD CONSTRAINT fk_namespaces_environment FOREIGN KEY (environment_id) REFERENCES environments(id) ON DELETE RESTRICT",
+      "CREATE INDEX idx_namespaces_environment ON namespaces (environment_id)",
+      "ALTER TABLE environment_profiles ADD COLUMN ingress TEXT NOT NULL DEFAULT '{}'",
+      "ALTER TABLE environment_presets ADD COLUMN required_resources TEXT NOT NULL DEFAULT '[]'",
+      "CREATE TABLE config_releases (\n        id BIGSERIAL PRIMARY KEY,\n        environment_id BIGINT NOT NULL,\n        status TEXT NOT NULL,\n        remark TEXT NOT NULL DEFAULT '',\n        error TEXT NOT NULL DEFAULT '',\n        created_by BIGINT,\n        created_at TIMESTAMPTZ NOT NULL,\n        finished_at TIMESTAMPTZ,\n        CONSTRAINT fk_config_releases_environment FOREIGN KEY (environment_id) REFERENCES environments(id)\n            ON DELETE RESTRICT,\n        CONSTRAINT ck_config_releases_status CHECK (status IN ('running', 'success', 'failed', 'cancelled'))\n    )",
+      "CREATE UNIQUE INDEX uq_config_releases_running ON config_releases (environment_id) WHERE status = 'running'",
+      "CREATE INDEX idx_config_releases_environment ON config_releases (environment_id, id)",
+      "CREATE TABLE config_release_items (\n        id BIGSERIAL PRIMARY KEY,\n        release_id BIGINT NOT NULL,\n        seq INTEGER NOT NULL,\n        service_id BIGINT NOT NULL,\n        status TEXT NOT NULL,\n        deployment_id BIGINT,\n        message TEXT NOT NULL DEFAULT '',\n        started_at TIMESTAMPTZ,\n        finished_at TIMESTAMPTZ,\n        CONSTRAINT fk_config_release_items_release FOREIGN KEY (release_id) REFERENCES config_releases(id)\n            ON DELETE CASCADE,\n        CONSTRAINT uq_config_release_items_seq UNIQUE (release_id, seq),\n        CONSTRAINT ck_config_release_items_status CHECK (status IN ('waiting', 'deploying', 'success', 'failed',\n                                                                    'skipped'))\n    )",
+      "ALTER TABLE config_sets DROP CONSTRAINT config_sets_scope_type_check",
+      "ALTER TABLE config_sets ADD CONSTRAINT ck_config_sets_scope CHECK (scope_type IN ('platform','project','environment','namespace','service'))",
+      "ALTER TABLE resources DROP CONSTRAINT resources_scope_type_check",
+      "ALTER TABLE resources ADD CONSTRAINT ck_resources_scope CHECK (scope_type IN ('platform','environment','namespace'))"
+    ]
+  },
+  {
+    "version": 9,
+    "name": "v2-structured-parameter-inheritance",
+    "sql": [
+      "CREATE TABLE parameter_sets (\n        id BIGSERIAL PRIMARY KEY,\n        scope_type TEXT NOT NULL,\n        scope_id BIGINT NOT NULL,\n        version INTEGER NOT NULL DEFAULT 0,\n        entries TEXT NOT NULL DEFAULT '[]',\n        inherit_enabled BOOLEAN NOT NULL DEFAULT FALSE,\n        deleted_at TIMESTAMPTZ,\n        updated_by BIGINT REFERENCES users(id),\n        updated_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_parameter_scope UNIQUE (scope_type, scope_id)\n    )",
+      "CREATE TABLE parameter_versions (\n        id BIGSERIAL PRIMARY KEY,\n        set_id BIGINT NOT NULL REFERENCES parameter_sets(id),\n        number INTEGER NOT NULL,\n        entries TEXT NOT NULL,\n        inherit_enabled BOOLEAN NOT NULL,\n        deleted BOOLEAN NOT NULL DEFAULT FALSE,\n        note TEXT NOT NULL DEFAULT '',\n        created_by BIGINT REFERENCES users(id),\n        created_at TIMESTAMPTZ NOT NULL,\n        CONSTRAINT uq_parameter_version UNIQUE (set_id, number)\n    )"
+    ]
+  },
+  {
+    "version": 10,
+    "name": "v3-xac-config-levels-environment-metadata",
+    "sql": [
+      "ALTER TABLE config_sets ADD COLUMN level TEXT NOT NULL DEFAULT 'default'",
+      "UPDATE config_sets SET level = CASE WHEN scope_type='environment' THEN 'global' WHEN scope_type='service' THEN 'service' ELSE 'default' END",
+      "ALTER TABLE config_sets ADD CONSTRAINT ck_config_level CHECK(level IN ('default','service','global'))",
+      "DROP INDEX uq_config_sets_scope_name",
+      "CREATE UNIQUE INDEX uq_config_sets_scope_name ON config_sets(scope_type,scope_id,level,name) WHERE deleted_at IS NULL",
+      "ALTER TABLE environments ADD COLUMN platform TEXT NOT NULL DEFAULT 'kubernetes'",
+      "ALTER TABLE environments ADD COLUMN region TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE environments ADD COLUMN preset_version INTEGER",
+      "ALTER TABLE environments ADD COLUMN config_policy TEXT NOT NULL DEFAULT 'xac-v1'",
+      "CREATE TABLE migration_reviews(id BIGSERIAL PRIMARY KEY,environment_id BIGINT REFERENCES environments(id),report TEXT NOT NULL,checksum TEXT NOT NULL,confirmed_by BIGINT REFERENCES users(id),confirmed_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL)",
+      "CREATE TABLE preset_versions(id BIGSERIAL PRIMARY KEY,preset_id BIGINT REFERENCES environment_presets(id),number INTEGER NOT NULL,snapshot TEXT NOT NULL,created_by BIGINT,created_at TIMESTAMPTZ NOT NULL,CONSTRAINT uq_preset_versions UNIQUE(preset_id,number))"
+    ]
+  },
+  {
+    "version": 11,
+    "name": "v4-environment-delivery-preparation",
+    "sql": [
+      "CREATE TABLE environment_requests (environment_id BIGINT PRIMARY KEY REFERENCES environments(id), entries TEXT NOT NULL DEFAULT '[]', version INTEGER NOT NULL, updated_by BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL)",
+      "CREATE TABLE environment_selections (environment_id BIGINT NOT NULL REFERENCES environments(id), requirement TEXT NOT NULL, target_type TEXT NOT NULL, target_id BIGINT NOT NULL, PRIMARY KEY(environment_id,requirement))",
+      "CREATE INDEX ix_environment_selections_target ON environment_selections(target_type,target_id)",
+      "CREATE TABLE environment_checks (id BIGSERIAL PRIMARY KEY, environment_id BIGINT NOT NULL REFERENCES environments(id), requirement TEXT NOT NULL, target_id BIGINT NOT NULL, target_version TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL, checked_by BIGINT NOT NULL, checked_at TIMESTAMPTZ NOT NULL)",
+      "CREATE INDEX ix_environment_checks_target ON environment_checks(environment_id,requirement,id)",
+      "CREATE TABLE environment_preparations (id BIGSERIAL PRIMARY KEY, environment_id BIGINT NOT NULL REFERENCES environments(id), namespace_id BIGINT NOT NULL REFERENCES namespaces(id), cluster_id BIGINT NOT NULL REFERENCES clusters(id), namespace_name TEXT NOT NULL, cluster_server TEXT NOT NULL, secret_name TEXT NOT NULL, secret_mode TEXT NOT NULL, registry_id BIGINT, registry_version BIGINT, request_key TEXT NOT NULL, request_hash TEXT NOT NULL, status TEXT NOT NULL, namespace_result TEXT NOT NULL DEFAULT '', secret_result TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', created_by BIGINT NOT NULL, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL, UNIQUE(environment_id,created_by,request_key))",
+      "CREATE INDEX ix_environment_preparations_namespace ON environment_preparations(namespace_id,id)",
+      "CREATE TABLE resource_dependencies (resource_id BIGINT NOT NULL REFERENCES resources(id), dependency_id BIGINT NOT NULL REFERENCES resources(id), PRIMARY KEY(resource_id,dependency_id))",
+      "CREATE INDEX ix_resource_dependencies_target ON resource_dependencies(dependency_id)",
+      "ALTER TABLE config_releases ADD COLUMN request_key TEXT",
+      "ALTER TABLE config_releases ADD COLUMN request_hash TEXT",
+      "CREATE UNIQUE INDEX uq_config_releases_request ON config_releases(environment_id,created_by,request_key) WHERE request_key IS NOT NULL",
+      "ALTER TABLE config_release_items ADD COLUMN snapshot TEXT"
+    ]
+  },
+  {
+    "version": 12,
+    "name": "independent-environment-catalog-and-workload-ownership",
+    "sql": [
+      "ALTER TABLE environments ADD COLUMN catalog_version INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE environments ADD COLUMN isolation_status TEXT NOT NULL DEFAULT 'pending'",
+      "ALTER TABLE environments ADD COLUMN isolation_message TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE environments ADD COLUMN create_key TEXT",
+      "ALTER TABLE environments ADD COLUMN create_hash TEXT",
+      "CREATE UNIQUE INDEX uq_environment_create_key ON environments(created_by,create_key) WHERE create_key IS NOT NULL",
+      "CREATE TABLE environment_catalog (id BIGSERIAL PRIMARY KEY, environment_id BIGINT NOT NULL REFERENCES environments(id), category TEXT NOT NULL, key_name TEXT NOT NULL, level TEXT NOT NULL, app_id BIGINT NOT NULL DEFAULT 0, definition TEXT NOT NULL, value_text TEXT, ciphertext TEXT, bindings TEXT NOT NULL DEFAULT '[]', enabled BOOLEAN NOT NULL DEFAULT FALSE, version INTEGER NOT NULL DEFAULT 1, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(environment_id,category,key_name,level,app_id))",
+      "CREATE INDEX ix_catalog_application ON environment_catalog(app_id,environment_id)",
+      "CREATE TABLE environment_inherited (environment_id BIGINT NOT NULL REFERENCES environments(id), family TEXT NOT NULL, source_id BIGINT NOT NULL, project_id BIGINT NOT NULL DEFAULT 0, payload TEXT NOT NULL, PRIMARY KEY(environment_id,family,source_id))",
+      "ALTER TABLE environment_selections ADD COLUMN target_version INTEGER NOT NULL DEFAULT 0",
+      "CREATE TABLE settings_revision (id INTEGER PRIMARY KEY,version BIGINT NOT NULL)",
+      "INSERT INTO settings_revision(id,version) VALUES(1,0)",
+      "CREATE TABLE registry_history (version BIGINT PRIMARY KEY,host TEXT NOT NULL,configuration TEXT NOT NULL)",
+      "ALTER TABLE jobs ADD COLUMN registry_version BIGINT",
+      "ALTER TABLE deployments ADD COLUMN registry_version BIGINT",
+      "CREATE TABLE workload_targets (service_id BIGINT PRIMARY KEY REFERENCES services(id),namespace_id BIGINT NOT NULL REFERENCES namespaces(id),kind TEXT NOT NULL,name TEXT NOT NULL,container TEXT NOT NULL,uid TEXT NOT NULL DEFAULT '',ownership TEXT NOT NULL,UNIQUE(namespace_id,kind,name,container))",
+      "CREATE TABLE service_takeovers (service_id BIGINT PRIMARY KEY REFERENCES services(id),base_revision BIGINT NOT NULL,candidate_revision BIGINT NOT NULL REFERENCES service_revisions(id),spec TEXT NOT NULL,objects TEXT NOT NULL,live_pins TEXT NOT NULL,target_image TEXT NOT NULL,digest TEXT NOT NULL,plan_hash TEXT NOT NULL,created_by BIGINT NOT NULL,updated_at TIMESTAMPTZ NOT NULL)",
+      "CREATE TABLE environment_cluster_connections(environment_id BIGINT NOT NULL REFERENCES environments(id),cluster_id BIGINT NOT NULL REFERENCES clusters(id),server TEXT NOT NULL,credential TEXT NOT NULL,pinned_at TIMESTAMPTZ NOT NULL,PRIMARY KEY(environment_id,cluster_id))"
+    ]
+  },
+  {
+    "version": 13,
+    "name": "environment-resource-version-pins",
+    "sql": [
+      "ALTER TABLE service_resource_bindings ADD COLUMN pinned_version INTEGER",
+      "ALTER TABLE service_resource_bindings ADD COLUMN pinned_chain TEXT NOT NULL DEFAULT '[]'",
+      "UPDATE environment_selections SET target_version=COALESCE((SELECT v.number FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=environment_selections.target_id),0) WHERE target_version=0 AND target_type NOT IN ('cluster','namespace','image_secret')"
+    ]
+  },
+  {
+    "version": 14,
+    "name": "environment-deployment-unit-workspace",
+    "sql": [
+      "ALTER TABLE environment_catalog ADD COLUMN locked BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE environment_catalog ADD COLUMN usage_scoped BOOLEAN NOT NULL DEFAULT FALSE",
+      "UPDATE environment_catalog SET locked=TRUE WHERE enabled=TRUE AND level='global' AND category='runtime'",
+      "ALTER TABLE services ADD COLUMN unit_version INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE services ADD COLUMN unit_attributes TEXT NOT NULL DEFAULT '{}'",
+      "ALTER TABLE services ADD COLUMN environment_bound BOOLEAN NOT NULL DEFAULT FALSE",
+      "CREATE TABLE unit_config_values(service_id BIGINT NOT NULL REFERENCES services(id), field_id BIGINT NOT NULL REFERENCES environment_catalog(id), value_text TEXT, ciphertext TEXT, enabled BOOLEAN NOT NULL DEFAULT TRUE, referenced BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY(service_id,field_id))",
+      "CREATE INDEX idx_unit_config_field ON unit_config_values(field_id)",
+      "ALTER TABLE certificates ADD COLUMN environment_id BIGINT REFERENCES environments(id)",
+      "DROP INDEX uq_certificates_name",
+      "CREATE UNIQUE INDEX uq_certificates_name ON certificates(name) WHERE deleted_at IS NULL AND environment_id IS NULL",
+      "CREATE UNIQUE INDEX uq_certificates_env_name ON certificates(environment_id,name) WHERE deleted_at IS NULL AND environment_id IS NOT NULL",
+      "CREATE TABLE unit_certificates(service_id BIGINT NOT NULL REFERENCES services(id),certificate_id BIGINT NOT NULL REFERENCES certificates(id),version_id BIGINT NOT NULL REFERENCES certificate_versions(id),mount_path TEXT NOT NULL,PRIMARY KEY(service_id,certificate_id), UNIQUE(service_id,mount_path))",
+      "CREATE TABLE application_binding_requests(environment_id BIGINT NOT NULL REFERENCES environments(id),actor_id BIGINT NOT NULL,request_key TEXT NOT NULL,request_hash TEXT NOT NULL,service_id BIGINT NOT NULL REFERENCES services(id),PRIMARY KEY(environment_id,actor_id,request_key))"
+    ]
+  },
+  {
+    "version": 15,
+    "name": "environment-application-deployment-templates",
+    "sql": [
+      "CREATE TABLE environment_app_templates(environment_id BIGINT NOT NULL REFERENCES environments(id),app_id BIGINT NOT NULL REFERENCES apps(id),version INTEGER NOT NULL,spec TEXT NOT NULL,PRIMARY KEY(environment_id,app_id))",
+      "CREATE TABLE app_template_certificates(environment_id BIGINT NOT NULL,app_id BIGINT NOT NULL,certificate_id BIGINT NOT NULL REFERENCES certificates(id),version_id BIGINT NOT NULL REFERENCES certificate_versions(id),mount_path TEXT NOT NULL,PRIMARY KEY(environment_id,app_id,certificate_id),UNIQUE(environment_id,app_id,mount_path),FOREIGN KEY(environment_id,app_id) REFERENCES environment_app_templates(environment_id,app_id))",
+      "ALTER TABLE services ADD COLUMN own_certificate_refs BOOLEAN NOT NULL DEFAULT FALSE",
+      "UPDATE services SET own_certificate_refs=TRUE WHERE EXISTS(SELECT 1 FROM unit_certificates u WHERE u.service_id=services.id)"
+    ]
+  },
+  {
+    "version": 16,
+    "name": "versioned-workload-templates-and-environment-resource-slots",
+    "sql": [
+      "CREATE TABLE workload_templates (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, environment_id BIGINT REFERENCES environments(id), builtin BOOLEAN NOT NULL DEFAULT FALSE, source_version_id BIGINT, draft TEXT NOT NULL, draft_version INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+      "CREATE UNIQUE INDEX uq_workload_tpl_platform ON workload_templates(name) WHERE environment_id IS NULL",
+      "CREATE UNIQUE INDEX uq_workload_tpl_env ON workload_templates(environment_id,name) WHERE environment_id IS NOT NULL",
+      "CREATE TABLE workload_template_versions (id BIGSERIAL PRIMARY KEY, template_id BIGINT NOT NULL REFERENCES workload_templates(id), number INTEGER NOT NULL, definition TEXT NOT NULL, created_by BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(template_id,number))",
+      "ALTER TABLE workload_templates ADD CONSTRAINT fk_workload_template_source FOREIGN KEY(source_version_id) REFERENCES workload_template_versions(id)",
+      "INSERT INTO workload_templates(name,builtin,draft,version) VALUES ('SWR 标准工作负载',TRUE,'{\"parameters\":[],\"objects\":[{\"key\":\"configmap\",\"base\":\"configmap\",\"yaml\":\"\"},{\"key\":\"secret\",\"base\":\"secret\",\"yaml\":\"\"},{\"key\":\"files\",\"base\":\"files\",\"yaml\":\"\"},{\"key\":\"service\",\"base\":\"service\",\"yaml\":\"\"},{\"key\":\"workload\",\"base\":\"workload\",\"yaml\":\"\"},{\"key\":\"ingress\",\"base\":\"ingress\",\"yaml\":\"\"},{\"key\":\"hpa\",\"base\":\"hpa\",\"yaml\":\"\"}]}',1)",
+      "INSERT INTO workload_template_versions(template_id,number,definition) VALUES (1,1,'{\"parameters\":[],\"objects\":[{\"key\":\"configmap\",\"base\":\"configmap\",\"yaml\":\"\"},{\"key\":\"secret\",\"base\":\"secret\",\"yaml\":\"\"},{\"key\":\"files\",\"base\":\"files\",\"yaml\":\"\"},{\"key\":\"service\",\"base\":\"service\",\"yaml\":\"\"},{\"key\":\"workload\",\"base\":\"workload\",\"yaml\":\"\"},{\"key\":\"ingress\",\"base\":\"ingress\",\"yaml\":\"\"},{\"key\":\"hpa\",\"base\":\"hpa\",\"yaml\":\"\"}]}')",
+      "ALTER TABLE environments ADD COLUMN workload_template_version_id BIGINT NOT NULL DEFAULT 1 REFERENCES workload_template_versions(id)",
+      "ALTER TABLE environments ADD COLUMN workload_template_generation INTEGER NOT NULL DEFAULT 1",
+      "ALTER TABLE service_revisions ADD COLUMN workload_template_version_id BIGINT NOT NULL DEFAULT 1 REFERENCES workload_template_versions(id)",
+      "ALTER TABLE service_revisions ADD COLUMN workload_parameters TEXT NOT NULL DEFAULT '{}'",
+      "CREATE TABLE environment_resource_slots(id BIGSERIAL PRIMARY KEY,environment_id BIGINT NOT NULL REFERENCES environments(id), requirement TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL, UNIQUE(environment_id,requirement))",
+      "CREATE TABLE deployment_object_receipts(deployment_id BIGINT NOT NULL REFERENCES deployments(id), object_key TEXT NOT NULL, uid TEXT NOT NULL, PRIMARY KEY(deployment_id,object_key))"
+    ]
+  },
+  {
+    "version": 17,
+    "name": "delivery-connections-and-immutable-targets",
+    "sql": [
+      "CREATE TABLE registry_connections (resource_id BIGINT PRIMARY KEY REFERENCES resources(id), preset_key TEXT UNIQUE, tiers TEXT NOT NULL, enabled BOOLEAN NOT NULL DEFAULT TRUE, status TEXT NOT NULL DEFAULT 'unverified', last_test_at TIMESTAMPTZ, last_test_message TEXT NOT NULL DEFAULT '')",
+      "CREATE TABLE registry_push_versions(resource_version_id BIGINT PRIMARY KEY REFERENCES resource_versions(id), configuration TEXT NOT NULL)",
+      "ALTER TABLE clusters ALTER COLUMN auth_type DROP NOT NULL",
+      "ALTER TABLE clusters ALTER COLUMN server DROP NOT NULL",
+      "ALTER TABLE clusters ALTER COLUMN credential_encrypted DROP NOT NULL",
+      "ALTER TABLE clusters ADD COLUMN preset_key TEXT UNIQUE",
+      "ALTER TABLE clusters ADD COLUMN tiers TEXT NOT NULL DEFAULT '[\"dev\",\"test\",\"prod\"]'",
+      "ALTER TABLE clusters ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT TRUE",
+      "ALTER TABLE clusters ADD COLUMN version BIGINT NOT NULL DEFAULT 1",
+      "ALTER TABLE clusters ADD COLUMN last_test_at TIMESTAMPTZ",
+      "ALTER TABLE clusters ADD COLUMN last_test_message TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE project_registry_orgs ADD COLUMN registry_id BIGINT NOT NULL DEFAULT 0",
+      "ALTER TABLE project_registry_orgs DROP CONSTRAINT project_registry_orgs_pkey",
+      "ALTER TABLE project_registry_orgs ADD PRIMARY KEY(project_id,registry_id,namespace)",
+      "CREATE INDEX ix_project_registry_connection ON project_registry_orgs(registry_id,project_id)",
+      "ALTER TABLE jobs ADD COLUMN registry_id BIGINT REFERENCES resources(id)",
+      "ALTER TABLE deployments ADD COLUMN registry_id BIGINT REFERENCES resources(id)",
+      "ALTER TABLE deployments ADD COLUMN source_registry_id BIGINT REFERENCES resources(id)",
+      "ALTER TABLE deployments ADD COLUMN source_registry_version BIGINT",
+      "ALTER TABLE deployments ADD COLUMN source_image TEXT",
+      "CREATE INDEX ix_job_registry ON jobs(registry_id)",
+      "CREATE INDEX ix_deploy_registry ON deployments(registry_id)",
+      "ALTER TABLE environment_selections ADD COLUMN target_organization TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE environment_cluster_connections ADD COLUMN version BIGINT NOT NULL DEFAULT 1",
+      "CREATE TABLE deployment_cluster_snapshots(deployment_id BIGINT PRIMARY KEY REFERENCES deployments(id), cluster_id BIGINT NOT NULL REFERENCES clusters(id), version BIGINT NOT NULL, server TEXT NOT NULL, credential TEXT NOT NULL, namespace_name TEXT NOT NULL)",
+      "CREATE INDEX ix_deployment_cluster_snapshot ON deployment_cluster_snapshots(cluster_id)"
+    ]
+  },
+  {
+    "version": 18,
+    "name": "application-config-artifacts-and-cce",
+    "sql": [
+      "CREATE TABLE app_config_artifacts (id BIGSERIAL PRIMARY KEY, app_id BIGINT NOT NULL REFERENCES apps(id), version TEXT NOT NULL, digest TEXT NOT NULL, manifest JSONB NOT NULL, content_encrypted TEXT NOT NULL, created_by BIGINT REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(app_id,version), UNIQUE(app_id,digest))",
+      "ALTER TABLE services ADD COLUMN config_artifact_version_id BIGINT REFERENCES app_config_artifacts(id), ADD COLUMN artifact_runtime_sources JSONB NOT NULL DEFAULT '{}'::jsonb",
+      "ALTER TABLE clusters ADD COLUMN provider TEXT NOT NULL DEFAULT 'generic' CHECK (provider IN ('generic','cce'))",
+      "ALTER TABLE clusters ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'kubeconfig'",
+      "ALTER TABLE clusters ADD CONSTRAINT ck_cluster_access_mode CHECK ((provider='generic' AND access_mode='kubeconfig') OR (provider='cce' AND access_mode IN ('gateway','direct')))",
+      "ALTER TABLE clusters ADD COLUMN cce_endpoint TEXT",
+      "ALTER TABLE clusters ADD COLUMN cce_project_id TEXT",
+      "ALTER TABLE clusters ADD COLUMN cce_cluster_name TEXT",
+      "ALTER TABLE clusters ADD COLUMN cce_endpoint_ca_set BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE clusters DROP CONSTRAINT clusters_auth_type_check",
+      "ALTER TABLE clusters ADD CONSTRAINT clusters_auth_type_check CHECK (auth_type IN ('sa_token','client_cert','cce_cert','cce_ak_sk'))",
+      "ALTER TABLE environment_preparations ADD COLUMN cluster_credential TEXT",
+      "UPDATE environment_preparations SET cluster_credential=(SELECT p.credential FROM environment_cluster_connections p WHERE p.environment_id=environment_preparations.environment_id AND p.cluster_id=environment_preparations.cluster_id AND p.server=environment_preparations.cluster_server) WHERE status IN ('queued','failed')"
+    ]
+  },
+  {
+    "version": 19,
+    "name": "erp-workload-template",
+    "sql": [
+      "DROP INDEX uq_workload_tpl_platform",
+      "CREATE UNIQUE INDEX uq_workload_tpl_platform ON workload_templates(name) WHERE environment_id IS NULL AND builtin=FALSE",
+      "UPDATE workload_templates SET name='ERP标准工作负载',version=2,draft_version=draft_version+1,draft='{\"parameters\":[],\"objects\":[{\"key\":\"configmap\",\"base\":\"configmap\",\"yaml\":\"apiVersion: v1\\nkind: ConfigMap\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"secret\",\"base\":\"secret\",\"yaml\":\"apiVersion: v1\\nkind: Secret\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"files\",\"base\":\"files\",\"yaml\":\"metadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"service\",\"base\":\"service\",\"yaml\":\"apiVersion: v1\\nkind: Service\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"workload\",\"base\":\"workload\",\"yaml\":\"apiVersion: apps/v1\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"ingress\",\"base\":\"ingress\",\"yaml\":\"apiVersion: networking.k8s.io/v1\\nkind: Ingress\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"hpa\",\"base\":\"hpa\",\"yaml\":\"apiVersion: autoscaling/v2\\nkind: HorizontalPodAutoscaler\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"}]}' WHERE builtin=TRUE AND id=1",
+      "INSERT INTO workload_template_versions(template_id,number,definition) SELECT id,version,draft FROM workload_templates WHERE builtin=TRUE AND id=1",
+      "ALTER TABLE environments ALTER COLUMN workload_template_version_id DROP NOT NULL",
+      "ALTER TABLE environments ALTER COLUMN workload_template_version_id DROP DEFAULT",
+      "UPDATE environments SET workload_template_version_id=NULL WHERE workload_template_generation=1 AND workload_template_version_id=1"
+    ]
+  },
+  {
+    "version": 20,
+    "name": "environment-erp-image-builds",
+    "sql": [
+      "ALTER TABLE environments ADD COLUMN erp_base_image TEXT NOT NULL DEFAULT 'swr.ndc302-region-1.huaweicloud.cnnc.cn/metaerp_sdk/java:8-huawei-r30-arm64'",
+      "ALTER TABLE environments ADD COLUMN erp_base_registry_id BIGINT REFERENCES resources(id), ADD COLUMN erp_base_registry_version BIGINT",
+      "ALTER TABLE apps ADD COLUMN build_profile TEXT NOT NULL DEFAULT 'legacy' CHECK(build_profile IN ('legacy','erp'))",
+      "ALTER TABLE apps ADD COLUMN erp_created_by BIGINT, ADD COLUMN erp_create_key TEXT, ADD COLUMN erp_create_hash TEXT",
+      "CREATE UNIQUE INDEX uq_erp_app_create_request ON apps(erp_created_by,erp_create_key) WHERE erp_create_key IS NOT NULL",
+      "ALTER TABLE jobs ADD COLUMN build_profile TEXT NOT NULL DEFAULT 'legacy', ADD COLUMN environment_id BIGINT REFERENCES environments(id), ADD COLUMN environment_name TEXT, ADD COLUMN environment_version BIGINT, ADD COLUMN platform TEXT, ADD COLUMN destination_repo TEXT",
+      "ALTER TABLE jobs ADD COLUMN root_base_image TEXT, ADD COLUMN root_base_digest TEXT, ADD COLUMN base_job_id BIGINT REFERENCES jobs(id), ADD COLUMN base_registry_id BIGINT REFERENCES resources(id), ADD COLUMN base_registry_version BIGINT, ADD COLUMN base_registry_name TEXT, ADD COLUMN target_registry_name TEXT",
+      "ALTER TABLE jobs ADD COLUMN request_key TEXT, ADD COLUMN request_hash TEXT, ADD COLUMN cancel_requested BOOLEAN NOT NULL DEFAULT FALSE",
+      "CREATE UNIQUE INDEX uq_job_create_request ON jobs(created_by,request_key) WHERE request_key IS NOT NULL",
+      "CREATE INDEX ix_job_active_image ON jobs(image) WHERE status IN ('uploading','queued','running')",
+      "CREATE INDEX ix_job_erp_baseline ON jobs(app_id,environment_id,registry_id,destination_repo,platform,id) WHERE build_profile='erp' AND status='success'"
+    ]
+  },
+  {
+    "version": 21,
+    "name": "account-import-receipts",
+    "sql": [
+      "CREATE TABLE user_imports (id BIGSERIAL PRIMARY KEY, requested_by BIGINT NOT NULL REFERENCES users(id), receipt TEXT NOT NULL, accounts TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(requested_by,receipt))"
+    ]
+  },
+  {
+    "version": 22,
+    "name": "business-object-recycle-and-build-leases",
+    "sql": [
+      "ALTER TABLE jobs ADD COLUMN lease_owner TEXT",
+      "ALTER TABLE jobs ADD COLUMN lease_until TIMESTAMPTZ",
+      "ALTER TABLE jobs ADD COLUMN fencing_token BIGINT NOT NULL DEFAULT 0",
+      "CREATE SEQUENCE custom_roles_id_seq",
+      "ALTER TABLE custom_roles ADD COLUMN id BIGINT",
+      "ALTER TABLE custom_roles ALTER COLUMN id SET DEFAULT nextval('custom_roles_id_seq')",
+      "UPDATE custom_roles SET id=nextval('custom_roles_id_seq')",
+      "ALTER TABLE custom_roles DROP CONSTRAINT custom_roles_pkey",
+      "ALTER TABLE custom_roles ADD PRIMARY KEY (id)",
+      "CREATE UNIQUE INDEX uq_custom_roles_active_code ON custom_roles(code) WHERE deleted_at IS NULL",
+      "ALTER TABLE role_bindings ADD COLUMN custom_role_id BIGINT REFERENCES custom_roles(id)",
+      "UPDATE role_bindings SET custom_role_id=(SELECT r.id FROM custom_roles r WHERE r.code=role_bindings.role) WHERE EXISTS(SELECT 1 FROM custom_roles r WHERE r.code=role_bindings.role)",
+      "ALTER TABLE role_bindings DROP CONSTRAINT uq_role_bindings_grant",
+      "CREATE UNIQUE INDEX uq_binding_builtin_identity ON role_bindings(subject_type,subject_id,role,scope_type,scope_id) WHERE custom_role_id IS NULL",
+      "CREATE UNIQUE INDEX uq_binding_custom_identity ON role_bindings(subject_type,subject_id,custom_role_id,scope_type,scope_id) WHERE custom_role_id IS NOT NULL",
+      "CREATE INDEX ix_binding_custom_role ON role_bindings(custom_role_id)",
+      "ALTER TABLE workload_templates ADD COLUMN deleted_at TIMESTAMPTZ",
+      "DROP INDEX uq_workload_tpl_platform",
+      "DROP INDEX uq_workload_tpl_env",
+      "CREATE UNIQUE INDEX uq_workload_tpl_platform ON workload_templates(name) WHERE environment_id IS NULL AND builtin=FALSE AND deleted_at IS NULL",
+      "CREATE UNIQUE INDEX uq_workload_tpl_env ON workload_templates(environment_id,name) WHERE environment_id IS NOT NULL AND deleted_at IS NULL",
+      "ALTER TABLE environment_catalog ADD COLUMN deleted_at TIMESTAMPTZ",
+      "ALTER TABLE environment_catalog DROP CONSTRAINT historical_environment_catalog_identity",
+      "CREATE UNIQUE INDEX uq_environment_catalog_active ON environment_catalog(environment_id,category,key_name,level,app_id) WHERE deleted_at IS NULL",
+      "ALTER TABLE parameter_sets DROP CONSTRAINT uq_parameter_scope",
+      "CREATE UNIQUE INDEX uq_parameter_scope ON parameter_sets(scope_type,scope_id) WHERE deleted_at IS NULL",
+      "CREATE TABLE recycle_batches (id BIGSERIAL PRIMARY KEY, actor_id BIGINT NOT NULL REFERENCES users(id), request_key TEXT NOT NULL, request_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(actor_id,request_key))",
+      "CREATE TABLE recycle_items (id BIGSERIAL PRIMARY KEY, batch_id BIGINT NOT NULL REFERENCES recycle_batches(id), object_type TEXT NOT NULL, object_id BIGINT NOT NULL, object_name TEXT NOT NULL, scope_type TEXT NOT NULL, scope_id BIGINT NOT NULL, relation_data TEXT NOT NULL DEFAULT '{}', restored_at TIMESTAMPTZ, restored_by BIGINT REFERENCES users(id), UNIQUE(batch_id,object_type,object_id))",
+      "CREATE UNIQUE INDEX uq_recycle_items_open ON recycle_items(object_type,object_id) WHERE restored_at IS NULL",
+      "CREATE TABLE recycle_restorations (id BIGSERIAL PRIMARY KEY, actor_id BIGINT NOT NULL REFERENCES users(id), request_key TEXT NOT NULL, request_hash TEXT NOT NULL, result TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(actor_id,request_key))"
+    ]
+  },
+  {
+    "version": 23,
+    "name": "pinned_release_plans_and_execution_receipts",
+    "sql": [
+      "ALTER TABLE deployments ADD COLUMN release_target_key TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE deployments ADD COLUMN release_baseline_id BIGINT",
+      "ALTER TABLE deployments ADD COLUMN release_phase TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE services ADD COLUMN active_deployment_id BIGINT REFERENCES deployments(id)",
+      "CREATE TABLE deployment_active_targets (service_id BIGINT NOT NULL REFERENCES services(id) ON DELETE CASCADE, target_key TEXT NOT NULL, deployment_id BIGINT NOT NULL REFERENCES deployments(id), PRIMARY KEY(service_id,target_key))",
+      "CREATE INDEX deployments_applied_order ON deployments(service_id,status,finished_at DESC,id DESC)",
+      "CREATE INDEX deployments_target_order ON deployments(release_target_key,status,id)",
+      "CREATE TABLE deployment_execution_steps (deployment_id BIGINT NOT NULL REFERENCES deployments(id) ON DELETE CASCADE, object_key TEXT NOT NULL, action TEXT NOT NULL, state TEXT NOT NULL, uid TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL, PRIMARY KEY(deployment_id,object_key,action))"
+    ]
+  },
+  {
+    "version": 24,
+    "name": "erp-workload-exec-pre-stop",
+    "sql": [
+      "INSERT INTO workload_template_versions(template_id,number,definition) SELECT template_id,3,'{\"pre_stop_action\":\"exec\",\"java_opts_refs\":true,' || SUBSTRING(CAST(CAST(definition AS jsonb) AS text) FROM 2) FROM workload_template_versions WHERE template_id=1 AND number=2",
+      "UPDATE workload_templates SET version=v.number,draft=v.definition,draft_version=draft_version+1 FROM workload_template_versions v WHERE workload_templates.id=v.template_id AND workload_templates.builtin=TRUE AND workload_templates.id=1 AND v.number=3"
+    ]
+  },
+  {
+    "version": 25,
+    "name": "application-config-artifact-template-and-drafts",
+    "sql": [
+      "CREATE TABLE config_artifact_template (id INTEGER PRIMARY KEY CHECK (id=1), version BIGINT NOT NULL, content_encrypted TEXT NOT NULL DEFAULT '')",
+      "INSERT INTO config_artifact_template(id,version) VALUES(1,1)",
+      "CREATE TABLE app_config_artifact_drafts (app_id BIGINT PRIMARY KEY REFERENCES apps(id), version BIGINT NOT NULL, template_version BIGINT NOT NULL, content_encrypted TEXT NOT NULL)"
+    ]
+  },
+  {
+    "version": 26,
+    "name": "performance-and-worker-indexes",
+    "sql": [
+      "CREATE INDEX idx_env_preparations_queued ON environment_preparations(status,id) WHERE status='queued'",
+      "CREATE INDEX idx_env_preparations_env ON environment_preparations(environment_id,id)",
+      "CREATE INDEX idx_config_releases_status ON config_releases(status,id)",
+      "CREATE INDEX idx_config_release_items_deploy ON config_release_items(deployment_id)",
+      "CREATE INDEX idx_config_release_items_rel_status ON config_release_items(release_id,status)",
+      "CREATE INDEX idx_services_app_id ON services(app_id,id)",
+      "CREATE INDEX idx_jobs_status_id ON jobs(status,id)",
+      "CREATE INDEX idx_jobs_active_lease ON jobs(lease_until) WHERE status IN ('running','uploading')",
+      "CREATE INDEX idx_jobs_base_registry ON jobs(base_registry_id)",
+      "CREATE INDEX idx_jobs_env_id ON jobs(environment_id,id)",
+      "CREATE INDEX idx_deployments_active_lease ON deployments(lease_until) WHERE status IN ('applying','verifying')",
+      "CREATE INDEX idx_deployments_ns_id ON deployments(namespace_id,id)",
+      "CREATE INDEX idx_deployments_app_id ON deployments(app_id,id)",
+      "CREATE INDEX idx_deployments_src_reg ON deployments(source_registry_id)",
+      "CREATE INDEX idx_audit_logs_created_id ON audit_logs(created_at,id)",
+      "CREATE INDEX idx_audit_logs_target_id ON audit_logs(target,id)",
+      "CREATE INDEX idx_sessions_expires_at ON sessions(expires_at)",
+      "CREATE INDEX idx_sessions_user_created ON sessions(user_id,created_at)",
+      "CREATE INDEX idx_unit_certs_cert_id ON unit_certificates(certificate_id)",
+      "CREATE INDEX idx_app_cfg_artifacts_app ON app_config_artifacts(app_id,id)",
+      "CREATE INDEX idx_migration_reviews_env ON migration_reviews(environment_id)"
+    ]
+  }
+]

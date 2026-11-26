@@ -1,0 +1,290 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	buildengine "swr.local/swr-builder/internal/build"
+	"swr.local/swr-builder/internal/delivery"
+	"swr.local/swr-builder/internal/store"
+)
+
+const targetRegistryQuery = `SELECT e.target_id,e.target_version,e.target_organization,r.scope_type,r.scope_id,r.name,p.enabled,p.tiers,p.status
+	FROM environment_selections e JOIN resources r ON r.id=e.target_id AND r.type='swr' AND r.deleted_at IS NULL
+	LEFT JOIN registry_connections p ON p.resource_id=r.id WHERE e.environment_id=$1 AND e.requirement='swr'`
+
+func (s *Server) releaseRegistry(ctx context.Context, ns store.Row) (store.Row, error) {
+	eid := store.Int(ns["environment_id"])
+	if eid == 0 {
+		return nil, nil
+	}
+	if err := checkBoundCluster(ctx, s.DB.Reader(ctx), eid, ns["cluster_id"]); err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(ctx, targetRegistryQuery, eid)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, conflict("请在当前环境的预制资源中绑定目标镜像仓库")
+	}
+	r := rows[0]
+	if !resourceWithin(r, eid, store.Int(ns["id"])) || (r["enabled"] != nil && !store.Bool(r["enabled"])) || r["status"] == "draft" || !usableInTier(r["tiers"], store.String(ns["tier"])) {
+		return nil, conflict("环境目标仓库已停用或与命名空间不匹配")
+	}
+	return r, nil
+}
+func checkBoundCluster(ctx context.Context, db store.Queryer, env, cluster any) error {
+	r, err := store.Query(ctx, db, "SELECT 1 FROM environment_selections WHERE environment_id=$1 AND target_type='cluster' AND target_id=$2", env, cluster)
+	if err != nil {
+		return err
+	}
+	if len(r) == 0 {
+		return conflict("请在当前环境的预制资源中绑定命名空间所属的集群")
+	}
+	return nil
+}
+func (s *Server) releaseImage(ctx context.Context, svc, ns, job store.Row) (store.Row, error) {
+	target, err := s.releaseRegistry(ctx, ns)
+	if err != nil {
+		return nil, err
+	}
+	if target == nil {
+		return job, nil
+	} // Standalone namespaces retain their original build registry.
+	out := store.Clone(job)
+	out["source_registry_id"] = job["registry_id"]
+	out["source_registry_version"] = job["registry_version"]
+	out["source_image"] = job["image"]
+	cfg, err := s.connectionAt(ctx, target["target_id"], target["target_version"], registryPull)
+	if err != nil {
+		return nil, err
+	}
+	source := store.String(job["image"])
+	_, path, ok := strings.Cut(source, "/")
+	if !ok {
+		return nil, invalid("构建镜像地址无效")
+	}
+	org, repo, ok := strings.Cut(path, "/")
+	if !ok {
+		return nil, invalid("构建镜像缺少组织或仓库名")
+	}
+	repo, _, _ = strings.Cut(repo, "@")
+	if i := strings.LastIndex(repo, ":"); i > strings.LastIndex(repo, "/") {
+		repo = repo[:i]
+	}
+	if override := store.String(target["target_organization"]); override != "" {
+		org = override
+	}
+	if target["scope_type"] == "platform" && target["enabled"] != nil {
+		rows, err := s.DB.Query(ctx, "SELECT base_prefixes_json FROM project_registry_orgs WHERE project_id=$1 AND namespace=$2 AND registry_id=$3", svc["project_id"], org, target["target_id"])
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) == 0 || !repositoryAllowed(repo, rows[0]["base_prefixes_json"]) {
+			return nil, forbiddenOrg(org)
+		}
+	}
+	if !imageSHA256.MatchString(store.String(job["digest"])) {
+		return nil, invalid("构建产物缺少有效镜像摘要")
+	}
+	out["image"] = registryHost(cfg.Registry.Server) + "/" + org + "/" + repo + "@" + store.String(job["digest"])
+	out["registry_id"] = target["target_id"]
+	out["registry_version"] = target["target_version"]
+	out["target_organization"] = target["target_organization"]
+	return out, nil
+}
+func forbiddenOrg(org string) error {
+	return fail(403, "REGISTRY_ORGANIZATION_DENIED", "项目尚未获准使用目标仓库的组织 "+org)
+}
+func (s *Server) artifactDigest(ctx context.Context, image string, id, version any) (string, error) {
+	cfg, err := s.connectionAt(ctx, id, version, registryPull)
+	if err != nil {
+		return "", err
+	}
+	repo, ref, err := imageReference(cfg.Registry.Server, image)
+	if err != nil {
+		return "", err
+	}
+	readCtx := buildengine.WithRegistryLog(ctx, "registry_id", id, "registry_version", version, "credential_purpose", "release_verify")
+	digest, err := s.registryClient(cfg).ManifestDigest(readCtx, repo, ref)
+	if errors.Is(err, buildengine.ErrManifestDigestMismatch) {
+		return "", conflict("目标镜像摘要不符")
+	}
+	if err != nil {
+		source := fmt.Sprintf("目标仓库镜像清单（仓库 %d，连接版本 %d）", store.Int(id), store.Int(version))
+		return "", buildReadError(source, err, fail(502, "REGISTRY_UNAVAILABLE", "目标仓库无法校验镜像 "+image+"，请检查连接及拉取权限"))
+	}
+	if digest == "" {
+		return "", conflict("目标仓库缺少镜像 " + image + "，请先同步该摘要")
+	}
+	return digest, nil
+}
+
+func (s *Server) chooseDeploymentCluster(ctx context.Context, db store.Queryer, ns store.Row, previous any, takeover store.Row, lock bool) (store.Row, error) {
+	var r store.Row
+	var err error
+	if store.Int(previous) > 0 {
+		rows, e := store.Query(ctx, db, "SELECT cluster_id,version,server,credential,namespace_name FROM deployment_cluster_snapshots WHERE deployment_id=$1", previous)
+		if e != nil {
+			return nil, e
+		}
+		if len(rows) > 0 {
+			r = rows[0]
+			if store.Int(r["cluster_id"]) != store.Int(ns["cluster_id"]) || r["namespace_name"] != ns["name"] {
+				return nil, conflict("命名空间与历史发布目标不匹配")
+			}
+		}
+	}
+	if r == nil {
+		query := effectiveClusterConnection + " AND c.enabled=TRUE AND c.status<>'draft'"
+		if lock {
+			query += " FOR UPDATE OF c"
+		}
+		r, err = store.One(ctx, db, query, ns["cluster_id"], ns["environment_id"])
+		if err != nil {
+			return nil, conflict("目标集群连接不可用")
+		}
+		if store.Int(previous) > 0 {
+			_, cce, err := s.openClusterCredential(store.String(r["credential"]))
+			if err != nil {
+				return nil, err
+			}
+			if cce.Provider == clusterCCE {
+				return nil, conflict("历史发布缺少原始集群快照，请新建发布")
+			}
+		}
+		r["namespace_name"] = ns["name"]
+	}
+	if takeover != nil {
+		_, cce, err := s.openClusterCredential(store.String(r["credential"]))
+		if err != nil {
+			return nil, err
+		}
+		if takeover["cluster"] != store.Digest(r["server"]) || store.String(takeover["cce_target"]) != cce.targetDigest(store.String(r["server"])) {
+			return nil, conflict("接管的集群连接目标已变更，请重新分析")
+		}
+	}
+	return r, nil
+}
+
+func pinDeploymentCluster(ctx context.Context, tx *sql.Tx, id int64, r store.Row) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO deployment_cluster_snapshots(deployment_id,cluster_id,version,server,credential,namespace_name) VALUES($1,$2,$3,$4,$5,$6)", id, r["cluster_id"], r["version"], r["server"], r["credential"], r["namespace_name"])
+	return err
+}
+func (s *Server) pinDeploymentCluster(ctx context.Context, tx *sql.Tx, id int64, ns store.Row, previous any, takeover store.Row) error {
+	row, err := s.chooseDeploymentCluster(ctx, tx, ns, previous, takeover, true)
+	if err != nil {
+		return err
+	}
+	return pinDeploymentCluster(ctx, tx, id, row)
+}
+
+func (s *Server) deploymentKube(ctx context.Context, ns store.Row, id int64) (*delivery.KubeClient, error) {
+	rows, err := s.DB.Query(ctx, "SELECT server,credential,namespace_name,cluster_id FROM deployment_cluster_snapshots WHERE deployment_id=$1", id)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return s.kubeForNamespaceCredential(ctx, ns, true)
+	}
+	r := rows[0]
+	if r["namespace_name"] != ns["name"] || store.Int(r["cluster_id"]) != store.Int(ns["cluster_id"]) {
+		return nil, conflict("发布命名空间已变更")
+	}
+	return s.kubeForClusterCredential(ctx, store.String(r["server"]), store.String(r["credential"]), false)
+}
+
+func (s *Server) releaseTargetPreview(q *Request) (any, error) {
+	ctx := q.Context()
+	svc, err := s.service(ctx, q.ID())
+	if err != nil {
+		return nil, err
+	}
+	if !s.serviceAllowed(q, svc, "service.deploy") {
+		return nil, missing()
+	}
+	plan, err := s.prepareImageRelease(ctx, q.ID(), q.Int("job_id"))
+	if plan == nil {
+		return nil, err
+	}
+	artifact, ns := plan.artifact, plan.namespace
+	image := store.String(artifact["image"])
+	source := store.String(artifact["source_image"])
+	if source == "" {
+		source = image
+	}
+	result := store.Row{"source_image": source, "target_image": image, "registry_id": artifact["registry_id"],
+		"registry_version": artifact["registry_version"], "cluster_id": ns["cluster_id"], "namespace": ns["name"],
+		"digest": artifact["digest"], "ready": false, "resources": []store.Row{}, "dependencies": []store.Row{}, "release_effect": releaseEffectUnknown}
+	if err != nil {
+		var problem *APIError
+		if !errors.As(err, &problem) || problem.Status >= 500 {
+			return nil, err
+		}
+		result["message"] = problem.Detail
+		result["missing_fields"] = plan.inputs["missing_fields"]
+		return result, nil
+	}
+	orgs := store.Strings(store.Object(ns["policy_json"])["allowed_registry_orgs"])
+	if len(orgs) > 0 {
+		parts := strings.Split(image, "/")
+		if len(parts) < 3 || !slices.Contains(orgs, parts[1]) {
+			return nil, forbidden()
+		}
+	}
+	digest, err := s.artifactDigest(ctx, image, artifact["registry_id"], artifact["registry_version"])
+	if err != nil {
+		result["message"] = impactError(err)
+		return result, nil
+	}
+	if digest != store.String(artifact["digest"]) {
+		result["message"] = "目标镜像摘要不符"
+		return result, nil
+	}
+	resources, err := s.releasePlanResources(ctx, plan.objects, plan.inputs, plan.baseline)
+	if err != nil {
+		return nil, err
+	}
+	result["resources"] = resources
+	result["baseline_id"] = nullable(plan.baseline)
+	result["config_artifact"] = plan.inputs["config_artifact"]
+	result["dependencies"] = plan.inputs["dependencies"]
+	hasRemovals := false
+	for _, resource := range resources {
+		hasRemovals = hasRemovals || resource["change"] == "removed"
+	}
+	k, kubeErr := s.kubeForClusterCredential(ctx, store.String(plan.cluster["server"]), store.String(plan.cluster["credential"]), false)
+	if kubeErr == nil {
+		observed, observeErr := s.observeImageRelease(ctx, k, plan.objects, image, hasRemovals)
+		if observed.imageChanged != nil {
+			result["image_changed"] = *observed.imageChanged
+		}
+		if observeErr == nil {
+			result["release_effect"] = observed.effect
+		}
+	}
+	if q.R.URL.Query().Get("validate") == "true" {
+		if kubeErr != nil {
+			return nil, kubeErr
+		}
+		pending := plan.objects
+		if result["release_effect"] == releaseEffectNoChange {
+			pending = nil
+		}
+		deps, diagnostics, err := s.validateReleaseObjects(ctx, k, pending, plan.objects, false)
+		result["dependencies"], result["diagnostics"] = deps, diagnostics
+		if err != nil {
+			result["message"] = err.Error()
+			return result, nil
+		}
+		result["validated"] = true
+	}
+	result["preview_token"] = s.imageReleaseToken(q.User.ID(), plan)
+	result["ready"] = true
+	return result, nil
+}

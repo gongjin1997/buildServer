@@ -1,0 +1,1020 @@
+[
+  {
+    "key": "replicas",
+    "label": "副本数",
+    "group": "容量",
+    "type": "integer",
+    "unit": "",
+    "targets": [
+      "spec:replicas"
+    ],
+    "default": 1,
+    "fallback": "defaults.replicas",
+    "constraints": {
+      "min": 0,
+      "max": 1000,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "resources.cpu_request",
+    "label": "CPU 请求",
+    "group": "容量",
+    "type": "quantity",
+    "unit": "核/m",
+    "targets": [
+      "spec:resources.cpu_request"
+    ],
+    "default": "500m",
+    "fallback": "defaults.cpu_request",
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "resources.cpu_limit",
+    "label": "CPU 上限",
+    "group": "容量",
+    "type": "quantity",
+    "unit": "核/m",
+    "targets": [
+      "spec:resources.cpu_limit"
+    ],
+    "default": "2",
+    "fallback": "defaults.cpu_limit",
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "resources.memory_request",
+    "label": "内存请求",
+    "group": "容量",
+    "type": "quantity",
+    "unit": "Mi/Gi",
+    "targets": [
+      "spec:resources.memory_request"
+    ],
+    "default": "4Gi",
+    "fallback": "defaults.memory_request",
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "resources.memory_limit",
+    "label": "内存上限",
+    "group": "容量",
+    "type": "quantity",
+    "unit": "Mi/Gi",
+    "targets": [
+      "spec:resources.memory_limit"
+    ],
+    "default": "4Gi",
+    "fallback": "defaults.memory_limit",
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "hpa.enabled",
+    "label": "启用 HPA",
+    "group": "自动扩缩容",
+    "type": "boolean",
+    "unit": "",
+    "targets": [
+      "spec:hpa.enabled"
+    ],
+    "default": false,
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "hpa.min_replicas",
+    "label": "HPA 最小副本",
+    "group": "自动扩缩容",
+    "type": "integer",
+    "unit": "",
+    "targets": [
+      "spec:hpa.min_replicas"
+    ],
+    "default": 1,
+    "fallback": null,
+    "constraints": {
+      "min": 1,
+      "max": 1000,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "hpa.max_replicas",
+    "label": "HPA 最大副本",
+    "group": "自动扩缩容",
+    "type": "integer",
+    "unit": "",
+    "targets": [
+      "spec:hpa.max_replicas"
+    ],
+    "default": 4,
+    "fallback": null,
+    "constraints": {
+      "min": 1,
+      "max": 1000,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "hpa.cpu_utilization",
+    "label": "CPU 目标利用率",
+    "group": "自动扩缩容",
+    "type": "integer",
+    "unit": "",
+    "targets": [
+      "spec:hpa.cpu_utilization"
+    ],
+    "default": 70,
+    "fallback": null,
+    "constraints": {
+      "min": 1,
+      "max": 100,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "probe.type",
+    "label": "健康检查方式",
+    "group": "健康检查",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "spec:probe.type"
+    ],
+    "default": "http",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [
+        "none",
+        "http",
+        "tcp"
+      ],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "probe.scheme",
+    "label": "检查协议",
+    "group": "健康检查",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "spec:probe.scheme"
+    ],
+    "default": "HTTP",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [
+        "HTTP",
+        "HTTPS"
+      ],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "probe.path",
+    "label": "检查路径",
+    "group": "健康检查",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "spec:probe.path"
+    ],
+    "default": "/actuator/health",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "probe.port",
+    "label": "检查端口",
+    "group": "健康检查",
+    "type": "integer",
+    "unit": "",
+    "targets": [
+      "spec:probe.port"
+    ],
+    "default": 8080,
+    "fallback": null,
+    "constraints": {
+      "min": 1,
+      "max": 65535,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "service.enabled",
+    "label": "创建 Service",
+    "group": "服务与入口",
+    "type": "boolean",
+    "unit": "",
+    "targets": [
+      "spec:service.enabled"
+    ],
+    "default": true,
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "service.type",
+    "label": "Service 类型",
+    "group": "服务与入口",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "spec:service.type"
+    ],
+    "default": "ClusterIP",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [
+        "ClusterIP",
+        "NodePort",
+        "LoadBalancer"
+      ],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "service.port",
+    "label": "Service 首个端口",
+    "group": "服务与入口",
+    "type": "integer",
+    "unit": "",
+    "targets": [
+      "spec:service.ports.0.port"
+    ],
+    "default": 8080,
+    "fallback": null,
+    "constraints": {
+      "min": 1,
+      "max": 65535,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "service.target_port",
+    "label": "首个容器端口",
+    "group": "服务与入口",
+    "type": "integer",
+    "unit": "",
+    "targets": [
+      "spec:service.ports.0.target_port"
+    ],
+    "default": 8080,
+    "fallback": null,
+    "constraints": {
+      "min": 1,
+      "max": 65535,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "ingress.enabled",
+    "label": "创建 Ingress",
+    "group": "服务与入口",
+    "type": "boolean",
+    "unit": "",
+    "targets": [
+      "spec:ingress.enabled"
+    ],
+    "default": false,
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "ingress.host",
+    "label": "域名规则",
+    "group": "服务与入口",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:host"
+    ],
+    "default": "{base}-app.{namespace}",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "omit",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "显式覆盖后使用本规则解析域名，原规格的固定域名不再覆盖它；恢复继承后沿用原规格。",
+    "clear_targets": [
+      "spec:ingress.host"
+    ]
+  },
+  {
+    "key": "ingress.path",
+    "label": "转发路径",
+    "group": "服务与入口",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "spec:ingress.path"
+    ],
+    "default": "/",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "image.pull_policy",
+    "label": "镜像拉取策略",
+    "group": "镜像与终止",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "spec:container.image_pull_policy"
+    ],
+    "default": "IfNotPresent",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [
+        "Always",
+        "IfNotPresent",
+        "Never"
+      ],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "image.pull_secret",
+    "label": "镜像拉取 Secret 引用",
+    "group": "镜像与终止",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:image_pull_secret"
+    ],
+    "default": "default-secret",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "omit",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "termination_seconds",
+    "label": "优雅退出时间",
+    "group": "镜像与终止",
+    "type": "integer",
+    "unit": "秒",
+    "targets": [
+      "spec:workload.termination_grace_period_seconds"
+    ],
+    "default": 30,
+    "fallback": null,
+    "constraints": {
+      "min": 0,
+      "max": 3600,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "scheduling.node_pool_label",
+    "label": "节点池标签",
+    "group": "调度",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:scheduling.node_pool_label"
+    ],
+    "default": "cce.cloud.com/cce-nodepool",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "omit",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "scheduling.node_pool",
+    "label": "节点池",
+    "group": "调度",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:scheduling.node_pool"
+    ],
+    "default": "",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "omit",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "scheduling.anti_affinity",
+    "label": "实例反亲和",
+    "group": "调度",
+    "type": "boolean",
+    "unit": "",
+    "targets": [
+      "profile:scheduling.anti_affinity"
+    ],
+    "default": true,
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "scheduling.zone_spread",
+    "label": "跨可用区分布",
+    "group": "调度",
+    "type": "boolean",
+    "unit": "",
+    "targets": [
+      "profile:scheduling.zone_spread"
+    ],
+    "default": true,
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "naming.deployment",
+    "label": "deployment 命名规则",
+    "group": "对象命名",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:naming.deployment"
+    ],
+    "default": "{base}-app",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "naming.service",
+    "label": "service 命名规则",
+    "group": "对象命名",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:naming.service"
+    ],
+    "default": "{base}-service",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "naming.ingress",
+    "label": "ingress 命名规则",
+    "group": "对象命名",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:naming.ingress"
+    ],
+    "default": "{base}-ingress",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "naming.configmap",
+    "label": "configmap 命名规则",
+    "group": "对象命名",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:naming.configmap"
+    ],
+    "default": "{base}-configmap",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "naming.secret",
+    "label": "secret 命名规则",
+    "group": "对象命名",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:naming.secret"
+    ],
+    "default": "{base}-secrets",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "naming.properties",
+    "label": "properties 命名规则",
+    "group": "对象命名",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:naming.properties"
+    ],
+    "default": "{base}-properties",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "log.enabled",
+    "label": "启用日志目录",
+    "group": "日志",
+    "type": "boolean",
+    "unit": "",
+    "targets": [
+      "spec:log.enabled",
+      "profile:log.enabled"
+    ],
+    "default": false,
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "log.host_path",
+    "label": "宿主机日志目录",
+    "group": "日志",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:log.host_path"
+    ],
+    "default": "",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "omit",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "log.mount_path",
+    "label": "容器日志目录",
+    "group": "日志",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:log.mount_path"
+    ],
+    "default": "/var/log/app",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "log.sub_path_expr",
+    "label": "日志子目录表达式",
+    "group": "日志",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:log.sub_path_expr"
+    ],
+    "default": "",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "omit",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  }
+]

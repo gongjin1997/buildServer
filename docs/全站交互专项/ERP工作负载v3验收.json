@@ -1,0 +1,129 @@
+{
+  "workloadRelease": {
+    "templateVersion": 3,
+    "objects": [
+      "ConfigMap/orders-configmap",
+      "ConfigMap/orders-properties",
+      "ConfigMap/orders-production-config",
+      "Secret/orders-secret-properties",
+      "Service/orders-service",
+      "Deployment/orders-app"
+    ],
+    "conditions": [
+      {
+        "kind": "Service",
+        "name": "orders-service",
+        "enabled": true,
+        "source": "部署单元生效配置"
+      },
+      {
+        "kind": "Ingress",
+        "enabled": false,
+        "source": "部署单元生效配置"
+      },
+      {
+        "kind": "HorizontalPodAutoscaler",
+        "enabled": false,
+        "source": "部署单元生效配置"
+      }
+    ],
+    "preStop": [
+      "/bin/sh",
+      "-c",
+      "sleep 2"
+    ],
+    "parity": true,
+    "dryRun": true,
+    "release": "success",
+    "podReady": "ready zone-a verify-pool",
+    "podContainerImageDigest": "sha256:6982dd1b69d7e4cec93eb49978b976bd97ee6bfd1ad1e9a5da1568981a838da9",
+    "serverVersion": "v1.32.4+k3s1"
+  },
+  "scalingAndRouting": {
+    "target": {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "orders-app"
+    },
+    "metric": {
+      "resource": {
+        "current": {
+          "averageUtilization": 0,
+          "averageValue": "3m"
+        },
+        "name": "cpu"
+      },
+      "type": "Resource"
+    },
+    "ingressService": {
+      "name": "orders-service",
+      "port": {
+        "name": "http"
+      }
+    },
+    "serviceResponse": "ready zone-a verify-pool",
+    "cleanupAfterApproval": true,
+    "replicasAfterDisable": 1
+  },
+  "invalidTemplateCases": {
+    "valid_named_port": true,
+    "incorrect_port": "Ingress/orders-ingress 的 spec.defaultBackend.service.port 无法匹配 Service/orders-service 对外提供的端口 \"9080\"",
+    "selector": "Service/orders-service 的 spec.selector 与 Deployment/orders-app 的 Pod 标签不匹配",
+    "autoscaling_owns_replicas": true,
+    "overlapping_scalers": "HorizontalPodAutoscaler/second-hpa 与 HorizontalPodAutoscaler/orders-app 同时控制 Deployment/orders-app 的副本数",
+    "selected_version_unchanged": true
+  },
+  "postgresMigration": {
+    "schema": [
+      23,
+      24
+    ],
+    "unchanged": [
+      "environments",
+      "apps",
+      "projects",
+      "services",
+      "service_revisions",
+      "jobs",
+      "deployments",
+      "namespaces",
+      "environment_catalog",
+      "resources",
+      "app_config_artifacts",
+      "old_templates"
+    ],
+    "repeat": true
+  },
+  "desktopChecks": [
+    {
+      "viewportWidth": 1100,
+      "pagesAndStates": 50,
+      "overflowingPages": 0,
+      "wrappedOrClippedRowActions": 0
+    },
+    {
+      "viewportWidth": 1280,
+      "pagesAndStates": 50,
+      "overflowingPages": 0,
+      "wrappedOrClippedRowActions": 0
+    },
+    {
+      "viewportWidth": 1366,
+      "pagesAndStates": 50,
+      "overflowingPages": 0,
+      "wrappedOrClippedRowActions": 0
+    },
+    {
+      "viewportWidth": 1440,
+      "pagesAndStates": 50,
+      "overflowingPages": 0,
+      "wrappedOrClippedRowActions": 0
+    },
+    {
+      "viewportWidth": 1920,
+      "pagesAndStates": 50,
+      "overflowingPages": 0,
+      "wrappedOrClippedRowActions": 0
+    }
+  ]
+}

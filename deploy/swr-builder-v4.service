@@ -1,0 +1,19 @@
+[Unit]
+Description=SWR 镜像构建平台 v4
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/swr-v4
+Environment=BUILDER_CONFIG=/opt/swr-v4/config.yaml
+Environment=BUILDER_WEB_DIR=/opt/swr-v4/current/web/dist
+Environment=BUILDER_DATA_DIR=/opt/swr-v4/data
+ExecStart=/opt/swr-v4/current/bin/swr-builder
+Restart=on-failure
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

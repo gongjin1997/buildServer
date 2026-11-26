@@ -1,0 +1,7 @@
+{
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "password": " TestPass123 \n",
+  "password_hash": "pbkdf2_sha256$200000$LOqdZ2yRhut5yumTqSs4vw$Jw1IXTHewnb6UV6Qkw3kMKm3mhKBWP4Ww6YDrxFTf0w",
+  "plaintext": " 配置内容：保留首尾空白\n",
+  "ciphertext": "enc:v2:gAAAAABq-U3loOH0nFMi5aCUwrg9WGhZThoFM7fPxzv4hutawxIKHl79oCwvm2sjmeXHvUS03xPbHW56NcZ_WFt2hn9-U6Ot-AHQLIH7F8R_Wv7zsE6f0A2d56NcgaqPA74Qqk_snU3u"
+}

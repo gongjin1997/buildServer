@@ -1,0 +1,251 @@
+{
+  "版本": "4.0.0-dev.1",
+  "数据库版本": 21,
+  "日期": "2026-11-20",
+  "局域网": {
+    "retained_catalog_identical": 181,
+    "legacy_apps": 1,
+    "sha256": "639d0e49b61441f97b1dcb8ee81defdd99f4bfd81374a3c26dabeb4a48dc07a1",
+    "index": "aac1ca848cf537f48573c38a8a8923ab67d51d88f59d6244e505210cd11bbbb1",
+    "assets_verified": 133
+  },
+  "数据库升级": {
+    "源版本": 18,
+    "目标版本": 21,
+    "迁移副本重复启动": 2,
+    "已核对原目录行数": 181
+  },
+  "测试": {
+    "Go PostgreSQL (race)": 88,
+    "Go openGauss": 88,
+    "Vue": 123,
+    "Go vet": true,
+    "vue-tsc": true,
+    "干净前端安装构建": true
+  },
+  "页面": {
+    "工作簿": {
+      "states": 97,
+      "new": 20,
+      "images": 356,
+      "sheets": 99
+    },
+    "视口": [
+      {
+        "宽": 390,
+        "隔离页面状态": 72,
+        "局域网页面状态": 58,
+        "高度不足": 0,
+        "整页横向溢出": 0
+      },
+      {
+        "宽": 768,
+        "隔离页面状态": 72,
+        "局域网页面状态": 58,
+        "高度不足": 0,
+        "整页横向溢出": 0
+      },
+      {
+        "宽": 1440,
+        "隔离页面状态": 72,
+        "局域网页面状态": 58,
+        "高度不足": 0,
+        "整页横向溢出": 0
+      },
+      {
+        "宽": 1920,
+        "隔离页面状态": 72,
+        "局域网页面状态": 58,
+        "高度不足": 0,
+        "整页横向溢出": 0
+      }
+    ]
+  },
+  "ERP 构建": [
+    {
+      "场景": "devfull",
+      "id": 1,
+      "digest": "sha256:e5581827efec7462593433e63a9305934be2a05b29a05f8340a103b31d37d3c8",
+      "mode": "full",
+      "from": "127.0.0.1:15242/support/java@sha256:82f88e2c6fbd173c6df87c0631a18cf820ee498c6b1a99d56097aa230e60120e",
+      "root": "sha256:82f88e2c6fbd173c6df87c0631a18cf820ee498c6b1a99d56097aa230e60120e",
+      "dockerfile_sha256": "30db628523c7a1b5b475cc9fe63adecb4c6bd4d4ca4f7925f1631844e2b9ae75"
+    },
+    {
+      "场景": "testfull",
+      "id": 2,
+      "digest": "sha256:ed2c443fdbcca13d12a0e6c82f9753dd0356afe784f3d9ed47c1125421c4fce9",
+      "mode": "full",
+      "from": "127.0.0.1:15242/support/java@sha256:5f58877cc1ded4c40c80810774b12a5c49129bd70653e3224cba0560e4b45772",
+      "root": "sha256:5f58877cc1ded4c40c80810774b12a5c49129bd70653e3224cba0560e4b45772",
+      "dockerfile_sha256": "0e94240236e58612779bfb8e3f725a601eecc1ee877c07c5ebba81e4f92d2b14"
+    },
+    {
+      "场景": "devinc",
+      "id": 3,
+      "digest": "sha256:37dca21f6aa6258e512cbe15c2e81a8317bf0632c436b5b3c1d35d8ca0805274",
+      "mode": "incremental",
+      "from": "127.0.0.1:15242/qa/receipts@sha256:e5581827efec7462593433e63a9305934be2a05b29a05f8340a103b31d37d3c8",
+      "root": "sha256:82f88e2c6fbd173c6df87c0631a18cf820ee498c6b1a99d56097aa230e60120e",
+      "dockerfile_sha256": "1ae2e84d28b5f77467b25ca594f2121cfa0f35e2dd531cf76fee57e0761b48c8"
+    },
+    {
+      "场景": "devAfterChange",
+      "id": 4,
+      "digest": "sha256:522517d91c7f429bba796ddd61ac36520a752a14f007b15d6d1de9eaa2dc9f04",
+      "mode": "full",
+      "from": "127.0.0.1:15242/support/java@sha256:5f58877cc1ded4c40c80810774b12a5c49129bd70653e3224cba0560e4b45772",
+      "root": "sha256:5f58877cc1ded4c40c80810774b12a5c49129bd70653e3224cba0560e4b45772",
+      "dockerfile_sha256": "c61e271183f78777634d3f7411573022e1650fd97e5c448b7549b0e31319dc8b"
+    },
+    {
+      "场景": "testincFiles",
+      "id": 5,
+      "digest": "sha256:1a2303be081392d6a760001838caf467509a56a2399bff630795d0264c872e0d",
+      "mode": "incremental",
+      "from": "127.0.0.1:15242/qa/receipts@sha256:ed2c443fdbcca13d12a0e6c82f9753dd0356afe784f3d9ed47c1125421c4fce9",
+      "root": "sha256:5f58877cc1ded4c40c80810774b12a5c49129bd70653e3224cba0560e4b45772",
+      "dockerfile_sha256": "e6e02afd934994193413210f7065d7a14608ee472784531d8205e3a9be993926"
+    },
+    {
+      "场景": "devReturnedRoot",
+      "id": 6,
+      "digest": "sha256:786b50375be1e4d3fa06ea56d65ef5c31caa277220a3184abbb3446e7f255e8d",
+      "mode": "full",
+      "from": "127.0.0.1:15242/support/java@sha256:82f88e2c6fbd173c6df87c0631a18cf820ee498c6b1a99d56097aa230e60120e",
+      "root": "sha256:82f88e2c6fbd173c6df87c0631a18cf820ee498c6b1a99d56097aa230e60120e",
+      "dockerfile_sha256": "7153a70a6b4987bbe21f1801c480a6592e16229e130b1385d7b211905626048a"
+    }
+  ],
+  "首批镜像元数据": [
+    {
+      "build": "devfull",
+      "uid": 65532,
+      "gid": 65532,
+      "workdir": "/app",
+      "cmd": [
+        "-jar",
+        "/app/cnnc-erp-app.jar"
+      ],
+      "entrypoint": [
+        "/opt/java/bin/java"
+      ],
+      "port": 8080,
+      "user": "65532:65532"
+    },
+    {
+      "build": "testfull",
+      "uid": 65532,
+      "gid": 65532,
+      "workdir": "/app",
+      "cmd": [
+        "-jar",
+        "/app/cnnc-erp-app.jar"
+      ],
+      "entrypoint": [
+        "/opt/java/bin/java"
+      ],
+      "port": 8080,
+      "user": "65532:65532"
+    },
+    {
+      "build": "devinc",
+      "uid": 65532,
+      "gid": 65532,
+      "workdir": "/app",
+      "cmd": [
+        "-jar",
+        "/app/cnnc-erp-app.jar"
+      ],
+      "entrypoint": [
+        "/opt/java/bin/java"
+      ],
+      "port": 8080,
+      "user": "65532:65532"
+    },
+    {
+      "build": "devAfterChange",
+      "uid": 65532,
+      "gid": 65532,
+      "workdir": "/app",
+      "cmd": [
+        "-jar",
+        "/app/cnnc-erp-app.jar"
+      ],
+      "entrypoint": [
+        "/opt/java/bin/java"
+      ],
+      "port": 8080,
+      "user": "65532:65532"
+    }
+  ],
+  "实际集群逐对象比较": {
+    "dev": {
+      "kind_count": 4,
+      "resources": [
+        "ConfigMap/erp-receipts-configmap",
+        "Secret/erp-receipts-secrets",
+        "Service/erp-receipts-service",
+        "Deployment/erp-receipts-app"
+      ],
+      "input_version": "fe7aacad448f0e08f5f750ef47f10d5bcf8ff3030fbc9843981de8fba5fdb347"
+    },
+    "test": {
+      "kind_count": 4,
+      "resources": [
+        "ConfigMap/erp-receipts-configmap",
+        "Secret/erp-receipts-secrets",
+        "Service/erp-receipts-service",
+        "Deployment/erp-receipts-app"
+      ],
+      "input_version": "600cd8dd2df17e90db7a1175e87ffdd2913b34707ff6f9ac85547b640a445811"
+    }
+  },
+  "附加对象": {
+    "names": [
+      "ConfigMap/erp-receipts-configmap",
+      "ConfigMap/erp-receipts-properties",
+      "ConfigMap/erp-receipts-production-config",
+      "Secret/erp-receipts-secret-properties",
+      "Secret/erp-receipts-env-secret",
+      "Service/erp-receipts-service",
+      "Deployment/erp-receipts-app",
+      "Ingress/erp-receipts-ingress",
+      "HorizontalPodAutoscaler/erp-receipts-app"
+    ],
+    "version": 2,
+    "matching": true,
+    "running_pod": "2089d051-52ea-4c15-9d0f-dd4a64c03ac6",
+    "batch": 1
+  },
+  "容器文件读取": {
+    "uid": "2089d051-52ea-4c15-9d0f-dd4a64c03ac6",
+    "image": "127.0.0.1:15242/qa/receipts@sha256:1a2303be081392d6a760001838caf467509a56a2399bff630795d0264c872e0d",
+    "jar": true,
+    "global": true,
+    "secret_file": true,
+    "certificate_bytes": true
+  },
+  "回滚": {
+    "id": 4,
+    "uid": "8ea32dd5-b1f9-48f3-8303-676668c85f83",
+    "image": "127.0.0.1:15242/qa/receipts@sha256:e5581827efec7462593433e63a9305934be2a05b29a05f8340a103b31d37d3c8",
+    "response": "1 dev true"
+  },
+  "已有负载纳管": {
+    "uid": "28ad29c1-0aa1-4d51-8d5a-9f7912bcb8f3",
+    "target": "erp-online-only",
+    "container": "main",
+    "resources": 0,
+    "spec_unchanged": true
+  },
+  "现场默认镜像": {
+    "引用": "swr.ndc302-region-1.huaweicloud.cnnc.cn/metaerp_sdk/java:8-huawei-r30-arm64",
+    "https_status": null,
+    "failure": "SSLEOFError",
+    "reason": "UNEXPECTED_EOF_WHILE_READING",
+    "verify_code": null,
+    "credentials_sent": false,
+    "验证范围": "现场镜像未完成拉取，隔离验收实际运行 Linux AMD64 Java 8 镜像。"
+  }
+}

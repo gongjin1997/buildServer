@@ -1,0 +1,209 @@
+{
+  "Kubernetes": "K3s v1.32.4+k3s1",
+  "application": "Spring Boot 2.7.18",
+  "namespaces": [
+    "config-dev",
+    "config-test"
+  ],
+  "release": {
+    "vone": 2,
+    "vtwo": 3,
+    "firstdev": 2,
+    "checkdev": {
+      "pod_uid": "2131d3b7-c63b-47ec-8983-de4adcdd12f3",
+      "generation": "one",
+      "zone": "dev",
+      "ready": true,
+      "digest": "sha256:5415780f717c92107c5361e41e50ea7733e30c1f612bb2100e1cd30c483e9daf",
+      "checks": [
+        "secret=true",
+        "startup=true",
+        "cert=true",
+        "profiles=true",
+        "default=true"
+      ]
+    },
+    "firsttest": 3,
+    "checktest": {
+      "pod_uid": "b55ddca3-d69a-43ec-b3e8-da233362a6ff",
+      "generation": "one",
+      "zone": "test",
+      "ready": true,
+      "digest": "sha256:5415780f717c92107c5361e41e50ea7733e30c1f612bb2100e1cd30c483e9daf",
+      "checks": [
+        "secret=true",
+        "startup=true",
+        "cert=true",
+        "profiles=true",
+        "default=true"
+      ]
+    },
+    "batch": 1,
+    "checkcfg": {
+      "pod_uid": "58373368-db28-4d19-92dd-a0635f1204da",
+      "generation": "two",
+      "zone": "dev",
+      "ready": true,
+      "digest": "sha256:5415780f717c92107c5361e41e50ea7733e30c1f612bb2100e1cd30c483e9daf",
+      "checks": [
+        "secret=true",
+        "startup=true",
+        "cert=true",
+        "profiles=true",
+        "default=true"
+      ]
+    },
+    "imageOnlyChange": 5,
+    "checkImage": {
+      "pod_uid": "707d0aa6-c721-46bb-aba6-1f9dff56e344",
+      "generation": "two",
+      "zone": "dev",
+      "ready": true,
+      "digest": "sha256:b5c340e5cab82b1e42f0f30c68ff622820e7b0307b8a318d4c09124dfbc0f916",
+      "checks": [
+        "secret=true",
+        "startup=true",
+        "cert=true",
+        "profiles=true",
+        "default=true"
+      ]
+    },
+    "rollback": 6,
+    "checkBack": {
+      "pod_uid": "c989aff0-7b81-47a4-a778-11808a157c07",
+      "generation": "one",
+      "zone": "dev",
+      "ready": true,
+      "digest": "sha256:5415780f717c92107c5361e41e50ea7733e30c1f612bb2100e1cd30c483e9daf",
+      "checks": [
+        "secret=true",
+        "startup=true",
+        "cert=true",
+        "profiles=true",
+        "default=true"
+      ]
+    }
+  },
+  "approval": {
+    "deployment_id": 7,
+    "status": "success",
+    "approved_artifact_version": "one",
+    "service_selected_during_approval": "two",
+    "uploaded_during_approval": "three",
+    "pod": {
+      "pod_uid": "9c9d3f1c-7ceb-43cf-a04d-e92c6f0ee31e",
+      "generation": "one",
+      "zone": "test",
+      "ready": true,
+      "digest": "sha256:b5c340e5cab82b1e42f0f30c68ff622820e7b0307b8a318d4c09124dfbc0f916",
+      "checks": [
+        "secret=true",
+        "startup=true",
+        "cert=true",
+        "profiles=true",
+        "default=true"
+      ]
+    },
+    "empty_generic_secret_omitted": true
+  },
+  "bound_resource_and_encrypted_release": {
+    "batch": 2,
+    "deployment_id": 8,
+    "pod": {
+      "pod_uid": "7339265f-efd1-495f-94a8-68320056d8d4",
+      "generation": "four",
+      "zone": "dev",
+      "ready": true,
+      "digest": "sha256:5415780f717c92107c5361e41e50ea7733e30c1f612bb2100e1cd30c483e9daf",
+      "checks": [
+        "secret=true",
+        "startup=true",
+        "cert=true",
+        "profiles=true",
+        "default=true"
+      ]
+    },
+    "private_snapshot_encrypted": true,
+    "runtime_configmap_bound": true,
+    "properties_binding_version": 1
+  },
+  "upgrade_rehearsal": {
+    "shape_before": [
+      17,
+      1,
+      2,
+      1,
+      0,
+      0,
+      0,
+      0,
+      593,
+      6,
+      0
+    ],
+    "shape_after": [
+      18,
+      1,
+      2,
+      1,
+      0,
+      0,
+      0,
+      0,
+      61,
+      6,
+      0
+    ],
+    "retired_unused": 532,
+    "retained_identical": 61,
+    "retained_retired_definitions": [
+      "APIGW_HOST|request|global|2|f|t|f|t|f|f"
+    ],
+    "restarts": 2
+  },
+  "lan": {
+    "shape_before": [
+      17,
+      1,
+      2,
+      1,
+      0,
+      0,
+      0,
+      0,
+      593,
+      6,
+      0
+    ],
+    "shape_after": [
+      18,
+      1,
+      2,
+      1,
+      0,
+      0,
+      0,
+      0,
+      61,
+      6,
+      0
+    ],
+    "retired_unused": 532,
+    "retained_identical": 61,
+    "pid": 232501,
+    "files": 129,
+    "sha256": "18201e672cf5161e313030cb660e73ce52c67f414d0bbe59b0a51f54cc96eccc",
+    "authenticated_routes": 14
+  },
+  "CCE现场": "本地 TLS 协议与隔离数据库验证完成，真实 HCS 项目联调待现场连接。",
+  "xlsx_reference_rows": {
+    "资源台账": 38,
+    "资源申请": 3,
+    "资源绑定": 38,
+    "全局配置": 44,
+    "部署单元配置": 44,
+    "敏感配置": 0,
+    "单元敏感配置": 0,
+    "证书挂载": 0
+  }
+}

@@ -1,0 +1,236 @@
+<script setup lang="ts">
+import { computed, onMounted, onScopeDispose, ref } from 'vue'
+import { Folder, FolderOpened, Grid, Plus, Search } from '@element-plus/icons-vue'
+import { useRouter, useRoute } from 'vue-router'
+import { api } from '@/api/http'
+import type { Row } from '@/api/types'
+import { useSession } from '@/stores/session'
+import PageHeader from '@/components/PageHeader.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import RowMenu from '@/components/RowMenu.vue'
+import DataTable from '@/components/DataTable.vue'
+import { recycleObject } from '@/composables/useRecycle'
+const router = useRouter(),
+  route = useRoute(),
+  session = useSession()
+const projects = ref<Row[]>([]),
+  error = ref(''),
+  loading = ref(false)
+const query = computed({
+  get: () => typeof route.query.tree_q === 'string' ? route.query.tree_q : '',
+  set: (term: string) => { void router.replace({query:{...route.query, tree_q:term || undefined}}) },
+})
+const matches = (s: string) => s.toLowerCase().includes(query.value.trim().toLowerCase())
+const visible = computed(() =>
+  projects.value
+    .map(
+      (p): Row => ({ ...p, filtered: matches(p.name) ? p.apps : p.apps.filter((a: Row) => matches(a.name)) }),
+    )
+    .filter((p) => matches(p.name) || p.filtered.length),
+)
+const selected = computed(
+  () => visible.value.find((p) => p.id === Number(route.query.project_id)) || visible.value[0],
+)
+const app = computed(() => selected.value?.filtered.find((a: Row) => a.id === Number(route.query.app_id)))
+const filters = computed(() => ({ project_id: selected.value?.id, app_id: app.value?.id }))
+const serviceTable = ref<InstanceType<typeof DataTable>>()
+const appTable = ref<InstanceType<typeof DataTable>>()
+function choose(p: Row, a?: Row) {
+  void router.replace({ path: '/products', query: { ...route.query, project_id: p.id, app_id: a?.id } })
+}
+let pending: AbortController | undefined
+onScopeDispose(() => pending?.abort())
+async function load() {
+  pending?.abort()
+  const request = new AbortController()
+  pending = request
+  loading.value = true
+  try {
+    const result = await api.get('/api/product-tree', {}, request.signal)
+    if (!request.signal.aborted) { projects.value = result.items; error.value = '' }
+  } catch (e) {
+    if (!request.signal.aborted) error.value = e instanceof Error ? e.message : '产品树加载失败'
+  } finally {
+    if (!request.signal.aborted) loading.value = false
+  }
+}
+async function remove(type: 'project' | 'app' | 'service', id: number) {
+  if (!await recycleObject(type, id)) return
+  await load()
+  let navigated = false
+  if (type === 'project' && Number(route.query.project_id) === id) {
+    navigated = true
+    await router.replace({query: {...route.query, project_id: selected.value?.id, app_id: undefined}})
+  } else if (type === 'app' && Number(route.query.app_id) === id) {
+    navigated = true
+    await router.replace({query: {...route.query, app_id: undefined}})
+  }
+  if (!navigated) await Promise.all([serviceTable.value?.reload(), appTable.value?.reload()])
+}
+onMounted(load)
+</script>
+<template>
+  <div class="stack">
+    <PageHeader title="应用管理" :refresh="load" />
+    <el-alert v-if="error" :title="error" type="error" :closable="false" />
+    <div v-loading="loading" class="product-layout">
+      <aside class="hi-card tree-panel" aria-label="产品目录">
+        <div class="panel-heading tree-tools">
+          <h2>项目与应用</h2>
+          <el-button v-if="session.global('project.manage')" link type="primary" :icon="Plus"
+            @click="router.push('/projects?create=1')">新增项目</el-button>
+        </div>
+        <el-input v-model="query" :prefix-icon="Search" clearable placeholder="搜索项目或应用" aria-label="搜索项目或应用" />
+        <EmptyState v-if="!loading && !visible.length" :title="query ? '没有匹配的项目或应用' : '暂无项目'" />
+        <div v-for="p in visible" :key="p.id" class="branch">
+          <div class="tree-row">
+            <button class="node-select" :aria-current="selected?.id === p.id && !app ? 'page' : undefined" @click="choose(p)">
+              <el-icon aria-hidden="true"><component :is="selected?.id === p.id ? FolderOpened : Folder" /></el-icon>
+              <span class="branch-name">{{ p.name }}</span>
+              <small :aria-label="p.apps.length + '个应用'">{{ p.apps.length }}</small>
+            </button>
+            <RowMenu v-if="session.scoped('project', p.id, 'app.manage') || session.global('project.manage')" :label="'更多 ' + p.name + ' 操作'">
+              <el-dropdown-item v-if="session.scoped('project', p.id, 'app.manage')" @click="router.push({path:'/apps/new',query:{project_id:p.id}})">新增应用</el-dropdown-item>
+              <el-dropdown-item v-if="session.global('project.manage')" @click="remove('project', p.id)">删除项目</el-dropdown-item>
+            </RowMenu>
+          </div>
+          <div v-if="selected?.id === p.id || query" class="leaves">
+            <div v-for="a in p.filtered" :key="a.id" class="tree-row">
+              <button class="node-select" :aria-current="app?.id === a.id ? 'page' : undefined" @click="choose(p,a)">
+                <el-icon aria-hidden="true"><Grid /></el-icon><span>{{ a.name }}</span>
+              </button>
+              <RowMenu v-if="session.scoped('project', p.id, 'app.manage')" :label="'更多 ' + a.name + ' 操作'">
+                <el-dropdown-item @click="router.push('/apps/'+a.id+'/edit')">编辑应用</el-dropdown-item>
+                <el-dropdown-item @click="remove('app', a.id)">删除应用</el-dropdown-item>
+              </RowMenu>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <div v-if="selected" class="stack">
+        <section class="hi-card identity">
+          <div class="identity-copy"><h2>{{ app?.name || selected.name }}</h2>
+          <span class="muted"
+            >{{ app ? selected.name + ' / 应用' : selected.slug || '项目' }}</span
+          >
+          </div>
+          <div class="table-actions">
+            <el-button
+              v-if="app || session.scoped('project', selected.id, 'project.view')"
+              @click="router.push((app ? '/apps/' : '/projects/') + (app?.id || selected.id))"
+              >{{ app ? '应用详情' : '项目详情' }}</el-button
+            >
+            <el-button
+              v-if="!app && session.scoped('project', selected.id, 'app.manage')"
+              type="primary"
+              @click="router.push({ path: '/apps/new', query: { project_id: selected.id } })"
+              >新增应用</el-button
+            >
+            <el-button
+              v-if="app && session.scoped('project', selected.id, 'build.run')"
+              type="primary"
+              @click="router.push({ path: '/build', query: filters })"
+              >构建镜像</el-button
+            >
+
+          </div>
+        </section>
+        <DataTable
+          v-if="app"
+          ref="serviceTable"
+          endpoint="/api/services"
+          :params="filters"
+          title="各环境的服务"
+          :columns="[
+            { field: 'name', title: '服务' },
+            { field: 'environment_name', title: '环境' },
+            { field: 'namespace_name', title: '命名空间' },
+          ]"
+          ><template #actions="{ row }">
+            <el-button link type="primary" @click="router.push('/services/' + row.id)">查看服务</el-button>
+            <el-button v-if="row.permissions?.['service.delete']" link type="danger" @click="remove('service', row.id)">删除</el-button>
+          </template></DataTable>
+        <DataTable
+          v-if="app && session.scoped('project', selected.id, 'job.view')"
+          endpoint="/api/jobs"
+          :params="filters"
+          title="构建记录"
+          :columns="[
+            { field: 'id', title: '构建编号' },
+            { field: 'new_tag', title: '版本' },
+            { field: 'status', title: '状态' },
+          ]"
+          ><template #actions="{ row }"
+            ><el-button link @click="router.push('/jobs/' + row.id)">详情</el-button></template
+          ></DataTable
+        >
+        <DataTable v-if="!app && session.scoped('project', selected.id, 'app.view')" ref="appTable"
+          endpoint="/api/apps" :params="{ project_id: selected.id }" title="项目应用" empty-title="项目下暂无应用"
+          :actions="session.scoped('project', selected.id, 'app.manage')" :columns="[
+            { field: 'name', title: '应用名称' }, { field: 'repository', title: '镜像仓库' },
+            { field: 'default_mode', title: '构建方式' }, { field: 'platform', title: '目标架构' },
+          ]">
+          <template #cell-platform="{ value }">{{ value || '沿用基础镜像' }}</template>
+          <template #cell-name="{ row }">
+            <RouterLink :to="{ path: '/products', query: { ...route.query, project_id: selected.id, app_id: row.id, tree_q: undefined } }">
+              {{ row.name }}
+            </RouterLink>
+          </template>
+          <template #actions="{ row }"><el-button link type="danger" @click="remove('app', row.id)">删除</el-button></template>
+        </DataTable>
+        <section v-else-if="!app" class="hi-card page-fill"><EmptyState title="当前账号无权查看此项目的应用" /></section>
+      </div>
+    </div>
+  </div>
+</template>
+<style scoped>
+.product-layout {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: clamp(245px, 25%, 345px) minmax(0, 1fr);
+  gap: var(--hi-gap);
+}
+.tree-panel:only-child { grid-column: 1 / -1; }
+.product-layout .table-panel { flex: 1 0 auto; }
+.tree-tools { margin-bottom: 12px; }
+.tree-panel > .el-input { margin-bottom: 8px; }
+.identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.identity-copy { min-width: 0; overflow-wrap: anywhere; }
+.identity h2 { margin: 0 0 3px; }
+.tree-row { display: flex; align-items: center; gap: 4px; }
+.node-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--hi-radius-sm);
+  padding: 7px 8px;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--hi-text-2);
+}
+.branch-name { flex: 1; color: var(--hi-text-1); font-weight: 500; }
+.branch small { color: var(--hi-text-3); font: var(--hi-type-caption) var(--hi-font-num); }
+.node-select:hover { background: var(--hi-bg-soft); }
+.branch [aria-current=page] { background: var(--hi-sider-active-bg); color: var(--el-color-primary); }
+.branch [aria-current=page] .branch-name { color: inherit; }
+.leaves { margin-left: 16px; padding-left: 8px; border-left: 1px solid var(--hi-border); }
+.leaves .node-select { font-size: var(--hi-type-label); }
+@media (max-width: 767px) {
+  .product-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .node-select { min-height: 44px; }
+  .tree-panel:not(:only-child) { max-height: 36vh; overflow: auto; }
+  .tree-panel:only-child { grid-row: 1 / -1; }
+}
+</style>

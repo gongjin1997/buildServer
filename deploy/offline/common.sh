@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+export DOCKER_HOST=unix:///var/run/docker.sock
+unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+shopt -s nullglob
+APP=swr-v4-app
+DB=swr-v4-db
+MIG=swr-v4-migrate
+NET=swr-v4
+VOL=swr-v4-pgdata
+CONTRACT=linux-arm64-swr-v4-pg16-docker-v1
+MOUNT=/opt/swr-v4/release
+LABEL=io.swr.v4.install-root
+fail() { echo "$*" >&2; exit 1; }
+note() { echo "$*" >&2; }
+
+# A surviving Docker client must not keep the installer lock if its parent is killed.
+docker() { command docker "$@" 9>&-; }
+
+init_host() {
+    [[ $(id -u) == 0 ]] || fail '请使用 sudo 或 root 运行。'
+    case $(uname -m) in aarch64|arm64) ;; *) fail '目标主机须为 Linux ARM64。';; esac
+    [[ $(uname -s) == Linux ]] || fail '目标主机须为 Linux。'
+    ROOT=$(realpath -m -- "$1")
+    [[ $ROOT =~ ^/[a-zA-Z0-9_./-]+$ && $ROOT != / ]] || fail '安装路径须为绝对路径，使用字母、数字、点、下划线或连字符。'
+}
+
+lock_root() {
+    exec 9>"$ROOT/.lock"
+    flock -n 9 || fail '本实例另一个安装、更新或恢复进程正在运行。'
+}
+
+read_images() {
+    read -r runtime_tag RUNTIME < "$ROOT/runtime.lock"
+    read -r postgres_tag PGIMAGE < "$ROOT/postgres.lock"
+    [[ $RUNTIME =~ ^sha256:[0-9a-f]{64}$ && $PGIMAGE =~ ^sha256:[0-9a-f]{64}$ ]] || fail '镜像锁定文件损坏。'
+}
+
+# 所有固定名称资源都要有本实例的所有权标签。
+owns() {
+    local kind=$1 name=$2 value
+    if ! docker "$kind" inspect "$name" >/dev/null 2>&1; then return 1; fi
+    if [[ $kind == container ]]; then
+        value=$(docker inspect -f "{{index .Config.Labels \"$LABEL\"}}" "$name")
+    else
+        value=$(docker "$kind" inspect -f "{{index .Labels \"$LABEL\"}}" "$name")
+    fi
+    [[ $value == "$ROOT" ]] || fail "同名资源 $name 属于其他实例，请核对。"
+}
+
+require_instance() {
+    [[ -f $ROOT/.swr-v4 && -L $ROOT/current ]] || fail "未找到完成首装的实例 $ROOT"
+    docker info >/dev/null
+    read_images
+    owns container "$DB" && owns volume "$VOL" && owns network "$NET" || fail '实例数据库容器、数据卷或网络缺失。'
+    wait_db
+}
+
+wait_db() {
+    local n
+    docker start "$DB" >/dev/null
+    for ((n=0; n<150; n++)); do
+        if docker exec "$DB" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1; then return 0; fi
+        sleep 1
+    done
+    fail 'PostgreSQL 未就绪，请查看 docker logs swr-v4-db。'
+}
+
+psql_db() { docker exec -i "$DB" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d "$1"; }
+
+current_id() { basename -- "$(readlink "$ROOT/current")"; }
+
+switch_current() {
+    ln -sfn "releases/$1" "$ROOT/.current-next"
+    mv -Tf "$ROOT/.current-next" "$ROOT/current"
+    sync -f "$ROOT"
+}
+
+probe() { "$ROOT/tools/swrctl" probe --origin http://127.0.0.1:18180 --source "$ROOT/releases/$1/web/dist/index.html"; }
+
+remove_container() {
+    if owns container "$1"; then docker rm -fv "$1" >/dev/null; fi
+}
+
+stop_app() {
+    if owns container "$APP"; then docker stop -t 45 "$APP" >/dev/null; fi
+}
+
+wait_app() {
+    local n
+    for ((n=0; n<120; n++)); do
+        if probe "$1" >/dev/null 2>&1; then return 0; fi
+        [[ $(docker inspect -f '{{.State.Running}}' "$APP") == true ]] || break
+        sleep 1
+    done
+    fail '应用或登录页检查失败，请查看 swr-v4-app 的容器日志。'
+}
+
+app_args() {
+    ARGS=(--pull=never --platform linux/arm64 --network "$NET" --label "$LABEL=$ROOT"
+          --tmpfs /var/lib/postgresql/data
+          --mount "type=bind,src=$ROOT/releases/$1,dst=$MOUNT,readonly"
+          --mount "type=bind,src=$ROOT/config/config.yaml,dst=/etc/swr-v4/config.yaml,readonly"
+          -e BUILDER_CONFIG=/etc/swr-v4/config.yaml)
+}
+
+launch() {
+    local v=$1
+    remove_container "$APP"
+    app_args "$v"
+    docker run -d --name "$APP" "${ARGS[@]}" --restart=no --label "io.swr.v4.release=$v" \
+        -p 18180:18180 --mount "type=bind,src=$ROOT/data,dst=/var/lib/swr-v4" \
+        --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \
+        "$RUNTIME" >/dev/null
+    wait_app "$v"
+    docker update --restart=unless-stopped "$APP" >/dev/null
+}
+
+schema_upgrade() {
+    local v=$1 group
+    app_args "$v"
+    remove_container "$MIG"
+    docker run --rm --name "$MIG" "${ARGS[@]}" "$RUNTIME" db upgrade
+    for group in "$ROOT/releases/$v/sql/"*; do
+        docker run --rm --name "$MIG" "${ARGS[@]}" "$RUNTIME" db apply-sql \
+            --dir "$MOUNT/sql/${group##*/}" --patch "offline/${group##*/}"
+    done
+}
+
+stage_code() {
+    local archive=$1 base=$2 group prevlast='' name
+    STAGE=$(mktemp -d "$ROOT/releases/.stage-XXXXXXXX")
+    VERSION=$("$ROOT/tools/swrctl" stage --archive "$archive" --out "$STAGE" --base "$base" --contract "$CONTRACT")
+    [[ -x $STAGE/bin/swr-builder && -x $STAGE/bin/swrctl && -s $STAGE/web/dist/index.html ]] || fail '代码包缺少可执行程序或前端入口。'
+    for group in "$STAGE/sql/"*; do
+        [[ -d $group && ${group##*/} =~ ^[0-9]{8}_[0-9]{3}_[a-z0-9][a-z0-9_-]*$ ]] || fail "SQL 迁移目录名称不正确：$group"
+    done
+    if [[ -n $base ]]; then
+        for group in "$base/sql/"*; do
+            name=${group##*/}
+            diff -qr "$group" "$STAGE/sql/$name" >/dev/null || fail "历史 SQL 迁移缺失或内容发生变化：$name"
+            prevlast=$name
+        done
+        for group in "$STAGE/sql/"*; do
+            name=${group##*/}
+            if [[ ! -d $base/sql/$name && $name < $prevlast ]]; then fail "新增 SQL 目录须排在已发布目录 $prevlast 之后。"; fi
+        done
+    fi
+}
+
+save_stage() {
+    local dest="$ROOT/releases/$VERSION"
+    if [[ -d $dest ]]; then
+        "$ROOT/tools/swrctl" verify --source "$dest" >/dev/null
+        cmp -s "$dest/manifest.json" "$STAGE/manifest.json" || fail "版本号 $VERSION 已对应其他内容。"
+        rm -rf "$STAGE"
+    else
+        mv -T "$STAGE" "$dest"
+    fi
+    STAGE=''
+}
+
+check_idle() {
+    local count
+    count=$(psql_db swr_v4 <<'SQL'
+SELECT (SELECT COUNT(*) FROM jobs WHERE status IN ('uploading','running'))
+     + (SELECT COUNT(*) FROM deployments WHERE status IN ('applying','verifying','running'));
+SQL
+)
+    [[ $count == 0 ]] || fail '存在正在执行的构建或发布，请待其结束后进入维护窗口。'
+}
+
+begin_journal() {
+    local dir
+    dir=$(mktemp -d "$ROOT/.journal-XXXXXXXX")
+    printf '%s\n' "$1" > "$dir/mode"
+    printf '%s\n' "$2" > "$dir/from"
+    printf '%s\n' "$3" > "$dir/to"
+    printf '%s\n' "$4" > "$dir/backup"
+    mv -T "$dir" "$ROOT/pending"
+    sync -f "$ROOT"
+}
+
+backup_instance() {
+    local dest=$1 work
+    work=$(mktemp -d "$ROOT/backups/.creating-XXXXXXXX")
+    docker exec "$DB" pg_dump -U postgres -Fc swr_v4 > "$work/database.dump"
+    docker exec -i "$DB" pg_restore --list < "$work/database.dump" >/dev/null
+    tar -czf "$work/files.tgz" -C "$ROOT" config data
+    cp "$ROOT/pending/"{from,to} "$work/"
+    (cd "$work" && sha256sum database.dump files.tgz from to > SHA256SUMS)
+    mv -T "$work" "$dest"
+    sync -f "$dest"
+}
+
+restore_snapshot() {
+    local snap=$1 work entry rel
+    (cd "$snap" && sha256sum -c SHA256SUMS >/dev/null)
+    work=$(mktemp -d "$ROOT/.restore-XXXXXXXX")
+    tar -xzf "$snap/files.tgz" -C "$work"
+    [[ -f $work/data/secret.key && -f $work/config/config.yaml ]] || fail '备份缺少主密钥或配置。'
+    docker exec "$DB" dropdb -U postgres --if-exists swr_v4_restore
+    docker exec "$DB" createdb -U postgres -O swr -T template0 swr_v4_restore
+    docker exec -i "$DB" pg_restore -U postgres --exit-on-error --single-transaction -d swr_v4_restore < "$snap/database.dump"
+    psql_db swr_v4_restore <<<'SELECT max(version) FROM schema_migrations' >/dev/null
+    docker exec "$DB" dropdb -U postgres --if-exists swr_v4_displaced
+    psql_db postgres <<'SQL' >/dev/null
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='swr_v4';
+BEGIN;
+ALTER DATABASE swr_v4 RENAME TO swr_v4_displaced;
+ALTER DATABASE swr_v4_restore RENAME TO swr_v4;
+COMMIT;
+SQL
+    if [[ -e $ROOT/data ]]; then mv -T "$ROOT/data" "$work/previous-data"; fi
+    mv -T "$work/data" "$ROOT/data"
+    # Keep the PostgreSQL bootstrap secret's host path available across a power failure.
+    # The service is stopped, so each configuration file can be replaced atomically.
+    while IFS= read -r -d '' entry; do
+        rel=${entry#"$ROOT/config/"}
+        if [[ ! -e $work/config/$rel && ! -L $work/config/$rel ]]; then rm -f -- "$entry"; fi
+    done < <(find "$ROOT/config" -mindepth 1 ! -type d -print0)
+    while IFS= read -r -d '' entry; do
+        rel=${entry#"$work/config/"}
+        mkdir -p "$ROOT/config/$(dirname -- "$rel")"
+        mv -Tf "$entry" "$ROOT/config/$rel"
+    done < <(find "$work/config" -mindepth 1 ! -type d -print0)
+    rm -rf "$work"
+}
+
+recover_pending() {
+    local j="$ROOT/pending" mode old new snap
+    [[ -d $j ]] || return 0
+    mode=$(<"$j/mode"); old=$(<"$j/from"); new=$(<"$j/to")
+    snap="$ROOT/backups/$(<"$j/backup")"
+    if [[ $mode == update && $(current_id) == "$new" ]] || [[ $mode == rollback && $(current_id) == "$old" ]]; then
+        probe "$(current_id)" >/dev/null 2>&1 || launch "$(current_id)"
+    else
+        note "正在恢复 $old"
+        stop_app
+        remove_container "$MIG"
+        if [[ $mode == rollback || -f $j/changing ]]; then restore_snapshot "$snap"; fi
+        launch "$old"
+        switch_current "$old"
+    fi
+    if [[ $mode == rollback || -f $j/changing ]]; then docker exec "$DB" dropdb -U postgres --if-exists swr_v4_displaced; fi
+    mv -T "$j" "$ROOT/.done-$$"
+    rm -rf "$ROOT/.done-$$"
+}

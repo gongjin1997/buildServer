@@ -1,0 +1,618 @@
+{
+  "permissions": {
+    "platform.admin": {
+      "code": "platform.admin",
+      "label": "平台管理员确认（生产发布等）",
+      "group": "platform",
+      "scopes": [
+        "global"
+      ],
+      "implies": [],
+      "grantable": false
+    },
+    "settings.manage": {
+      "code": "settings.manage",
+      "label": "修改系统设置",
+      "group": "platform",
+      "scopes": [
+        "global"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "audit.view": {
+      "code": "audit.view",
+      "label": "查看操作审计",
+      "group": "platform",
+      "scopes": [
+        "global"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "user.manage": {
+      "code": "user.manage",
+      "label": "管理账号",
+      "group": "account",
+      "scopes": [
+        "global"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "role.manage": {
+      "code": "role.manage",
+      "label": "管理角色定义",
+      "group": "account",
+      "scopes": [
+        "global"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "project.view": {
+      "code": "project.view",
+      "label": "查看项目",
+      "group": "project",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "project.manage": {
+      "code": "project.manage",
+      "label": "新建、修改、删除项目",
+      "group": "project",
+      "scopes": [
+        "global"
+      ],
+      "implies": [
+        "project.view"
+      ],
+      "grantable": true
+    },
+    "project.member.manage": {
+      "code": "project.member.manage",
+      "label": "管理项目成员",
+      "group": "project",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [
+        "project.view"
+      ],
+      "grantable": true
+    },
+    "app.view": {
+      "code": "app.view",
+      "label": "查看应用和版本",
+      "group": "project",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [
+        "project.view"
+      ],
+      "grantable": true
+    },
+    "app.manage": {
+      "code": "app.manage",
+      "label": "新建、修改、删除应用",
+      "group": "project",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [
+        "app.view"
+      ],
+      "grantable": true
+    },
+    "build.run": {
+      "code": "build.run",
+      "label": "上传文件并构建镜像",
+      "group": "build",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [
+        "app.view",
+        "job.view"
+      ],
+      "grantable": true
+    },
+    "job.view": {
+      "code": "job.view",
+      "label": "查看构建记录和日志",
+      "group": "build",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [
+        "project.view"
+      ],
+      "grantable": true
+    },
+    "job.cancel.own": {
+      "code": "job.cancel.own",
+      "label": "取消自己提交的构建",
+      "group": "build",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [
+        "job.view"
+      ],
+      "grantable": true
+    },
+    "job.cancel": {
+      "code": "job.cancel",
+      "label": "取消任何人的构建",
+      "group": "build",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [
+        "job.cancel.own"
+      ],
+      "grantable": true
+    },
+    "cluster.manage": {
+      "code": "cluster.manage",
+      "label": "管理集群、纳管命名空间与发布策略",
+      "group": "namespace",
+      "scopes": [
+        "global"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "namespace.view": {
+      "code": "namespace.view",
+      "label": "查看命名空间与服务",
+      "group": "namespace",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "namespace.member.manage": {
+      "code": "namespace.member.manage",
+      "label": "管理命名空间成员",
+      "group": "namespace",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "service.create": {
+      "code": "service.create",
+      "label": "新建托管服务、导入已有服务",
+      "group": "service",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view",
+        "service.config"
+      ],
+      "grantable": true
+    },
+    "service.config": {
+      "code": "service.config",
+      "label": "配置服务",
+      "group": "service",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "service.deploy": {
+      "code": "service.deploy",
+      "label": "发布服务",
+      "group": "service",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "service.operate": {
+      "code": "service.operate",
+      "label": "运维服务（重新发布）",
+      "group": "service",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "service.rollback": {
+      "code": "service.rollback",
+      "label": "回滚服务",
+      "group": "service",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "service.delete": {
+      "code": "service.delete",
+      "label": "删除服务",
+      "group": "service",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "secret.manage": {
+      "code": "secret.manage",
+      "label": "管理服务密钥",
+      "group": "service",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "pod.log.view": {
+      "code": "pod.log.view",
+      "label": "查看 Pod 日志",
+      "group": "service",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "deploy.view": {
+      "code": "deploy.view",
+      "label": "查看发布记录",
+      "group": "service",
+      "scopes": [
+        "global",
+        "project",
+        "namespace"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "deploy.approve": {
+      "code": "deploy.approve",
+      "label": "审批发布",
+      "group": "service",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view",
+        "deploy.view"
+      ],
+      "grantable": true
+    },
+    "environment.config": {
+      "code": "environment.config",
+      "label": "修改环境档案与环境配置",
+      "group": "config",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "config.manage": {
+      "code": "config.manage",
+      "label": "维护平台层、项目层配置",
+      "group": "config",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [
+        "project.view"
+      ],
+      "grantable": true
+    },
+    "secret.view": {
+      "code": "secret.view",
+      "label": "查看敏感配置与证书内容",
+      "group": "config",
+      "scopes": [
+        "global",
+        "project",
+        "namespace"
+      ],
+      "implies": [
+        "project.view",
+        "namespace.view"
+      ],
+      "grantable": true
+    },
+    "certificate.view": {
+      "code": "certificate.view",
+      "label": "查看证书与负载均衡入口",
+      "group": "config",
+      "scopes": [
+        "global"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "certificate.manage": {
+      "code": "certificate.manage",
+      "label": "上传、轮换证书，维护负载均衡入口",
+      "group": "config",
+      "scopes": [
+        "global"
+      ],
+      "implies": [
+        "certificate.view"
+      ],
+      "grantable": true
+    },
+    "resource.view": {
+      "code": "resource.view",
+      "label": "查看资源",
+      "group": "config",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "resource.manage": {
+      "code": "resource.manage",
+      "label": "创建、修改、删除资源",
+      "group": "config",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "resource.view"
+      ],
+      "grantable": true
+    },
+    "deploy.manage": {
+      "code": "deploy.manage",
+      "label": "管理旧部署目标",
+      "group": "legacy",
+      "scopes": [
+        "global"
+      ],
+      "implies": [],
+      "grantable": false
+    },
+    "deploy.run": {
+      "code": "deploy.run",
+      "label": "执行旧部署（已停用）",
+      "group": "legacy",
+      "scopes": [
+        "global"
+      ],
+      "implies": [],
+      "grantable": false
+    }
+  },
+  "roles": {
+    "platform_admin": {
+      "code": "platform_admin",
+      "name": "平台管理员",
+      "scope": "global",
+      "permissions": [
+        "*"
+      ],
+      "description": "拥有全部权限：管理账号与平台设置，确认生产发布",
+      "builtin": true,
+      "enabled": true
+    },
+    "auditor": {
+      "code": "auditor",
+      "name": "审计员",
+      "scope": "global",
+      "permissions": [
+        "app.view",
+        "audit.view",
+        "certificate.view",
+        "deploy.view",
+        "job.view",
+        "namespace.view",
+        "project.view",
+        "resource.view"
+      ],
+      "description": "只读查看全部项目、命名空间、发布记录、证书与操作审计（不含敏感配置明文）",
+      "builtin": true,
+      "enabled": true
+    },
+    "config_admin": {
+      "code": "config_admin",
+      "name": "配置管理员",
+      "scope": "global",
+      "permissions": [
+        "certificate.manage",
+        "config.manage",
+        "environment.config",
+        "namespace.view",
+        "project.view",
+        "resource.manage",
+        "secret.view"
+      ],
+      "description": "维护平台层、项目层与各环境的配置，管理证书、负载均衡入口与资源",
+      "builtin": true,
+      "enabled": true
+    },
+    "deployment_approver": {
+      "code": "deployment_approver",
+      "name": "发布审批员",
+      "scope": "global",
+      "permissions": [
+        "deploy.approve",
+        "deploy.view",
+        "namespace.view"
+      ],
+      "description": "审批所有命名空间的发布；生产环境仍需平台管理员确认",
+      "builtin": true,
+      "enabled": true
+    },
+    "project_admin": {
+      "code": "project_admin",
+      "name": "项目管理员",
+      "scope": "project",
+      "permissions": [
+        "app.manage",
+        "app.view",
+        "build.run",
+        "config.manage",
+        "job.cancel",
+        "job.cancel.own",
+        "job.view",
+        "project.member.manage",
+        "project.view",
+        "secret.view"
+      ],
+      "description": "管理项目成员、应用、构建与项目层配置，可取消项目内任何构建",
+      "builtin": true,
+      "enabled": true
+    },
+    "developer": {
+      "code": "developer",
+      "name": "开发者",
+      "scope": "project",
+      "permissions": [
+        "app.manage",
+        "app.view",
+        "build.run",
+        "job.cancel.own",
+        "job.view",
+        "project.view"
+      ],
+      "description": "维护应用、上传制品构建镜像，取消自己的构建",
+      "builtin": true,
+      "enabled": true
+    },
+    "project_viewer": {
+      "code": "project_viewer",
+      "name": "项目只读",
+      "scope": "project",
+      "permissions": [
+        "app.view",
+        "job.view",
+        "project.view"
+      ],
+      "description": "只读查看项目内应用、版本与构建记录",
+      "builtin": true,
+      "enabled": true
+    },
+    "namespace_owner": {
+      "code": "namespace_owner",
+      "name": "命名空间管理员",
+      "scope": "namespace",
+      "permissions": [
+        "environment.config",
+        "namespace.member.manage",
+        "namespace.view",
+        "pod.log.view",
+        "resource.manage",
+        "secret.manage",
+        "secret.view",
+        "service.config",
+        "service.create",
+        "service.delete",
+        "service.deploy",
+        "service.operate",
+        "service.rollback"
+      ],
+      "description": "管理命名空间成员、环境配置、资源、新建与导入服务、服务配置、发布、回滚与密钥",
+      "builtin": true,
+      "enabled": true
+    },
+    "namespace_approver": {
+      "code": "namespace_approver",
+      "name": "环境审批员",
+      "scope": "namespace",
+      "permissions": [
+        "deploy.approve",
+        "deploy.view",
+        "namespace.view"
+      ],
+      "description": "审批该命名空间的发布",
+      "builtin": true,
+      "enabled": true
+    },
+    "deployer": {
+      "code": "deployer",
+      "name": "部署员",
+      "scope": "namespace",
+      "permissions": [
+        "namespace.view",
+        "pod.log.view",
+        "resource.view",
+        "service.config",
+        "service.deploy",
+        "service.operate"
+      ],
+      "description": "配置并发布服务，查看资源",
+      "builtin": true,
+      "enabled": true
+    },
+    "namespace_viewer": {
+      "code": "namespace_viewer",
+      "name": "命名空间只读",
+      "scope": "namespace",
+      "permissions": [
+        "namespace.view",
+        "pod.log.view",
+        "resource.view"
+      ],
+      "description": "只读查看命名空间、服务与资源",
+      "builtin": true,
+      "enabled": true
+    }
+  }
+}

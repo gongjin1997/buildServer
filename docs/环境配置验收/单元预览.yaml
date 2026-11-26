@@ -1,0 +1,200 @@
+# 隔离环境的实际预览，敏感数据仅显示占位。
+apiVersion: v1
+data:
+    APP_LABEL: qa14
+kind: ConfigMap
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "3"
+    name: env16-api-configmap
+    namespace: swr16-envqa
+---
+apiVersion: v1
+kind: Secret
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "3"
+    name: env16-api-secrets
+    namespace: swr16-envqa
+type: Opaque
+---
+apiVersion: v1
+data:
+    ca.crt: <敏感值，发布时注入>
+kind: Secret
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "3"
+    name: env16-api-cert-1
+    namespace: swr16-envqa
+type: Opaque
+---
+apiVersion: v1
+kind: Service
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "3"
+    name: env16-api-service
+    namespace: swr16-envqa
+spec:
+    ports:
+        - name: http
+          port: 8080
+          protocol: TCP
+          targetPort: 8080
+    selector:
+        app: env16-api-app
+    type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "3"
+    name: env16-api-app
+    namespace: swr16-envqa
+spec:
+    selector:
+        matchLabels:
+            app: env16-api-app
+    strategy:
+        type: RollingUpdate
+    template:
+        metadata:
+            annotations:
+                swr-builder/config-hash: 0d0ba6c2bde47a8b83b51ca540951e2dcbdca27ca2c9d0b542fc79e959908ff0
+                swr-builder/revision: "14"
+            labels:
+                app: env16-api-app
+                app.kubernetes.io/managed-by: swr-builder
+                swr-builder/service: "3"
+        spec:
+            automountServiceAccountToken: false
+            containers:
+                - env:
+                    - name: HOST_IP
+                      valueFrom:
+                        fieldRef:
+                            apiVersion: v1
+                            fieldPath: status.hostIP
+                    - name: POD_NAME
+                      valueFrom:
+                        fieldRef:
+                            apiVersion: v1
+                            fieldPath: metadata.name
+                    - name: POD_NAMESPACE
+                      valueFrom:
+                        fieldRef:
+                            apiVersion: v1
+                            fieldPath: metadata.namespace
+                    - name: POD_IP
+                      valueFrom:
+                        fieldRef:
+                            apiVersion: v1
+                            fieldPath: status.podIP
+                  envFrom:
+                    - configMapRef:
+                        name: env16-api-configmap
+                    - secretRef:
+                        name: env16-api-secrets
+                  image: 127.0.0.1:15086/envqa/orders:1.0.0
+                  imagePullPolicy: IfNotPresent
+                  livenessProbe:
+                    failureThreshold: 3
+                    httpGet:
+                        path: /actuator/health
+                        port: 8080
+                        scheme: HTTP
+                    periodSeconds: 15
+                    timeoutSeconds: 5
+                  name: env16-api
+                  readinessProbe:
+                    failureThreshold: 3
+                    httpGet:
+                        path: /actuator/health
+                        port: 8080
+                        scheme: HTTP
+                    periodSeconds: 15
+                    timeoutSeconds: 5
+                  resources:
+                    limits:
+                        cpu: 100m
+                        memory: 64Mi
+                    requests:
+                        cpu: 10m
+                        memory: 32Mi
+                  securityContext:
+                    allowPrivilegeEscalation: false
+                    runAsGroup: 65532
+                    runAsNonRoot: true
+                    runAsUser: 65532
+                  startupProbe:
+                    failureThreshold: 30
+                    httpGet:
+                        path: /actuator/health
+                        port: 8080
+                        scheme: HTTP
+                    periodSeconds: 6
+                    timeoutSeconds: 5
+                  volumeMounts:
+                    - mountPath: /etc/qa/ca.crt
+                      name: config-0
+                      readOnly: true
+                      subPath: ca.crt
+            imagePullSecrets:
+                - name: default-secret
+            terminationGracePeriodSeconds: 30
+            volumes:
+                - name: config-0
+                  secret:
+                    secretName: env16-api-cert-1
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "3"
+    name: env16-api-ingress
+    namespace: swr16-envqa
+spec:
+    ingressClassName: demo
+    rules:
+        - host: scaling.tpl.test
+          http:
+            paths:
+                - backend:
+                    service:
+                        name: env16-api-service
+                        port:
+                            number: 8080
+                  path: /
+                  pathType: Prefix
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "3"
+    name: env16-api-app
+    namespace: swr16-envqa
+spec:
+    maxReplicas: 2
+    metrics:
+        - resource:
+            name: cpu
+            target:
+                averageUtilization: 70
+                type: Utilization
+          type: Resource
+    minReplicas: 1
+    scaleTargetRef:
+        apiVersion: apps/v1
+        kind: Deployment
+        name: env16-api-app

@@ -1,0 +1,162 @@
+{
+  "schema": 23,
+  "previous_schema": 21,
+  "release": "4.0.0-dev.1",
+  "backend_sha256": "a4db5966481c95561920929ef9819139d062ca4b2e99a744a1422cc8d13cf1a6",
+  "frontend_index_sha256": "f1ccb789ef7240f8de2fe79fdb2cf505eb12561f03275e892814193318e53307",
+  "assets_verified": 135,
+  "original_table_values_verified": 66,
+  "business_rows_before_after": {
+    "jobs": 0,
+    "deployments": 0,
+    "services": 0,
+    "apps": 1,
+    "projects": 3,
+    "environments": 3,
+    "resources": 3,
+    "users": 1,
+    "role_bindings": 1,
+    "environment_catalog": 181
+  },
+  "migrations": {
+    "postgres": {
+      "source_schema": 21,
+      "target_schema": 23,
+      "upgrades": 2,
+      "tables_verified": 66,
+      "rows_verified": 511,
+      "business_counts": {
+        "environments": 3,
+        "projects": 3,
+        "apps": 1,
+        "jobs": 0,
+        "services": 0,
+        "deployments": 0,
+        "environment_catalog": 181,
+        "custom_roles": 0,
+        "role_bindings": 1
+      }
+    },
+    "opengauss": {
+      "source_schema": 21,
+      "target_schema": 23,
+      "upgrades": 2,
+      "tables_verified": 66,
+      "rows_verified": 511,
+      "business_counts": {
+        "environments": 3,
+        "projects": 3,
+        "apps": 1,
+        "jobs": 0,
+        "services": 0,
+        "deployments": 0,
+        "environment_catalog": 181,
+        "custom_roles": 0,
+        "role_bindings": 1
+      },
+      "relations_verified": 88
+    }
+  },
+  "go": {
+    "PostgreSQL 16 / race": {
+      "pass": 102
+    },
+    "openGauss 5.0.3": {
+      "pass": 102
+    }
+  },
+  "vue": {
+    "test_files": 28,
+    "tests": 126,
+    "typecheck": "passed",
+    "production_build": "passed"
+  },
+  "api": {
+    "paths": 175,
+    "operations": 234,
+    "operations_with_success_on_isolated_test_or_app": 234
+  },
+  "browser": {
+    "app_screens": 28,
+    "active_components": 64,
+    "isolated_screen_states": {
+      "390": 75,
+      "768": 75,
+      "1280": 75,
+      "1440": 75,
+      "1920": 75
+    },
+    "lan_screen_states": {
+      "390": 60,
+      "768": 60,
+      "1280": 60,
+      "1440": 60,
+      "1920": 60
+    },
+    "widths": [
+      390,
+      768,
+      1280,
+      1440,
+      1920
+    ],
+    "additional_real_dialog_and_role_flows": 13
+  },
+  "kubernetes": {
+    "namespaces_verified": [
+      "erp-dev",
+      "erp-test"
+    ],
+    "config_artifact_and_certificate_files_read_in_pod": {
+      "uid": "458f2541-0ad5-4cd0-bf77-7a95423a02bf",
+      "image": "127.0.0.1:15242/qa/receipts@sha256:4c83c912c15b5d8b236fcea619e2f6f4d173dddbf10ad3d9cdf9fc5416578e65",
+      "jar": true,
+      "global": true,
+      "secret_file": true,
+      "certificate_bytes": true
+    },
+    "objects_with_optional_features": 9,
+    "partial_apply": {
+      "environment": 3,
+      "namespace": 3,
+      "service": 4,
+      "deployment": 8,
+      "configmaps_in_plan": 2,
+      "dryrun": true,
+      "partial": "unknown",
+      "resumed": "success",
+      "replayed_first_configmap": false,
+      "receipt_count": 5
+    },
+    "recycle_and_restore": [
+      {
+        "mode": "managed",
+        "service": 1,
+        "workload_uid": "62a44782-3e16-403e-ae2d-651b88316d2e",
+        "same_resource_version": true,
+        "same_spec": true,
+        "verified_restore": true
+      },
+      {
+        "mode": "image_only",
+        "service": 3,
+        "workload_uid": "de6a99c5-6157-481d-88d9-9bb94f0ac537",
+        "same_resource_version": true,
+        "same_spec": true,
+        "verified_restore": true
+      }
+    ],
+    "image_only": {
+      "uid": "de6a99c5-6157-481d-88d9-9bb94f0ac537",
+      "target": "erp-online-only",
+      "container": "main",
+      "resources": 0,
+      "spec_unchanged": true
+    },
+    "takeover_uid_and_image_preserved": "通过"
+  },
+  "onsite": {
+    "Huawei Stack CCE": "隔离接口适配已验证，真实现场集群未联调",
+    "specified_arm64_registry": "本轮以本地 AMD64 Java 镜像和真实 OCI 仓库验证运行流程，指定现场 ARM64 仓库待验证"
+  }
+}

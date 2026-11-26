@@ -1,0 +1,17 @@
+.tools/
+.playwright-cli/
+.runtime/
+data/
+bin/
+artifacts/
+web/node_modules/
+web/dist/
+config.yaml
+.env*
+*.log
+__pycache__/
+*.py[cod]
+*.tsbuildinfo
+web/coverage/
+web/test-results/
+web/playwright-report/

@@ -1,0 +1,201 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"swr.local/swr-builder/internal/store"
+	"sync"
+	"testing"
+)
+
+func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
+	s, old, _, cookie, _ := deploymentFixture(t, false)
+	ctx := context.Background()
+	legacy, err := s.service(ctx, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hit := func(method, path string, body store.Row, want int) store.Row {
+		t.Helper()
+		code, r, _ := call(t, s, method, path, body, cookie, true)
+		if code != want {
+			t.Fatalf("%s %s: %d %v", method, path, code, r)
+		}
+		return r
+	}
+	env := hit("POST", "/api/environments", store.Row{"name": "交付", "code": "binding-qa", "tier": "test"}, 200)["id"]
+	base := "/api/environments/" + store.String(env)
+	other := hit("POST", "/api/environments", store.Row{"name": "隔离", "code": "second-qa", "tier": "test"}, 200)["id"]
+	nid, pid, aid := legacy["namespace_id"], legacy["project_id"], legacy["app_id"]
+	if _, err = s.DB.Exec(ctx, "UPDATE namespaces SET environment_id=$1 WHERE id=$2", env, nid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec(ctx, "UPDATE environments SET required_resources=$1 WHERE id=$2", `["endpoint"]`, env); err != nil {
+		t.Fatal(err)
+	}
+	list := hit("GET", base+"/app-bindings", nil, 200)
+	if len(store.Array(list["apps"])) == 0 || len(store.Array(list["project_namespaces"])) == 0 {
+		t.Fatal("缺少应用或命名空间")
+	}
+	send := func(body store.Row, key string) (int, store.Row) {
+		r := httptest.NewRequest("POST", base+"/app-bindings", bytes.NewBufferString(store.JSON(body)))
+		r.AddCookie(cookie)
+		r.Header.Set("X-Requested-With", "XMLHttpRequest")
+		r.Header.Set("Idempotency-Key", key)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		var response store.Row
+		json.Unmarshal(w.Body.Bytes(), &response)
+		return w.Code, response
+	}
+	bind := func(name string, ready bool) int64 {
+		t.Helper()
+		body := store.Row{"name": name, "project_id": pid, "app_id": aid, "namespace_id": nid}
+		preview := hit("POST", base+"/app-bindings/preview", body, 200)
+		if store.Bool(preview["ready"]) != ready {
+			t.Fatal(preview["missing"])
+		}
+		body["preview_token"] = preview["preview_token"]
+		results := make([]store.Row, 2)
+		codes := make([]int, 2)
+		var wg sync.WaitGroup
+		for i := range results {
+			wg.Add(1)
+			go func(i int) { defer wg.Done(); codes[i], results[i] = send(body, "binding-"+name) }(i)
+		}
+		wg.Wait()
+		if codes[0] != 200 || codes[1] != 200 || results[0]["id"] != results[1]["id"] {
+			t.Fatal(codes, results)
+		}
+		return store.Int(results[0]["id"])
+	}
+	primary, worker := bind("api", false), bind("worker", false)
+	if primary == worker {
+		t.Fatal("部署单元被合并")
+	}
+	url := func(id int64) string { return fmt.Sprintf("%s/units/%d", base, id) }
+	resource := hit("POST", "/api/resources", store.Row{"type": "endpoint", "scope_type": "environment", "scope_id": env, "name": "db", "attributes": store.Row{"name": "DATABASE", "url": "https://db.example.test"}}, 200)
+	editResource := func(sid int64) {
+		u := hit("GET", url(sid), nil, 200)
+		r := hit("PUT", url(sid), store.Row{"base_version": u["version"], "bindings": []any{store.Row{"resource_id": resource["id"], "alias": "MAIN"}}}, 200)
+		if !store.Bool(r["ready"]) {
+			t.Fatal(r["missing"])
+		}
+	}
+	editResource(primary)
+	editResource(worker)
+	otherURL := "/api/environments/" + store.String(other)
+	hit("GET", fmt.Sprintf("%s/units/%d", otherURL, primary), nil, 404)
+	fields := base + "/system-config"
+	get := func(key string, sid int64, view string) store.Row {
+		t.Helper()
+		for _, v := range store.Array(hit("GET", fmt.Sprintf("%s?q=%s&view=%s&unit_id=%d", fields, key, view, sid), nil, 200)["items"]) {
+			r := store.Object(v)
+			if r["key"] == key {
+				return r
+			}
+		}
+		t.Fatalf("找不到 %s", key)
+		return nil
+	}
+	set := func(key string, sid int64, view string, body store.Row, want int) {
+		t.Helper()
+		r := get(key, sid, view)
+		body["base_version"] = r["base_version"]
+		if sid > 0 {
+			body["unit_id"] = sid
+		}
+		hit("PUT", fields+"/"+store.String(r["id"]), body, want)
+	}
+	objects := func(id int64) string {
+		t.Helper()
+		svc, e := s.service(ctx, id)
+		if e != nil {
+			t.Fatal(e)
+		}
+		os, _, e := s.render(ctx, svc, "registry.test/team/app:1", 0)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return store.JSON(redactObjects(os))
+	}
+	hit("POST", fields, store.Row{"key": "TEAM_FLAG", "kind": "env", "value": "env-only", "enabled": true}, 200)
+	set("TEAM_FLAG", primary, "unit", store.Row{"value": "", "enabled": true}, 200)
+	if strings.Contains(objects(primary), "env-only") || !strings.Contains(objects(worker), "env-only") {
+		t.Fatal("显式空值或环境继承")
+	}
+	set("TEAM_FLAG", 0, "global", store.Row{"locked": true}, 200)
+	if !strings.Contains(objects(primary), "env-only") {
+		t.Fatal("锁定未生效")
+	}
+	set("TEAM_FLAG", primary, "unit", store.Row{"value": "incorrect"}, 409)
+	set("TEAM_FLAG", 0, "global", store.Row{"locked": false}, 200)
+	set("TEAM_FLAG", primary, "unit", store.Row{"inherit": true}, 200)
+	// A service created with the old inheritance flag can move one field into the new unit editor.
+	if _, err = store.Insert(ctx, s.DB.SQL, "parameter_sets", store.Row{"scope_type": "service", "scope_id": primary, "entries": store.JSON([]any{store.Row{"key": "replicas", "value": 2}}), "version": 1, "inherit_enabled": true, "updated_at": now()}); err != nil {
+		t.Fatal(err)
+	}
+	set("image.deploy.replicas", primary, "unit", store.Row{"value": "0", "enabled": true}, 200)
+	set("service.enabled", primary, "unit", store.Row{"value": "false", "enabled": true}, 200)
+	if !strings.Contains(objects(primary), `"replicas":0`) || strings.Contains(objects(primary), `"kind":"Service"`) {
+		t.Fatal("零副本与禁用 Service 应进入渲染")
+	}
+	key := "GAUSS_PASSWORD"
+	hit("POST", fields, store.Row{"key": key, "kind": "secret_env", "enabled": false}, 200)
+	set(key, primary, "sensitive", store.Row{"referenced": true}, 200)
+	u := hit("GET", url(primary), nil, 200)
+	if store.Bool(u["ready"]) || !strings.Contains(store.JSON(u["missing"]), key) {
+		t.Fatal(u)
+	}
+	set(key, 0, "sensitive", store.Row{"value": "fixture-only", "enabled": true}, 200)
+	if !strings.Contains(objects(primary), key) || strings.Contains(objects(worker), key) || strings.Contains(objects(primary), "fixture-only") {
+		t.Fatal("敏感分发或预览脱敏错误")
+	}
+	cert := hit("POST", base+"/certificates", store.Row{"name": "chain", "filename": "chain.crt", "content_base64": "dGVzdA=="}, 200)
+	u = hit("GET", url(primary), nil, 200)
+	hit("PUT", url(primary)+"/certificates", store.Row{"base_version": u["version"], "certificates": []any{store.Row{"certificate_id": cert["id"], "version": 1, "mount_path": "/etc/qa/chain.crt"}}}, 200)
+	hit("POST", base+"/certificates/"+store.String(cert["id"])+"/rotate", store.Row{"filename": "chain.crt", "content_base64": "Y29uZmln", "base_version": 1}, 200)
+	if !strings.Contains(objects(primary), "/etc/qa/chain.crt") || strings.Contains(objects(worker), "/etc/qa/chain.crt") {
+		t.Fatal("证书挂载越界")
+	}
+	hit("GET", otherURL+"/certificates/"+store.String(cert["id"]), nil, 404)
+	hit("GET", "/api/certificates/"+store.String(cert["id"]), nil, 404)
+	first := hit("GET", url(primary), nil, 200)
+	if store.Int(store.Object(store.Array(first["certificates"])[0])["version"]) != 1 {
+		t.Fatal("证书意外向前移动")
+	}
+	template := base + "/app-bindings/" + store.String(aid) + "/template"
+	dto := store.Row{"base_version": 0, "workload_kind": "DaemonSet", "required_params": []string{"TEAM_FLAG"}, "secret_refs": []string{key}, "required_resources": []string{"endpoint/db"}, "certificate_refs": []any{store.Row{"certificate_id": cert["id"], "version": 2, "mount_path": "/etc/unit/trust.crt"}}}
+	hit("PUT", template, dto, 200)
+	hit("PUT", template, dto, 409)
+	foreign := store.Clone(dto)
+	foreign["base_version"] = 0
+	hit("PUT", otherURL+"/app-bindings/"+store.String(aid)+"/template", foreign, 404)
+	draft := store.Row{"project_id": pid, "app_id": aid, "namespace_id": nid, "name": "catalog-daemon", "bindings": []any{store.Row{"resource_id": resource["id"], "alias": "MAIN"}}}
+	pp := hit("POST", base+"/app-bindings/preview", draft, 200)
+	if !store.Bool(pp["ready"]) || pp["workload_kind"] != "DaemonSet" || !strings.Contains(store.JSON(pp["objects"]), "/etc/unit/trust.crt") {
+		t.Fatal("应用预置未进入首次预览", pp["missing"])
+	}
+	draft["preview_token"] = pp["preview_token"]
+	set("k8s.daemonSet.requests.cpu", 0, "global", store.Row{"value": "250m", "enabled": true}, 200)
+	if code, _ := send(draft, "stale-draft"); code != 409 {
+		t.Fatal("结构参数变动后仍能使用过期预览", code)
+	}
+	next := hit("POST", base+"/app-bindings/preview", draft, 200)
+	draft["preview_token"] = next["preview_token"]
+	code, saved := send(draft, "daemon-commit")
+	if code != 200 {
+		t.Fatal(code, saved)
+	}
+	if !strings.Contains(objects(store.Int(saved["id"])), key) || !strings.Contains(objects(store.Int(saved["id"])), "250m") {
+		t.Fatal("预览与首次保存后的清单不一致")
+	}
+	set(key, worker, "sensitive", store.Row{"referenced": false}, 409)
+	// A legacy certificate identifier must not be usable in a different environment.
+	hit("POST", "/api/config-sets", store.Row{"name": "leak", "kind": "secret_files", "scope_type": "environment", "scope_id": other, "entries": []any{store.Row{"key": "ca.crt", "certificate_id": cert["id"], "certificate_version": 1}}}, 400)
+
+}

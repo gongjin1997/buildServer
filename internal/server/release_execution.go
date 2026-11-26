@@ -1,0 +1,293 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"swr.local/swr-builder/internal/delivery"
+	"swr.local/swr-builder/internal/store"
+)
+
+const releaseCandidates = `SELECT * FROM deployments d WHERE d.status='queued' AND NOT EXISTS
+	(SELECT 1 FROM deployments a WHERE a.id<>d.id AND (a.service_id=d.service_id OR
+	(d.release_target_key<>'' AND a.release_target_key=d.release_target_key)) AND
+	(a.status IN ('applying','verifying','unknown') OR (a.id<d.id AND a.status IN ('pending_approval','queued'))))
+	ORDER BY d.id LIMIT 1`
+
+const releaseLeasePredicate = "id=$1 AND lease_owner=$2 AND fencing_token=$3 AND lease_until>CURRENT_TIMESTAMP AND status IN ('applying','verifying')"
+const releaseHasDispatch = "EXISTS(SELECT 1 FROM deployment_execution_steps p WHERE p.deployment_id=d.id AND p.state<>'rejected')"
+const releaseNeedsReconciliation = "(release_phase='recovering' OR (release_phase<>'planned' AND started_at IS NOT NULL) OR " + releaseHasDispatch + ")"
+
+func deploymentPermission(kind any) string {
+	switch kind {
+	case "rollback":
+		return "service.rollback"
+	case "restart":
+		return "service.operate"
+	default:
+		return "service.deploy"
+	}
+}
+
+func (s *Server) canResumeDeployment(q *Request, d store.Row) bool {
+	return d["status"] == "unknown" && q.User.In("namespace", store.Int(d["namespace_id"]), deploymentPermission(d["kind"])) &&
+		(store.Int(d["created_by"]) == q.User.ID() || q.User.Can("platform.admin"))
+}
+
+func (s *Server) resumeDeployment(q *Request) (any, error) {
+	ctx := q.Context()
+	batch, err := s.DB.One(ctx, "SELECT release_id FROM config_release_items WHERE deployment_id=$1", q.ID())
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		if batch != nil {
+			rel, err := store.One(ctx, tx, "SELECT id,environment_id,status FROM config_releases WHERE id=$1 FOR UPDATE", batch["release_id"])
+			if err != nil {
+				return err
+			}
+			if rel["status"] == "failed" {
+				other, err := store.Query(ctx, tx, "SELECT id FROM config_releases WHERE environment_id=$1 AND status='running' AND id<>$2 LIMIT 1", rel["environment_id"], rel["id"])
+				if err != nil {
+					return err
+				}
+				if len(other) > 0 {
+					return conflict("当前环境已有进行中的配置发布批次，请等待其结束后再恢复")
+				}
+			}
+			if _, err := store.One(ctx, tx, "SELECT id FROM config_release_items WHERE deployment_id=$1 FOR UPDATE", q.ID()); err != nil {
+				return err
+			}
+		}
+		d, err := store.One(ctx, tx, "SELECT * FROM deployments WHERE id=$1 FOR UPDATE", q.ID())
+		if err != nil {
+			return err
+		}
+		if !s.canResumeDeployment(q, d) {
+			return forbidden()
+		}
+		if !s.current().General.DeployEnabled {
+			return conflict("发布已关闭")
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE deployments SET status='queued',release_phase='recovering',error='',finished_at=NULL WHERE id=$1", q.ID()); err != nil || batch == nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE config_release_items SET status='deploying',message='',finished_at=NULL WHERE deployment_id=$1", q.ID()); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE config_releases SET status='running',finished_at=NULL WHERE id=$1 AND status='failed'", batch["release_id"])
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	q.Audit("deployment.resume", q.ID())
+	return store.Row{"id": q.ID(), "status": "queued"}, nil
+}
+
+type releaseStepJournal struct {
+	server    *Server
+	ctx       context.Context
+	id, token int64
+	steps     map[string]store.Row
+}
+
+func (s *Server) releaseJournal(ctx context.Context, id, token int64) (*releaseStepJournal, error) {
+	rows, err := s.DB.Query(ctx, "SELECT object_key,action,state,uid FROM deployment_execution_steps WHERE deployment_id=$1", id)
+	if err != nil {
+		return nil, err
+	}
+	j := &releaseStepJournal{server: s, ctx: ctx, id: id, token: token, steps: map[string]store.Row{}}
+	for _, row := range rows {
+		j.steps[store.String(row["action"])+"/"+store.String(row["object_key"])] = row
+	}
+	return j, nil
+}
+
+func (j *releaseStepJournal) progress() bool {
+	for _, step := range j.steps {
+		if step["state"] != "rejected" {
+			return true
+		}
+	}
+	return false
+}
+
+func (j *releaseStepJournal) step(object store.Row, action string) store.Row {
+	return j.steps[action+"/"+objectKey(object)]
+}
+
+func (j *releaseStepJournal) write(object store.Row, action, state, uid string) error {
+	key := objectKey(object)
+	err := j.server.DB.Tx(j.ctx, func(tx *sql.Tx) error {
+		_, err := store.One(j.ctx, tx, "SELECT id FROM deployments WHERE "+releaseLeasePredicate+" FOR UPDATE", j.id, j.server.WorkerID, j.token)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("发布租约已失效")
+		}
+		if err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(j.ctx, "UPDATE deployment_execution_steps SET state=$1,uid=$2,updated_at=CURRENT_TIMESTAMP WHERE deployment_id=$3 AND object_key=$4 AND action=$5", state, uid, j.id, key, action)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil || n != 0 {
+			return err
+		}
+		_, err = tx.ExecContext(j.ctx, "INSERT INTO deployment_execution_steps(deployment_id,object_key,action,state,uid,updated_at) VALUES($1,$2,$3,$4,$5,CURRENT_TIMESTAMP)", j.id, key, action, state, uid)
+		return err
+	})
+	if err == nil {
+		j.steps[action+"/"+key] = store.Row{"state": state, "uid": uid}
+	}
+	return err
+}
+
+func (j *releaseStepJournal) current(ctx context.Context, k *delivery.KubeClient, obj store.Row) (store.Row, error) {
+	path, err := delivery.ObjectPath(obj)
+	if err != nil {
+		return nil, err
+	}
+	live, err := k.Do(ctx, "GET", path, nil)
+	var status *delivery.KubeError
+	if errors.As(err, &status) && status.Status == 404 {
+		return nil, nil
+	}
+	return live, err
+}
+
+// For non-atomic requests, compare read-back with the pinned fields before reusing a receipt.
+func (j *releaseStepJournal) reconcileApply(ctx context.Context, k *delivery.KubeClient, obj store.Row) (string, bool, error) {
+	step := j.step(obj, "apply")
+	if step == nil || step["state"] == "rejected" {
+		return "", false, nil
+	}
+	live, err := j.current(ctx, k, obj)
+	if err != nil {
+		return "", false, err
+	}
+	uid := store.String(store.Object(live["metadata"])["uid"])
+	if old := store.String(step["uid"]); old != "" && uid != old {
+		return "", false, conflict(objectKey(obj) + " 的 UID 与下发回执不一致")
+	}
+	if uid != "" && releaseObjectMatches(live, obj) {
+		return uid, true, nil
+	}
+	if step["state"] == "applied" {
+		return "", false, conflict(objectKey(obj) + " 已下发的字段发生变化，请核对集群")
+	}
+	return uid, false, nil
+}
+
+func releaseObjectMatches(live, desired store.Row) bool {
+	if store.Bool(desired["x-swr-image-only"]) {
+		containers := store.Array(podSpec(desired)["containers"])
+		if len(containers) == 0 {
+			return false
+		}
+		c := store.Object(containers[0])
+		if targetContainer(live, store.String(c["name"]))["image"] != c["image"] {
+			return false
+		}
+		wanted := store.Object(store.Object(store.Object(desired["spec"])["template"])["metadata"])
+		ann := store.Object(wanted["annotations"])
+		if len(ann) > 0 {
+			actual := store.Object(store.Object(store.Object(store.Object(live["spec"])["template"])["metadata"])["annotations"])
+			return includesReleaseFields(actual, ann)
+		}
+		return true
+	}
+	want := store.Clone(desired)
+	delete(want, "x-swr-native-object")
+	delete(store.Object(want["metadata"]), "uid")
+	delete(store.Object(want["metadata"]), "resourceVersion")
+	return includesReleaseFields(live, want)
+}
+
+func includesReleaseFields(actual, expected any) bool {
+	switch want := expected.(type) {
+	case store.Row:
+		return includesReleaseFields(actual, map[string]any(want))
+	case map[string]any:
+		have := store.Object(actual)
+		for key, value := range want {
+			if !includesReleaseFields(have[key], value) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		have := store.Array(actual)
+		if len(want) > len(have) {
+			return false
+		}
+		for i, value := range want {
+			if !includesReleaseFields(have[i], value) {
+				return false
+			}
+		}
+		return true
+	default:
+		return store.Digest(actual) == store.Digest(expected)
+	}
+}
+
+func (j *releaseStepJournal) reconcileDelete(ctx context.Context, k *delivery.KubeClient, obj store.Row) (bool, error) {
+	step := j.step(obj, "delete")
+	if step == nil {
+		return false, nil
+	}
+	live, err := j.current(ctx, k, obj)
+	if err != nil {
+		return false, err
+	}
+	if live == nil {
+		return true, nil
+	}
+	if step["state"] == "deleted" || store.Object(live["metadata"])["uid"] != step["uid"] {
+		return false, conflict(objectKey(obj) + " 在清理期间已替换，请核对集群")
+	}
+	return false, nil
+}
+
+func (j *releaseStepJournal) waitForDeletion(k *delivery.KubeClient, object store.Row, expectedUID string) error {
+	ctx, cancel := context.WithTimeout(j.ctx, 30*time.Second)
+	defer cancel()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		live, err := j.current(ctx, k, object)
+		if err != nil || live == nil {
+			return err
+		}
+		if store.Object(live["metadata"])["uid"] != expectedUID {
+			return conflict(objectKey(object) + " 在清理期间已替换")
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s 删除尚未确认", objectKey(object))
+		case <-tick.C:
+		}
+	}
+}
+
+func orderReleaseObjects(objects []store.Row) {
+	rank := func(o store.Row) int {
+		switch o["kind"] {
+		case "ConfigMap", "Secret":
+			return 0
+		case "Service":
+			return 1
+		case "Deployment", "DaemonSet":
+			return 2
+		default:
+			return 3
+		}
+	}
+	sort.SliceStable(objects, func(i, j int) bool { return rank(objects[i]) < rank(objects[j]) })
+}

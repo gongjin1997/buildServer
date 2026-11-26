@@ -1,0 +1,178 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"swr.local/swr-builder/internal/contracts"
+	"swr.local/swr-builder/internal/delivery"
+	"swr.local/swr-builder/internal/store"
+)
+
+func (s *Server) testCCE(q *Request, row store.Row) (any, error) {
+	var namespace string
+	if q.R.Body != nil && q.R.ContentLength != 0 {
+		m, err := q.Body()
+		if err != nil {
+			return nil, err
+		}
+		namespace = strings.TrimSpace(store.String(m["namespace"]))
+		if namespace != "" && !namespaceName.MatchString(namespace) {
+			return nil, invalid("请填写有效的 Kubernetes 命名空间")
+		}
+	}
+	ctx, cancel := context.WithTimeout(q.Context(), 17*time.Second)
+	defer cancel()
+	key, server := store.String(row["credential_encrypted"]), store.String(row["server"])
+	_, config, loadErr := s.openClusterCredential(key)
+	checks := []contracts.ClusterCheck{
+		{Stage: "cloud", Status: "failed", Message: "CCE 连接配置无法读取"},
+		{Stage: "kubernetes", Status: "failed", Message: "CCE 连接配置无法读取"},
+		{Stage: "namespace", Status: "skipped", Message: "选择命名空间后可预检基础发布权限"},
+		{Stage: "dry_run", Status: "skipped", Message: "请在服务的清单预览中运行服务端 Dry-run，验证当前清单的对象、字段和准入规则"},
+	}
+	if loadErr == nil {
+		cloudErr := make(chan error, 1)
+		go func() { cloudErr <- checkCCECloud(ctx, config, server) }()
+		kube, err := s.kubeForCCE(ctx, server, key, config)
+		if err == nil {
+			checks[1] = checkCCEKubernetes(ctx, kube, config.Mode == cceGateway)
+			if namespace != "" {
+				var reached bool
+				checks[2], reached = checkCCEReleaseAccess(ctx, kube, namespace)
+				if reached && checks[1].Status != "passed" {
+					checks[1].Status = "passed"
+					checks[1].Message = "已连接固定集群并读取命名空间。" + checks[1].Message
+				}
+			}
+		} else {
+			checks[1].Message = err.Error()
+			if namespace != "" {
+				checks[2].Message = "Kubernetes 数据面连接未建立"
+			}
+		}
+		if err := <-cloudErr; err != nil {
+			checks[0].Message = err.Error()
+		} else {
+			checks[0].Status, checks[0].Message = "passed", "AK/SK 鉴权通过，已确认项目中的目标集群"
+			if config.Mode == cceDirect {
+				checks[0].Message += "和私网地址"
+			}
+		}
+	}
+	state, message := "connected", "云侧鉴权与 Kubernetes 连通性检测通过"
+	action := "cluster.test"
+	if checks[0].Status != "passed" || checks[1].Status != "passed" {
+		state, message, action = "error", "云侧鉴权或 Kubernetes 连通性检测失败", "cluster.test_failed"
+	}
+	result, err := s.DB.Exec(q.Context(), "UPDATE clusters SET status=$1,last_test_message=$2,last_test_at=CURRENT_TIMESTAMP WHERE id=$3 AND version=$4 AND deleted_at IS NULL", state, message, q.ID(), row["version"])
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return nil, conflict("配置在测试期间已更新，请重试")
+	}
+	q.AuditContext(action, q.ID(), store.Row{"object_name": row["name"], "scope_type": "global", "version": row["version"], "result": state})
+	return contracts.ClusterTestResult{OK: state == "connected" && (namespace == "" || checks[2].Status == "passed"), Status: state, Message: message, Checks: checks}, nil
+}
+
+func checkCCECloud(ctx context.Context, cce cceConnection, server string) error {
+	cloud, err := cce.cloud()
+	if err != nil {
+		return err
+	}
+	if _, err := cloud.FindCluster(ctx, cce.ClusterID); err != nil {
+		return err
+	}
+	if cce.Mode == cceDirect {
+		private, err := cloud.PrivateServer(ctx, cce.ClusterID)
+		if err != nil {
+			return err
+		}
+		if private != server {
+			return errors.New("CCE 云侧私网地址与固定直连地址不一致")
+		}
+	}
+	return nil
+}
+
+func kubeAPIUnavailable(err error) bool {
+	var status *delivery.KubeError
+	return errors.As(err, &status) && (status.Status == http.StatusNotFound || status.Status == http.StatusMethodNotAllowed || status.Status == http.StatusNotImplemented)
+}
+
+func checkCCEKubernetes(ctx context.Context, kube *delivery.KubeClient, gateway bool) contracts.ClusterCheck {
+	check := contracts.ClusterCheck{Stage: "kubernetes", Status: "failed"}
+	version, err := kube.Do(ctx, http.MethodGet, "/version", nil)
+	if err == nil && store.String(version["gitVersion"]) != "" {
+		check.Status, check.Message = "passed", "已连接固定集群的 Kubernetes API"
+		return check
+	}
+	if err != nil {
+		check.Message = "GET /version 检查失败（" + err.Error() + "）"
+	} else {
+		check.Message = "GET /version 未返回 Kubernetes 版本信息"
+	}
+	if gateway && kubeAPIUnavailable(err) {
+		check.Status, check.Message = "unsupported", "CCE 网关未提供 Kubernetes GET /version"
+		resources, err := kube.Do(ctx, http.MethodGet, "/api/v1", nil)
+		if err == nil && resources["groupVersion"] == "v1" {
+			check.Status = "passed"
+			check.Message = "已连接固定集群的 Kubernetes 核心 API。" + check.Message
+		}
+	}
+	return check
+}
+
+func checkCCEReleaseAccess(ctx context.Context, kube *delivery.KubeClient, namespace string) (contracts.ClusterCheck, bool) {
+	check := contracts.ClusterCheck{Stage: "namespace", Status: "failed"}
+	meta, err := kube.Do(ctx, http.MethodGet, "/api/v1/namespaces/"+namespace, nil)
+	if err != nil {
+		check.Message = "读取命名空间 " + namespace + " 失败（" + err.Error() + "）"
+		return check, false
+	}
+	if store.Object(meta["metadata"])["name"] != namespace {
+		check.Message = "Kubernetes API 未返回指定命名空间 " + namespace
+		return check, false
+	}
+	const reviewAPI = "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews"
+	resources := []struct{ kind, group, name string }{
+		{"Deployment", "apps", "deployments"},
+		{"Service", "", "services"},
+		{"ConfigMap", "", "configmaps"},
+		{"Secret", "", "secrets"},
+	}
+	for _, resource := range resources {
+		for _, verb := range []string{"get", "create", "patch"} {
+			attrs := store.Row{"namespace": namespace, "group": resource.group, "resource": resource.name, "verb": verb}
+			review := store.Row{"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "spec": store.Row{"resourceAttributes": attrs}}
+			answer, err := kube.Do(ctx, http.MethodPost, reviewAPI, review)
+			if err != nil {
+				check.Message = fmt.Sprintf("无法核对 %s 的 %s 权限（%s）", resource.kind, verb, err)
+				if kubeAPIUnavailable(err) {
+					check.Status = "unsupported"
+					check.Message = "当前接入路径未提供 SelfSubjectAccessReview，无法核对 " + resource.kind + " 的 " + verb + " 权限"
+				}
+				return check, true
+			}
+			allowed, ok := store.Object(answer["status"])["allowed"].(bool)
+			if !ok {
+				check.Message = "自查 API 未返回有效的权限结果，无法核对 " + resource.kind + " 的 " + verb + " 权限"
+				return check, true
+			}
+			if !allowed {
+				check.Capabilities = append(check.Capabilities, contracts.ClusterCapability{Resource: resource.kind, Verb: verb, Status: "denied"})
+			}
+		}
+	}
+	if len(check.Capabilities) > 0 {
+		check.Message = "命名空间 " + namespace + " 缺少所列基础发布权限"
+	} else {
+		check.Status, check.Message = "passed", "已核对 "+namespace+" 内 Deployment、Service、ConfigMap、Secret 的读取、创建和更新权限"
+	}
+	return check, true
+}

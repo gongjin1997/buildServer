@@ -1,0 +1,47 @@
+package server
+
+import (
+	"database/sql"
+	"slices"
+	"swr.local/swr-builder/internal/delivery"
+	"swr.local/swr-builder/internal/store"
+)
+
+func (s *Server) resourceDependencies(q *Request, r store.Row) ([]store.Row, error) {
+	rows, e := s.DB.Query(q.Context(), "SELECT d.id,d.type,d.name,d.scope_type,d.scope_id,v.number AS version FROM resource_dependencies rel JOIN resources d ON d.id=rel.dependency_id JOIN resource_versions v ON v.id=d.current_version_id WHERE rel.resource_id=$1 AND d.deleted_at IS NULL ORDER BY d.id", r["id"])
+	if e != nil {
+		return nil, e
+	}
+	result := []store.Row{}
+	for _, dep := range rows {
+		if s.resourceAllowed(q, dep, false) {
+			result = append(result, dep)
+		}
+	}
+	return result, nil
+}
+func (s *Server) saveResourceDependencies(q *Request, tx *sql.Tx, id int64, r store.Row, raw any) error {
+	allowed := store.Strings(delivery.ResourceTypes[store.String(r["type"])]["dependencies"])
+	if _, e := tx.ExecContext(q.Context(), "DELETE FROM resource_dependencies WHERE resource_id=$1", id); e != nil {
+		return e
+	}
+	used := map[string]bool{}
+	for _, v := range store.Array(raw) {
+		dep, e := store.One(q.Context(), tx, "SELECT id,type,scope_type,scope_id FROM resources WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", store.Int(v))
+		if e != nil {
+			return invalid("依赖资源不存在")
+		}
+		typ := store.String(dep["type"])
+		if !slices.Contains(allowed, typ) || used[typ] || !s.resourceAllowed(q, dep, false) {
+			return invalid("依赖类型或权限不匹配")
+		}
+		used[typ] = true
+		if dep["scope_type"] != "platform" && (r["scope_type"] != dep["scope_type"] || store.Int(r["scope_id"]) != store.Int(dep["scope_id"])) {
+			return invalid("依赖须来自相同作用域或平台")
+		}
+		if _, e = tx.ExecContext(q.Context(), "INSERT INTO resource_dependencies(resource_id,dependency_id) VALUES($1,$2)", id, dep["id"]); e != nil {
+			return e
+		}
+	}
+	return nil
+}

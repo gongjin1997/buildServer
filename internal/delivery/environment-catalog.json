@@ -1,0 +1,439 @@
+[
+  {
+    "category": "architecture",
+    "key": "appId",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": ""
+  },
+  {
+    "category": "architecture",
+    "key": "application::gauss_db",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "gauss_db"
+  },
+  {
+    "category": "architecture",
+    "key": "application::gauss_schema",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "gauss_schema"
+  },
+  {
+    "category": "architecture",
+    "key": "application::gauss_user",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "gauss_user"
+  },
+  {
+    "category": "architecture",
+    "key": "application::kafka_app",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "kafka_app"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::elb_certificate",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "elb_certificate"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::etcd",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "etcd"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::gauss_cluster",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "gauss_cluster"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::ingress_elb",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "ingress_elb"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::kafka",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "kafka"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::redis_cluster",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "redis_cluster"
+  },
+  {
+    "category": "architecture",
+    "key": "opAccount",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": ""
+  },
+  {
+    "category": "architecture",
+    "key": "templateRenterScope",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": ""
+  },
+  {
+    "category": "request",
+    "key": "ENVIRONMENT",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "ENVIRONMENT_UPPER",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "REGION",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.deploy.lifecycle.sleep",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.deploy.limits.cpu",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.deploy.limits.memory",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.deploy.replicas",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.deploy.requests.cpu",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.deploy.requests.memory",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.deploy.startupProbe.failureThreshold",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.enable",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.maxReplicas",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.metrics.cpu.averageUtilization",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.metrics.cpu.enable",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.metrics.jvmMemory.averageValue",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.metrics.jvmMemory.enable",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.metrics.memory.averageUtilization",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.metrics.memory.enable",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.metrics.qps.averageValue",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.metrics.qps.enable",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "image.hpa.minReplicas",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "k8s.daemonSet.limits.cpu",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "k8s.daemonSet.limits.memory",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "k8s.daemonSet.requests.cpu",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "structure",
+    "key": "k8s.daemonSet.requests.memory",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  }
+]

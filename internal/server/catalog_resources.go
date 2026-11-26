@@ -1,0 +1,70 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"swr.local/swr-builder/internal/delivery"
+	"swr.local/swr-builder/internal/store"
+)
+
+// Service bindings take precedence over a matching application architecture binding.
+func (s *Server) serviceBindingPins(ctx context.Context, sid int64) ([]store.Row, error) {
+	var rows, bindings []store.Row
+	var e error
+	t, draft := ctx.Value(unitTargetKey{}).(unitTarget)
+	if draft && t.Service == sid && t.Pins != nil {
+		rows = make([]store.Row, 0, len(t.Pins))
+		for _, pin := range t.Pins {
+			rows = append(rows, store.Clone(pin))
+		}
+	} else {
+		rows, e = s.DB.Query(ctx, `SELECT b.resource_id,b.alias,r.type,r.name,coalesce(b.pinned_version,v.number) AS version,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 AND r.deleted_at IS NULL ORDER BY b.resource_id`, sid)
+		if e != nil {
+			return nil, e
+		}
+	}
+	if draft && t.Service == sid {
+		bindings, e = s.DB.Query(ctx, "SELECT bindings FROM environment_catalog WHERE environment_id=$1 AND app_id=$2 AND deleted_at IS NULL AND enabled=TRUE AND category='architecture' ORDER BY id", t.Environment, t.App)
+	} else {
+		bindings, e = s.DB.Query(ctx, `SELECT cat.bindings FROM environment_catalog cat JOIN services se ON cat.app_id=se.app_id JOIN namespaces n ON n.id=se.namespace_id AND n.environment_id=cat.environment_id WHERE se.id=$1 AND se.deleted_at IS NULL AND n.deleted_at IS NULL AND cat.deleted_at IS NULL AND cat.enabled=TRUE AND cat.category='architecture' ORDER BY cat.id`, sid)
+	}
+	if e != nil {
+		return nil, e
+	}
+	used := map[int64]bool{}
+	for _, r := range rows {
+		used[store.Int(r["resource_id"])] = true
+	}
+	for _, item := range bindings {
+		for _, raw := range store.Array(item["bindings"]) {
+			b := store.Object(raw)
+			id := store.Int(b["id"])
+			kind := store.String(b["type"])
+			if _, registered := delivery.ResourceTypes[kind]; !registered || used[id] {
+				continue
+			}
+			used[id] = true
+			rows = append(rows, store.Row{"resource_id": id, "alias": b["alias"], "type": kind, "version": b["version"], "chain": b["chain"], "architecture": true})
+		}
+	}
+	return rows, nil
+}
+func catalogAlias(kind string, id int64) string { return strings.ToUpper(kind) + "_" + fmt.Sprint(id) }
+func catalogChain(ctx context.Context, db store.Queryer, r store.Row, env int64) ([]any, error) {
+	chain := []any{}
+	seen := map[int64]bool{store.Int(r["id"]): true}
+	for id := store.Int(r["parent_id"]); id > 0; id = store.Int(r["parent_id"]) {
+		if seen[id] {
+			return nil, invalid("资源父链循环")
+		}
+		seen[id] = true
+		var err error
+		r, err = store.One(ctx, db, `SELECT r.*,v.number AS version FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=$1 AND r.deleted_at IS NULL AND (r.scope_type='platform' OR (r.scope_type='environment' AND r.scope_id=$2) OR (r.scope_type='namespace' AND EXISTS(SELECT 1 FROM namespaces n WHERE n.id=r.scope_id AND n.environment_id=$2 AND n.deleted_at IS NULL)))`, id, env)
+		if err != nil {
+			return nil, err
+		}
+		chain = append(chain, store.Row{"resource_id": id, "version": r["version"]})
+	}
+	return chain, nil
+}

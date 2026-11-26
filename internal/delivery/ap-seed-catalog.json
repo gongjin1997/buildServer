@@ -1,0 +1,1577 @@
+[
+  {
+    "category": "runtime",
+    "key": "AES_ENCODE_KEY",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "AES_FIRST",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "AES_SALT",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "AES_SECOND",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "AES_THIRD",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "AES_WORKKEY_GCM",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "AES_WORKKEY_HMAC",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "BDS_IAM_SECRET",
+    "level": "application",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "PUBLIC"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "BDS_IAM_SECRET",
+    "level": "default",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "PUBLIC"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "BDS_IAM_SECRET",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "PUBLIC"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "CDM_AKSK",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "CSB_TENANTSPACEID",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DATAFABRIC_AUTHORIZATION",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DATAFABRIC_CDL_URL",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DATAFABRIC_CDM_URL",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DATAFABRIC_PROJECT_ID",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DATAFABRIC_TOKEN",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DATAFABRIC_XHWAPPKEY",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DATASOURCE_DWS_JDBCPASSWORD",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DGC_AK_HAPS",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DGC_AK_HFIA",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DGC_EXECUTEUSER_HFIA",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DGC_PROJECTID",
+    "level": "global",
+    "groups": [
+      "DGC",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DGC_SK_HAPS",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DGC_SK_HFIA",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DGC_WORKSPACE_HAPS",
+    "level": "global",
+    "groups": [
+      "DGC",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DGC_WORKSPACE_HFIA",
+    "level": "global",
+    "groups": [
+      "DGC",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DOMAINNAME_CDL",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DOMAINNAME_DGCDATA",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_DBNAME",
+    "level": "global",
+    "groups": [
+      "DWS",
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_DBURL",
+    "level": "global",
+    "groups": [
+      "DWS",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_HOST",
+    "level": "global",
+    "groups": [
+      "DWS",
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_PASSWORD",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_PASSWORD_HAH",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_PASSWORD_HAPS",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_PASSWORD_HFIA",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_PASSWORD_HGC",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_PASSWORD_HOPS",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_PASSWORD_HPIA",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_USER_HAH",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_USER_HAPS",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_USER_HFIA",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_USER_HGC",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_USER_HOPS",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "DWS_USER_HPIA",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "ES_PASSWORD_HGC",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "ES_PASSWORD_HOPS",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "ES_URL_HGC",
+    "level": "global",
+    "groups": [
+      "ES",
+      "es"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "ES_URL_HOPS",
+    "level": "global",
+    "groups": [
+      "ES",
+      "es"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "ES_USER_HGC",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "ES_USER_HOPS",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "GAUSS_PASSWORD",
+    "level": "global",
+    "groups": [
+      "ap",
+      "gauss",
+      "{GAUSS_PASSWORD"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "GCM_AES_SECRETKEY",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "HGC_FINE_REPORT_AK",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "HGC_FINE_REPORT_SK",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "HUAWEICLOUD_IAM_AK",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "HUAWEICLOUD_IAM_SK",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "HUAWEICLOUD_PROJECTID",
+    "level": "global",
+    "groups": [
+      "ap",
+      "未分组"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "HUDI_PASSWORD",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "MODERNBI_INSTANCESID",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "MorndenBI"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MODERNBI_PROJECTID",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MODERNBI_URL",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "MorndenBI"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MODERNBI_ZONE",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "MorndenBI"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_CDL_MANAGER_TOKEN",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_CLUSTERNAME",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_CLUSTER_MAP",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_HBASE_MASTERKERBEROSPRINCIPAL",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_HBASE_RPCPROTECTION",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_HBASE_SECURITYAUTHENTICATION",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_HBASE_SECURITYAUTHORIZATION",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_HBASE_ZOOKEEPERCLIENTPORT",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_HIVE_METASTOREURIS",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_KAFKA_BOOTSTRAPSERVER",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_KAFKA_PASSWORD_HGC",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_KAFKA_SECURITYPROTOCOL",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_KAFKA_URI",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_KAFKA_USER_HGC",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_KERBEROS_DOMAIN",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_KERBEROS_DOMAINNAME",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_KERBEROS_REALMNAME",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_MANAGER_URL",
+    "level": "global",
+    "groups": [
+      "MRS",
+      "ap"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MRS_ZOOKEEPER_QUORUM",
+    "level": "global",
+    "groups": [
+      "MRS"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "OBS_BUCKET_NAME_HGC",
+    "level": "global",
+    "groups": [
+      "ap",
+      "obs"
+    ],
+    "flows": [
+      "AP",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.bds.endpoint",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.bds.iam.account",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.bds.iam.secret",
+    "level": "default",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "PUBLIC"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "services.bds.iam.secret",
+    "level": "global",
+    "groups": [
+      "ap",
+      "未分组"
+    ],
+    "flows": [
+      "AP",
+      "PUBLIC"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "services.cdm.clusterId",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.cdm.clusterName",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dataConnection.dgc.target",
+    "level": "global",
+    "groups": [
+      "AP",
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dataConnection.dws.target",
+    "level": "global",
+    "groups": [
+      "AP",
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dataConnection.mrs.target",
+    "level": "global",
+    "groups": [
+      "AP",
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.datafabric.authorization",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "services.datafabric.endpoint",
+    "level": "global",
+    "groups": [
+      "ap",
+      "未分组"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.datafabric.mrsAlias",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.datafabric.xHwAppkey",
+    "level": "global",
+    "groups": [
+      "ap",
+      "未分组"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.datafabric.xHwId",
+    "level": "global",
+    "groups": [
+      "ap",
+      "未分组"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dgc.dlf.endpoint",
+    "level": "global",
+    "groups": [
+      "ap",
+      "未分组"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dgc.endpoint",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dgc.instanceId",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dws.clusterId",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dws.dbName",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dws.dbUser",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dws.host",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.dws.serverList",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.his.epsEnv",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.his.iam.cloudProviderCode",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.his.iam.endpoint",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.his.iam.enterprise",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.huaweicloud.iam.ak",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "services.huaweicloud.iam.endpoint",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.huaweicloud.iam.sk",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "services.huaweicloud.projectId",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.huaweicloud.resource",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.huaweicloud.rootAccountId",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.mbi.endpoint",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.mbi.instanceId",
+    "level": "global",
+    "groups": [
+      "ap",
+      "未分组"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.mbi.source",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.mrs.clusterId",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.mrs.interHost",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.mrs.managerAddress",
+    "level": "global",
+    "groups": [
+      "ap",
+      "未分组"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.mrs.userSuffix",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.opengauss.dbName",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.opengauss.host",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.schedule.times",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "services.thread.config",
+    "level": "global",
+    "groups": [
+      "ap"
+    ],
+    "flows": [
+      "AP"
+    ],
+    "secret": false
+  }
+]

@@ -1,0 +1,6341 @@
+[
+  {
+    "category": "architecture",
+    "key": "application::namespace",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "namespace"
+  },
+  {
+    "category": "architecture",
+    "key": "containerType",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": ""
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::cce_cluster",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "cce_cluster"
+  },
+  {
+    "category": "request",
+    "key": "APIGW_HOST",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "DOMAIN_BACKEND",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "KAFKA_APP_KEY",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": true
+  },
+  {
+    "category": "request",
+    "key": "OBS_REGIONCODE",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "STARLING_METADATA_S3_PUBLIC_BUCKETNAME",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "acc.kms.key",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": true
+  },
+  {
+    "category": "request",
+    "key": "agent.configcenter.environment",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "agent.configcenter.region",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "agent.configcenter.rootKeys",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": true
+  },
+  {
+    "category": "request",
+    "key": "agent.configcenter.subappid",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "agent.configcenter.url",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "agent.configcenter.version",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "apig.plugin.black",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "az",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "cae.liveFunction.bridge.require",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false,
+    "support": "inventory"
+  },
+  {
+    "category": "request",
+    "key": "cloud.provider.code",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "cloud.resource.group",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "cloud.rootAccount.id",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "cloud.rootAccount.name",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "hcs.apig.allowDelete",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "his.services.endpoint",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "iac.execute.enterprise",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "iac.execute.host",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "iac.execute.opAccount",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "iac.execute.projectId",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "iam.user.id",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "kms.domain.url",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "nginx.csb.domain",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "nginx.domain.suffix",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "nginx.frontend.domain",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "nginx.obs.host",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "services.config.sources",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "vdc.name",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "vdc.resourceSpace.id",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "vdc.resourceSpace.name",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "request",
+    "key": "vdc.resourceSpace.region",
+    "level": "global",
+    "groups": [
+      "资源申请"
+    ],
+    "flows": [],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "ACCESS_KEY",
+    "level": "global",
+    "groups": [
+      "ACCESS_KEY",
+      "TP"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "ALARM_TOKEN_ID",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "APIG_APP_KEY",
+    "level": "global",
+    "groups": [
+      "app key"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "APIG_APP_KEY_HSA",
+    "level": "global",
+    "groups": [
+      "app key"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "APIG_APP_KEY_HSS",
+    "level": "global",
+    "groups": [
+      "iam sp秘钥"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "APIG_PURIA_APP_KEY",
+    "level": "global",
+    "groups": [
+      "apig密钥",
+      "iam"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "API_APPLICATION_APIGW",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "APM2_BACKEND_SERVICE",
+    "level": "global",
+    "groups": [
+      "apm"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "APM2_KAFKA",
+    "level": "global",
+    "groups": [
+      "apm"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "APPSECRETKEY_PASSWORD",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "ARMS_DOMAIN",
+    "level": "global",
+    "groups": [
+      "服务治理"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "ARMS_ENABLED",
+    "level": "global",
+    "groups": [
+      "服务治理"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "AUDS_AUDIT_CONFIGURL",
+    "level": "global",
+    "groups": [
+      "审计"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "BAIWANG_OCR_VERIFY_APPKEY",
+    "level": "global",
+    "groups": [
+      "ocr"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "BAIWANG_OCR_VERIFY_APPSECRET",
+    "level": "global",
+    "groups": [
+      "ocr"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "BAIWANG_OCR_VERIFY_PASSWORD",
+    "level": "global",
+    "groups": [
+      "ocr"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "BAIWANG_OCR_VERIFY_SALTVALUE",
+    "level": "global",
+    "groups": [
+      "ocr"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "BPM_ETENANT_CLIENT_KEY",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "CAE_APIG_APPKEY",
+    "level": "global",
+    "groups": [
+      "cae"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "COM_HUAWEI_ERP_GC_FINIA",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "COM_HUAWEI_METAX_HOPS_OPS",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "CORS_ACCESS_CONTROL_ALLOW_ORIGIN",
+    "level": "global",
+    "groups": [
+      "管理面域名"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DATASOURCE_SSL_SSLMODE",
+    "level": "global",
+    "groups": [
+      "https全链路"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DATASOURCE_URL",
+    "level": "global",
+    "groups": [
+      "数据源"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DOMAINNAME_DESIGN_STARLING",
+    "level": "global",
+    "groups": [
+      "灵雀设计时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DOMAINNAME_IAM",
+    "level": "global",
+    "groups": [
+      "iam"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DOMAINNAME_IDAAS",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "DOMAINNAME_OPS",
+    "level": "global",
+    "groups": [
+      "运维面域名"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "EDM_APPSECRET",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "EDM_ENVIRONMENT",
+    "level": "global",
+    "groups": [
+      "edm"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "EDM_SITE",
+    "level": "global",
+    "groups": [
+      "edm"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "EMPTY",
+    "level": "global",
+    "groups": [],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "EPROCESS_BPM_SERVER_URL",
+    "level": "global",
+    "groups": [
+      "机机域名"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "ERP_AUDIT_FILTER_DISABLED",
+    "level": "global",
+    "groups": [
+      "审计"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "ERP_MQS_SECRET_PASSWORD",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "ES_PORT_HGC",
+    "level": "global",
+    "groups": [
+      "ES"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "FRONTEND_OBS_BUCKETNAME",
+    "level": "global",
+    "groups": [
+      "obs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "GATEWAY_SECURITY_DOMAIN_WHITE_LIST",
+    "level": "global",
+    "groups": [
+      "网关配置"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "GAUSS_PASSWORD",
+    "level": "global",
+    "groups": [
+      "gauss",
+      "{GAUSS_PASSWORD"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "GUOXIN_OCR_IDENTIFY_PRIVATEKEY",
+    "level": "global",
+    "groups": [
+      "ocr"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "GUOXIN_OCR_IDENTIFY_USERKEY",
+    "level": "global",
+    "groups": [
+      "ocr"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "GW_IAM_SDK_IAM_END_POINT",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "GW_IAM_SDK_IAM_LOGIN_URL",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "GW_JALOR_CSB_ENDPOINT",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "GW_JALOR_CSB_LOGINURL",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "GW_SECURITY_IAM_ENABLED",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "GW_TRACEID_REGEX",
+    "level": "global",
+    "groups": [
+      "网关配置"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "HCS_IAM_ENDPOINT",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "HCS_IAM_REGIONID",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "HEB.DSL.LIVEFUNCTION.APPUUID",
+    "level": "global",
+    "groups": [
+      "EBC"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "HEB_REDIS_PASSWORD",
+    "level": "global",
+    "groups": [
+      "heb-redis密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "HEB_REDIS_URL",
+    "level": "global",
+    "groups": [
+      "heb-redis"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "HGC_APIG_APPKEY",
+    "level": "global",
+    "groups": [
+      "app key"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "HIS_APP_CREDENTIAL",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "HOSTNAME_EDM_ENDPOINT_BOM",
+    "level": "global",
+    "groups": [
+      "edm"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "HOSTNAME_EDM_ENDPOINT_EXPORT",
+    "level": "global",
+    "groups": [
+      "edm"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_ENDPOINT",
+    "level": "global",
+    "groups": [
+      "iam"
+    ],
+    "flows": [
+      "PUBLIC",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_HOST",
+    "level": "global",
+    "groups": [
+      "iam"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_LOGIN",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_LOGIN_URL",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_OP_SECRET",
+    "level": "global",
+    "groups": [
+      "iam op秘钥"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_OP_SECRET_AES",
+    "level": "global",
+    "groups": [
+      "iam sp秘钥"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_SP_ACCOUNT_HGC",
+    "level": "global",
+    "groups": [
+      "iam sp秘钥"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_SP_ACCOUNT_HXOC",
+    "level": "global",
+    "groups": [
+      "iam sp秘钥"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_SP_SECRET_HGC",
+    "level": "global",
+    "groups": [
+      "iam sp秘钥"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "IAM_SP_SECRET_HXOC",
+    "level": "global",
+    "groups": [
+      "iam sp秘钥"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "IOC_GENERAL_DEFECT_HEADER",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "JWT_PRIVATEKEY",
+    "level": "global",
+    "groups": [
+      "jwt"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "JWT_PUBLICKEY",
+    "level": "global",
+    "groups": [
+      "jwt"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "JWT_SIGNKEY",
+    "level": "global",
+    "groups": [
+      "jwt"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "KAFKA_APP_PASSWORD",
+    "level": "global",
+    "groups": [
+      "部署架构,提前指定"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "KAFKA_CERTIFICATE_PASSWORD",
+    "level": "global",
+    "groups": [
+      "kafka证书"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "KAFKA_CERTIFICATE_USER",
+    "level": "global",
+    "groups": [
+      "kafka证书"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "KMS_ENABLE",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "KMS_ENDPOINT",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "KMS_PROJECTID",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "KMS_SERVICEBASE_URL",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "LITELOCK_ETCD_CLUSTERNAME",
+    "level": "global",
+    "groups": [
+      "etcd"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE",
+    "level": "global",
+    "groups": [
+      "jalor框架"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "META_CCS_SA_URM_INTERCEPTOR_AUTH_CXF",
+    "level": "global",
+    "groups": [
+      "权限开关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "META_CCS_SA_URM_INTERCEPTOR_AUTH_MVC",
+    "level": "global",
+    "groups": [
+      "权限开关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "META_ENCRYPTION_ACCESSKEY",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "META_ENCRYPTION_KEYID",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "META_ENCRYPTION_KMS_LOADTYPE",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "META_ENCRYPTION_SECRETKEY",
+    "level": "global",
+    "groups": [
+      "kms"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "META_JWT_EXPIRE_ENABLE",
+    "level": "global",
+    "groups": [
+      "jwt"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "META_RESTCLIENT_ALLOWTARGETDOMAINS",
+    "level": "global",
+    "groups": [
+      "管理面域名后缀"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "META_RESTCLIENT_ENABLESSL",
+    "level": "global",
+    "groups": [
+      "https全链路"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "META_SSL_HTTP_ENABLED",
+    "level": "global",
+    "groups": [
+      "https全链路"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "META_STARTER_SAFETY_SECRETKEY",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "MINIAPP_DESIGN_URL",
+    "level": "global",
+    "groups": [
+      "灵雀设计时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MINIAPP_DESIGN_WEBURL",
+    "level": "global",
+    "groups": [
+      "灵雀设计时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "MQS_APPSECRET_PASSWORD",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "MQS_SERVER_API",
+    "level": "global",
+    "groups": [
+      "MQS"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "OBS_AK",
+    "level": "global",
+    "groups": [
+      "obs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "OBS_BUCKETNAME",
+    "level": "global",
+    "groups": [
+      "obs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "OBS_BUCKET_NAME_HGC",
+    "level": "global",
+    "groups": [
+      "obs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "OBS_ENDPOINT",
+    "level": "global",
+    "groups": [
+      "obs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "OBS_SK",
+    "level": "global",
+    "groups": [
+      "obs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "OCR_AK",
+    "level": "global",
+    "groups": [
+      "ocr"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "OCR_SK",
+    "level": "global",
+    "groups": [
+      "ocr"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "OPENGAUSS_PASSWORD_READONLY",
+    "level": "global",
+    "groups": [
+      "一致性监控gauss密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "OPENGAUSS_URL_READONLY",
+    "level": "global",
+    "groups": [
+      "一致性监控服务"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "OPENGAUSS_USER_READONLY",
+    "level": "global",
+    "groups": [
+      "一致性监控服务"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "OVERRIDE_SENSITIVE_FIELD_LIST_DEFAULT",
+    "level": "global",
+    "groups": [
+      "jalor框架"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "PUBLICSAAS_ASSET_METADATASERVICE_SGOV_TOKEN",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "RENTER_MQS_SERVER",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "RENTER_MQS_SERVER_NORTH",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "RENTER_SUBNET_ID",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "RENTER_SUBNET_NAME",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "RENTER_VPC_ID",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "RENTER_VPC_NAME",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SAAS_GATEWAY_RENTER_CONFIG",
+    "level": "global",
+    "groups": [
+      "网关配置"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SA_GET_USER_URL",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SA_GET_USER_URL_EXACT",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SCHEDULE_DUID",
+    "level": "global",
+    "groups": [
+      "分布式调度服务"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SC_ENCRYPT",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "SECRUITY_CSB_ENABLED",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SECRUITY_IAM_ENABLED",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SECRUITY_SSO_ENABLED",
+    "level": "global",
+    "groups": [
+      "登录相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SECURITY_IAM_AUTH_ENABLED",
+    "level": "global",
+    "groups": [
+      "认证"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SERVER_PORT",
+    "level": "global",
+    "groups": [
+      "https全链路"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SERVER_SSL_ENABLED",
+    "level": "global",
+    "groups": [
+      "https全链路"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SERVER_SSL_KEYSTORE_PWD",
+    "level": "global",
+    "groups": [
+      "https全链路"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "SERVICE_AUTHORIZATION_URL",
+    "level": "global",
+    "groups": [
+      "认证"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SNS_APIGW_TOKEN",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "SOA_INNERNET_DOMAIN",
+    "level": "global",
+    "groups": [
+      "soa"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SPRING_REDIS_SSL",
+    "level": "global",
+    "groups": [
+      "https全链路"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_BRANCH",
+    "level": "global",
+    "groups": [
+      "灵雀配置"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_CLIENT_HOST",
+    "level": "global",
+    "groups": [
+      "灵雀设计时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_DESIGN_WEBURL",
+    "level": "global",
+    "groups": [
+      "灵雀设计时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_ENV",
+    "level": "global",
+    "groups": [
+      "灵雀",
+      "灵雀/编排中心"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_METADATA_LOADER_SUBSCRIBE_ROOT",
+    "level": "global",
+    "groups": [
+      "灵雀运行时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_METADATA_S3_PRIVATE_BUCKETNAME",
+    "level": "global",
+    "groups": [
+      "灵雀运行时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_PROCESS_ENGINE_AUTH_TOKENTYPE",
+    "level": "global",
+    "groups": [
+      "灵雀运行时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_PROCESS_ENGINE_SKIP_AUTHORIZED",
+    "level": "global",
+    "groups": [
+      "灵雀运行时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_REGION",
+    "level": "global",
+    "groups": [
+      "灵雀"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "STARLING_SERVICE_CONNECTOR_API_AUTH",
+    "level": "global",
+    "groups": [
+      "灵雀运行时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "SUBJECTCODE",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "SW_CONFIG",
+    "level": "global",
+    "groups": [
+      "apm"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "TLS_ENABLE",
+    "level": "global",
+    "groups": [
+      "https全链路"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "TLS_VERIFY_CERT",
+    "level": "global",
+    "groups": [
+      "https全链路"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "UIDGENERATOR_CLUSTER",
+    "level": "global",
+    "groups": [
+      "etcd"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "UMP_CONFIG_LOAD_URL",
+    "level": "global",
+    "groups": [
+      "灵雀设计时"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "WEBSOCKET_SECRET_PASSWORD",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "WELINK_STATIC_TOKEN",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "XMETA_TOKEN",
+    "level": "global",
+    "groups": [
+      "不能被归类"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "X_HW_APIG3_PASSWORD",
+    "level": "global",
+    "groups": [
+      "app key"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "adms.source.region.code",
+    "level": "global",
+    "groups": [
+      "adms",
+      "adms相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "adms.source.region.name",
+    "level": "global",
+    "groups": [
+      "adms",
+      "adms相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "all.appId",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "apig.api.access.location",
+    "level": "global",
+    "groups": [
+      "cae"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "apig.depends.env",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "apig.domain",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "apig.domain.appid",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "apig.fix",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "apig.saasapigToRenter.enable",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "artifact.frontend.bucket",
+    "level": "global",
+    "groups": [
+      "部署相关"
+    ],
+    "flows": [
+      "PUBLIC",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "artifact.starlingMetadata.deployTarget",
+    "level": "global",
+    "groups": [
+      "制品部署"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "artifact.swr.name",
+    "level": "global",
+    "groups": [
+      "部署相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "bcm.topic.suffix",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "cae.acceleration.enable",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数(cae专属)"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false,
+    "support": "inventory"
+  },
+  {
+    "category": "runtime",
+    "key": "cae.apig.host",
+    "level": "global",
+    "groups": [
+      "cae"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false,
+    "support": "inventory"
+  },
+  {
+    "category": "runtime",
+    "key": "cae.disable.cors",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数(cae专属)"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false,
+    "support": "inventory"
+  },
+  {
+    "category": "runtime",
+    "key": "cae.ephemeral.storage",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数(cae专属)"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false,
+    "support": "inventory"
+  },
+  {
+    "category": "runtime",
+    "key": "cae.health.context.require",
+    "level": "global",
+    "groups": [
+      "cae"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false,
+    "support": "inventory"
+  },
+  {
+    "category": "runtime",
+    "key": "cae.restore.hook.timeout",
+    "level": "global",
+    "groups": [
+      "镜像部署控制参数(cae专属)"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false,
+    "support": "inventory"
+  },
+  {
+    "category": "runtime",
+    "key": "config.tenantid",
+    "level": "global",
+    "groups": [
+      "租户"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "configcenter.enable",
+    "level": "global",
+    "groups": [
+      "配置中心"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "configcenter.region",
+    "level": "global",
+    "groups": [
+      "配置中心"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "configcenter.url",
+    "level": "global",
+    "groups": [
+      "配置中心"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "crm.alb.domian.appid",
+    "level": "global",
+    "groups": [
+      "crm开租"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "crm.apig.domain.appid",
+    "level": "global",
+    "groups": [
+      "crm开租"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "crm.cce.cluster",
+    "level": "global",
+    "groups": [
+      "crm开租"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "crm.front.elb.ip",
+    "level": "global",
+    "groups": [
+      "crm开租"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "crm.nginx.namespace",
+    "level": "global",
+    "groups": [
+      "crm开租"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "crm.renter.dns.project",
+    "level": "global",
+    "groups": [
+      "crm开租"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "crm.renter.iam.account",
+    "level": "global",
+    "groups": [
+      "crm开租"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "data-migrate.deploy.params",
+    "level": "global",
+    "groups": [
+      "数据迁移"
+    ],
+    "flows": [
+      "PUBLIC"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "delete.public.auth.enable",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "docker.env",
+    "level": "global",
+    "groups": [
+      "配置中心"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "docker.version",
+    "level": "global",
+    "groups": [
+      "配置中心"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "docker_env",
+    "level": "global",
+    "groups": [
+      "配置中心"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "docker_version",
+    "level": "global",
+    "groups": [
+      "配置中心"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "elb.ingress.https.enable",
+    "level": "global",
+    "groups": [
+      "https全链路，国密"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_flow_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_flow_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_flow_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_flow_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_manage_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_manage_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_manage_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_manage_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_metadata_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_metadata_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_metadata_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_metadata_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_showcase_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_showcase_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_showcase_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_abec_showcase_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_adms_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ads_puria_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ads_puria_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ads_puria_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ae_config_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ae_config_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ae_config_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ae_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ae_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ae_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ae_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ae_uat15_test_01",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_aes_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_aes_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_aes_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_apinv_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_apinv_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_apinv_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ari_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ari_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ari_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_arr_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_arr_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_arr_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_audit_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_audit_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_audit_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_auds_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_customer_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_customer_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_customer_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_customer_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_fd_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_fd_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_fd_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_fd_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_reference_domain_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_reference_domain_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_reference_domain_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_reference_domain_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bdm_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bom_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bom_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_bom_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_clm_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_clm_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_clm_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cms_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cms_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cms_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cnncfeflow",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cnncfin",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cnnchr",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cnncmeflow",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cnncorg",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cnncprj",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cnncpub",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cnncsup",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cpr_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cpr_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cpr_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cst_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cst_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_cst_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ebc_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ebc_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ebc_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ebc_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_em_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_em_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_em_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_engineservice_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_engineservice_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_engineservice_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_eprocess_bpm_paas_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_eprocess_bpm_paas_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_eprocess_bpm_paas_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_eprocess_bpm_paas_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_eprocess_bpm_saas_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_eprocess_bpm_saas_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_eprocess_bpm_saas_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_eprocess_bpm_saas_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_executor_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_executor_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_executor_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_executor_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fa_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fa_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fa_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fc_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fc_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fc_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fia_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fia_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fia_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_fia_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_gcm_aes_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_gl_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_gl_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_gl_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_gl_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hah_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hah_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hah_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hinv_inv_base_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hinv_inv_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hone_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hone_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hone_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hone_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_attendance_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_attendance_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_attendance_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_base_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_calcengine_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_core_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_core_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_core_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_meta_platform_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_meta_platform_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_meta_platform_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_onboarding_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_onboarding_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_onboarding_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_payroll_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_recruitment_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_recruitment_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_recruitment_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_talent_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_talent_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_talent_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_termination_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_termination_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_termination_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_transfer_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_transfer_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hr_transfer_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hso_so_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_expreport_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_expreport_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_expreport_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_expreport_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_fin_eflow_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_fin_eflow_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_fin_eflow_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_material_eflow_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_material_eflow_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_material_eflow_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_hss_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_htms_tss_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_htms_tss_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_htms_tss_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_imc_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_imc_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_imc_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_inv_base_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_inv_base_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_inv_base_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_inv_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_inv_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_inv_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ipm_engine_panel_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ipm_engine_panel_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ipm_engine_panel_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ipm_workbench_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ipm_workbench_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ipm_workbench_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_itc_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_itc_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_itc_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_item_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_item_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_item_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_manage_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_manage_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_manage_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_mit_base_cx_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_mit_base_cx_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_mit_base_cx_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_mit_base_cx_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_mit_base_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_mit_base_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_mit_base_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_mit_base_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ops_common_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ops_common_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ops_common_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ops_common_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_pe_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_pe_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_pe_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_pje_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_pje_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_pje_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_po_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_po_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_po_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_pr_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_pr_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_pr_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_qm_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_qm_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_qm_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_sc-sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_sc_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_sc_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_sc_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_schedule_fdn_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_schedule_fdn_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_schedule_fdn_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_schedule_fdn_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_scmia_mgt_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_scmia_mgt_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_scmia_mgt_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_sn_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_sn_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_sn_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_snc_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_snc_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_snc_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_so_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_so_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_so_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_spe_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_spe_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_spe_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_srm_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_srm_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_srm_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ss_sp_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ss_sp_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ss_sp_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ss_sr_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ss_sr_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_ss_sr_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_tax_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_tax_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_tax_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_wo_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_wo_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_wo_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_xsc_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_xsc_renter_db_user_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_xsc_renter_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_xsc_renter_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_xsc_renter_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_xsc_sit15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_xsc_uat",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "gauss_password_xsc_uat15",
+    "level": "global",
+    "groups": [
+      "gauss 密码"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "guomi.encrypt.sm4.enabled",
+    "level": "global",
+    "groups": [
+      "guomi"
+    ],
+    "flows": [
+      "PUBLIC",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "guomi.gmtls.enabled",
+    "level": "global",
+    "groups": [
+      "https全链路，国密"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "guomi.hmac.enabled",
+    "level": "global",
+    "groups": [
+      "guomi"
+    ],
+    "flows": [
+      "PUBLIC",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "guomi.hmac.key",
+    "level": "global",
+    "groups": [
+      "guomi"
+    ],
+    "flows": [
+      "PUBLIC",
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "his.platform.endpoint",
+    "level": "global",
+    "groups": [
+      "adms",
+      "adms相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "his.platform.iam.account",
+    "level": "global",
+    "groups": [
+      "adms",
+      "adms相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "kafka.project.code",
+    "level": "global",
+    "groups": [
+      "kafka"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "kafka.region.code",
+    "level": "global",
+    "groups": [
+      "kafka"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "liveFlow.deploy.flag",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "liveFlow.deploy.instance",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "livefunction.bucket",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "livefunction.domain.id",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "log4j2.content",
+    "level": "global",
+    "groups": [
+      "log"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "meta.comp.litelock.solomon.enable",
+    "level": "global",
+    "groups": [
+      "solomon相关配置"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "meta.comp.message.mqs.type",
+    "level": "global",
+    "groups": [
+      "solomon相关配置"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "meta.comp.uidgenerator.solomon.enable",
+    "level": "global",
+    "groups": [
+      "solomon相关配置"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "meta.jwt.token.filter.force",
+    "level": "global",
+    "groups": [
+      "metaSDK相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "mit.urm.authorization.old.cache.fresh",
+    "level": "global",
+    "groups": [
+      "TP"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "mqs.renter.region.code",
+    "level": "global",
+    "groups": [
+      "二开mqs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "mqs.standard.region.code",
+    "level": "global",
+    "groups": [
+      "二开mqs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "mqs.topic.regions",
+    "level": "global",
+    "groups": [
+      "mqs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "mqs.topic.router.enable",
+    "level": "global",
+    "groups": [
+      "mqs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "mqs.topic.showMsg",
+    "level": "global",
+    "groups": [
+      "mqs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "north.route.prefix",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "obs_host",
+    "level": "global",
+    "groups": [
+      "obs"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "op.to.renter.apig.domain",
+    "level": "global",
+    "groups": [
+      "apig相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "receipt.large.async.apply.result.produce.topic",
+    "level": "global",
+    "groups": [
+      "TOPIC"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "renter.apig.domain",
+    "level": "global",
+    "groups": [
+      "二开apig相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "renter.domain.suffix",
+    "level": "global",
+    "groups": [
+      "erp开租"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "renter.enterprise.id",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "route.prefix",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "schema.suffix",
+    "level": "global",
+    "groups": [
+      "schema"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "serverKey",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "serverless.server.model",
+    "level": "global",
+    "groups": [
+      "eks"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "signKey",
+    "level": "global",
+    "groups": [
+      "apig"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": true
+  },
+  {
+    "category": "runtime",
+    "key": "solomon.live-function.appUUID",
+    "level": "global",
+    "groups": [
+      "solomon相关配置"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "standard.env.name",
+    "level": "global",
+    "groups": [
+      "二开相关"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "starling.manager.user",
+    "level": "global",
+    "groups": [
+      "灵雀铺底制品参数"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  },
+  {
+    "category": "runtime",
+    "key": "urm.redis.sync.full.delay",
+    "level": "global",
+    "groups": [
+      "TP"
+    ],
+    "flows": [
+      "TP"
+    ],
+    "secret": false
+  }
+]

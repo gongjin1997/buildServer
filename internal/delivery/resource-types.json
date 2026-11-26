@@ -1,0 +1,523 @@
+{
+  "elb": {
+    "label": "ELB 负载均衡",
+    "category": "ingress",
+    "parent": null,
+    "attributes": {
+      "instance_id": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "ELB 实例 ID",
+        "pattern": "[A-Za-z0-9-]{1,64}"
+      },
+      "elb_class": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "ELB 类型",
+        "default": "performance",
+        "pattern": "[a-z]{1,32}",
+        "hint": "performance（独享型）或 union（共享型）"
+      },
+      "ingress_class": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "IngressClass",
+        "default": "cce",
+        "pattern": "[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?"
+      },
+      "port": {
+        "type": "integer",
+        "secret": false,
+        "required": true,
+        "label": "监听端口",
+        "default": 443,
+        "min": 1,
+        "max": 65535
+      },
+      "url_match_mode": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "路径匹配方式",
+        "choices": [
+          "STARTS_WITH",
+          "EQUAL_TO",
+          "REGEX"
+        ]
+      },
+      "annotations": {
+        "type": "map",
+        "secret": false,
+        "required": false,
+        "label": "附加 Ingress 注解",
+        "reserved": [
+          "kubernetes.io/elb.class",
+          "kubernetes.io/elb.id",
+          "kubernetes.io/elb.inconsistent-listener-config",
+          "kubernetes.io/elb.listener-master-ingress",
+          "kubernetes.io/elb.port",
+          "kubernetes.io/elb.tls-certificate-ids"
+        ]
+      }
+    },
+    "exports": []
+  },
+  "elb_certificate": {
+    "label": "ELB 证书",
+    "category": "ingress",
+    "parent": null,
+    "attributes": {
+      "instance_id": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "ELB 证书 ID",
+        "pattern": "[A-Za-z0-9-]{1,64}"
+      }
+    },
+    "exports": []
+  },
+  "gauss_db": {
+    "label": "GaussDB 数据库",
+    "parent": null,
+    "attributes": {
+      "host": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "主机"
+      },
+      "port": {
+        "type": "integer",
+        "secret": false,
+        "required": true,
+        "label": "端口",
+        "default": 5432
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "DB_HOST",
+        "value": "{host}"
+      },
+      {
+        "kind": "env",
+        "key": "DB_PORT",
+        "value": "{port}"
+      }
+    ],
+    "dependencies": [
+      "gauss_cluster"
+    ]
+  },
+  "gauss_schema": {
+    "label": "GaussDB Schema",
+    "parent": "gauss_db",
+    "attributes": {
+      "database": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "数据库名"
+      },
+      "schema": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "Schema 名"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "DB_NAME",
+        "value": "{database}"
+      },
+      {
+        "kind": "env",
+        "key": "DB_SCHEMA",
+        "value": "{schema}"
+      }
+    ],
+    "dependencies": [
+      "gauss_db",
+      "gauss_user"
+    ]
+  },
+  "gauss_user": {
+    "label": "GaussDB 用户",
+    "parent": "gauss_schema",
+    "attributes": {
+      "user": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "用户名"
+      },
+      "password": {
+        "type": "string",
+        "secret": true,
+        "required": true,
+        "label": "密码"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "DB_USER",
+        "value": "{user}"
+      },
+      {
+        "kind": "secret_env",
+        "key": "DB_PASSWORD",
+        "value": "{password}"
+      },
+      {
+        "kind": "env",
+        "key": "DB_URL",
+        "value": "postgresql://{user}@{host}:{port}/{database}?currentSchema={schema}"
+      }
+    ],
+    "dependencies": [
+      "gauss_db"
+    ]
+  },
+  "redis": {
+    "label": "DCS (Redis)",
+    "parent": null,
+    "attributes": {
+      "host": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "主机"
+      },
+      "port": {
+        "type": "integer",
+        "secret": false,
+        "required": true,
+        "label": "端口",
+        "default": 6379
+      },
+      "password": {
+        "type": "string",
+        "secret": true,
+        "required": false,
+        "label": "密码"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "REDIS_HOST",
+        "value": "{host}"
+      },
+      {
+        "kind": "env",
+        "key": "REDIS_PORT",
+        "value": "{port}"
+      },
+      {
+        "kind": "secret_env",
+        "key": "REDIS_PASSWORD",
+        "value": "{password}"
+      }
+    ]
+  },
+  "kafka": {
+    "label": "Kafka",
+    "parent": null,
+    "attributes": {
+      "brokers": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "Broker 地址"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "KAFKA_BROKERS",
+        "value": "{brokers}"
+      }
+    ]
+  },
+  "mqs": {
+    "label": "MQS (RocketMQ)",
+    "parent": null,
+    "attributes": {
+      "nameserver": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "NameServer 地址"
+      },
+      "access_key": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "AccessKey"
+      },
+      "secret_key": {
+        "type": "string",
+        "secret": true,
+        "required": true,
+        "label": "SecretKey"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "MQS_NAMESERVER",
+        "value": "{nameserver}"
+      },
+      {
+        "kind": "env",
+        "key": "MQS_ACCESS_KEY",
+        "value": "{access_key}"
+      },
+      {
+        "kind": "secret_env",
+        "key": "MQS_SECRET_KEY",
+        "value": "{secret_key}"
+      }
+    ]
+  },
+  "obs": {
+    "label": "OBS 对象存储",
+    "parent": null,
+    "attributes": {
+      "endpoint": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "服务地址"
+      },
+      "bucket": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "桶名"
+      },
+      "access_key": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "AccessKey"
+      },
+      "secret_key": {
+        "type": "string",
+        "secret": true,
+        "required": true,
+        "label": "SecretKey"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "OBS_ENDPOINT",
+        "value": "{endpoint}"
+      },
+      {
+        "kind": "env",
+        "key": "OBS_BUCKET",
+        "value": "{bucket}"
+      },
+      {
+        "kind": "env",
+        "key": "OBS_ACCESS_KEY",
+        "value": "{access_key}"
+      },
+      {
+        "kind": "secret_env",
+        "key": "OBS_SECRET_KEY",
+        "value": "{secret_key}"
+      }
+    ]
+  },
+  "config_center": {
+    "label": "配置中心",
+    "parent": null,
+    "attributes": {
+      "url": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "服务地址"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "CONFIG_CENTER_URL",
+        "value": "{url}"
+      }
+    ]
+  },
+  "iam_endpoint": {
+    "label": "IAM 鉴权端点",
+    "parent": null,
+    "attributes": {
+      "endpoint": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "端点地址"
+      },
+      "auth_url": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "认证地址"
+      },
+      "authz_url": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "授权地址"
+      },
+      "account": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "账号"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "IAM_ENDPOINT",
+        "value": "{endpoint}"
+      },
+      {
+        "kind": "env",
+        "key": "IAM_AUTH_URL",
+        "value": "{auth_url}"
+      },
+      {
+        "kind": "env",
+        "key": "IAM_AUTHZ_URL",
+        "value": "{authz_url}"
+      },
+      {
+        "kind": "env",
+        "key": "IAM_ACCOUNT",
+        "value": "{account}"
+      }
+    ]
+  },
+  "endpoint": {
+    "label": "通用端点",
+    "parent": null,
+    "attributes": {
+      "name": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "服务名"
+      },
+      "url": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "服务地址"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "{name}_URL",
+        "value": "{url}"
+      }
+    ]
+  },
+  "swr": {
+    "label": "镜像拉取仓库",
+    "parent": null,
+    "attributes": {
+      "server": {
+        "label": "仓库主机（可含端口）",
+        "type": "string",
+        "required": true,
+        "secret": false
+      },
+      "username": {
+        "label": "拉取账号",
+        "type": "string",
+        "required": true,
+        "secret": false
+      },
+      "password": {
+        "label": "拉取凭据",
+        "type": "string",
+        "required": true,
+        "secret": true
+      }
+    },
+    "exports": []
+  },
+  "gauss_cluster": {
+    "label": "Gauss 集群",
+    "parent": null,
+    "attributes": {
+      "servers": {
+        "label": "集群服务地址",
+        "type": "string",
+        "required": true,
+        "secret": false
+      }
+    },
+    "exports": []
+  },
+  "etcd": {
+    "label": "etcd 集群",
+    "parent": null,
+    "attributes": {
+      "endpoints": {
+        "type": "string",
+        "required": true,
+        "label": "服务端点"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "ETCD_ENDPOINTS",
+        "value": "{endpoints}"
+      }
+    ]
+  },
+  "kafka_app": {
+    "label": "Kafka 应用",
+    "parent": "kafka",
+    "attributes": {
+      "name": {
+        "type": "string",
+        "required": true,
+        "label": "应用标识"
+      },
+      "password": {
+        "type": "string",
+        "secret": true,
+        "label": "连接口令"
+      }
+    },
+    "exports": [
+      {
+        "kind": "env",
+        "key": "KAFKA_APP",
+        "value": "{name}"
+      },
+      {
+        "kind": "secret_env",
+        "key": "KAFKA_PASSWORD",
+        "value": "{password}"
+      }
+    ]
+  }
+}

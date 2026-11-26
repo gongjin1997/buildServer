@@ -1,0 +1,127 @@
+<script setup lang="ts">
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Cpu, Lock, Operation } from '@element-plus/icons-vue'
+import { api } from '@/api/http'
+import type { LiveSettingsView } from '@/api/generated'
+import type { Row } from '@/api/types'
+import Fields from '@/components/Fields.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import SectionNav from '@/components/SectionNav.vue'
+import { useDraft } from '@/composables/workflow'
+import { validateFields, type Field } from '@/domain/forms'
+import { useSession } from '@/stores/session'
+
+const route = useRoute(), router = useRouter(), session = useSession()
+const sections = [
+  { key: 'general', title: '通用设置', icon: Operation },
+  { key: 'build', title: '构建配置', icon: Cpu },
+  { key: 'security', title: '安全策略', icon: Lock },
+] as const
+const fields: Record<typeof sections[number]['key'], Field[]> = {
+  general: [
+    { key: 'site_name', label: '平台名称', required: true },
+    { key: 'deploy_enabled', label: '启用应用发布', type: 'boolean', help: '关闭后会取消尚未下发的发布任务。' },
+  ],
+  build: [
+    { key: 'max_concurrent', label: '最大并发', type: 'number', min: 1, max: 20 },
+    { key: 'max_upload_mb', label: '上传上限（MiB）', type: 'number', min: 1 },
+    { key: 'timeout_seconds', label: '构建超时（秒）', type: 'number', min: 30 },
+  ],
+  security: [
+    { key: 'password_min_length', label: '密码最少长度', type: 'number', min: 8, max: 128 },
+    { key: 'session_hours', label: '会话有效期（小时）', type: 'number', min: 1, max: 720, help: '下次登录时生效。' },
+  ],
+}
+const selected = computed(() => sections.find(({ key }) => key === route.query.tab) || sections[0])
+const saved = ref<LiveSettingsView>()
+const draft = ref<Row>({ general: {}, build: {}, security: {} })
+const error = ref('')
+const busy = ref(false)
+const selectedFields = computed<Field[]>(() => {
+  const key = selected.value.key
+  if (key !== 'security') return fields[key]
+  const security = saved.value?.security
+  const help = security?.initial_password_usable
+    ? '已设置。输入新密码可更新。'
+    : security?.initial_password_set
+      ? '当前默认初始密码不可用，请填写新密码。'
+      : '未设置。默认初始密码用于新增普通账号和批量导入。'
+  return [...fields.security, { key: 'initial_password', label: '默认初始密码', type: 'password', help }]
+})
+const { dirty, clean, allowed } = useDraft(draft, { canNavigate: () => !busy.value })
+function restore() {
+  const data = saved.value
+  if (!data) return
+  draft.value = Object.fromEntries(sections.map(({ key }) => [key, { ...data[key] }]))
+  draft.value.security.initial_password = ''
+  error.value = ''
+  clean()
+}
+async function select(key: typeof selected.value.key) {
+  if (key === selected.value.key || busy.value) return
+  await router.push({ query: { ...route.query, tab: key === 'general' ? undefined : key } })
+}
+watch(() => selected.value.key, restore)
+let loadController: AbortController | undefined
+onScopeDispose(() => loadController?.abort())
+async function load() {
+  loadController?.abort()
+  const controller = new AbortController()
+  loadController = controller
+  error.value = ''
+  try {
+    const result = await api.get<LiveSettingsView>('/api/system/settings', {}, controller.signal)
+    if (controller.signal.aborted) return
+    saved.value = result
+    restore()
+  } catch (reason) {
+    if (!controller.signal.aborted) error.value = reason instanceof Error ? reason.message : '设置加载失败'
+  }
+}
+async function refresh() {
+  if (!busy.value && await allowed()) await load()
+}
+async function save() {
+  if (busy.value || !dirty.value || !saved.value) return
+  const key = selected.value.key
+  const values = draft.value[key]
+  error.value = validateFields(selectedFields.value, values)
+  if (error.value) return
+  busy.value = true
+  try {
+    const previous: Row = saved.value[key]
+    const changed = Object.fromEntries(selectedFields.value
+      .filter(({ key: name }) => name === 'initial_password' ? values[name] !== '' : values[name] !== previous[name])
+      .map(({ key: name }) => [name, values[name]]))
+    const result = await api.put('/api/system/settings', { base_version: saved.value.version, [key]: changed })
+    const { initial_password: _, ...publicValues } = values
+    saved.value = { ...saved.value, version: result.version, [key]: publicValues }
+    restore()
+    await Promise.allSettled([load(), session.load()])
+    ElMessage.success('设置已生效')
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : '设置保存失败'
+  } finally {
+    busy.value = false
+  }
+}
+onMounted(load)
+</script>
+
+<template>
+  <div class="stack platform-settings">
+    <PageHeader title="参数设置" :refresh="refresh" />
+    <SectionNav label="设置分类" :items="sections" :selected="selected.key" :disabled="busy" @select="select" />
+    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <section v-if="saved" class="hi-card" :aria-label="selected.title">
+      <Fields v-model="draft[selected.key]" layout="rows" :fields="selectedFields" :disabled="busy" @submit="save" />
+      <footer class="form-footer">
+        <el-button v-if="dirty" :disabled="busy" @click="restore">撤销修改</el-button>
+        <el-button type="primary" :disabled="!dirty" :loading="busy" @click="save">保存设置</el-button>
+      </footer>
+    </section>
+  </div>
+</template>
+

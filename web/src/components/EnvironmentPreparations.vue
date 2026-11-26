@@ -1,0 +1,198 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { api } from '@/api/http'
+import type { Row } from '@/api/types'
+import { useSession } from '@/stores/session'
+import { requestId } from '@/domain/request-id'
+import { confirmAction } from '@/composables/workflow'
+import DataTable from './DataTable.vue'
+import EditorDialog from './EditorDialog.vue'
+const props = defineProps<{ environment: Row }>(),
+  emit = defineEmits<{ updated: [] }>()
+const session = useSession(),
+  table = ref<InstanceType<typeof DataTable>>(),
+  open = ref(false),
+  busy = ref(false),
+  error = ref(''),
+  request = ref<Row>({ items: [] }),
+  draft = ref<Row>({}),
+  key = ref(''),
+  active = ref(0)
+const path = computed(() => '/api/environments/' + props.environment.id + '/preparations')
+const canPrepare = computed(
+  () =>
+    session.global('cluster.manage') && session.global('environment.config') && session.user?.deploy_enabled,
+)
+const registries = computed<Row[]>(() =>
+  (request.value.items.find((x: Row) => x.key === 'swr')?.options || []).filter(
+    (r: Row) => (!request.value.selections?.swr || r.id===request.value.selections.swr) && (r.scope_type !== 'namespace' || r.scope_id === draft.value.namespace_id),
+  ),
+)
+let timer: ReturnType<typeof setTimeout> | undefined
+function stop() {
+  clearTimeout(timer)
+  active.value = 0
+}
+onBeforeUnmount(stop)
+watch(
+  () => props.environment.id,
+  () => {
+    stop()
+    open.value = false
+    error.value = ''
+  },
+)
+async function poll() {
+  const target = path.value,
+    task = active.value
+  if (!task) return
+  try {
+    const r = await api.get(target + '/' + task)
+    if (active.value !== task || path.value !== target) return
+    await table.value?.reload()
+    if (r.status === 'queued') {
+      timer = setTimeout(poll, 1500)
+    } else {
+      stop()
+      emit('updated')
+    }
+  } catch (e) {
+    error.value = String(e)
+    stop()
+  }
+}
+async function edit() {
+  try {
+    request.value = await api.get('/api/environments/' + props.environment.id + '/resource-request')
+    draft.value = {
+      namespace_id: request.value.selections.namespace || props.environment.namespaces?.[0]?.id,
+      secret_mode: 'reference',
+      secret_name: '',
+      registry_id: request.value.selections.swr,
+    }
+    key.value = requestId()
+    error.value = ''
+    open.value = true
+  } catch (e) {
+    error.value = String(e)
+  }
+}
+async function submit() {
+  if (busy.value) return
+  const d = draft.value
+  if (
+    !d.namespace_id ||
+    (d.secret_mode !== 'namespace' && !d.secret_name) ||
+    (d.secret_mode === 'manage' && !d.registry_id)
+  ) {
+    error.value = '请补齐目标与拉取信息'
+    return
+  }
+  const ns = props.environment.namespaces.find((n: Row) => n.id === d.namespace_id)
+  if (
+    !(await confirmAction(
+      '确认准备目标命名空间 ' + ns.name + '？',
+      d.secret_mode === 'namespace'
+        ? '将核对并按需创建该 Namespace。'
+        : '目标 Secret 为 ' + d.secret_name + '，成功后写入命名空间部署档案。',
+    ))
+  )
+    return
+  busy.value = true
+  error.value = ''
+  try {
+    const version = registries.value.find((r) => r.id === d.registry_id)?.version
+    const task = await api.post(
+      path.value,
+      { ...d, registry_version: version },
+      { 'Idempotency-Key': key.value },
+    )
+    open.value = false
+    stop()
+    active.value = task.id
+    await table.value?.reload()
+    void poll()
+    ElMessage.success('准备任务已提交')
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function retry(row: Row) {
+  if (!(await confirmAction('按原目标和版本重试？'))) return
+  try {
+    await api.post(path.value + '/' + row.id + '/retry')
+    stop()
+    active.value = row.id
+    void poll()
+  } catch (e) {
+    error.value = String(e)
+  }
+}
+</script>
+<template>
+  <div class="stack">
+    <el-alert v-if="error && !open" :title="error" type="error" :closable="false" />
+    <DataTable
+      ref="table"
+      :endpoint="path"
+      title="应用资源准备记录"
+      :columns="[
+        { field: 'namespace_name', title: '命名空间' },
+        { field: 'secret_name', title: '拉取 Secret' },
+        { field: 'namespace_result', title: 'Namespace 回执' },
+        { field: 'secret_result', title: 'Secret 回执' },
+        { field: 'status', title: '状态' },
+        { field: 'message', title: '原因' },
+      ]"
+    >
+      <template #operations
+        ><el-button @click="table?.reload()">刷新记录</el-button
+        ><el-button v-if="canPrepare" type="primary" @click="edit">准备应用资源</el-button></template
+      >
+      <template #actions="{ row }"
+        ><el-button v-if="canPrepare && row.status === 'failed'" link type="primary" @click="retry(row)"
+          >按原目标重试</el-button
+        ></template
+      >
+    </DataTable>
+    <EditorDialog
+      v-model="open"
+      title="准备应用资源"
+      size="small"
+      :error="error"
+      :busy="busy"
+      confirm-text="确认准备"
+      @save="submit"
+      ><el-form label-position="top">
+        <el-form-item label="目标命名空间"
+          ><el-select v-model="draft.namespace_id" aria-label="目标命名空间"
+            ><el-option
+              v-for="n in environment.namespaces"
+              :key="n.id"
+              :label="n.name"
+              :value="n.id" /></el-select
+        ></el-form-item>
+        <el-form-item label="准备方式"
+          ><el-radio-group v-model="draft.secret_mode"
+            ><el-radio-button value="namespace">仅准备命名空间</el-radio-button
+            ><el-radio-button value="reference">引用已有 Secret</el-radio-button
+            ><el-radio-button value="manage">创建或更新 Secret</el-radio-button></el-radio-group
+          ></el-form-item
+        >
+        <el-form-item v-if="draft.secret_mode !== 'namespace'" label="拉取 Secret 名称"
+          ><el-input v-model="draft.secret_name" aria-label="拉取 Secret 名称"
+        /></el-form-item>
+        <el-form-item v-if="draft.secret_mode === 'manage'" label="拉取仓库"
+          ><el-select v-model="draft.registry_id" aria-label="拉取仓库"
+            ><el-option
+              v-for="r in registries"
+              :key="r.id"
+              :value="r.id"
+              :label="r.name + ' · v' + r.version" /></el-select
+        ></el-form-item> </el-form
+    ></EditorDialog>
+  </div>
+</template>

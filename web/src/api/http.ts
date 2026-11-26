@@ -1,0 +1,162 @@
+import type { PageResult, Row } from "./types";
+import { requestId } from "../domain/request-id";
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public code = "",
+    public requestId = "",
+  ) {
+    super(message);
+  }
+}
+const active = new Set<AbortController>();
+export function cancelRequests() {
+  for (const c of active) c.abort();
+  active.clear();
+}
+export async function request<T = Row>(
+  path: string,
+  options: {
+    method?: string;
+    data?: unknown;
+    signal?: AbortSignal;
+    headers?: Record<string, string>;
+    timeoutMs?: number;
+  } = {},
+): Promise<T> {
+  const multipart = options.data instanceof FormData;
+  const controller = new AbortController();
+  const trace = requestId();
+  let timedOut = false;
+  active.add(controller);
+  const cancel = () => controller.abort();
+  options.signal?.addEventListener("abort", cancel, { once: true });
+  if (options.signal?.aborted) cancel();
+  const timer = setTimeout(() => { timedOut = true; cancel(); }, options.timeoutMs ?? 20000);
+  try {
+    const response = await fetch(path, {
+      method: options.method || "GET",
+      credentials: "same-origin",
+      signal: controller.signal,
+      headers: {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-Request-ID": trace,
+        ...(options.data === undefined || multipart ? {} : { "Content-Type": "application/json" }),
+        ...options.headers,
+      },
+      body: multipart ? options.data as FormData : JSON.stringify(options.data),
+    });
+    const body = response.status === 204 ? null : await response.json().catch((err) => {
+      if (controller.signal.aborted) throw err;
+      return null;
+    });
+    if (!response.ok) {
+      if (response.status === 401 && !path.startsWith("/api/auth/"))
+        window.dispatchEvent(new Event("swr-v4:expired"));
+      if (body?.code === "PASSWORD_CHANGE_REQUIRED")
+        window.dispatchEvent(new Event("swr-v4:password-required"));
+      throw new ApiError(
+        response.status,
+        body?.detail || `请求失败（${response.status}）`,
+        body?.code,
+        response.headers.get("X-Request-ID") || trace,
+      );
+    }
+    return body as T;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    if (controller.signal.aborted && !timedOut) throw new DOMException("请求已取消", "AbortError");
+    throw new ApiError(
+      0,
+      timedOut ? "请求超时，请重试" : "无法连接平台，请检查网络",
+      timedOut ? "CLIENT_TIMEOUT" : "NETWORK_ERROR", trace,
+    );
+  } finally {
+    clearTimeout(timer);
+    active.delete(controller);
+    options.signal?.removeEventListener("abort", cancel);
+  }
+}
+function withQuery(path: string, params: Row) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params))
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  return query.size ? `${path}?${query}` : path;
+}
+export const api = {
+  get: <T = Row>(path: string, params: Row = {}, signal?: AbortSignal) =>
+    request<T>(withQuery(path, params), { signal }),
+  postForm: <T = Row>(path: string, data: FormData, params: Row = {}, signal?: AbortSignal) =>
+    request<T>(withQuery(path, params), { method: "POST", data, signal, timeoutMs: 120000 }),
+  post: <T = Row>(path: string, data: unknown = {}, headers?: Record<string, string>, signal?: AbortSignal) =>
+    request<T>(path, { method: "POST", data, headers, signal }),
+  put: <T = Row>(path: string, data: unknown, signal?: AbortSignal) =>
+    request<T>(path, { method: "PUT", data, signal }),
+  del: (path: string, signal?: AbortSignal) => request<void>(path, { method: "DELETE", signal }),
+};
+export async function optionsFor(
+  path: string,
+  signal?: AbortSignal,
+): Promise<{ label: string; value: number | string }[]> {
+  const rows: Row[] = [];
+  let total = 1;
+  while (rows.length < total && !signal?.aborted) {
+    const result = await api.get<PageResult>(path, { limit: 100, offset: rows.length }, signal);
+    if (!result.items.length) break;
+    rows.push(...result.items);
+    total = result.total;
+  }
+  return rows.map((r) => ({
+    label: r.name || r.display_name || r.username || r.code,
+    value: r.id ?? r.code,
+  }));
+}
+export function upload(
+  data: FormData,
+  onProgress: (percent: number) => void,
+  signal?: AbortSignal,
+): Promise<Row> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const trace = requestId();
+    xhr.open("POST", "/api/builds");
+    xhr.withCredentials = true;
+    xhr.timeout = 1800000;
+    xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+    xhr.setRequestHeader("X-Request-ID", trace);
+    const abort = () => xhr.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    const finish = () => signal?.removeEventListener("abort", abort);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      finish();
+      let body: Row = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body);
+      else reject(new ApiError(xhr.status, body.detail || "上传失败", body.code, xhr.getResponseHeader("X-Request-ID") || trace));
+    };
+    xhr.onerror = () => {
+      finish();
+      reject(new ApiError(0, "上传失败，请检查网络", "NETWORK_ERROR", trace));
+    };
+    xhr.ontimeout = () => {
+      finish();
+      reject(new ApiError(0, "上传超时，请重试", "CLIENT_TIMEOUT", trace));
+    };
+    xhr.onabort = () => {
+      finish();
+      reject(new DOMException("上传取消", "AbortError"));
+    };
+    if (signal?.aborted) {
+      finish();
+      reject(new DOMException("上传取消", "AbortError"));
+      return;
+    }
+    xhr.send(data);
+  });
+}

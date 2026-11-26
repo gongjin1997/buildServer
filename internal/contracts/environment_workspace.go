@@ -1,0 +1,238 @@
+package contracts
+
+type UnitBinding struct {
+	ResourceID int64  `json:"resource_id"`
+	Alias      string `json:"alias,omitempty"`
+	Version    int64  `json:"version,omitempty"`
+}
+type AppBindingWrite struct {
+	ProjectID    int64         `json:"project_id"`
+	AppID        int64         `json:"app_id"`
+	NamespaceID  int64         `json:"namespace_id"`
+	Name         string        `json:"name,omitempty"`
+	WorkloadKind string        `json:"workload_kind,omitempty"`
+	Bindings     []UnitBinding `json:"bindings,omitempty"`
+	PreviewToken string        `json:"preview_token,omitempty"`
+}
+type AppBindingPreview struct {
+	Name         string           `json:"name"`
+	WorkloadKind string           `json:"workload_kind"`
+	Bindings     []UnitBinding    `json:"bindings"`
+	Ready        bool             `json:"ready"`
+	Missing      []string         `json:"missing"`
+	Objects      []map[string]any `json:"objects"`
+	PreviewToken string           `json:"preview_token"`
+}
+type UnitCertificate struct {
+	CertificateID int64  `json:"certificate_id"`
+	Version       int64  `json:"version"`
+	MountPath     string `json:"mount_path"`
+}
+type UnitWrite struct {
+	BaseVersion int64             `json:"base_version"`
+	Bindings    []UnitBinding     `json:"bindings,omitempty"`
+	Attributes  map[string]string `json:"attributes,omitempty"`
+}
+type UnitCertificatesWrite struct {
+	BaseVersion  int64             `json:"base_version"`
+	Inherit      bool              `json:"inherit,omitempty"`
+	Certificates []UnitCertificate `json:"certificates,omitempty"`
+}
+type AppTemplateWrite struct {
+	ConfigArtifactVersionID   *int64            `json:"config_artifact_version_id,omitempty"`
+	WorkloadTemplateVersionID *int64            `json:"workload_template_version_id,omitempty"`
+	BaseVersion               int64             `json:"base_version"`
+	WorkloadKind              string            `json:"workload_kind"`
+	RequiredParams            []string          `json:"required_params"`
+	SecretRefs                []string          `json:"secret_refs"`
+	RequiredResources         []string          `json:"required_resources"`
+	CertificateRefs           []UnitCertificate `json:"certificate_refs"`
+}
+type EnvironmentFieldWrite struct {
+	UnitID      int64   `json:"unit_id,omitempty"`
+	BaseVersion any     `json:"base_version,omitempty"`
+	Value       *string `json:"value,omitempty"`
+	Enabled     *bool   `json:"enabled,omitempty"`
+	Locked      *bool   `json:"locked,omitempty"`
+	Inherit     bool    `json:"inherit,omitempty"`
+	Referenced  *bool   `json:"referenced,omitempty"`
+	Key         string  `json:"key,omitempty"`
+	Kind        string  `json:"kind,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Filename    string  `json:"filename,omitempty"`
+	MountPath   string  `json:"mount_path,omitempty"`
+}
+
+type ConfigWorkbook struct {
+	Filename      string `json:"filename"`
+	ContentBase64 string `json:"content_base64"`
+}
+type ConfigImportRow struct {
+	Row     int    `json:"row"`
+	Key     string `json:"key"`
+	Action  string `json:"action"`
+	Before  string `json:"before,omitempty"`
+	After   string `json:"after,omitempty"`
+	Message string `json:"message,omitempty"`
+	Secret  bool   `json:"secret,omitempty"`
+}
+type ConfigImportPreview struct {
+	Rows     []ConfigImportRow `json:"rows"`
+	Counts   map[string]int    `json:"counts"`
+	CanApply bool              `json:"can_apply"`
+	Token    string            `json:"token"`
+}
+type ConfigImportResult struct {
+	Applied int `json:"applied"`
+}
+
+type WorkloadDefinition struct {
+	ListMerge     string              `json:"list_merge,omitempty"`
+	PreStopAction string              `json:"pre_stop_action,omitempty"`
+	JavaOptsRefs  bool                `json:"java_opts_refs,omitempty"`
+	Parameters    []WorkloadParameter `json:"parameters"`
+	Objects       []WorkloadObject    `json:"objects"`
+}
+
+type WorkloadParameter struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Source   string `json:"source,omitempty"`
+	Default  any    `json:"default,omitempty"`
+	Required bool   `json:"required,omitempty"`
+}
+
+type WorkloadObject struct {
+	Enabled *bool  `json:"enabled,omitempty"`
+	Key     string `json:"key"`
+	Base    string `json:"base"`
+	When    string `json:"when,omitempty"`
+	YAML    string `json:"yaml"`
+}
+
+type WorkloadTemplateCreate struct {
+	Name            string `json:"name"`
+	EnvironmentID   int64  `json:"environment_id,omitempty"`
+	SourceVersionID int64  `json:"source_version_id,omitempty"`
+}
+
+type WorkloadDraftWrite struct {
+	BaseVersion int64              `json:"base_version"`
+	Definition  WorkloadDefinition `json:"definition"`
+}
+
+type WorkloadPublish struct {
+	BaseVersion int64 `json:"base_version"`
+}
+
+type PublishedWorkloadPreview struct {
+	EnvironmentID int64  `json:"environment_id"`
+	UnitID        int64  `json:"unit_id"`
+	Image         string `json:"image,omitempty"`
+}
+
+type WorkloadDraftPreview struct {
+	EnvironmentID int64              `json:"environment_id"`
+	UnitID        int64              `json:"unit_id"`
+	Parameters    map[string]any     `json:"parameters,omitempty"`
+	Definition    WorkloadDefinition `json:"definition"`
+}
+
+type WorkloadSelection struct {
+	BaseVersion       int64          `json:"base_version"`
+	TemplateVersionID int64          `json:"template_version_id"`
+	Parameters        map[string]any `json:"parameters,omitempty"`
+	PreviewToken      string         `json:"preview_token,omitempty"`
+}
+
+type WorkloadTemplateInfo struct {
+	ID            int64               `json:"id"`
+	Name          string              `json:"name"`
+	EnvironmentID *int64              `json:"environment_id,omitempty"`
+	Builtin       bool                `json:"builtin"`
+	Version       int64               `json:"version"`
+	VersionID     *int64              `json:"version_id,omitempty"`
+	DraftVersion  int64               `json:"draft_version"`
+	Definition    *WorkloadDefinition `json:"definition,omitempty"`
+	Versions      []map[string]any    `json:"versions,omitempty"`
+}
+
+type WorkloadTemplatePage struct {
+	Items []WorkloadTemplateInfo `json:"items"`
+	Total int                    `json:"total"`
+}
+
+type WorkloadTemplateVersion struct {
+	Structure  map[string]string  `json:"structure"`
+	ID         int64              `json:"id"`
+	TemplateID int64              `json:"template_id"`
+	Number     int                `json:"number"`
+	Name       string             `json:"name"`
+	Definition WorkloadDefinition `json:"definition"`
+}
+
+type EnvironmentTemplateSelection struct {
+	Version           int64          `json:"version"`
+	TemplateVersionID int64          `json:"template_version_id"`
+	Template          map[string]any `json:"template"`
+}
+
+type ManifestResource struct {
+	Kind         string           `json:"kind"`
+	Name         string           `json:"name"`
+	Namespace    string           `json:"namespace"`
+	YAML         string           `json:"yaml"`
+	PreviousYAML string           `json:"previous_yaml,omitempty"`
+	Change       string           `json:"change"`
+	Sources      []map[string]any `json:"sources"`
+}
+
+type WorkloadObjectCondition struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name,omitempty"`
+	Enabled bool   `json:"enabled"`
+	Source  string `json:"source"`
+}
+
+type EnvironmentUnitManifest struct {
+	RenderError       string                    `json:"render_error,omitempty"`
+	ObjectConditions  []WorkloadObjectCondition `json:"object_conditions,omitempty"`
+	ConfigArtifact    map[string]any            `json:"config_artifact,omitempty"`
+	MissingFields     []map[string]any          `json:"missing_fields,omitempty"`
+	InputVersion      string                    `json:"input_version,omitempty"`
+	PreviousImage     string                    `json:"previous_image,omitempty"`
+	CanObserve        bool                      `json:"can_observe,omitempty"`
+	Mode              string                    `json:"mode"`
+	Name              string                    `json:"name"`
+	Version           int64                     `json:"version"`
+	Parameters        map[string]any            `json:"parameters"`
+	Permissions       map[string]bool           `json:"permissions"`
+	Ready             bool                      `json:"ready"`
+	Missing           []string                  `json:"missing"`
+	Target            map[string]any            `json:"target,omitempty"`
+	Image             string                    `json:"image,omitempty"`
+	Placeholder       bool                      `json:"placeholder,omitempty"`
+	TemplateVersionID int64                     `json:"template_version_id,omitempty"`
+	Template          map[string]any            `json:"template,omitempty"`
+	Objects           []map[string]any          `json:"objects"`
+	Resources         []ManifestResource        `json:"resources"`
+	Dependencies      []ManifestDependency      `json:"dependencies,omitempty"`
+	PreviewToken      string                    `json:"preview_token,omitempty"`
+}
+
+type SystemFieldsBatch struct {
+	Items []map[string]any `json:"items"`
+}
+
+type SystemFieldsSaved struct {
+	Saved int `json:"saved"`
+}
+
+type ResourceSlotPage struct {
+	Items []map[string]any `json:"items"`
+	Total int              `json:"total"`
+}
+
+type BindingCheckWrite struct {
+	Version int64 `json:"version"`
+}

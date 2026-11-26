@@ -1,0 +1,232 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { api } from '@/api/http'
+import type { Row } from '@/api/types'
+import { formatValue } from '@/domain/format'
+import { requestId } from '@/domain/request-id'
+import { confirmAction } from '@/composables/workflow'
+import { useSession } from '@/stores/session'
+import DataTable from './DataTable.vue'
+import EditorDialog from './EditorDialog.vue'
+const props = defineProps<{ environmentId: number }>(),
+  session = useSession(),
+  router = useRouter()
+const endpoint = computed(() => '/api/environments/' + props.environmentId + '/config-releases')
+const open = ref(false),
+  choice = ref<Record<string, string>>({}),
+  busy = ref(false),
+  cancelling = ref(false),
+  error = ref(''),
+  onlyAffected = ref(true),
+  search = ref(''),
+  debouncedSearch = ref(''),
+  key = ref(''),
+  selected = ref<Row | null>(null),
+  history = ref<InstanceType<typeof DataTable>>(),
+  preview = ref<InstanceType<typeof DataTable>>()
+let progressController: AbortController | undefined
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => {
+  progressController?.abort()
+  clearTimeout(searchTimer)
+})
+watch(search, (value) => {
+  clearTimeout(searchTimer)
+  if (!value) {
+    debouncedSearch.value = ''
+    return
+  }
+  searchTimer = setTimeout(() => { debouncedSearch.value = value }, 250)
+})
+watch(
+  () => props.environmentId,
+  () => {
+    progressController?.abort()
+    open.value = false
+    error.value = ''
+    selected.value = null
+    choice.value = {}
+  },
+)
+const count = computed(() => Object.keys(choice.value).length)
+function show() {
+  choice.value = {}
+  key.value = requestId()
+  error.value = ''
+  onlyAffected.value = true
+  search.value = ''
+  open.value = true
+}
+function toggle(r: Row, checked: boolean) {
+  if (checked) {
+    if (count.value >= 100) {
+      ElMessage.warning('一个批次最多 100 个服务')
+      return
+    }
+    choice.value[r.id] = r.preview_token
+  } else delete choice.value[r.id]
+  key.value = requestId()
+}
+async function progress(id: number) {
+  progressController?.abort()
+  const controller = new AbortController()
+  progressController = controller
+  try {
+    const row = await api.get('/api/config-releases/' + id, {}, controller.signal)
+    if (!controller.signal.aborted) selected.value = row
+  } catch (e) {
+    if (!controller.signal.aborted) error.value = e instanceof Error ? e.message : '加载批次失败'
+  }
+}
+async function publish() {
+  if (busy.value) return
+  if (!count.value) {
+    error.value = '请先勾选有配置变更的服务'
+    return
+  }
+  const environment = props.environmentId
+  const tokens = { ...choice.value }
+  const body = { service_ids: Object.keys(tokens).map(Number), preview_tokens: tokens }
+  const requestKey = key.value
+  busy.value = true
+  try {
+    const confirmed = await confirmAction(
+      '为选中的 ' + body.service_ids.length + ' 个服务发布配置？',
+      '将固定本次预览的输入版本，按各命名空间的发布策略执行。',
+    )
+    if (!confirmed || environment !== props.environmentId) return
+    error.value = ''
+    const result = await api.post(endpoint.value, body, { 'Idempotency-Key': requestKey })
+    if (environment !== props.environmentId) return
+    open.value = false
+    await history.value?.reload()
+    if (environment === props.environmentId) await progress(result.id)
+  } catch (e) {
+    if (environment !== props.environmentId) return
+    error.value = e instanceof Error ? e.message : '提交配置发布失败'
+    if ((e as { status?: number }).status === 409) {
+      choice.value = {}
+      key.value = requestId()
+      await preview.value?.reload()
+    }
+  } finally {
+    busy.value = false
+  }
+}
+async function cancel() {
+  if (!selected.value || cancelling.value) return
+  const id = selected.value.id
+  const environment = props.environmentId
+  cancelling.value = true
+  let submitted = false
+  try {
+    const confirmed = await confirmAction('停止批次 #' + id + ' 的后续服务？', '未下发的服务将跳过，已经创建发布单的服务继续按各自的状态执行。')
+    if (!confirmed || environment !== props.environmentId || id !== selected.value?.id) return
+    error.value = ''
+    submitted = true
+    await api.post('/api/config-releases/' + id + '/cancel')
+  } catch (e) {
+    if (environment === props.environmentId) error.value = e instanceof Error ? e.message : '停止批次失败'
+  } finally {
+    if (submitted && environment === props.environmentId && id === selected.value?.id) {
+      await progress(id)
+      await history.value?.reload()
+    }
+    cancelling.value = false
+  }
+}
+</script>
+<template>
+  <div class="stack">
+    <el-alert v-if="error && !open" type="error" :title="error" :closable="false" />
+    <DataTable
+      ref="history"
+      :endpoint="endpoint"
+      title="配置发布批次"
+      :columns="[
+        { field: 'id', title: '批次' },
+        { field: 'status', title: '状态' },
+        { field: 'created_at', title: '创建时间' },
+        { field: 'finished_at', title: '完成时间' },
+      ]"
+    >
+      <template #operations
+        ><el-button v-if="session.can('deploy.view')" @click="router.push({path:'/releases',query:{environment_id:environmentId}})">环境发布记录</el-button><el-button v-if="session.global('environment.config')" type="primary" @click="show"
+          >预览配置影响</el-button
+        ></template
+      >
+      <template #actions="{ row }"
+        ><el-button type="primary" link @click="progress(row.id)">查看批次</el-button></template
+      ></DataTable
+    >
+    <section v-if="selected" class="hi-card">
+      <div class="panel-heading">
+        <h3>批次 #{{ selected.id }}</h3>
+        <div>
+          <el-button @click="progress(selected.id)">刷新进度</el-button
+          ><el-button
+            v-if="selected.status === 'running' && session.global('environment.config')"
+            :loading="cancelling" @click="cancel"
+            >停止后续服务</el-button
+          >
+        </div>
+      </div>
+      <el-table :data="selected.items"
+        ><el-table-column prop="service_name" label="服务" /><el-table-column
+          label="批次状态"
+        ><template #default="{ row }">{{ formatValue('status', row.status) }}</template></el-table-column><el-table-column label="发布状态"><template #default="{ row }">{{ formatValue('status', row.deployment_status) }}</template></el-table-column><el-table-column
+          prop="message"
+          label="结果"
+        /><el-table-column label="发布"
+          ><template #default="{ row }"
+            ><el-button v-if="row.deployment_id" link @click="router.push('/releases/' + row.deployment_id)"
+              >查看发布</el-button
+            ></template
+          ></el-table-column
+        ></el-table
+      >
+    </section>
+    <EditorDialog
+      v-model="open"
+      title="预览配置影响"
+      size="wide"
+      :error="error"
+      :busy="busy"
+      :confirm-text="'发布选中的 ' + count + ' 个服务'"
+      @save="publish"
+    >
+      <DataTable
+        v-if="open"
+        ref="preview"
+        :endpoint="endpoint + '/preview'"
+        :params="{ affected: onlyAffected ? 'true' : '', q: debouncedSearch }"
+        title="服务影响范围"
+        :columns="[
+          { field: 'name', title: '服务' },
+          { field: 'namespace_name', title: '命名空间' },
+          { field: 'reason', title: '影响原因', minWidth: 240 },
+        ]"
+      >
+        <template #toolbar
+          ><el-input
+            v-model="search"
+            clearable
+            aria-label="筛选发布目标"
+            placeholder="服务、项目、应用或命名空间"
+          /><el-checkbox v-model="onlyAffected">仅显示有变更的服务</el-checkbox></template
+        >
+        <template #actions="{ row }"
+          ><el-checkbox
+            :aria-label="'选择 ' + row.name"
+            :disabled="busy || !row.can_deploy"
+            :model-value="!!choice[row.id]"
+            @update:model-value="toggle(row, $event === true)"
+            >选择</el-checkbox
+          ></template
+        >
+      </DataTable></EditorDialog
+    >
+  </div>
+</template>

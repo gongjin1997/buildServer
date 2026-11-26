@@ -1,0 +1,267 @@
+<script setup lang="ts">
+import { computed, inject, onMounted, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
+import type { Row, PageResult } from '@/api/types'
+import { api } from '@/api/http'
+import { environmentIdentityKey } from '@/composables/environmentIdentity'
+import { useTable } from '@/composables/useTable'
+import { formatValue } from '@/domain/format'
+import StatusTag from './StatusTag.vue'
+import EmptyState from './EmptyState.vue'
+import ListPager from './ListPager.vue'
+const props = withDefaults(
+  defineProps<{
+    endpoint: string
+    params?: Row
+    title?: string
+    emptyTitle?: string
+    columns: { field: string; title: string; minWidth?: number }[]
+    inactive?: boolean
+    actions?: boolean
+    actionWidth?: number
+    currentPage?: number
+    pageSize?: number
+    mobileFields?: string[]
+    inlineEdit?: boolean
+    editingRowKey?: string | number | null
+    rowKey?: (row: Row) => string | number
+  }>(),
+  { actions: true },
+)
+const environmentList = !!inject(environmentIdentityKey, undefined)
+const operationWidth = computed(() => props.actionWidth ?? (environmentList ? 136 : 168))
+const emit = defineEmits<{ paginate: [page: number, size: number] }>()
+const mobileColumns = computed(() => props.mobileFields ? props.mobileFields.flatMap(field => props.columns.filter(c => c.field === field)) : props.columns)
+const getRowKey = (row: Row) => props.rowKey?.(row) ?? row.id ?? row.code
+const { rows, total, page, size, loading, error, load, clear } = useTable((p, s) =>
+  api.get<PageResult>(props.endpoint, p, s),
+)
+const isEditing = (row: Row) => props.editingRowKey != null && String(getRowKey(row)) === String(props.editingRowKey)
+// Only the record action opens the editor. The marker column supplies Element Plus's expanded-row slot.
+function editorCellSpan({ column }: { column: { type: string; property?: string } }) {
+  if (column.type === 'expand') return [0, 0]
+  const lastField = props.columns[props.columns.length - 1]?.field
+  if (lastField && column.property === lastField) return [1, 2]
+  return [1, 1]
+}
+function editingRowClass({ row }: { row: Row }) { return isEditing(row) ? "editing-record" : "" }
+const expandedKeys = computed(() => props.inlineEdit ? [] : rows.value.filter(isEditing).map(row => String(getRowKey(row))))
+async function findRowPage(key: string | number, signal?: AbortSignal) {
+  const matches = (row: Row) => String(getRowKey(row)) === String(key)
+  if (!loading.value && rows.value.some(matches)) return page.value
+  const limit = size.value
+  const params = { ...props.params }
+  const endpoint = props.endpoint
+  for (let offset = 0; !signal?.aborted; offset += limit) {
+    const result = await api.get<PageResult>(endpoint, { ...params, limit, offset }, signal)
+    if (result.items.some(matches)) return Math.floor(offset / limit) + 1
+    if (result.items.length < limit || offset + limit >= result.total) return
+  }
+}
+async function reload() {
+  if (props.inactive) return clear()
+  const corrected = await load(props.params)
+  if (corrected !== undefined && props.currentPage !== undefined) emit('paginate', corrected, size.value)
+}
+watch(
+  [() => props.endpoint, () => JSON.stringify(props.params || {}), () => props.currentPage, () => props.pageSize, () => props.inactive],
+  () => {
+    page.value = props.currentPage ?? 1
+    if (props.pageSize) size.value = props.pageSize
+    void reload()
+  },
+  { immediate: true },
+)
+function paginate() {
+  if (props.currentPage !== undefined) {
+    emit('paginate', page.value, size.value)
+    page.value = props.currentPage
+    size.value = props.pageSize ?? size.value
+  } else void reload()
+}
+const filterKeys = ['q', 'name', 'status', 'state', 'category', 'kind', 'type', 'tier', 'level', 'group', 'key', 'value', 'flow', 'description', 'actor', 'module', 'object_type', 'object_id', 'result', 'from', 'to']
+const filtered = computed(() => filterKeys.some(key => {
+  const value = props.params?.[key]
+  return value != null && value !== ''
+}))
+const empty = computed(() => (filtered.value ? '没有匹配的记录' : props.emptyTitle || '暂无记录'))
+const media = window.matchMedia('(max-width: 767px)'),
+  mobile = ref(media.matches)
+const mobileRecords = computed(() => mobile.value && !props.inlineEdit)
+const panelElement = ref<HTMLElement>()
+const resultsElement = ref<HTMLElement>()
+const sheetHeight = ref<number>()
+watchPostEffect((cleanup) => {
+  const panel = panelElement.value
+  const results = resultsElement.value
+  const main = panel?.closest('main')
+  const surface = panel?.closest('.env-work-surface')
+  if (!environmentList || mobile.value || !main || !surface || !results || !panel) { sheetHeight.value = undefined; return }
+  // Keep the table header, pager and step navigation in view as the filters wrap.
+  function measure() {
+    if (!panel!.getClientRects().length) return
+    const pager = panel!.querySelector('.list-pager')
+    const compactConfig = main!.clientHeight <= 740 && panel!.closest('[data-step="system"]')
+    const footer = compactConfig ? null : surface!.querySelector('.step-travel')
+    const reserve = (pager?.getBoundingClientRect().height ?? 0) + (footer?.getBoundingClientRect().height ?? 0) + (compactConfig ? 16 : 38)
+    sheetHeight.value = Math.max(148, Math.floor(main!.getBoundingClientRect().bottom - results!.getBoundingClientRect().top - main!.scrollTop - reserve))
+  }
+  measure()
+  const observer = new ResizeObserver(measure)
+  for (const el of [main, ...panel.children, ...surface.children, ...surface.parentElement!.children]) observer.observe(el)
+  window.addEventListener('resize', measure)
+  cleanup(() => { observer.disconnect(); window.removeEventListener('resize', measure) })
+})
+function resize() {
+  mobile.value = media.matches
+}
+onMounted(() => media.addEventListener('change', resize))
+onBeforeUnmount(() => media.removeEventListener('change', resize))
+defineExpose({ reload, findRowPage })
+</script>
+<template>
+  <section ref="panelElement" class="hi-card table-panel" :class="{ 'env-table': environmentList }" :aria-label="title">
+    <div v-if="title" class="panel-heading">
+      <h2>{{ title }}</h2>
+      <div v-if="!inactive && $slots.operations && !$slots.toolbar && !$slots.filters" class="table-actions"><slot name="operations" /></div>
+    </div>
+    <div v-if="$slots.toolbar || $slots.filters || (!title && !inactive && $slots.operations)" class="table-toolbar">
+      <div v-if="$slots.toolbar || $slots.filters" class="filter-bar table-filters">
+        <slot name="toolbar" /><slot name="filters" />
+      </div>
+      <div v-if="!inactive && $slots.operations" class="table-actions"><slot name="operations" /></div>
+    </div>
+    <slot v-if="!inactive" name="feedback" />
+    <div v-if="inactive" class="table-inactive"><slot name="empty" /></div>
+    <el-alert v-else-if="error" :title="error" type="error" :closable="false" show-icon
+      ><el-button link type="primary" @click="reload">重试</el-button></el-alert
+    >
+    <div v-else ref="resultsElement" class="table-results" v-loading="loading" :aria-busy="loading">
+      <div v-if="mobileRecords && rows.length" class="mobile-records">
+        <article v-for="row in rows" :key="getRowKey(row)" class="mobile-record">
+          <dl>
+            <div v-for="col in mobileColumns" :key="col.field">
+              <dt>{{ col.title }}</dt>
+              <dd>
+                <slot :name="'cell-' + col.field" :row="row" :value="row[col.field]"
+                  ><StatusTag v-if="col.field === 'status'" :status="row.status" /><template v-else>{{
+                    formatValue(col.field, row[col.field])
+                  }}</template></slot
+                >
+              </dd>
+            </div>
+          </dl>
+          <div v-if="actions && $slots.actions" class="row-actions" :data-record-key="getRowKey(row)"><slot name="actions" :row="row" /></div>
+          <div v-if="$slots['row-editor'] && isEditing(row)" class="table-record-editor"><slot name="row-editor" :row="row" /></div>
+        </article>
+      </div>
+      <el-table
+        v-if="!mobileRecords"
+        :class="{ 'table-head-only': !rows.length, 'inline-edit-table': inlineEdit }"
+        :stripe="environmentList" :max-height="sheetHeight"
+        :data="rows"
+        :row-key="getRowKey"
+        :expand-row-keys="expandedKeys"
+        :row-expandable="isEditing"
+        :span-method="$slots['row-editor'] ? editorCellSpan : undefined"
+        :row-class-name="editingRowClass"
+        style="width: 100%"
+      >
+        <el-table-column v-if="environmentList" type="index" label="序号" :index="(i: number) => (page - 1) * size + i + 1" :width="60" :fixed="mobile ? false : 'left'" />
+        <el-table-column
+          v-for="col in columns"
+          :key="col.field"
+          :prop="col.field"
+          :label="col.title"
+          :min-width="col.minWidth || 120"
+          show-overflow-tooltip
+          ><template #default="{ row }"
+            ><slot :name="'cell-' + col.field" :row="row" :value="row[col.field]"
+              ><StatusTag v-if="col.field === 'status'" :status="row.status" /><span v-else>{{
+                formatValue(col.field, row[col.field])
+              }}</span></slot
+            ></template
+          ></el-table-column
+        >
+        <el-table-column v-if="$slots['row-editor']" type="expand" width="1" class-name="record-expander" label-class-name="record-expander">
+          <template #default="{ row }"><div v-if="isEditing(row)" class="table-record-editor"><slot name="row-editor" :row="row" /></div></template>
+        </el-table-column>
+        <el-table-column v-if="actions && $slots.actions" label="操作" :width="operationWidth" :fixed="mobile ? false : 'right'"
+          :align="inlineEdit ? 'right' : undefined"
+          ><template #default="{ row }"
+            ><div class="row-actions" :data-record-key="getRowKey(row)" :class="{'env-row-actions': environmentList}"><slot name="actions" :row="row" /></div></template
+        ></el-table-column>
+      </el-table>
+      <EmptyState v-if="!rows.length && !loading" :title="empty"><slot name="empty" /></EmptyState>
+    </div>
+    <ListPager v-if="!inactive && !error" v-model:page="page" v-model:size="size" :total="total" :show-controls="environmentList && !mobile" @change="paginate" />
+  </section>
+</template>
+<style scoped>
+.table-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+}
+.table-results {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 85px;
+}
+.table-results > .empty-state { flex: 1 0 auto; }
+.table-head-only :deep(.el-table__empty-block) { display: none; }
+.mobile-record {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--hi-border-light);
+}
+.mobile-record:last-child {
+  border: 0;
+}
+.mobile-record dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 15px;
+  margin: 0;
+}
+.mobile-record dl > div:first-child {
+  grid-column: 1/-1;
+}
+.mobile-record dl > div:first-child dd {
+  font-size: var(--hi-type-body);
+  font-weight: 600;
+}
+.mobile-record dt {
+  font-size: var(--hi-type-caption);
+  color: var(--hi-text-3);
+  margin-bottom: 3px;
+}
+.mobile-record dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--hi-type-label);
+}
+.mobile-record .row-actions:not(:empty) {
+  margin-top: 10px;
+}
+.mobile-record + .mobile-record {
+  margin-top: 4px;
+}
+.table-panel :deep(.record-expander) { padding: 0; pointer-events: none; }
+.table-panel :deep(.record-expander .cell) { display: none; }
+.table-panel :deep(.editing-record > td.el-table__cell) { background: var(--hi-bg-hover); }
+.inline-edit-table :deep(.row-actions) { flex-wrap: nowrap; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+.inline-edit-table :deep(.row-actions > .el-button) { margin-inline-start: 0; }
+.table-panel :deep(td.el-table__expanded-cell) { padding: 0; background: var(--hi-bg-soft); }
+.table-record-editor {
+  box-sizing: border-box; position: sticky; left: 0; width: min(100%, var(--editor-surface-width, 100%));
+  padding: 14px 16px; border-inline-start: 3px solid var(--el-color-primary); color: var(--hi-text-1);
+  white-space: normal; text-align: left; font-size: var(--hi-type-body);
+}
+.mobile-record .table-record-editor { margin-top: 12px; }
+@supports (width: 1cqi) {
+  .table-results { container-type: inline-size; }
+  .table-record-editor { --editor-surface-width: 100cqi; }
+}
+</style>

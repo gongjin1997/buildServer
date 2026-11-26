@@ -1,0 +1,295 @@
+<script setup lang="ts">
+import SearchForm from '@/components/SearchForm.vue'
+import { clone } from "@/domain/forms";
+import { EditPen, Link, View } from '@element-plus/icons-vue';
+import PageHeader from "@/components/PageHeader.vue";
+import EditorDialog from "@/components/EditorDialog.vue";
+import ResourceEntryFields from "@/components/ResourceEntryFields.vue";
+import type { Row } from "@/api/types";
+import type { Field } from "@/components/Fields.vue";
+import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
+import { ElMessage as message } from "element-plus";
+import { api } from "@/api/http";
+import { useSession } from "@/stores/session";
+import { useDraft } from "@/composables/workflow";
+import { recycleObject } from "@/composables/useRecycle"
+import DataTable from "@/components/DataTable.vue";
+import WorkspaceFilters from "@/components/WorkspaceFilters.vue";
+import { environmentOwnsScope, useWorkspaceContext, useContextQuery } from "@/composables/useWorkspace";
+import { useRoute } from "vue-router";
+import ListSearch from "@/components/ListSearch.vue";
+import EnvironmentConfigTransfer from "@/components/EnvironmentConfigTransfer.vue";
+import { useListLocation } from "@/composables/useListLocation";
+const props = defineProps<{environmentId?: number}>();
+const route = useRoute(), context = useContextQuery(), workspace = useWorkspaceContext();
+const location = useListLocation();
+const platformOnly = computed(() => !props.environmentId && route.query.scope_type === 'platform');
+const fixedScope = computed(() => props.environmentId ? {environment_id:props.environmentId} : platformOnly.value ? {scope_type:'platform',scope_id:0} : {});
+const listParams = computed(() => ({
+  ...(props.environmentId ? { service_id: context.value.service_id } : context.value), ...fixedScope.value, q:route.query.q, type:route.query.type,
+}));
+const columns = computed(() => props.environmentId ? [
+  { field: 'name', title: '资源名称', minWidth: 160 }, { field: 'type', title: '资源类型' },
+  { field: 'scope_name', title: '所属范围' }, { field: 'bound_services', title: '已绑定服务', minWidth: 170 },
+  { field: 'version', title: '版本', minWidth: 68 }, { field: 'updated_at', title: '最近更新', minWidth: 150 },
+] : [
+  { field: 'name', title: '资源名称' }, { field: 'type', title: '资源类型' }, { field: 'scope_type', title: '作用域' },
+  { field: 'scope_name', title: '范围对象' }, { field: 'bound_services', title: '已绑定服务', minWidth: 240 }, { field: 'version', title: '版本' },
+]);
+const search = ref(String(route.query.q || ''));
+watch(() => route.query.q, value => { search.value = String(value || '') });
+const typeFilter = ref(location.value('type'));
+const serviceFilter = ref<number | undefined>();
+watch(() => [route.query.type, context.value.service_id], () => {
+  typeFilter.value = location.value('type');
+  serviceFilter.value = Number(context.value.service_id) || undefined;
+}, { immediate: true });
+const environmentServices = computed(() => workspace.data.value.services.filter((svc) => svc.environment_id === props.environmentId));
+function applyQuery(reset = false) {
+  if (reset) { search.value = ''; typeFilter.value = ''; serviceFilter.value = undefined; }
+  void location.filter({ q: search.value.trim() || undefined, type: typeFilter.value || undefined, service_id: serviceFilter.value?.toString() });
+}
+const session = useSession(),
+  table = ref<InstanceType<typeof DataTable>>(),
+  types = ref<Record<string, Row>>({}),
+  draft = ref<Row>({ attributes: {} }),
+  editing = ref<Row | null>(null),
+  error = ref(""),
+  dependencyCandidates=ref<Row[]>([]),
+  parents = computed(() => dependencyCandidates.value
+    .filter(r => r.type === types.value[draft.value.type]?.parent && withinDraftScope(r))
+    .map(r => ({label: r.name, value: r.id}))),
+  busy = ref(false);
+const usage=ref<Row|null>(null),usageOpen=ref(false);
+async function showUsage(row:Row){try{usage.value=await api.get("/api/resources/"+row.id+"/usage");usageOpen.value=true}catch(e){message.error(String(e))}}
+function withinDraftScope(resource: Row) {
+  return resource.scope_type === "platform" ||
+    (resource.scope_type === draft.value.scope_type && resource.scope_id === draft.value.scope_id)
+}
+const creationDependencies = computed(() => dependencyCandidates.value.filter(r =>
+  types.value[draft.value.type]?.dependencies?.includes(r.type) && withinDraftScope(r)
+))
+const writable = (row: Row) => {
+  if (props.environmentId && !environmentOwnsScope(workspace.data.value, props.environmentId, row)) return false;
+  if(row.type==='swr' && row.scope_type==='platform')return false
+  return session.global('resource.manage') || (row.scope_type === 'namespace' && session.scoped('namespace',Number(row.scope_id),'resource.manage'));
+};
+const platformRegistryDraft=computed(()=>draft.value.scope_type==='platform' && draft.value.type==='swr' && !editing.value)
+const canCreate = computed(() => session.global('resource.manage') || (!platformOnly.value && workspace.data.value.namespaces.some(n =>
+  (!props.environmentId || n.environment_id === props.environmentId) && session.scoped('namespace', n.id, 'resource.manage'))));
+const { clean, allowed } = useDraft(draft, {
+  canNavigate: () => !busy.value,
+  watchQuery: key => ['q','type','service_id','project_id','app_id','environment_id','scope_type','page','size','tab','panel'].includes(key),
+});
+const opening = ref(false)
+let editorRequest: AbortController | undefined
+onScopeDispose(() => editorRequest?.abort())
+function closeEditor() {
+  editorRequest?.abort()
+  visible.value = false
+  editing.value = null
+  draft.value = { attributes: {} }
+  clean()
+}
+watch(() => [JSON.stringify(listParams.value), location.page.value, location.size.value], () => {
+  if (opening.value || visible.value) closeEditor()
+})
+const visible = ref(false);
+const attrFields = computed<Field[]>(() =>
+  Object.entries(types.value[draft.value.type]?.attributes || {}).map(([key, v]) => {
+    const d = v as Row;
+    return {
+      key,
+      label: d.label,
+      required: d.required,
+      type: d.secret
+        ? "password"
+        : d.choices
+          ? "select"
+          : d.type === "integer"
+            ? "number"
+            : d.type === "boolean"
+              ? "boolean"
+              : d.type === "map"
+                ? "textarea"
+                : "text",
+      options: d.choices?.map((x: string) => ({ label: x, value: x })),
+      min: d.min,
+      max: d.max,
+      help: d.secret && editing.value ? "留空保留原内容" : d.hint,
+    };
+  }),
+);
+onMounted(async () => {
+  try {
+    types.value = (await api.get("/api/resource-types")).types;
+  } catch (e) {
+    error.value = String(e);
+  }
+});
+watch(
+  () => draft.value.type,
+  () => {
+    if (!editing.value)
+      draft.value.attributes = Object.fromEntries(
+        Object.entries(types.value[draft.value.type]?.attributes || {})
+          .filter(([, v]) => (v as Row).default !== undefined)
+          .map(([k, v]) => [k, (v as Row).type === "map" ? JSON.stringify((v as Row).default, null, 2) : (v as Row).default]),
+      );
+  },
+);
+async function edit(row?: Row) {
+  if (busy.value || opening.value) return
+  opening.value = true
+  const request = new AbortController()
+  try {
+    if (visible.value && !await allowed()) return
+    closeEditor()
+    editorRequest = request
+    if (!Object.keys(types.value).length) types.value = (await api.get('/api/resource-types', {}, request.signal)).types
+    const detail = row ? await api.get('/api/resources/' + row.id, {}, request.signal) : undefined
+    const data: Row = row
+      ? { ...clone(row), ...detail, dependency_ids: (detail?.dependencies || []).map((item: Row) => item.id) }
+      : { name: '', type: route.query.type || 'gauss_db', scope_type: props.environmentId ? 'environment' : 'platform',
+          scope_id: props.environmentId || 0, attributes: {}, dependency_ids: [] }
+    const type = types.value[data.type]
+    data.attributes = { ...(data.attributes || {}) }
+    for (const [key,value] of Object.entries(data.attributes)) {
+      const attribute = type?.attributes?.[key]
+      if (attribute?.secret) delete data.attributes[key]
+      else if (attribute?.type === 'map' && value && typeof value === 'object') data.attributes[key] = JSON.stringify(value, null, 2)
+    }
+    const candidates: Row[] = []
+    if (type?.parent || type?.dependencies?.length || !row) {
+      let total = 0
+      do {
+        const page = await api.get('/api/resources', { ...fixedScope.value, offset: candidates.length, limit: 100 }, request.signal)
+        candidates.push(...page.items)
+        total = page.total
+        if (!page.items.length) break
+      } while (candidates.length < total)
+    }
+    if (request.signal.aborted) return
+    dependencyCandidates.value = candidates
+    editing.value = row || null
+    draft.value = data
+    error.value = ''
+    clean()
+    visible.value = true
+  } catch (reason) {
+    if (!request.signal.aborted) message.error(reason instanceof Error ? reason.message : '资源加载失败')
+  } finally {
+    opening.value = false
+  }
+}
+async function save() {
+  if (busy.value || !visible.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    if(draft.value.scope_type!=='platform'&&!draft.value.scope_id)throw new Error('请选择资源所属范围对象');
+    if (!writable(draft.value)) throw new Error('请选择当前范围内可维护的资源对象');
+    const d = draft.value,
+      body = {
+        name: d.name,
+        type: d.type,
+        scope_type: d.scope_type,
+        scope_id: Number(d.scope_id),
+        parent_id: d.parent_id,
+        description: d.description || "",
+        attributes: d.attributes,
+        dependency_ids: d.dependency_ids,
+        base_version: editing.value?.version || 0,
+      };
+    if (editing.value) await api.put(`/api/resources/${editing.value.id}`, body);
+    else await api.post("/api/resources", body);
+    closeEditor();
+    await table.value?.reload();
+    message.success("资源已保存");
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "保存失败";
+  } finally {
+    busy.value = false;
+  }
+}
+async function remove(row: Row) {
+  if (await recycleObject('resource', row.id)) await table.value?.reload()
+}
+</script>
+<template><div class="stack" :class="{'collection-page':!environmentId}"><PageHeader :compact="!!environmentId" :title="platformOnly ? '平台共享资源' : '资源管理'" :refresh="()=>table?.reload()"/>
+  <DataTable ref="table" :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate"
+    :aria-label="environmentId ? '资源台账' : '资源管理'" :action-width="environmentId ? 106 : 168"
+    :endpoint="environmentId ? '/api/environments/' + environmentId + '/resources' : '/api/resources'" :params="listParams"
+    :editing-row-key="visible ? editing?.id : undefined" :columns="columns" :mobile-fields="environmentId ? ['name','type','scope_name','bound_services','version'] : undefined">
+    <template #toolbar>
+      <SearchForm v-if="environmentId" label="资源查询条件" @submit="applyQuery()" @reset="applyQuery(true)">
+          <div class="search-keyword"><label for="ledger-name">资源名称</label><el-input id="ledger-name" v-model="search" clearable placeholder="输入资源名称" /></div>
+        <div><label for="ledger-type">资源类型</label><el-select id="ledger-type" v-model="typeFilter" placeholder="全部类型" clearable filterable>
+          <el-option v-for="(item,key) in types" :key="key" :label="item.label" :value="key" />
+        </el-select></div>
+        
+        <div><label for="ledger-service">已绑定服务</label><el-select id="ledger-service" v-model="serviceFilter" clearable filterable placeholder="全部服务">
+          <el-option v-for="service in environmentServices" :key="service.id" :value="service.id" :label="[service.app_name, service.name].filter(Boolean).join(' / ')" />
+        </el-select></div>
+        </SearchForm>
+      <template v-else>
+        <WorkspaceFilters v-if="!platformOnly" :extra-filters="[{key:'type', title:'资源类型', options: Object.entries(types).map(([value, item]) => ({value, label:item.label}))}]" />
+        <ListSearch v-else v-model="search" label="搜索资源名称" placeholder="搜索资源名称"
+          @submit="applyQuery()" @reset="applyQuery(true)">
+          <label><span>资源类型</span><el-select v-model="typeFilter" placeholder="全部资源类型" aria-label="筛选资源类型" clearable>
+            <el-option v-for="(item,key) in types" :key="key" :label="item.label" :value="key" />
+          </el-select></label>
+        </ListSearch>
+      </template>
+    </template>
+    <template #cell-bound_services="{row}"><div class="binding-links">
+      <RouterLink v-for="svc in row.bound_services || []" :key="svc.id" :to="environmentId ? { path: '/environments/' + environmentId, query: { tab: 'bindings', project_id: svc.project_id, app_id: svc.app_id, unit_id: svc.id } } : { path: '/services/' + svc.id, query: { tab: 'bindings' } }">{{ svc.name }} · {{ svc.environment_name || svc.namespace_name }}</RouterLink>
+      <span v-if="!row.bound_services?.length" class="muted">{{ environmentId ? '—' : '当前范围内无服务绑定' }}</span>
+    </div></template>
+    <template #operations>
+      <el-button v-if="canCreate" type="primary" :disabled="opening || busy" @click="edit()">登记资源</el-button>
+      <EnvironmentConfigTransfer v-if="environmentId" :environment-id="environmentId" view="resources" target="资源台账"
+        :query="location.value('q')" :resource-type="location.value('type')" :service-id="context.service_id"
+        :writable="canCreate" @applied="table?.reload()" />
+    </template>
+    <template v-if="!environmentId" #empty><el-button v-if="canCreate && !route.query.q && !route.query.type" link type="primary" @click="edit()">登记首个资源</el-button></template>
+    <template #cell-type="{value}">{{ types[value]?.label || value }}</template>
+    <template #actions="{row}">
+      <template v-if="visible && editing?.id === row.id">
+        <el-button v-if="writable(draft)" link type="primary" :loading="busy" @click="save">保存</el-button>
+        <el-button link :disabled="busy" @click="closeEditor">{{ writable(draft) ? '取消' : '关闭' }}</el-button>
+      </template>
+      <div v-else :class="environmentId ? 'row-icons' : 'row-actions'">
+        <el-button link type="primary" :disabled="opening || busy" :icon="environmentId ? writable(row) ? EditPen : View : undefined" :title="writable(row) ? '编辑资源' : '查看资源'" :aria-label="(writable(row) ? '编辑资源 ' : '查看资源 ') + row.name" @click="edit(row)"><span v-if="!environmentId">{{ writable(row) ? '编辑' : '查看' }}</span></el-button>
+        <RouterLink v-if="row.type==='swr' && row.scope_type==='platform' && session.global('settings.manage')" :to="{path:'/connections',query:{tab:'registry',edit:row.id,return_environment:environmentId,return_panel:'catalog',project_id:route.query.project_id,app_id:route.query.app_id}}">维护连接</RouterLink>
+        <el-button v-if="!environmentId || row.scope_type !== 'platform'" link :icon="environmentId ? Link : undefined" title="查看引用" :aria-label="'查看引用 ' + row.name" @click="showUsage(row)"><span v-if="!environmentId">引用</span></el-button>
+        <el-dropdown v-if="writable(row)" trigger="click">
+          <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
+          <template #dropdown><el-dropdown-menu><el-dropdown-item @click="remove(row)">删除资源</el-dropdown-item></el-dropdown-menu></template>
+        </el-dropdown>
+      </div>
+    </template>
+    <template #row-editor="{ row }">
+      <section class="resource-inline" :aria-label="(writable(row) ? '编辑资源 ' : '查看资源 ') + row.name">
+        <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+        <ResourceEntryFields v-model="draft" :editing="editing" :environment-id="environmentId" :platform-only="platformOnly"
+        :busy="busy" :can-create="canCreate" :platform-registry-draft="platformRegistryDraft" :types="types" :parents="parents"
+        :creation-dependencies="creationDependencies" :attr-fields="attrFields" :writable="writable" />
+      </section>
+    </template>
+  </DataTable>
+  <EditorDialog :model-value="visible && !editing" title="登记资源" size="large" :busy="busy" :error="error"
+    :can-save="canCreate && !platformRegistryDraft" :before-close="allowed" @update:model-value="open => { if (!open) closeEditor() }" @save="save">
+    <ResourceEntryFields v-model="draft" :editing="editing" :environment-id="environmentId" :platform-only="platformOnly"
+        :busy="busy" :can-create="canCreate" :platform-registry-draft="platformRegistryDraft" :types="types" :parents="parents"
+        :creation-dependencies="creationDependencies" :attr-fields="attrFields" :writable="writable" />
+  </EditorDialog>
+<EditorDialog v-model="usageOpen" title="资源引用与删除影响" :can-save="false"><p v-if="usage">当前有 {{usage.total}} 项引用。</p><el-table :data="usage?.items||[]" empty-text="此资源没有可见引用"><el-table-column prop="kind" label="来源"/><el-table-column prop="name" label="对象名称"/></el-table></EditorDialog>
+</div></template>
+
+<style scoped>
+.resource-inline { display: grid; gap: 12px; min-width: 0; }
+.resource-inline :deep(.form-section) { background: transparent; box-shadow: none; border: 0; padding: 0; }
+.resource-inline :deep(.form-section-heading) { margin-bottom: 8px; }
+.resource-inline :deep(.form-grid) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+</style>
