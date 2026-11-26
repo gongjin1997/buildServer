@@ -75,13 +75,14 @@ const optionKey=(row:Row)=>String(row.id)+'/'+String(row.organization)
 const registryTarget=computed(()=>registryOptions.value.find(r=>optionKey(r)===targetKey.value))
 const registryVersionChanged = computed(() => Number(registryTarget.value?.current_version) > Number(registryTarget.value?.version))
 const rootConnection = computed(() => versionPlan.value?.root_connection || registryTarget.value?.root_connection)
+const rootConnectionChanged = computed(() => Number(rootConnection.value?.current_version) > Number(rootConnection.value?.version))
 const rootError = computed(() => versionPlan.value?.root_error || registryTarget.value?.root_error)
 const expectedBase = computed(() => erp.value ? environment.value?.erp_base_image : app.value?.base_image)
 function chooseRegistry(value:string){
   if(value===targetKey.value)return
   targetKey.value=value
   resetVersionSelection()
-  void loadVersions()
+  void loadVersionCatalog()
 }
 function chooseEnvironment(value?: number) {
   if (busy.value || value === environmentId.value) return
@@ -182,6 +183,7 @@ async function loadAll(path: string, params: Row, signal: AbortSignal): Promise<
 }
 function startCatalogLoad() {
   catalogController?.abort()
+  versionsController?.abort()
   catalogController = new AbortController()
   catalogError.value = ''
   loadingApps.value = false
@@ -314,6 +316,36 @@ function selectApp(id: number) {
   rememberSelection(projectId.value, id)
   void loadVersions()
 }
+async function fetchVersionCatalog(selected: Row, target: Row, signal: AbortSignal) {
+  const params = new URLSearchParams({
+    registry_id: String(target.id), registry_version: String(target.version), organization: target.organization,
+  })
+  if (erp.value && environmentId.value) params.set('environment_id', String(environmentId.value))
+  const catalog = await request<BuildVersionCatalog>(`/api/apps/${selected.id}/build-versions?${params}`, { signal, timeoutMs: Math.max(60, 2 * (Number(target.timeout) || 30)) * 1000 })
+  if (signal.aborted) return
+  versionPlan.value = catalog
+  versionsError.value = catalog.warning || catalog.suggestion_error || ''
+}
+async function loadVersionCatalog() {
+  const selected = app.value
+  const target = registryTarget.value
+  if (!selected || !target) return
+  versionsController?.abort()
+  versionsController = new AbortController()
+  const signal = versionsController.signal
+  versionsLoading.value = true
+  versionsError.value = ''
+  try {
+    await fetchVersionCatalog(selected, target, signal)
+  } catch (e) {
+    if (!signal.aborted) {
+      versionPlan.value = undefined
+      versionsError.value = requestErrorText(e, '应用镜像版本读取失败')
+    }
+  } finally {
+    if (!signal.aborted) versionsLoading.value = false
+  }
+}
 async function loadVersions(refreshEnvironments = true) {
   const selected = app.value
   if (!selected) return
@@ -324,13 +356,17 @@ async function loadVersions(refreshEnvironments = true) {
   versionsError.value = ''
   try {
     const path = `/api/apps/${selected.id}/build-targets`
+    let prefetched: { items?: Row[]; environment?: Row } | undefined
     if (erp.value && refreshEnvironments) {
-      const scope = await request<{ environments: Row[] }>(path, { signal })
+      const scope = await request<{ environments: Row[]; items?: Row[]; environment?: Row }>(path, { signal })
       if (signal.aborted) return
       environments.value = scope.environments
       if (!environment.value) {
         environmentId.value = environments.value.find(row => row.id === routeEnvironmentId.value)?.id ??
           (environments.value.length === 1 ? environments.value[0]?.id : undefined)
+      }
+      if (scope.items && scope.environment && scope.environment.id === environmentId.value) {
+        prefetched = scope
       }
     }
     if (erp.value && !environmentId.value) {
@@ -338,11 +374,13 @@ async function loadVersions(refreshEnvironments = true) {
       versionsLoading.value = false
       return
     }
-    const options = erp.value
-      ? await api.get<{ items: Row[]; environment: Row }>(path, { environment_id: environmentId.value }, signal)
-      : await request<{ items: Row[] }>(path, { signal })
+    const options = prefetched
+      ? { items: prefetched.items!, environment: prefetched.environment }
+      : erp.value
+        ? await api.get<{ items: Row[]; environment: Row }>(path, { environment_id: environmentId.value }, signal)
+        : await request<{ items: Row[] }>(path, { signal })
     if(signal.aborted)return
-    if ('environment' in options) {
+    if ('environment' in options && options.environment) {
       const current = options.environment as Row
       if (current?.id === environmentId.value) {
         environments.value = environments.value.map(row => row.id === current.id ? { ...row, ...current } : row)
@@ -360,14 +398,7 @@ async function loadVersions(refreshEnvironments = true) {
       resetVersionSelection()
       return
     }
-    const params = new URLSearchParams({
-      registry_id: String(target.id), registry_version: String(target.version), organization: target.organization,
-    })
-    if (erp.value && environmentId.value) params.set('environment_id', String(environmentId.value))
-    const catalog = await request<BuildVersionCatalog>(`/api/apps/${selected.id}/build-versions?${params}`, { signal, timeoutMs: Math.max(60, 2 * (Number(target.timeout) || 30)) * 1000 })
-    if (signal.aborted) return
-    versionPlan.value = catalog
-    versionsError.value = catalog.warning || catalog.suggestion_error || ''
+    await fetchVersionCatalog(selected, target, signal)
   } catch (e) {
     if (!signal.aborted) {
       versionPlan.value = undefined
@@ -529,10 +560,14 @@ function buildFinished(job: Row) {
               <p v-else-if="app && (!erp || environment) && !versionsLoading && !versionsError" class="field-help">项目尚未分配可用的仓库和组织。<RouterLink v-if="session.scoped('project',app.project_id,'project.view')" :to="'/projects/'+app.project_id">查看项目仓库授权</RouterLink></p>
               <div v-if="app" class="version-summary">
                 <p v-if="registryTarget?.endpoint" class="field-help">实际仓库连接：<code>{{ registryTarget.endpoint }}</code> · v{{ registryTarget.version }}</p>
-                <p v-if="registryVersionChanged" class="field-help">
-                  本环境固定使用 v{{ registryTarget?.version }}；仓库当前为 v{{ registryTarget?.current_version }}<template v-if="registryTarget?.current_endpoint">（{{ registryTarget.current_endpoint }}）</template>。
-                  <RouterLink v-if="environmentId && session.can('environment.config')" :to="'/environments/' + environmentId">在环境配置中更新固定版本</RouterLink>
-                </p>
+                <el-alert v-if="registryVersionChanged" type="warning" show-icon :closable="false" class="stale-pin-alert"
+                  :title="`本环境固定使用仓库 v${registryTarget?.version}，基础设施已更新至 v${registryTarget?.current_version}`">
+                  <p>
+                    当前生效：<code>{{ registryTarget?.endpoint }}</code>（v{{ registryTarget?.version }}）<template v-if="registryTarget?.current_endpoint"> → 最新版本：<code>{{ registryTarget.current_endpoint }}</code>（v{{ registryTarget?.current_version }}）</template>。
+                    <RouterLink v-if="environmentId && session.can('environment.config')"
+                      :to="{ path: '/environments/' + environmentId, query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } }">在环境配置中更新固定版本</RouterLink>
+                  </p>
+                </el-alert>
                 <p v-if="repository" class="repository mono">{{ repository }}</p>
                 <dl class="version-facts">
                   <div><dt>{{ erp ? '仓库上一版本' : '上一版本' }}</dt><dd>{{ versionsLoading ? '读取中…' : (versionPlan?.preview_required ? '预览时按创建时间确定' : versionPlan?.latest || (versionPlan ? '暂无历史版本' : '尚未读取')) }}</dd></div>
@@ -587,11 +622,22 @@ function buildFinished(job: Row) {
                   <p v-else-if="rootConnection" class="field-help">
                     基础镜像读取：{{ rootConnection.name }} · v{{ rootConnection.version }} · <code>{{ rootConnection.endpoint }}</code>。
                     {{ rootConnection.selection === 'build_target' ? '与本次构建目标使用同一连接版本。' : '使用环境指定的独立拉取连接。' }}
-                    <template v-if="Number(rootConnection.current_version) > Number(rootConnection.version)">当前仓库连接已更新为 v{{ rootConnection.current_version }}。</template>
                   </p>
+                  <el-alert v-if="erp && rootConnectionChanged" type="warning" show-icon :closable="false" class="stale-pin-alert"
+                    :title="`环境基础镜像拉取连接固定使用 v${rootConnection?.version}，仓库已更新至 v${rootConnection?.current_version}`">
+                    <p>
+                      当前生效：<code>{{ rootConnection?.endpoint }}</code>（v{{ rootConnection?.version }}）。
+                      <RouterLink v-if="environmentId && session.can('environment.config')"
+                        :to="rootConnection?.selection === 'build_target'
+                          ? { path: '/environments/' + environmentId, query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } }
+                          : { path: '/environments/' + environmentId, query: { edit_env: '1' } }">
+                        更新固定版本
+                      </RouterLink>
+                    </p>
+                  </el-alert>
                   <p v-if="erp && rootError" class="field-help" role="alert">{{ rootError }}</p>
                   <RouterLink v-if="erp && environmentId && session.can('environment.config') && (rootError || rootConnection?.selection === 'environment')"
-                    :to="'/environments/' + environmentId">调整环境基础镜像连接</RouterLink>
+                    :to="{ path: '/environments/' + environmentId, query: { edit_env: '1' } }">调整环境基础镜像连接</RouterLink>
                 </el-form-item>
               </div>
             </section>
@@ -629,6 +675,7 @@ function buildFinished(job: Row) {
             <span class="section-hint" aria-live="polite">{{ files.length ? `${files.length} 个文件 · ${totalSize}` : '尚未选择构建文件' }}</span>
             <div class="action-group">
               <el-button v-if="uploading" @click="actionController?.abort()">取消上传</el-button>
+              <el-button v-if="previewing" @click="actionController?.abort()">取消预览</el-button>
               <el-button :loading="previewing" :disabled="uploading || !canBuild" @click="runBuild(false)">预览计划</el-button>
               <el-button type="primary" :icon="UploadFilled" :loading="uploading" :disabled="previewing || !canBuild" @click="runBuild(true)">上传并构建</el-button>
             </div>

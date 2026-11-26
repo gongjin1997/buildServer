@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
+import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
 import EnvironmentRequirements from './EnvironmentRequirements.vue'
@@ -12,9 +14,11 @@ import EnvironmentCatalog from './EnvironmentCatalog.vue'
 interface RequestEntry { id: number; key: string; description: string; value: string; secret: boolean }
 const props = withDefaults(defineProps<{ environmentId: number; mode?: 'parameters' | 'resources' }>(), { mode: 'parameters' })
 const emit = defineEmits<{ saved: [] }>()
+const route = useRoute()
+const router = useRouter()
 const directory = useTemplateRef<InstanceType<typeof EnvironmentCatalog>>('directory')
 const editor = useTemplateRef<HTMLElement>('editor')
-defineExpose({ reload: () => Promise.all([load(), directory.value?.reload()]) })
+defineExpose({ reload: () => Promise.all([load(true), directory.value?.reload()]) })
 
 const session = useSession()
 const state = ref<Row>({ items: [], entries: [], selections: {} })
@@ -42,12 +46,19 @@ const writeSecret = computed(() => session.global('secret.manage'))
 const path = computed(() => '/api/environments/' + props.environmentId + '/resource-request')
 onScopeDispose(() => request?.abort())
 
-async function load() {
+const slotMetaByKey = computed(() => new Map<string, Row>((state.value.items || []).map((item: Row) => [String(item.key), item])))
+function slotVersionDrift(slot: Row): { pinned: number; current: number } | undefined {
+  const meta = slotMetaByKey.value.get(String(slot.key))
+  const pinned = Number(meta?.target?.version ?? slot.target?.version ?? 0)
+  const current = Number(meta?.target?.current_version ?? slot.target?.current_version ?? 0)
+  if (pinned > 0 && current > pinned) return { pinned, current }
+}
+async function load(silent = false) {
   request?.abort()
   const controller = new AbortController()
   request = controller
   loadError.value = ''
-  ready.value = false
+  if (!silent) ready.value = false
   try {
     const [requestData, slotData] = await Promise.allSettled([
       api.get(path.value, {}, controller.signal),
@@ -60,8 +71,14 @@ async function load() {
       ready.value = true
     }
   } catch (e) {
-    if (!controller.signal.aborted) loadError.value = String(e)
+    if (!controller.signal.aborted) loadError.value = errorMessage(e, '资源申请加载失败')
   }
+}
+async function reloadSlotsOnly() {
+  try {
+    const slotData = await api.get('/api/environments/' + props.environmentId + '/resource-slots', { limit: 100 })
+    slots.value = slotData.items || []
+  } catch { /* keep existing slots */ }
 }
 watch(() => props.environmentId, () => {
   ready.value = false
@@ -69,6 +86,15 @@ watch(() => props.environmentId, () => {
   state.value = { items: [], entries: [], selections: {} }
   closeEditor()
   void load()
+}, { immediate: true })
+watch([ready, () => route.query.focus_slot], ([isReady, focusKey]) => {
+  if (!isReady || props.mode !== 'resources' || !writable.value || typeof focusKey !== 'string' || !focusKey) return
+  const slot = slots.value.find(item => item.key === focusKey)
+  if (!slot) return
+  const drift = slotVersionDrift(slot)
+  void edit('resources', focusKey, !!drift)
+  const { focus_slot: _, ...rest } = route.query
+  void router.replace({ query: rest })
 }, { immediate: true })
 
 function addEntry() {
@@ -81,7 +107,7 @@ function closeEditor() {
   entries.value = []
   clean()
 }
-async function edit(kind: 'parameters' | 'resources', key = '') {
+async function edit(kind: 'parameters' | 'resources', key = '', precheckRefresh = false) {
   if (!ready.value || !writable.value || busy.value || changingEditor.value || (editing.value === kind && focused.value === key)) return
   const editPath = path.value
   changingEditor.value = true
@@ -108,6 +134,12 @@ async function edit(kind: 'parameters' | 'resources', key = '') {
   focused.value = key
   error.value = ''
   clean()
+  if (precheckRefresh && key) {
+    requestDraft.value = {
+      ...requestDraft.value,
+      refresh_versions: { ...requestDraft.value.refresh_versions, [key]: true },
+    }
+  }
   await nextTick()
   if (kind === 'parameters') editor.value?.querySelector<HTMLInputElement>('input')?.focus()
 }
@@ -136,10 +168,10 @@ async function save() {
     state.value = result
     closeEditor()
     emit('saved')
-    await Promise.all([load(), directory.value?.reload()])
+    await Promise.all([reloadSlotsOnly(), directory.value?.reload()])
     ElMessage.success(next.length ? '申请参数已保存' : '资源申请已保存')
   } catch (e) {
-    if (path.value === savePath) error.value = e instanceof Error ? e.message : '资源申请保存失败'
+    if (path.value === savePath) error.value = errorMessage(e, '资源申请保存失败')
   } finally {
     busy.value = false
   }
@@ -150,11 +182,11 @@ async function check(key: string) {
   error.value = ''
   try {
     const result = await api.post('/api/environments/' + props.environmentId + '/checks', { requirement: key })
-    await load()
+    await load(true)
     if (result.status === 'failed') ElMessage.error(result.message)
     else ElMessage.success(result.message)
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '资源检测失败')
   } finally {
     busy.value = false
   }
@@ -190,12 +222,18 @@ async function check(key: string) {
           <template v-for="slot in slots" :key="slot.id || slot.key">
             <tr>
               <th scope="row"><span>{{ slot.label || slot.name }}</span><small v-if="slot.required">必需</small></th>
-              <td data-label="关联资源">{{ slot.target?.name || '待选择' }}</td>
+              <td data-label="关联资源">
+                <span>{{ slot.target?.name || '待选择' }}</span>
+                <el-tag v-if="slotVersionDrift(slot)" type="warning" size="small" class="slot-drift-tag">
+                  v{{ slotVersionDrift(slot)!.pinned }} → 可更新至 v{{ slotVersionDrift(slot)!.current }}
+                </el-tag>
+              </td>
               <td data-label="状态"><el-tag size="small" :type="slot.status === 'ready' ? 'success' : slot.status === 'pending' ? 'warning' : 'info'">{{ slotStatus[slot.status] || slot.status }}</el-tag></td>
               <td data-label="最近检测">{{ slot.check?.message || '—' }}</td>
               <td v-if="writable" data-label="操作"><div class="env-row-actions">
                 <span v-if="focused === slot.key" class="muted">编辑中</span>
                 <template v-else>
+                  <el-button v-if="slotVersionDrift(slot)" link type="warning" :disabled="busy || changingEditor" @click="edit('resources', slot.key, true)">更新版本</el-button>
                   <el-button v-if="slot.candidates?.length || slot.target?.id && slot.type !== 'image_secret'" link type="primary" :disabled="busy || changingEditor" @click="edit('resources', slot.key)">{{ slot.target?.id ? '更换' : '选择资源' }}</el-button>
                   <el-button v-if="slot.target?.id" link type="primary" :disabled="busy || !!editing" @click="check(slot.key)">检测</el-button>
                   <span v-else-if="!slot.candidates?.length" class="muted">—</span>
@@ -254,6 +292,7 @@ async function check(key: string) {
 
 <style scoped>
 .slot-table small { margin-left: 8px; color: var(--hi-text-3); font-weight: 400; }
+.slot-drift-tag { margin-left: 8px; }
 .resource-summary-link { font-size: 13px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .request-editor-frame { margin-bottom: 12px; }

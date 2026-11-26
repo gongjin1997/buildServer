@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
 import { environmentFields, descriptionField } from '@/domain/environment'
+import { errorMessage } from '@/domain/format'
 import { useDraft } from '@/composables/workflow'
 import Fields from './Fields.vue'
 import EditorDialog from './EditorDialog.vue'
@@ -35,11 +36,12 @@ async function save() {
     emit('saved')
     ElMessage.success('环境信息已保存')
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '环境信息保存失败')
   } finally {
     busy.value = false
   }
 }
+defineExpose({ openEditor: edit })
 </script>
 <template>
   <el-button text circle class="edit-env" aria-label="编辑基本信息" title="编辑基本信息" :icon="EditPen" @click="edit" />

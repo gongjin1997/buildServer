@@ -13,6 +13,9 @@ import { useRoute, useRouter } from "vue-router";
 import { ElMessage as message } from "element-plus";
 import { api, optionsFor } from "@/api/http";
 import type { WorkspaceContext } from "@/composables/useWorkspace";
+import { useWorkspaceStore } from "@/stores/workspace";
+import { validateRepositoryName } from "@/domain/build";
+import { errorMessage } from "@/domain/format";
 import { entities } from "@/domain/entities";
 import { useSession } from "@/stores/session";
 import StatusTag from '@/components/StatusTag.vue';
@@ -105,7 +108,7 @@ watch(()=>draft.value.scope_type,()=>{
 async function inspectRole(row:Row){
   try {if(!Object.keys(catalog.value).length)catalog.value=(await api.get('/api/roles',{limit:1})).permission_catalog
     viewedRole.value=row
-  }catch(e){message.error(String(e))}
+  }catch(e){message.error(errorMessage(e))}
 }
 const searchHint=computed(()=>({users:'用户名、显示名称或邮箱',roles:'角色名称或编码',bindings:'账号、角色或授权范围',audit:'操作、操作人或对象',presets:'预置名称或说明',clusters:'集群名称'} as Record<string,string>)[key.value] || '搜索名称或编码')
 function canEditRow(row: Row) {
@@ -164,7 +167,7 @@ async function loadEditor(row?: Row) {
       row && ['apps', 'projects', 'presets'].includes(entity) ? api.get(`${endpoint}/${row.id}`, {}, signal) : row,
       entity === 'projects' ? api.get('/api/projects/registry-options', {}, signal) : undefined,
       ['bindings', 'roles'].includes(entity) ? api.get('/api/roles', {}, signal) : undefined,
-      entity === 'bindings' ? api.get<WorkspaceContext>('/api/workspace/context', {}, signal) : undefined,
+      entity === 'bindings' ? useWorkspaceStore().ensure() : undefined,
       entity === 'users' && !row ? api.get<AccountPasswordStatus>('/api/users/initial-password', {}, signal).catch(() => undefined) : undefined,
     ]);
     if (signal.aborted) return;
@@ -177,7 +180,7 @@ async function loadEditor(row?: Row) {
       if (entity === 'apps' && f.key === 'project_id' && row) {
         field.options = [{label: row.project_name || String(record?.project_id), value: record?.project_id}];
       } else if (source) {
-        field.options = await optionsFor(source);
+        field.options = await optionsFor(source, signal);
       }
       if (row && (['username', 'code', 'project_id', 'cluster_id'].includes(f.key) || entity === 'roles' && f.key === 'scope_type')) field.disabled = true;
       return field;
@@ -210,7 +213,9 @@ async function loadEditor(row?: Row) {
 async function save() {
   if (saving.value || !editorReady.value) return;
   error.value = "";
-  const invalid = validateFields(editorFields.value, draft.value); if (invalid) { error.value=invalid; return }
+  const invalid = validateFields(editorFields.value, draft.value) ||
+    (key.value === 'apps' ? validateRepositoryName(String(draft.value.repository || '')) : '');
+  if (invalid) { error.value=invalid; return }
   if(key.value==='bindings' && draft.value.scope_type!=='global' && !/^[1-9]\d*$/.test(String(draft.value.scope_id))) {error.value='请选择授权对象或输入有效编号';return}
   const record = editing.value;
   if (record && !canEditRow(record)) {

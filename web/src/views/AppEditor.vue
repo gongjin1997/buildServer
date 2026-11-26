@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, optionsFor } from '@/api/http'
@@ -8,7 +8,8 @@ import { useDraft } from '@/composables/workflow'
 import { entities } from '@/domain/entities'
 import { appBuildFields, appEditorFields, appOwnershipFields, editorSections } from '@/domain/editor'
 import { validateFields } from '@/domain/forms'
-import { erpArtifactPath, erpDockerfileRecipe } from '@/domain/build'
+import { erpArtifactPath, erpDockerfileRecipe, extractRepositoryPath, repositoryHasRegistryPrefix, validateRepositoryName } from '@/domain/build'
+import { errorMessage } from '@/domain/format'
 import { requestId } from '@/domain/request-id'
 import { useSession } from '@/stores/session'
 import Fields from '@/components/Fields.vue'
@@ -34,9 +35,16 @@ const draft = ref<Row>({
 })
 const { clean } = useDraft(draft)
 let repositoryEdited = false
-const repositoryPart = /^[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*$/
 function validRepository(value: string) {
-  return value.length <= 255 && value.split('/').every(part => repositoryPart.test(part))
+  return !validateRepositoryName(value)
+}
+const repoHasPrefix = computed(() => repositoryHasRegistryPrefix(String(draft.value.repository || '')))
+const suggestedRepo = computed(() => repoHasPrefix.value ? extractRepositoryPath(String(draft.value.repository || '')) : '')
+function fixRepositoryPrefix() {
+  if (!suggestedRepo.value) return
+  repositoryEdited = true
+  draft.value = { ...draft.value, repository: suggestedRepo.value }
+  if (error.value) error.value = ''
 }
 function updateWizard(values: Row) {
   if (values.repository !== draft.value.repository) repositoryEdited = true
@@ -74,14 +82,20 @@ const sections = computed(() => editorSections('apps', fields.value))
 const selected = ref(0)
 let createKey: string
 let submittedData = ''
+let loadController: AbortController | undefined
+onScopeDispose(() => loadController?.abort())
 async function load() {
+  loadController?.abort()
+  const controller = new AbortController()
+  loadController = controller
   loading.value = true
   error.value = ''
   try {
     const [choices, app] = await Promise.all([
-      optionsFor('/api/projects'),
-      editing ? api.get('/api/apps/' + id) : Promise.resolve(null),
+      optionsFor('/api/projects', controller.signal),
+      editing ? api.get('/api/apps/' + id, {}, controller.signal) : Promise.resolve(null),
     ])
+    if (controller.signal.aborted) return
     projects.value = choices.filter((project) =>
       session.scoped('project', Number(project.value), 'app.manage'),
     )
@@ -95,9 +109,9 @@ async function load() {
     clean()
     ready.value = true
   } catch (e) {
-    error.value = String(e)
+    if (!controller.signal.aborted) error.value = errorMessage(e, '加载失败')
   } finally {
-    loading.value = false
+    if (!controller.signal.aborted) loading.value = false
   }
 }
 const sectionLinks = computed(() => sections.value.map((section, key) => ({ key, title: section.title })))
@@ -119,19 +133,17 @@ async function next() {
   }
   error.value = validateFields(wizardFields.value[step.value] || [], draft.value)
   if (step.value === 1 && !error.value) {
-    if (!validRepository(String(draft.value.repository || '').trim())) {
-      error.value = '镜像仓库名称须为小写字母、数字和有效的连接符'
-    }
+    error.value = validateRepositoryName(String(draft.value.repository || ''))
   }
   if (!error.value) step.value++
 }
 async function save() {
   if (!ready.value || busy.value) return
-  const invalid = validateFields(fields.value, draft.value)
+  const invalid = validateFields(fields.value, draft.value) || validateRepositoryName(String(draft.value.repository || ''))
   if (invalid) {
     selected.value = Math.max(
       0,
-      sections.value.findIndex((s) => !!validateFields(s.fields, draft.value)),
+      sections.value.findIndex((s) => !!validateFields(s.fields, draft.value) || s.fields.some(f => f.key === 'repository')),
     )
     error.value = invalid
     return
@@ -167,6 +179,10 @@ async function save() {
       :disabled="!projects.length" @previous="previous" @submit="next" @cancel="cancel">
       <el-alert v-if="error || !projects.length" :title="error || '当前账号没有可创建应用的项目'" type="error" show-icon :closable="false" />
       <Fields v-if="step < wizardSteps.length - 1" :model-value="draft" @update:model-value="updateWizard" :fields="wizardFields[step] || []" :disabled="busy" />
+      <el-alert v-if="step === 1 && repoHasPrefix" type="warning" show-icon :closable="false"
+        title="检测到镜像仓库名称包含域名或协议，构建目标已提供仓库域名和组织，请仅保留仓库路径。">
+        <el-button v-if="suggestedRepo" link type="primary" @click="fixRepositoryPrefix">仅保留仓库名（{{ suggestedRepo }}）</el-button>
+      </el-alert>
       <p v-if="step === 1" class="field-help">ERP 构建接收一个 JAR，基础镜像由构建环境提供。</p>
       <el-descriptions v-if="step === wizardSteps.length - 1" :column="1" border>
         <el-descriptions-item v-for="fact in wizardFacts" :key="fact.label" :label="fact.label">{{ fact.value }}</el-descriptions-item>
@@ -191,6 +207,10 @@ async function save() {
       <div class="stack settings-form">
         <section v-if="sections[selected]" class="hi-card" :aria-label="sections[selected]!.title">
           <Fields v-model="draft" :fields="sections[selected]!.fields" :disabled="busy" />
+          <el-alert v-if="repoHasPrefix && sections[selected]!.fields.some(f => f.key === 'repository')" type="warning" show-icon :closable="false" class="mt-16"
+            title="镜像仓库名称不应包含仓库域名或协议，请仅保留组织内仓库路径。">
+            <el-button v-if="suggestedRepo" link type="primary" @click="fixRepositoryPrefix">仅保留仓库名（{{ suggestedRepo }}）</el-button>
+          </el-alert>
         </section>
         <TaskActions :busy="busy" confirm-text="保存应用" @submit="save" @cancel="cancel" />
       </div>

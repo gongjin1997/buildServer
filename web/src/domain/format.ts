@@ -59,8 +59,39 @@ export function formatValue(field: string, value: unknown): string {
   return String(value);
 }
 
+export interface ErrorDetails {
+  message: string
+  code: string
+  requestId: string
+  hint: string
+}
+
+const errorHints: Record<string, string> = {
+  REGISTRY_TIMEOUT: '请检查环境固定仓库版本的协议（HTTP/HTTPS）、网络连通性，并在「基础设施」或「环境 → 预制资源」核对连接版本。',
+  DOCKER_TLS: '请核对宿主机 /etc/docker/certs.d 证书或 /etc/docker/daemon.json 的 insecure-registries 配置。',
+  REGISTRY_AUTH_ENDPOINT: '跳过证书校验时仅允许访问同源认证地址，请改用 HTTPS CA 证书或核对仓库认证配置。',
+  REVISION_CONFLICT: '数据已在其他页面更新，请刷新后重试。',
+  RELEASE_BUSY: '同一服务或目标存在进行中的发布任务，请等待其结束后再提交。',
+  CLIENT_TIMEOUT: '请求等待超时，请检查后端服务或目标集群/仓库响应。',
+  NETWORK_ERROR: '无法连接到平台服务，请检查网络或服务状态。',
+}
+
+export function extractError(error: unknown, fallback = '操作失败'): ErrorDetails {
+  if (error instanceof Error) {
+    const code = 'code' in error && typeof error.code === 'string' ? error.code : ''
+    const requestId = 'requestId' in error && typeof error.requestId === 'string' ? error.requestId : ''
+    const message = error.message.replace(/^Error:\s*/i, '').trim() || fallback
+    return { message, code, requestId, hint: errorHints[code] || '' }
+  }
+  const text = typeof error === 'string' ? error.replace(/^Error:\s*/i, '').trim() : ''
+  return { message: text || fallback, code: '', requestId: '', hint: '' }
+}
+
+export function errorMessage(error: unknown, fallback = '操作失败'): string {
+  return extractError(error, fallback).message
+}
+
 export function requestErrorText(error: unknown, fallback: string): string {
-  if (!(error instanceof Error)) return fallback
-  const id = 'requestId' in error && typeof error.requestId === 'string' ? error.requestId : ''
-  return id ? `${error.message}（请求编号 ${id}）` : error.message
+  const { message, requestId } = extractError(error, fallback)
+  return requestId ? `${message}（请求编号 ${requestId}）` : message
 }

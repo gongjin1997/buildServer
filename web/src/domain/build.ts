@@ -11,6 +11,51 @@ export const erpDockerfileRecipe = [
   `CMD ["-jar","${erpArtifactPath}"]`,
 ].join('\n')
 
+const repositoryPart = /^[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*$/
+const registryTLDs = new Set([
+  'com', 'cn', 'net', 'org', 'io', 'cloud', 'local', 'internal', 'lan', 'corp',
+  'dev', 'app', 'gov', 'edu', 'info', 'biz', 'co', 'ai', 'example', 'test', 'invalid', 'localhost',
+])
+
+export function repositoryHasRegistryPrefix(value: string): boolean {
+  const trimmed = value.trim()
+  if (!trimmed) return false
+  if (/^https?:\/\//i.test(trimmed)) return true
+  const firstSlash = trimmed.indexOf('/')
+  if (firstSlash <= 0) return false
+  const first = trimmed.slice(0, firstSlash).toLowerCase()
+  if (first === 'localhost' || first.includes(':')) return true
+  const labels = first.split('.')
+  if (labels.length >= 3) return true
+  if (labels.length === 2 && registryTLDs.has(labels[1]!)) return true
+  return false
+}
+
+export function validateRepositoryName(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return '请填写有效的镜像仓库名称'
+  if (repositoryHasRegistryPrefix(trimmed)) {
+    return '镜像仓库名称不应包含仓库域名或协议，仅填写组织内的仓库路径（如 orders/api 或 app-name）'
+  }
+  if (trimmed.length > 255 || !trimmed.split('/').every(part => repositoryPart.test(part))) {
+    return '镜像仓库名称须为小写字母、数字和有效的连接符'
+  }
+  return ''
+}
+
+export function extractRepositoryPath(value: string): string {
+  let cleaned = value.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+  const parts = cleaned.split('/').filter(Boolean)
+  if (!parts.length) return ''
+  // Drop leading registry host when present, and also drop tag/digest suffix if pasted.
+  const start = repositoryHasRegistryPrefix(cleaned) ? 1 : 0
+  const rest = parts.slice(start)
+  if (!rest.length) return ''
+  // If user pasted host/org/repo, keep the last segment (repo) when >=2 segments follow host.
+  const candidate = start === 1 && rest.length >= 2 ? rest.slice(1).join('/') : rest.join('/')
+  return candidate.replace(/@sha256:[a-f0-9]+$/i, '').replace(/:[^/]+$/, '').toLowerCase()
+}
+
 export function validERPJar(file: Pick<File, 'name' | 'size'>) {
   const { name, size } = file
   return size > 0 && name.trim() === name && name.length > 4 && /\.jar$/i.test(name) &&
