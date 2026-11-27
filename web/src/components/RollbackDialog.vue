@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ApiError, api } from '@/api/http'
 import type { Row } from '@/api/types'
 import { operationKeys } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
 import ReleasePlanPreview from './ReleasePlanPreview.vue'
 
@@ -28,7 +29,7 @@ watch([() => props.serviceId, () => props.deploymentId, refresh], async ([servic
     const result = await api.get('/api/services/' + service + '/rollback-preview', { target_deployment_id: deployment }, controller.signal)
     if (!controller.signal.aborted) plan.value = result
   } catch (reason) {
-    if (!controller.signal.aborted) error.value = reason instanceof Error ? reason.message : '回滚预览失败'
+    if (!controller.signal.aborted) error.value = errorMessage(reason, '回滚预览失败')
   } finally {
     if (!controller.signal.aborted) loading.value = false
   }
@@ -43,10 +44,11 @@ async function submit() {
   try {
     const result = await api.post(path, body, { 'Idempotency-Key': keys.key(path, body) })
     keys.done(path, body)
+    window.dispatchEvent(new Event('swr-v4:inbox-changed'))
     emit('close')
     await router.push('/releases/' + result.id)
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : '回滚提交失败'
+    error.value = errorMessage(reason, '回滚提交失败')
     if (reason instanceof ApiError && reason.code === 'RELEASE_PLAN_CHANGED') plan.value = undefined
   } finally {
     saving.value = false
@@ -56,7 +58,7 @@ async function submit() {
 
 <template>
   <EditorDialog :model-value="!!deploymentId" :title="'回滚到发布 #' + (deploymentId || '')" size="large"
-    :error="error" :busy="saving" :can-save="!!plan?.preview_token && !loading" confirm-text="提交回滚" @save="submit"
+    :error="error" :busy="saving" :can-save="true" :confirm-disabled="!plan?.preview_token || loading" confirm-text="提交回滚" @save="submit"
     @update:model-value="!$event && emit('close')">
     <div v-loading="loading" class="stack rollback-plan">
       <template v-if="plan">

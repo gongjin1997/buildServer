@@ -5,6 +5,7 @@ import { safeNext } from '@/domain/navigation'
 const route = useRoute(),
   router = useRouter()
 const reason = computed(() => String(route.query.reason || 'missing'))
+const hasHistory = computed(() => typeof window !== 'undefined' && window.history.length > 1)
 const titles: Record<string,string> = {network:'连接中断',forbidden:'访问受限',disabled:'功能未启用',missing:'页面不存在'}
 const descriptions: Record<string, string> = {
   network: '暂时无法连接平台，请检查网络后重试。',
@@ -27,6 +28,8 @@ const descriptions: Record<string, string> = {
             >重试</el-button
           ><el-button :type="reason === 'network' ? 'default' : 'primary'" @click="router.replace('/')"
             >返回工作台</el-button
+          ><el-button v-if="hasHistory" @click="router.back()"
+            >返回上一页</el-button
           ><el-button v-if="reason === 'forbidden'" @click="router.replace('/account')"
             >个人账号</el-button
           ></template

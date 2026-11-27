@@ -33,7 +33,7 @@ export const entities: Record<string, Entity> = {
       { key: "project_id", label: "所属项目", type: "select", required: true },
       { key: "repository", label: "镜像仓库名称", required: true, help: "填写组织内的路径，例如 orders/api。仓库域名和组织由构建目标提供，无需在这里重复填写。" },
       { key: "organization", label: "镜像组织" },
-      { key: "base_image", label: "基础镜像", wide: true, required: true },
+      { key: "base_image", label: "基础镜像", wide: true },
       {
         key: "default_mode",
         label: "默认构建方式",

@@ -323,3 +323,43 @@ func TestRegistryBackendDiagnosticsRedactCredentials(t *testing.T) {
 		t.Fatal("scope should remain diagnosable")
 	}
 }
+
+func TestValidateAppRepositoryAndCompactFastLog(t *testing.T) {
+	if err := ValidateAppRepository("swr.ndc302-region-1.huaweicloud.cnnc.cn/metaerp-beta15/cnnc-coding-sip-ioa"); err == nil {
+		t.Fatal("expected full registry URL repository to be rejected")
+	}
+	if err := ValidateAppRepository("https://registry.example.com/team/app"); err == nil {
+		t.Fatal("expected http/https repository to be rejected")
+	}
+	if err := ValidateAppRepository("localhost:5000/app"); err == nil {
+		t.Fatal("expected localhost:port repository to be rejected")
+	}
+	if err := ValidateAppRepository("orders.v2/api"); err != nil {
+		t.Fatalf("expected valid multi-segment dotted repository to pass, got %v", err)
+	}
+	if err := ValidateAppRepository("cnnc-coding-sip-ioa"); err != nil {
+		t.Fatalf("expected simple repository to pass, got %v", err)
+	}
+
+	// Fast 200 OK on anonymous client: compact 1-line INFO log (no full trace) and no bogus "Og==" redaction.
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"tags":["v1","v2"]}`)
+	}))
+	defer peer.Close()
+	ctx, log := registryLogContext(t)
+	client := NewRegistry(config.RegistryConfig{Server: peer.URL})
+	tags, err := client.Tags(ctx, "team/demo")
+	if err != nil || len(tags) != 2 {
+		t.Fatalf("unexpected tags=%v err=%v", tags, err)
+	}
+	lines := strings.Split(strings.TrimSpace(log.text()), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("expected compact 1-line INFO log on fast success, got %d lines:\n%s", len(lines), log.text())
+	}
+	if strings.Contains(lines[0], "镜像仓库请求开始") || strings.Contains(lines[0], "镜像仓库网络阶段") || !strings.Contains(lines[0], "镜像仓库请求完成") {
+		t.Fatalf("fast success INFO log should only emit compact completion summary: %s", lines[0])
+	}
+	if got := client.logRedactor(nil)("payload=Og==ok"); got != "payload=Og==ok" {
+		t.Fatalf("anonymous client must not redact Og==, got %q", got)
+	}
+}

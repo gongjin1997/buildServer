@@ -1,4 +1,4 @@
-import { defineStore } from 'pinia'
+import { defineStore, getActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
@@ -89,3 +89,7 @@ export const useWorkspaceStore = defineStore('swr-v4-workspace', () => {
 
   return { data, error, loading, load, ensure: () => load(false), invalidate, reset }
 })
+
+export function invalidateWorkspace() {
+  if (getActivePinia()) useWorkspaceStore().invalidate()
+}

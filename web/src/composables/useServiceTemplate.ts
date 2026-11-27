@@ -1,6 +1,6 @@
 import { shallowRef, watch, type Ref } from 'vue'
 import { api } from '@/api/http'
-import { templateBases, type TemplateDefinition } from '@/domain/workload-template'
+import { templateBases, type TemplateDefinition } from '@/domain/workload-template-meta'
 
 interface Edition { id: number; template_id: number; name: string; number: number }
 interface ApplicationTemplate {

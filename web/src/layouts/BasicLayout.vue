@@ -10,6 +10,7 @@ import { provideEditorPages } from '@/composables/useEditorPages'
 import { useContentScroll } from '@/composables/useContentScroll'
 import { ElMessage } from 'element-plus'
 import { canOpenPage, visibleMenu, environmentEntry, environmentTools } from '@/domain/navigation'
+import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import InboxBell from '@/components/InboxBell.vue'
 import RecycleDialog from '@/components/RecycleDialog.vue'
@@ -73,7 +74,17 @@ const groupTitle = computed(
 const familyPath = computed(() => family.value?.pages[0]?.path)
 const familyNavigation = computed(() => {
   const sections = family.value?.sections
-  if (!sections || route.path !== sectionPath.value) return []
+  if (!sections) {
+    const pages = family.value?.pages || []
+    if (pages.length > 1 && pages.some((page) => page.path === route.path)) {
+      return [{
+        label: family.value!.title,
+        links: pages.map((page) => ({ title: page.title, path: page.path, active: page.path === route.path })),
+      }]
+    }
+    return []
+  }
+  if (route.path !== sectionPath.value) return []
   const activeSection = sections.find((section) => section.pages.some((page) => page.path === route.path))
   const levels = [{
     label: family.value!.title,
@@ -128,11 +139,13 @@ async function command(value: string) {
     await session.logout()
     await router.replace('/login')
   } catch (e) {
-    ElMessage.error(String(e))
+    ElMessage.error(errorMessage(e, '退出登录失败'))
   }
 }
 
-onMounted(()=>{if(!session.loaded)session.loadBrand().catch(()=>{})})
+onMounted(() => {
+  if (!session.loaded || !session.version) session.loadBrand().catch(() => {})
+})
 </script>
 <template>
   <div class="layout" :class="{ collapsed, 'mobile-open': mobileOpen }" @keydown.esc="closeMenu">
@@ -161,7 +174,7 @@ onMounted(()=>{if(!session.loaded)session.loadBrand().catch(()=>{})})
         </section>
       </nav>
       <div class="sider-foot">
-        <span v-if="!collapsed">v4.0.0-dev.1</span
+        <span v-if="!collapsed">{{ session.version || 'v4' }}</span
         ><el-button
           text
           circle
@@ -191,7 +204,7 @@ onMounted(()=>{if(!session.loaded)session.loadBrand().catch(()=>{})})
           </template>
           <component :is="heading?.object ? 'span' : 'h1'" class="current-title" aria-current="page" :title="title">{{ title }}</component>
         </nav>
-        <WorkspaceSearch v-if="canSearch" />
+        <WorkspaceSearch v-if="canSearch && !session.user?.must_change_password && !editorActive" />
         <div class="shell-actions">
           <div ref="pageHeaderTarget" v-show="!editorActive" class="refresh-target" />
           <InboxBell v-if="!session.user?.must_change_password" />

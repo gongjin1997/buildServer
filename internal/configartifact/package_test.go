@@ -101,3 +101,29 @@ func TestEditableSourcesOfHistoricalArtifact(t *testing.T) {
 		t.Fatalf("历史内容派生错误 %v", err)
 	}
 }
+
+func TestResolvePrivateExpandsNestedSecretReferences(t *testing.T) {
+	p := &Package{
+		Global: map[string]string{"public_url": "https://${HOST}/api"},
+		Secret: map[string]string{"dsn": "${SECRET_WRAPPER}"},
+	}
+	vals := map[string]Value{
+		"HOST":           {Text: "app.example", Source: "环境值"},
+		"SECRET_WRAPPER": {Text: "postgres://user:${INNER_PASS}@${HOST}:5432/db", Secret: true, Source: "敏感配置"},
+		"INNER_PASS":     {Text: "top-secret", Secret: true, Source: "敏感配置"},
+	}
+	lookup := func(k string) (Value, bool, error) { v, ok := vals[k]; return v, ok, nil }
+	plan, err := Project(p, lookup, nil, func(string) bool { return false })
+	if err != nil || len(plan.Missing) != 0 {
+		t.Fatalf("Project should resolve nested secret references: plan=%+v err=%v", plan, err)
+	}
+	priv, err := ResolvePrivate(p, plan.Private, lookup)
+	if err != nil || priv["dsn"] != "postgres://user:top-secret@app.example:5432/db" {
+		t.Fatalf("ResolvePrivate failed nested expansion: priv=%v err=%v", priv, err)
+	}
+	delete(vals, "INNER_PASS")
+	plan, err = Project(p, lookup, nil, func(string) bool { return false })
+	if err != nil || !plan.Missing["INNER_PASS"] {
+		t.Fatalf("Project should detect missing nested secret key INNER_PASS: plan=%+v err=%v", plan, err)
+	}
+}

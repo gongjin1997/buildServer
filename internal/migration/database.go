@@ -2,6 +2,7 @@
 package migration
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -14,10 +15,26 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-func pgCommand(ctx context.Context, name, dsn string, args ...string) (*exec.Cmd, error) {
+type boundedBuffer struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	if rem := b.limit - b.buf.Len(); rem > 0 {
+		if len(p) > rem {
+			b.buf.Write(p[:rem])
+		} else {
+			b.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func pgCommand(ctx context.Context, name, dsn string, args ...string) (*exec.Cmd, string, error) {
 	u, e := url.Parse(dsn)
 	if e != nil {
-		return nil, fmt.Errorf("数据库连接配置无效")
+		return nil, "", fmt.Errorf("数据库连接配置无效")
 	}
 	password := ""
 	if u.User != nil {
@@ -26,10 +43,20 @@ func pgCommand(ctx context.Context, name, dsn string, args ...string) (*exec.Cmd
 	}
 	cmd := exec.CommandContext(ctx, name, append(args, "--dbname="+u.String())...)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+password)
-	return cmd, nil
+	return cmd, password, nil
+}
+func sanitizePGStderr(raw, secret string) string {
+	s := strings.TrimSpace(raw)
+	if secret != "" {
+		s = strings.ReplaceAll(s, secret, "***")
+	}
+	if len(s) > 1024 {
+		s = s[:1024] + "..."
+	}
+	return s
 }
 func Backup(ctx context.Context, dsn, path string) error {
-	cmd, e := pgCommand(ctx, "pg_dump", dsn, "--format=custom", "--no-owner", "--no-privileges")
+	cmd, secret, e := pgCommand(ctx, "pg_dump", dsn, "--format=custom", "--no-owner", "--no-privileges")
 	if e != nil {
 		return e
 	}
@@ -38,21 +65,29 @@ func Backup(ctx context.Context, dsn, path string) error {
 		return e
 	}
 	defer f.Close()
+	stderr := &boundedBuffer{limit: 2048}
 	cmd.Stdout = f
-	cmd.Stderr = io.Discard
+	cmd.Stderr = stderr
 	if e = cmd.Run(); e != nil {
 		os.Remove(path)
+		if msg := sanitizePGStderr(stderr.buf.String(), secret); msg != "" {
+			return fmt.Errorf("数据库备份失败: %s", msg)
+		}
 		return fmt.Errorf("数据库备份失败，请检查 pg_dump 与数据库权限")
 	}
-	return nil
+	return f.Sync()
 }
 func Restore(ctx context.Context, dsn, path string) error {
-	cmd, e := pgCommand(ctx, "pg_restore", dsn, "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges", path)
+	cmd, secret, e := pgCommand(ctx, "pg_restore", dsn, "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges", path)
 	if e != nil {
 		return e
 	}
-	cmd.Stderr = io.Discard
+	stderr := &boundedBuffer{limit: 2048}
+	cmd.Stderr = stderr
 	if e = cmd.Run(); e != nil {
+		if msg := sanitizePGStderr(stderr.buf.String(), secret); msg != "" {
+			return fmt.Errorf("数据库恢复失败: %s", msg)
+		}
 		return fmt.Errorf("数据库恢复失败，目标库必须为空且驱动版本需兼容")
 	}
 	return nil
@@ -75,7 +110,7 @@ func ImportV2(ctx context.Context, source, target config.Config, dryRun bool) (s
 	if e != nil || store.Int(version["version"]) != 9 {
 		return nil, fmt.Errorf("源库须先由 v2 升级到 schema 9")
 	}
-	empty, e := dst.One(ctx, "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")
+	empty, e := dst.One(ctx, "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE'")
 	if e != nil {
 		return nil, e
 	}

@@ -1,0 +1,28 @@
+package migration
+
+import (
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func TestSortSQLFilesUsesRelativePaths(t *testing.T) {
+	// Even when the parent directory contains "/dml/", relative "ddl/" scripts must sort before "dml/" and other scripts.
+	dir := filepath.Join("/tmp", "dml", "release-1")
+	files := []string{
+		filepath.Join(dir, "other", "01.sql"),
+		filepath.Join(dir, "dml", "01.sql"),
+		filepath.Join(dir, "ddl", "02.sql"),
+		filepath.Join(dir, "ddl", "01.sql"),
+	}
+	sortSQLFiles(dir, files)
+	want := []string{
+		filepath.Join(dir, "ddl", "01.sql"),
+		filepath.Join(dir, "ddl", "02.sql"),
+		filepath.Join(dir, "dml", "01.sql"),
+		filepath.Join(dir, "other", "01.sql"),
+	}
+	if !reflect.DeepEqual(files, want) {
+		t.Fatalf("sortSQLFiles = %v, want %v", files, want)
+	}
+}

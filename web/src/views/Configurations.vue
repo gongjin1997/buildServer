@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatValue } from "@/domain/format";
+import { errorMessage, formatValue } from "@/domain/format";
 import { clone } from "@/domain/forms";
 import PageHeader from "@/components/PageHeader.vue";
 import EditorDialog from "@/components/EditorDialog.vue";
@@ -11,7 +11,9 @@ import { onBeforeRouteLeave, useRoute,useRouter } from "vue-router";
 import { ElMessage as message } from "element-plus";
 import { api } from "@/api/http";
 import DataTable from "@/components/DataTable.vue";
+import ListSearch from "@/components/ListSearch.vue";
 import ScopePicker from "@/components/ScopePicker.vue";
+import { useListLocation } from "@/composables/useListLocation";
 import { environmentOwnsScope, useWorkspaceContext } from "@/composables/useWorkspace";
 import Fields from "@/components/Fields.vue";
 import ConfigEntries from "@/components/ConfigEntries.vue";
@@ -21,6 +23,13 @@ import { recycleObject } from "@/composables/useRecycle"
 import { useSession } from "@/stores/session";
 const props = defineProps<{environmentId?: number; editor?: boolean}>();
 const route = useRoute(), router = useRouter(), context = useWorkspaceContext();
+const location = useListLocation(() => props.environmentId ? 'config_sets_' : '');
+const search = ref(location.value('q'));
+watch(() => location.value('q'), value => { search.value = value });
+function applySearch(reset = false) {
+  if (reset) search.value = '';
+  void location.filter({ q: search.value.trim() || undefined });
+}
 const platformOnly = computed(() => !props.environmentId && route.query.scope_type === 'platform');
 const scopes = computed(() => props.environmentId ? ['environment','namespace','service'] : undefined);
 const filterScope = computed({
@@ -101,7 +110,7 @@ async function loadEditor(){
       row.scope_name=row.scope_type==='platform'?'':objects.find(o=>o.id===row.scope_id)?.name || '#'+row.scope_id
       populate(row)
     }
-  }catch(e){error.value=e instanceof Error?e.message:String(e)}
+  }catch(e){error.value=errorMessage(e,'加载配置集失败')}
   finally{loading.value=false}
 }
 onMounted(loadEditor)
@@ -164,8 +173,9 @@ function writable(row:Row){
     </template>
   </div>
 <div v-else class="stack" :class="{'collection-page':!environmentId}"><PageHeader :compact="!!environmentId" :title="platformOnly ? '平台默认配置' : '应用配置'" :refresh="()=>table?.reload()"/>
-  <DataTable ref="table" :title="environmentId ? '配置集' : undefined" endpoint="/api/config-sets" :params="{scope_type:route.query.scope_type,scope_id:route.query.scope_id,environment_id:environmentId,level:route.query.level,sensitive:route.query.sensitive}" :columns="[{field:'name',title:'配置名称'},{field:'scope_type',title:'作用域'},{field:'scope_name',title:'范围对象',minWidth:220},{field:'kind',title:'内容类型'},{field:'level',title:'优先级'},{field:'version',title:'版本'}]">
+  <DataTable ref="table" :title="environmentId ? '配置集' : undefined" endpoint="/api/config-sets" :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate" :params="{scope_type:route.query.scope_type,scope_id:route.query.scope_id,environment_id:environmentId,level:route.query.level,sensitive:route.query.sensitive,q:location.value('q')||undefined}" :columns="[{field:'name',title:'配置名称'},{field:'scope_type',title:'作用域'},{field:'scope_name',title:'范围对象',minWidth:220},{field:'kind',title:'内容类型'},{field:'level',title:'优先级'},{field:'version',title:'版本'}]">
     <template #toolbar>
+      <ListSearch v-model="search" label="搜索配置集" placeholder="按配置集名称搜索" @submit="applySearch()" @reset="applySearch(true)" />
       <template v-if="environmentId">
         <el-select :model-value="route.query.level || ''" placeholder="全部优先级" aria-label="配置优先级" @update:model-value="setFilter('level', $event)">
           <el-option label="全部优先级" value=""/><el-option label="环境全局" value="global"/><el-option label="服务" value="service"/><el-option label="默认" value="default"/>
@@ -181,7 +191,7 @@ function writable(row:Row){
       <el-button link type="primary" @click="showVersions(row)">版本</el-button>
       <el-dropdown v-if="writable(row)" trigger="click">
         <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
-        <template #dropdown><el-dropdown-menu><el-dropdown-item @click="remove(row)">删除</el-dropdown-item></el-dropdown-menu></template>
+        <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除</el-dropdown-item></el-dropdown-menu></template>
       </el-dropdown>
     </template>
     

@@ -6,6 +6,7 @@ import { ElMessage } from 'element-plus'
 import { api, ApiError } from '@/api/http'
 import type { EnvironmentNamespaceCandidates, NamespaceCandidate } from '@/api/generated'
 import { useDraft, confirmAction } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import { recycleObject } from '@/composables/useRecycle'
 import type { Row } from '@/api/types'
 import { useWorkspaceContext } from '@/composables/useWorkspace'
@@ -57,7 +58,7 @@ async function updateAllocation(project: Row | undefined, remove = false) {
     await workspace.load()
     ElMessage.success(remove ? '已取消分配' : '命名空间已分配')
   } catch (e) {
-    allocationError.value = String(e)
+    allocationError.value = errorMessage(e, '更新命名空间分配失败')
   } finally {
     allocationBusy.value = false
   }
@@ -138,6 +139,10 @@ function closeNs() {
   error.value = ''
   clean()
 }
+async function cancelNs() {
+  if (dirty.value && !(await allowed())) return
+  closeNs()
+}
 async function editRegistration(row: Row) {
   if (busy.value || allocationBusy.value || !session.global('cluster.manage') || !await allowed()) return
   allocation.value = undefined
@@ -170,7 +175,7 @@ async function openNs() {
     nsOpen.value = true
     error.value = ''
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '加载集群列表失败')
   } finally {
     busy.value = false
   }
@@ -209,7 +214,7 @@ async function saveNs() {
     emit('updated')
     ElMessage.success('命名空间登记已保存')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    error.value = errorMessage(e, '保存命名空间登记失败')
     if (ns.value.mode === 'select' && e instanceof ApiError && e.status === 409) candidateAttempt.value++
   } finally {
     busy.value = false
@@ -262,16 +267,16 @@ async function removeRegistration(id = ns.value.id) {
       <template #actions="{ row }">
         <template v-if="registrationId === row.id">
           <el-button link type="primary" :loading="busy" :disabled="!dirty" @click="saveNs">保存</el-button>
-          <el-button link :disabled="busy" @click="closeNs">取消</el-button>
+          <el-button link :disabled="busy" @click="cancelNs">取消</el-button>
         </template>
         <div v-else class="row-icons">
           <el-button v-if="session.global('project.manage')" link type="primary" :icon="Connection" title="分配项目" :aria-label="'分配项目 ' + row.name" :disabled="busy || allocationBusy || rowId === row.id" @click="openAllocation(row)" />
           <el-button v-if="session.global('cluster.manage')" link :icon="EditPen" title="编辑登记" :aria-label="'编辑登记 ' + row.name" :disabled="busy || allocationBusy" @click="editRegistration(row)" />
-          <RouterLink v-if="session.can('namespace.view')" :to="'/environments/' + environment.id + '/namespaces/' + row.id" title="部署档案" :aria-label="'部署档案 ' + row.name"><el-icon><Document /></el-icon></RouterLink>
+          <RouterLink v-if="session.scoped('namespace', row.id, 'namespace.view')" :to="'/environments/' + environment.id + '/namespaces/' + row.id" title="部署档案" :aria-label="'部署档案 ' + row.name"><el-icon><Document /></el-icon></RouterLink>
           <el-dropdown v-if="session.global('cluster.manage')" trigger="click">
             <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
             <template #dropdown><el-dropdown-menu>
-              <el-dropdown-item @click="removeRegistration(row.id)">删除本地登记</el-dropdown-item>
+              <el-dropdown-item class="danger-item" @click="removeRegistration(row.id)">删除本地登记</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
         </div>

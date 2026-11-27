@@ -2,8 +2,16 @@ package delivery
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -115,5 +123,136 @@ func TestCCEGatewaySignsPinnedHostAndDryRun(t *testing.T) {
 		if (cloudErr == nil) != skip || (gatewayErr == nil) != skip {
 			t.Fatalf("未配置 CA 的云侧和网关应同时遵循显式证书校验选项，收到 %v, %v", cloudErr, gatewayErr)
 		}
+	}
+}
+
+func testGenerateCertPair(t *testing.T, cn string, notBefore, notAfter time.Time) (certPEM, keyPEM string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: cn},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	keyPEM = string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
+	return certPEM, keyPEM
+}
+
+func TestCCEGatewayProjectIDFallbackErrorHintsAndCertRotation(t *testing.T) {
+	now := time.Now()
+	ca1, _ := testGenerateCertPair(t, "cce-ca-1", now.Add(-time.Hour), now.Add(24*time.Hour))
+	ca2, _ := testGenerateCertPair(t, "cce-ca-2", now.Add(-time.Hour), now.Add(24*time.Hour))
+	leafCert, leafKey := testGenerateCertPair(t, "cce-client", now.Add(2*time.Minute), now.Add(24*time.Hour))
+
+	var gotProjectHeader, gotAuthHeader, gotDuration string
+	var endpoint, targetHost string
+	peer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version" && r.Host == targetHost:
+			gotProjectHeader = r.Header.Get("X-Project-Id")
+			gotAuthHeader = r.Header.Get("Authorization")
+			io.WriteString(w, `{"gitVersion":"v1.28.0"}`)
+		case r.URL.Path == "/api/v3/projects/proj-1/clusters/cluster-ab/openapi":
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"errorCode":"CCE.01400005","errorMessage":"secret-upstream-detail"}`)
+		case r.URL.Path == "/api/v3/projects/proj-1/clusters/cluster-ab":
+			io.WriteString(w, `{"metadata":{"uid":"cluster-ab","name":"ab"},"spec":{"version":"v1.28"},"status":{"phase":"Available","endpoints":[{"type":"Internal","url":"https://10.10.0.8:5443"}]}}`)
+		case r.URL.Path == "/api/v3/projects/proj-1/clusters/cluster-ab/clustercert":
+			var req struct {
+				Duration int `json:"duration"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			gotDuration = strings.TrimSpace(string(rune('0' + req.Duration)))
+			if req.Duration == -1 {
+				gotDuration = "-1"
+			}
+			kube := map[string]any{
+				"apiVersion":      "v1",
+				"kind":            "Config",
+				"current-context": "internal",
+				"contexts":        []map[string]any{{"name": "internal", "context": map[string]any{"cluster": "internalCluster", "user": "user"}}},
+				"clusters":        []map[string]any{{"name": "internalCluster", "cluster": map[string]any{"server": "https://10.10.0.8:5443", "certificate-authority-data": base64.StdEncoding.EncodeToString([]byte(ca1))}}},
+				"users":           []map[string]any{{"name": "user", "user": map[string]any{"client-certificate-data": base64.StdEncoding.EncodeToString([]byte(leafCert)), "client-key-data": base64.StdEncoding.EncodeToString([]byte(leafKey))}}},
+			}
+			_ = json.NewEncoder(w).Encode(kube)
+		case r.URL.Path == "/api/v3/projects/proj-1/clusters/bad-sig":
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, `{"errorCode":"APIGW.0301","errorMessage":"private-token-leak"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer peer.Close()
+
+	addr := peer.Listener.Addr().String()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, targetHost = "example.com:"+port, "cluster-ab.example.com:"+port
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: peer.Certificate().Raw})
+	cloud, err := NewCCEClient("https://"+endpoint, "proj-1", "fixture-ak", "fixture-sk", string(ca), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloud.http.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+
+	kube, err := cloud.Gateway("Cluster-AB")
+	if err != nil || kube.URL != "https://"+targetHost {
+		t.Fatalf("Gateway lowercase host failed: url=%v err=%v", kube, err)
+	}
+	if _, err := kube.Do(t.Context(), http.MethodGet, "/version", nil); err != nil {
+		t.Fatal(err)
+	}
+	if gotProjectHeader != "proj-1" || !strings.Contains(gotAuthHeader, "x-project-id") {
+		t.Fatalf("Gateway 应注入并签名 X-Project-Id: header=%q auth=%q", gotProjectHeader, gotAuthHeader)
+	}
+
+	privateServer, err := cloud.PrivateServer(t.Context(), "cluster-ab")
+	if err != nil || privateServer != "https://10.10.0.8:5443" {
+		t.Fatalf("PrivateServer 应从 /openapi 404 回退到 /clusters/{id}: got=%q err=%v", privateServer, err)
+	}
+
+	cert, err := cloud.IssueCertificate(t.Context(), "cluster-ab", privateServer, -1)
+	if err != nil || gotDuration != "-1" {
+		t.Fatalf("IssueCertificate(-1) 应支持 5 分钟时钟偏移与 duration=-1: duration=%q err=%v", gotDuration, err)
+	}
+
+	rotated := cert
+	rotated.CA = ca1 + "\n" + ca2
+	if !rotated.SameTrustAs(cert) {
+		t.Fatal("双 CA 轮换包包含原 CA 时 SameTrustAs 应返回 true")
+	}
+	unrelated := cert
+	unrelated.CA = ca2
+	if unrelated.SameTrustAs(cert) {
+		t.Fatal("无关 CA 替换时 SameTrustAs 必须返回 false")
+	}
+
+	_, err = cloud.GetCluster(t.Context(), "bad-sig")
+	if err == nil || !strings.Contains(err.Error(), "APIGW.0301") || !strings.Contains(err.Error(), "AK/SK 签名校验失败") || strings.Contains(err.Error(), "private-token-leak") {
+		t.Fatalf("错误提示应映射已知 errorCode 且不泄露上游原文: %v", err)
 	}
 }

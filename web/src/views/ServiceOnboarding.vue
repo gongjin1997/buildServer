@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import { operationKeys, useDraft } from '@/composables/workflow'
 import { useSession } from '@/stores/session'
+import { invalidateWorkspace } from '@/stores/workspace'
 import TaskWizard from '@/components/TaskWizard.vue'
 import { useServiceTemplate } from '@/composables/useServiceTemplate'
 import ServiceTemplateSummary from '@/components/ServiceTemplateSummary.vue'
@@ -411,6 +412,7 @@ async function save() {
     }
     if (!active) return
     clean()
+    invalidateWorkspace()
     await router.push(fromBindings.value ? workspaceLink('bindings', undefined, unitId) : '/services/' + unitId)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '保存失败'
@@ -476,7 +478,7 @@ function leave() {
           <p v-else-if="unavailableTarget && !environmentId && !scopeError" class="empty-target">原先选定的环境不可用，请重新选择目标环境。</p>
           <p v-else-if="catalog && form.project_id && !namespaces.length" class="empty-target">当前项目在该环境中没有可创建服务的命名空间。<RouterLink :to="workspaceLink('resources', 'namespaces')">查看命名空间分配</RouterLink></p>
           <p v-if="!scopeLoading && !scopeError && !projects.length" class="empty-target">当前账号没有可选项目。</p>
-          <p v-else-if="!scopeLoading && form.project_id && !apps.length" class="empty-target">该项目尚无可选应用。<RouterLink :to="{path: '/products', query:{ project_id:form.project_id }}">查看产品树</RouterLink></p>
+          <p v-else-if="!scopeLoading && form.project_id && !apps.length" class="empty-target">该项目尚无可选应用。<RouterLink :to="{path: '/products', query:{ project_id:form.project_id }}">查看应用管理</RouterLink></p>
           <template v-if="!importing">
             <h3>部署模板</h3>
             <ServiceTemplateSummary :summary="template" :link="templateLink" :loading="templateLoading" :error="templateError" @retry="retryTemplate" />
@@ -618,7 +620,7 @@ function leave() {
 .method-options .selected strong, .container-list .selected strong { color: var(--el-color-primary); }
 .service-wizard input[type=radio] { margin: 3px 0 0; flex: none; accent-color: var(--el-color-primary); }
 .method-options small, .container-list small { display: block; font-size: 12px; color: var(--hi-text-2); margin-top: 5px; line-height: 1.5; overflow-wrap: anywhere; }
-.wizard-targets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.wizard-targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); align-items: start; gap: 16px; }
 .wizard-targets .el-form-item, .container-select .el-form-item { margin: 0; min-width: 0; }
 .wizard-targets .el-form-item.is-error { margin-bottom: 16px; }
 .wizard-targets :deep(.el-select), .container-select :deep(.el-select) { width: 100%; }

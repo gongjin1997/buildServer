@@ -6,6 +6,7 @@ import { useListLocation } from '@/composables/useListLocation'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
 import { confirmAction, useDraft } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import { recycleObject } from '@/composables/useRecycle'
 import { useSession } from '@/stores/session'
 import DataTable from './DataTable.vue'
@@ -20,7 +21,7 @@ const tables = {
   architecture: '部署架构',
 }
 const levels: Record<string, string> = { global: '环境全局', default: '环境默认', application: '环境内应用' }
-const aliases: Record<string, string> = { redis_cluster: 'redis', cce_cluster: 'cluster', ingress_elb: 'elb' }
+const aliases: Record<string, string> = { redis_cluster: 'redis', cce_cluster: 'cluster', ingress_elb: 'elb', iam: 'iam_endpoint' }
 const location = useListLocation('catalog_')
 const category = computed(() => props.fixedCategory || (Object.keys(tables).includes(location.value('category')) ? location.value('category') : ''))
 const q = computed(() => location.value('q'))
@@ -252,7 +253,7 @@ async function save(remove = false) {
     await table.value?.reload()
     emit('saved')
   } catch (e) {
-    if (path === base.value && selected.value?.id === r.id) error.value = e instanceof Error ? e.message : '参数保存失败'
+    if (path === base.value && selected.value?.id === r.id) error.value = errorMessage(e, '参数保存失败')
   } finally {
     busy.value = false
   }
@@ -332,6 +333,7 @@ async function save(remove = false) {
       <template #cell-value="{ row }">
         <template v-if="isEditing(row)">
           <EnvironmentConfigValueField v-if="source === 'value'" inline :model-value="value" :secret="secret"
+            :type="row.type" :choices="(row.choices || []).map((c: Row | string) => typeof c === 'string' ? { label: c, value: c } : c)"
             label="申请参数值" :disabled="controlsDisabled" @update:model-value="value = String($event ?? '')" />
           <div v-else-if="source === 'binding'" class="catalog-controls">
             <el-select v-model="targetKeys" aria-label="资源版本" multiple filterable collapse-tags
@@ -390,6 +392,6 @@ async function save(remove = false) {
 .catalog-feedback { margin-bottom: 12px; }
 .catalog-controls { display: flex; align-items: center; gap: 8px; }
 .catalog-controls > .el-select { flex: 1 1 0; min-width: 0; }
-.catalog-versions { display: flex; gap: 8px; max-width: 90px; overflow-x: auto; scrollbar-width: thin; }
+.catalog-versions { display: flex; flex-wrap: wrap; gap: 6px; }
 .catalog-versions .el-button { margin: 0; }
 </style>

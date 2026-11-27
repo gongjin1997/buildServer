@@ -440,6 +440,15 @@ function selectFiles(_file: unknown, list: UploadFiles) {
 function removeFile(uid?: number) {
   updateFiles(fileList.value.filter(file => file.uid !== uid))
 }
+function replaceExceeded(selected: File[]) {
+  const first = selected[0]
+  if (!erp.value || !first || !validERPJar(first)) {
+    actionError.value = 'ERP 构建需要直接上传一个 JAR 文件'
+    return
+  }
+  actionError.value = ''
+  updateFiles([{ name: first.name, size: first.size, uid: Date.now(), status: 'ready', raw: first as UploadUserFile['raw'] }])
+}
 async function runBuild(submit: boolean) {
   if (busy.value || !canBuild.value) return
   if (tagError.value) {
@@ -465,10 +474,10 @@ async function runBuild(submit: boolean) {
     }
     const payload = buildPreview(input)
     const fingerprint = JSON.stringify([id, payload])
-    const cached = submit && erp.value && prepared?.input === fingerprint && prepared.file === jar ? prepared.plan : undefined
+    const cached = submit && prepared?.input === fingerprint && (!erp.value || prepared.file === jar) ? prepared.plan : undefined
     const result = cached ?? await request<Row>(`/api/apps/${id}/preview`, { method: 'POST', data: payload, signal, timeoutMs: (Math.max(90, 3 * (Number(registryTarget.value?.timeout) || 30)) + 10) * 1000 })
     if (signal.aborted) return
-    if (erp.value) prepared = { input: fingerprint, file: jar, plan: result }
+    prepared = { input: fingerprint, file: jar, plan: result }
     if (!submit) {
       plan.value = result
       previewOpen.value = true
@@ -531,7 +540,7 @@ function buildFinished(job: Row) {
           <div v-if="actionError" ref="errorAnchor" class="build-action-error">
             <el-alert :title="actionError" type="error" show-icon :closable="false" />
           </div>
-          <el-form label-position="top" :disabled="busy" @submit.prevent="runBuild(true)">
+          <el-form label-position="top" :disabled="busy" @submit.prevent>
             <section class="build-section" aria-labelledby="build-target-title">
               <h3 id="build-target-title" class="section-title">构建目标</h3>
               <BuildTargetPicker
@@ -561,9 +570,9 @@ function buildFinished(job: Row) {
               <div v-if="app" class="version-summary">
                 <p v-if="registryTarget?.endpoint" class="field-help">实际仓库连接：<code>{{ registryTarget.endpoint }}</code> · v{{ registryTarget.version }}</p>
                 <el-alert v-if="registryVersionChanged" type="warning" show-icon :closable="false" class="stale-pin-alert"
-                  :title="`本环境固定使用仓库 v${registryTarget?.version}，基础设施已更新至 v${registryTarget?.current_version}`">
+                  :title="`本环境固定使用 v${registryTarget?.version}；仓库当前为 v${registryTarget?.current_version}${registryTarget?.current_endpoint ? `（${registryTarget.current_endpoint}）` : ''}`">
                   <p>
-                    当前生效：<code>{{ registryTarget?.endpoint }}</code>（v{{ registryTarget?.version }}）<template v-if="registryTarget?.current_endpoint"> → 最新版本：<code>{{ registryTarget.current_endpoint }}</code>（v{{ registryTarget?.current_version }}）</template>。
+                    当前生效连接：<code>{{ registryTarget?.endpoint }}</code>（v{{ registryTarget?.version }}）。
                     <RouterLink v-if="environmentId && session.can('environment.config')"
                       :to="{ path: '/environments/' + environmentId, query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } }">在环境配置中更新固定版本</RouterLink>
                   </p>
@@ -646,7 +655,7 @@ function buildFinished(job: Row) {
               <h3 id="build-artifacts-title" class="section-title">上传制品</h3>
               <el-upload v-model:file-list="fileList" drag :multiple="!erp" :limit="erp ? 1 : undefined" :accept="erp ? '.jar' : undefined"
                 :auto-upload="false" :show-file-list="false" :disabled="busy || !canBuild" :on-change="selectFiles"
-                :on-exceed="() => actionError = 'ERP 构建需要直接上传一个 JAR 文件'" class="build-upload" aria-label="选择构建文件">
+                :on-exceed="replaceExceeded" class="build-upload" aria-label="选择构建文件">
                 <el-icon :size="26"><UploadFilled /></el-icon>
                 <p>将文件拖到这里，或 <em>点击选择</em></p>
                 <span>{{ erp ? '直接上传一个 JAR 文件' : '支持多个文件，同名文件将替换' }}</span>
@@ -686,7 +695,7 @@ function buildFinished(job: Row) {
     </div>
 
     <EditorDialog v-model="previewOpen" title="构建计划预览" size="large" cancel-text="返回配置"
-      :can-save="!!erp && !!plan?.preview_token" confirm-text="确认上传并构建" @save="previewOpen = false; runBuild(true)">
+      :can-save="erp ? !!plan?.preview_token : files.length > 0" confirm-text="确认上传并构建" @save="previewOpen = false; runBuild(true)">
       <div v-if="plan" class="stack build-preview">
         <el-alert v-if="plan.mode !== plan.requested_mode" title="后端已根据版本与层数策略调整构建方式。" type="info" :closable="false" show-icon />
         <el-descriptions :column="1" border>

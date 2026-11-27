@@ -9,6 +9,6 @@ COPY --from=go-cache /go/pkg/mod/ /go/pkg/mod/
 ENV PATH=/usr/local/go/bin:$PATH GOPATH=/go GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
 WORKDIR /opt/frontend-cache
 COPY web/package-lock.json web/package.json ./
-RUN npm ci --cache /opt/npm-cache
+RUN npm ci --cache /opt/npm-cache --no-audit --no-fund && rm -rf /opt/frontend-cache/node_modules
 WORKDIR /workspace
 CMD ["sh"]

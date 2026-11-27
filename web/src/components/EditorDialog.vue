@@ -14,6 +14,7 @@ const props = withDefaults(
     busy?: boolean
     error?: string
     confirmText?: string
+    confirmType?: 'primary' | 'danger' | 'warning' | 'success'
     cancelText?: string
     canSave?: boolean
     confirmDisabled?: boolean
@@ -80,7 +81,7 @@ watch(() => props.error, async (value) => {
           <slot />
         </div>
         <EditorActions v-if="canSave || $slots['footer-leading']" :busy="busy" :closing="closing" :can-save="canSave"
-          :confirm-disabled="confirmDisabled" :confirm-text="confirmText" :cancel-text="cancelText" @close="close()" @save="emit('save')">
+          :confirm-disabled="confirmDisabled" :confirm-text="confirmText" :confirm-type="confirmType" :cancel-text="cancelText" @close="close()" @save="emit('save')">
           <template v-if="$slots['footer-leading']" #default><slot name="footer-leading" /></template>
         </EditorActions>
       </section>
@@ -97,7 +98,7 @@ watch(() => props.error, async (value) => {
     </div>
     <template #footer>
       <EditorActions :busy="busy" :closing="closing" :can-save="canSave" :confirm-disabled="confirmDisabled"
-        :confirm-text="confirmText" :cancel-text="cancelText" @close="close()" @save="emit('save')">
+        :confirm-text="confirmText" :confirm-type="confirmType" :cancel-text="cancelText" @close="close()" @save="emit('save')">
         <template v-if="$slots['footer-leading']" #default><slot name="footer-leading" /></template>
       </EditorActions>
     </template>

@@ -115,6 +115,7 @@ const changes = computed(() => {
       v-if="from && to"
       :data="changes"
       empty-text="所选修订没有规格差异"
+    >
       <el-table-column
         prop="label"
         label="变更字段"

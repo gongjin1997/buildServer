@@ -128,13 +128,13 @@ func (s *Server) scopedSets(ctx context.Context, nid, pid, sid int64) ([]store.R
 			return nil, err
 		}
 		entries := []any{}
-		for _, pair := range [][2]string{{"appId", "APP_ID"}, {"opAccount", "IAM_OP_ACCOUNT"}, {"templateRenterScope", "TEMPLATE_RENTER_SCOPE"}} {
+		for _, pair := range [][2]string{{"appId", "APP_ID"}, {"opAccount", "IAM_OP_ACCOUNT"}, {"templateRenterScope", "TEMPLATE_RENTER_SCOPE"}, {"serviceCode", "SERVICE_CODE"}} {
 			if v := attrs[pair[0]]; v != nil && store.String(v) != "" {
 				entries = append(entries, store.Row{"key": pair[1], "value": v})
 			}
 		}
 		if len(entries) > 0 {
-			rows = append(rows, store.Row{"scope_type": "service", "scope_id": t.Service, "level": "service", "kind": "env", "entries": entries, "version": 1})
+			rows = append(rows, store.Row{"scope_type": "service", "scope_id": t.Service, "level": "service", "kind": "env", "entries": entries, "version": 1, "source_label": "部署单元属性"})
 		}
 	}
 	certs, err := s.certificateLayers(ctx, t)

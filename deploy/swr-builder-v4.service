@@ -1,7 +1,9 @@
 [Unit]
 Description=SWR 镜像构建平台 v4
-After=network-online.target
+After=network-online.target postgresql.service docker.service
 Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -9,9 +11,13 @@ WorkingDirectory=/opt/swr-v4
 Environment=BUILDER_CONFIG=/opt/swr-v4/config.yaml
 Environment=BUILDER_WEB_DIR=/opt/swr-v4/current/web/dist
 Environment=BUILDER_DATA_DIR=/opt/swr-v4/data
+Environment=TZ=Asia/Shanghai
+EnvironmentFile=-/opt/swr-v4/runtime.env
 ExecStart=/opt/swr-v4/current/bin/swr-builder
 Restart=on-failure
-TimeoutStopSec=30
+RestartSec=5
+TimeoutStopSec=45
+LimitNOFILE=65536
 UMask=0077
 NoNewPrivileges=true
 

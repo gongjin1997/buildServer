@@ -33,6 +33,7 @@ h3 { font-size: var(--hi-type-body); }
 .gap-8 { gap: 8px; }
 .gap-12 { gap: 12px; }
 .gap-4 { gap: 4px; }
+.mt-8 { margin-top: 8px; }
 .mt-12 { margin-top: 12px; }
 .mt-16 { margin-top: 16px; }
 .mb-12 { margin-bottom: 12px; }
@@ -113,7 +114,8 @@ h3 { font-size: var(--hi-type-body); }
 .el-form-item__error { line-height: 1.4; }
 .el-form-item.is-error:has(.field-help) .el-form-item__error { position: static; width: 100%; }
 .el-textarea__inner { line-height: 1.65; }
-.form-grid :is(.el-select, .el-input-number) { width: 100%; }
+.form-grid :is(.el-select, .el-input-number, .el-date-editor) { width: 100%; }
+.danger-item { color: var(--hi-p1) !important; }
 .el-select { min-width: 0; }
 .form-section > .form-grid:last-child { margin-bottom: -14px; }
 .settings-fields {
@@ -254,7 +256,7 @@ h3 { font-size: var(--hi-type-body); }
   white-space: nowrap;
 }
 .section-menu button:hover, .family-links a:hover { color: var(--el-color-primary); }
-.section-menu button[aria-current=true], .family-links a[aria-current=page] { border-bottom-color: var(--el-color-primary); color: var(--el-color-primary); }
+.section-menu button[aria-current=true], .section-menu button[aria-current=page], .family-links a[aria-current=page] { border-bottom-color: var(--el-color-primary); color: var(--el-color-primary); }
 .family-links { flex: none; }
 // Let the main business surface fill the space left by the shell and any page tabs.
 .page-fill, .collection-page > .table-panel, .collection-page > .stack,

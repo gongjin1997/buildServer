@@ -12,6 +12,7 @@ import { erpArtifactPath, erpDockerfileRecipe, extractRepositoryPath, repository
 import { errorMessage } from '@/domain/format'
 import { requestId } from '@/domain/request-id'
 import { useSession } from '@/stores/session'
+import { invalidateWorkspace } from '@/stores/workspace'
 import Fields from '@/components/Fields.vue'
 import SectionNav from '@/components/SectionNav.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -49,7 +50,10 @@ function fixRepositoryPrefix() {
 function updateWizard(values: Row) {
   if (values.repository !== draft.value.repository) repositoryEdited = true
   if (!repositoryEdited && values.name !== draft.value.name) {
-    values.repository = String(values.name || '').trim().replace(/[A-Z]/g, letter => letter.toLowerCase())
+    const slug = String(values.name || '').trim().toLowerCase()
+    if (!slug || /^[a-z0-9][a-z0-9._/-]*$/.test(slug)) {
+      values.repository = slug
+    }
   }
   draft.value = values
 }
@@ -63,7 +67,7 @@ const erp = computed(() => !editing || draft.value.build_profile === 'erp')
 const fields = computed(() => appEditorFields(entities.apps!.fields, erp.value)
   .map((field) =>
     field.key === 'project_id' ? { ...field, options: projects.value, disabled: editing } :
-      field.key === 'repository' && !editing && draft.value.repository && !validRepository(draft.value.repository)
+      field.key === 'repository' && !editing && !validRepository(String(draft.value.repository || ''))
         ? { ...field, help: '请填写有效的镜像仓库名称，使用小写英文字母、数字和连接符。' } : field,
   ),
 )
@@ -118,7 +122,7 @@ const sectionLinks = computed(() => sections.value.map((section, key) => ({ key,
 onMounted(load)
 onBeforeRouteLeave(() => !busy.value)
 function cancel() {
-  return router.push(editing ? '/apps/' + id : { path: '/apps', query: route.query })
+  return router.push(editing ? '/apps/' + id : { path: '/products', query: route.query })
 }
 function previous(index: number) {
   step.value = index
@@ -139,11 +143,13 @@ async function next() {
 }
 async function save() {
   if (!ready.value || busy.value) return
-  const invalid = validateFields(fields.value, draft.value) || validateRepositoryName(String(draft.value.repository || ''))
+  const fieldError = validateFields(fields.value, draft.value)
+  const repoError = validateRepositoryName(String(draft.value.repository || ''))
+  const invalid = fieldError || repoError
   if (invalid) {
     selected.value = Math.max(
       0,
-      sections.value.findIndex((s) => !!validateFields(s.fields, draft.value) || s.fields.some(f => f.key === 'repository')),
+      sections.value.findIndex((s) => !!validateFields(s.fields, draft.value) || (!!repoError && s.fields.some(f => f.key === 'repository'))),
     )
     error.value = invalid
     return
@@ -162,11 +168,12 @@ async function save() {
       ? await api.put('/api/apps/' + id, { ...data, build_config_version: draft.value.build_config_version })
       : await api.post('/api/apps', data, { 'Idempotency-Key': createKey })
     clean()
+    invalidateWorkspace()
     busy.value = false
     ElMessage.success(editing ? '应用已保存' : '应用已创建')
     await router.replace('/apps/' + (editing ? id : result.id))
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '应用保存失败'
+    error.value = errorMessage(e, '应用保存失败')
   } finally {
     busy.value = false
   }

@@ -145,7 +145,7 @@ func (s *Server) catalogRows(q *Request, all bool) (store.Row, error) {
 	return store.Row{"total": total["total"], "items": out, "catalog_version": delivery.CatalogVersion}, nil
 }
 
-var architectureTypes = map[string]string{"cce_cluster": "cluster", "ingress_elb": "elb", "redis_cluster": "redis"}
+var architectureTypes = map[string]string{"cce_cluster": "cluster", "ingress_elb": "elb", "redis_cluster": "redis", "iam": "iam_endpoint"}
 
 // Confirm both the selected resource version and its environment before retaining any reference.
 func (s *Server) catalogBindings(q *Request, tx *sql.Tx, env int64, d store.Row, raw any, previous store.Row) ([]any, any, any, error) {

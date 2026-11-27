@@ -10,7 +10,9 @@ import ListSearch from '@/components/ListSearch.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { useListLocation } from '@/composables/useListLocation'
 import { recycleTargetKey, recycleTypeNames } from '@/composables/useRecycle'
+import { errorMessage } from '@/domain/format'
 import { requestId } from '@/domain/request-id'
+import { useWorkspaceStore } from '@/stores/workspace'
 
 const list = useListLocation()
 const table = ref<InstanceType<typeof DataTable>>()
@@ -85,12 +87,13 @@ async function apply() {
     for (const item of current.request.items) {
       selected.value = selected.value.filter(row => recycleTargetKey(row) !== recycleTargetKey(item))
     }
+    useWorkspaceStore().invalidate()
     ElMessage.success('已恢复所选对象')
     close()
     await table.value?.reload()
   } catch (reason) {
     confirmationStale.value = !(reason instanceof ApiError) || reason.status !== 0
-    error.value = reason instanceof Error ? reason.message : '恢复未完成'
+    error.value = errorMessage(reason, '恢复未完成')
   } finally {
     saving.value = false
   }
@@ -117,12 +120,21 @@ async function apply() {
         <el-button v-if="selected.length" link @click="selected = []">取消选择（{{ selected.length }}）</el-button>
       </template>
       <template #cell-selection="{ row }">
-        <el-checkbox v-if="row.batch_id > 0" :disabled="!isSelectable(row)"
-          :model-value="selectionKeys.has(rowRecordKey(row))" :aria-label="'选择 ' + row.name"
-          @change="choose(row, $event === true)" />
+        <el-tooltip
+          v-if="row.batch_id > 0"
+          :disabled="isSelectable(row)"
+          :content="row.can_restore ? '批量恢复仅支持勾选同一回收批次的对象' : '当前账号无此对象的恢复权限'"
+          placement="right"
+        >
+          <span>
+            <el-checkbox :disabled="!isSelectable(row)"
+              :model-value="selectionKeys.has(rowRecordKey(row))" :aria-label="'选择 ' + row.name"
+              @change="choose(row, $event === true)" />
+          </span>
+        </el-tooltip>
       </template>
       <template #cell-name="{ row }"><strong>{{ row.name }}</strong><small class="muted">#{{ row.id }}</small></template>
-      <template #cell-type="{ value }">{{ recycleTypeNames[value] }}</template>
+      <template #cell-type="{ value }">{{ recycleTypeNames[value] || value }}</template>
       <template #cell-batch_id="{ value }">{{ value > 0 ? '#' + value : '旧记录' }}</template>
       <template #actions="{ row }">
         <el-button link type="primary" :disabled="!row.can_restore" @click="openRestore([row])">恢复</el-button>
@@ -133,7 +145,7 @@ async function apply() {
       <div v-loading="loading" class="restore-preview" :aria-busy="loading">
         <ul v-if="preview">
           <li v-for="item in preview.items" :key="recycleTargetKey(item)">
-            <strong>{{ item.name }}</strong> · {{ recycleTypeNames[item.type] }}
+            <strong>{{ item.name }}</strong> · {{ recycleTypeNames[item.type] || item.type }}
             <p v-for="check in preview.online_checks.filter(entry => recycleTargetKey(entry.target) === recycleTargetKey(item))"
               :key="check.state">{{ check.message }}</p>
             <p v-for="blocker in preview.blockers.filter(entry => recycleTargetKey(entry.target) === recycleTargetKey(item) &&

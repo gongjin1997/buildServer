@@ -27,7 +27,7 @@ const params = computed(() => ({
   attention: tab.value,
 }))
 const poll = usePolling(async () => {
-  await table.value?.reload()
+  await table.value?.reload(true)
   return true
 }, 15000, { immediate: false, backoff: true })
 onMounted(poll.start)
@@ -46,10 +46,10 @@ function close() {
       :empty-title="tab === 'approvals' ? '暂无待审批的发布' : '暂无交付记录'"
       :columns="[
         { field: 'id', title: '发布编号', minWidth: 100 },
-        { field: 'service_name', title: '服务', minWidth: 170 },
+        { field: 'service_name', title: '服务', minWidth: 170, overflowTooltip: false },
         { field: 'project_name', title: '项目' },
-        { field: 'environment_name', title: '环境 / 命名空间', minWidth: 190 },
-        { field: 'status', title: '状态' },
+        { field: 'environment_name', title: '环境 / 命名空间', minWidth: 190, overflowTooltip: false },
+        { field: 'status', title: '状态', overflowTooltip: false },
         { field: 'operator', title: '提交人' },
         { field: 'created_at', title: '提交时间', minWidth: 180 },
       ]"
@@ -93,9 +93,10 @@ function close() {
         >{{ row.environment_name || '未关联环境' }}
         <div class="muted">{{ row.namespace_name }}</div></template
       ><template #cell-service_name="{ row }"
-        ><RouterLink :to="`/services/${row.service_id}`">{{
+        ><RouterLink v-if="row.service_id" :to="`/services/${row.service_id}`">{{
           row.service_name || row.target_name
-        }}</RouterLink>
+        }}</RouterLink
+        ><span v-else>{{ row.service_name || row.target_name || '—' }}</span>
         <div class="muted">{{ row.app_name }}</div></template
       ><template #actions="{ row }"
         ><el-button

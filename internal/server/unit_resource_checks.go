@@ -113,6 +113,52 @@ func (s *Server) checkUnitBinding(q *Request) (any, error) {
 			} else {
 				msg = "已连通固定版本登记的服务端点"
 			}
+		} else {
+			// Traverse parent / dependencies (e.g. gauss_schema/gauss_user -> gauss_db/gauss_cluster, kafka_app -> kafka)
+			// so child application resources verify underlying infrastructure reachability matching XAC.
+			seen := map[int64]bool{rid: true}
+			queue := []int64{}
+			if pid := store.Int(r["parent_id"]); pid > 0 {
+				queue = append(queue, pid)
+			}
+			if deps, depErr := s.DB.Query(q.Context(), "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1", rid); depErr == nil {
+				for _, dep := range deps {
+					if did := store.Int(dep["dependency_id"]); did > 0 {
+						queue = append(queue, did)
+					}
+				}
+			}
+			for len(queue) > 0 {
+				cid := queue[0]
+				queue = queue[1:]
+				if seen[cid] {
+					continue
+				}
+				seen[cid] = true
+				parent, perr := s.resource(q.Context(), cid)
+				if perr != nil {
+					continue
+				}
+				ptyp := store.String(parent["type"])
+				if delivery.HasEndpointCheck(ptyp) {
+					if err := delivery.CheckEndpoint(q.Context(), ptyp, store.Object(parent["attributes"])); err != nil {
+						status, msg = "failed", fmt.Sprintf("关联基础设施 %s（%s）未连通：%s", parent["name"], ptyp, err.Error())
+					} else {
+						msg = fmt.Sprintf("类型、作用域、固定版本及关联基础设施 %s 已核对连通", parent["name"])
+					}
+					break
+				}
+				if ppid := store.Int(parent["parent_id"]); ppid > 0 && !seen[ppid] {
+					queue = append(queue, ppid)
+				}
+				if pdeps, depErr := s.DB.Query(q.Context(), "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1", cid); depErr == nil {
+					for _, dep := range pdeps {
+						if did := store.Int(dep["dependency_id"]); did > 0 && !seen[did] {
+							queue = append(queue, did)
+						}
+					}
+				}
+			}
 		}
 		stamp := now()
 		_, e = store.Insert(q.Context(), s.DB.SQL, "environment_checks", store.Row{"environment_id": q.ID(), "requirement": "unit/" + fmt.Sprint(svc["id"]), "target_id": rid, "target_version": fmt.Sprint(v), "status": status, "message": msg, "checked_by": q.User.ID(), "checked_at": stamp})

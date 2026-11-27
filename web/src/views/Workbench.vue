@@ -108,6 +108,14 @@ const activity = computed(() => {
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
     .slice(0, 10)
 })
+const shortcuts = computed(() =>
+  [
+    { label: '构建镜像', path: '/build', icon: Box, primary: true, visible: session.can('build.run') },
+    { label: '发布服务', path: '/releases', icon: Promotion, visible: releaseEnabled.value },
+    { label: '新增环境', path: '/environments/new', icon: Grid, visible: session.global('environment.config') },
+    { label: '接入服务', path: '/services/new', icon: Monitor, visible: session.can('service.create') },
+  ].filter((item) => item.visible),
+)
 function go(path: string, query: Row = {}) {
   void router.push({ path, query: { ...context.value, ...query } })
 }
@@ -115,6 +123,17 @@ function go(path: string, query: Row = {}) {
 <template>
   <div class="stack overview" :class="{ 'collection-page': !showDelivery }" v-loading="loading">
     <PageHeader title="工作台" :refresh="polling.start" />
+    <div v-if="shortcuts.length" class="quick-actions" aria-label="快捷入口">
+      <el-button
+        v-for="item in shortcuts"
+        :key="item.path"
+        :type="item.primary ? 'primary' : undefined"
+        :plain="!item.primary"
+        :icon="item.icon"
+        @click="go(item.path)"
+        >{{ item.label }}</el-button
+      >
+    </div>
     <el-alert v-if="polling.error.value" :title="polling.error.value" type="error" :closable="false"
       ><el-button link @click="polling.start">重试</el-button></el-alert
     >
@@ -131,7 +150,7 @@ function go(path: string, query: Row = {}) {
       <section v-if="pipeline.length" class="hi-card">
         <div class="panel-heading">
           <h2>交付状态</h2>
-          <span class="muted"
+          <span class="muted refresh-note"
             ><el-icon><Clock /></el-icon> 每 15 秒更新</span
           >
         </div>
@@ -223,6 +242,19 @@ function go(path: string, query: Row = {}) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 14px;
+}
+.quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.quick-actions .el-button + .el-button {
+  margin-left: 0;
+}
+.refresh-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .metric,
 .pipeline button,

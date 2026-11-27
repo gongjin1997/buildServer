@@ -59,11 +59,19 @@ require_instance() {
     wait_db
 }
 
+check_disk_space() {
+    local dir=$1 min_mb=${2:-2048} avail_mb
+    avail_mb=$(df -Pm "$dir" 2>/dev/null | awk 'NR==2 {print $4}')
+    [[ -n $avail_mb ]] || return 0
+    (( avail_mb >= min_mb )) || fail "磁盘可用空间不足：$dir 仅余 ${avail_mb} MiB，至少需要 ${min_mb} MiB。"
+}
+
 wait_db() {
     local n
     docker start "$DB" >/dev/null
     for ((n=0; n<150; n++)); do
         if docker exec "$DB" pg_isready -h 127.0.0.1 -U postgres -d postgres >/dev/null 2>&1; then return 0; fi
+        [[ $(docker inspect -f '{{.State.Running}}' "$DB" 2>/dev/null || echo false) == true ]] || break
         sleep 1
     done
     fail 'PostgreSQL 未就绪，请查看 docker logs swr-v4-db。'
@@ -104,7 +112,11 @@ app_args() {
           --tmpfs /var/lib/postgresql/data
           --mount "type=bind,src=$ROOT/releases/$1,dst=$MOUNT,readonly"
           --mount "type=bind,src=$ROOT/config/config.yaml,dst=/etc/swr-v4/config.yaml,readonly"
-          -e BUILDER_CONFIG=/etc/swr-v4/config.yaml)
+          -e BUILDER_CONFIG=/etc/swr-v4/config.yaml
+          -e TZ=Asia/Shanghai)
+    if [[ -f $ROOT/config/runtime.env ]]; then
+        ARGS+=(--env-file "$ROOT/config/runtime.env")
+    fi
 }
 
 launch() {
@@ -112,6 +124,7 @@ launch() {
     remove_container "$APP"
     app_args "$v"
     docker run -d --name "$APP" "${ARGS[@]}" --restart=no --label "io.swr.v4.release=$v" \
+        --log-driver json-file --log-opt max-size=50m --log-opt max-file=5 \
         -p 18180:18180 --mount "type=bind,src=$ROOT/data,dst=/var/lib/swr-v4" \
         --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \
         "$RUNTIME" >/dev/null
@@ -131,12 +144,16 @@ schema_upgrade() {
 }
 
 stage_code() {
-    local archive=$1 base=$2 group prevlast='' name
+    local archive=$1 base=$2 group prevlast='' name f rel
     STAGE=$(mktemp -d "$ROOT/releases/.stage-XXXXXXXX")
     VERSION=$("$ROOT/tools/swrctl" stage --archive "$archive" --out "$STAGE" --base "$base" --contract "$CONTRACT")
     [[ -x $STAGE/bin/swr-builder && -x $STAGE/bin/swrctl && -s $STAGE/web/dist/index.html ]] || fail '代码包缺少可执行程序或前端入口。'
     for group in "$STAGE/sql/"*; do
         [[ -d $group && ${group##*/} =~ ^[0-9]{8}_[0-9]{3}_[a-z0-9][a-z0-9_-]*$ ]] || fail "SQL 迁移目录名称不正确：$group"
+        while IFS= read -r -d '' f; do
+            rel=${f#"$group/"}
+            [[ -f $f && ! -L $f && $rel =~ ^(ddl|dml)/[0-9]{3}_[a-z0-9][a-z0-9_-]*\.sql$ ]] || fail "SQL 目录含非法文件：${group##*/}/$rel"
+        done < <(find "$group" -mindepth 1 ! -type d -print0)
     done
     if [[ -n $base ]]; then
         for group in "$base/sql/"*; do
@@ -167,10 +184,61 @@ check_idle() {
     local count
     count=$(psql_db swr_v4 <<'SQL'
 SELECT (SELECT COUNT(*) FROM jobs WHERE status IN ('uploading','running'))
-     + (SELECT COUNT(*) FROM deployments WHERE status IN ('applying','verifying','running'));
+     + (SELECT COUNT(*) FROM deployments WHERE status IN ('applying','verifying','running'))
+     + (SELECT COUNT(*) FROM config_releases WHERE status='running')
+     + (SELECT COUNT(*) FROM environment_preparations WHERE status='queued');
 SQL
 )
-    [[ $count == 0 ]] || fail '存在正在执行的构建或发布，请待其结束后进入维护窗口。'
+    [[ $count == 0 ]] || fail '存在正在执行的构建、发布、配置批次或环境准备任务，请待其结束后进入维护窗口。'
+}
+
+compare_version_ge() {
+    local old=$1 next=$2 cmp
+    if cmp=$("$ROOT/tools/swrctl" version-compare "$old" "$next" 2>/dev/null); then
+        [[ $cmp == -1 || $cmp == 0 ]]
+        return
+    fi
+    [[ $(printf '%s\n' "$old" "$next" | sort -V | tail -1) == "$next" ]]
+}
+
+sync_host_tools() {
+    local v=$1 snap=${2:-} f
+    if [[ -n $snap && -d $snap ]]; then
+        mkdir -p "$snap/host-tools"
+        [[ -f $ROOT/tools/swrctl ]] && cp -f "$ROOT/tools/swrctl" "$snap/host-tools/swrctl"
+        for f in common.sh update.sh rollback.sh; do
+            [[ -f $ROOT/$f ]] && cp -f "$ROOT/$f" "$snap/host-tools/$f"
+        done
+    fi
+    if [[ -x $ROOT/releases/$v/bin/swrctl ]]; then
+        install -m 700 "$ROOT/releases/$v/bin/swrctl" "$ROOT/tools/.swrctl.next"
+        mv -Tf "$ROOT/tools/.swrctl.next" "$ROOT/tools/swrctl"
+    fi
+    for f in common.sh update.sh rollback.sh; do
+        if [[ -f $ROOT/releases/$v/scripts/$f ]]; then
+            install -m 700 "$ROOT/releases/$v/scripts/$f" "$ROOT/.$f.next"
+            mv -Tf "$ROOT/.$f.next" "$ROOT/$f"
+        fi
+    done
+}
+
+restore_host_tools() {
+    local snap=$1 f
+    [[ -d $snap/host-tools ]] || return 0
+    if [[ -x $snap/host-tools/swrctl ]]; then
+        install -m 700 "$snap/host-tools/swrctl" "$ROOT/tools/.swrctl.next"
+        mv -Tf "$ROOT/tools/.swrctl.next" "$ROOT/tools/swrctl"
+    fi
+    for f in common.sh update.sh rollback.sh; do
+        if [[ -f $snap/host-tools/$f ]]; then
+            install -m 700 "$snap/host-tools/$f" "$ROOT/.$f.next"
+            mv -Tf "$ROOT/.$f.next" "$ROOT/$f"
+        fi
+    done
+}
+
+cleanup_orphans() {
+    rm -rf "$ROOT"/backups/.creating-* "$ROOT"/.restore-* 2>/dev/null || true
 }
 
 begin_journal() {
@@ -187,11 +255,16 @@ begin_journal() {
 backup_instance() {
     local dest=$1 work
     work=$(mktemp -d "$ROOT/backups/.creating-XXXXXXXX")
-    docker exec "$DB" pg_dump -U postgres -Fc swr_v4 > "$work/database.dump"
-    docker exec -i "$DB" pg_restore --list < "$work/database.dump" >/dev/null
-    tar -czf "$work/files.tgz" -C "$ROOT" config data
-    cp "$ROOT/pending/"{from,to} "$work/"
-    (cd "$work" && sha256sum database.dump files.tgz from to > SHA256SUMS)
+    if ! (
+        docker exec "$DB" pg_dump -U postgres -Fc swr_v4 > "$work/database.dump" &&
+        docker exec -i "$DB" pg_restore --list < "$work/database.dump" >/dev/null &&
+        tar -czf "$work/files.tgz" -C "$ROOT" config data &&
+        cp "$ROOT/pending/"{from,to} "$work/" &&
+        (cd "$work" && sha256sum database.dump files.tgz from to > SHA256SUMS)
+    ); then
+        rm -rf "$work"
+        fail '实例备份失败，已清理临时目录。'
+    fi
     mv -T "$work" "$dest"
     sync -f "$dest"
 }
@@ -200,24 +273,30 @@ restore_snapshot() {
     local snap=$1 work entry rel
     (cd "$snap" && sha256sum -c SHA256SUMS >/dev/null)
     work=$(mktemp -d "$ROOT/.restore-XXXXXXXX")
-    tar -xzf "$snap/files.tgz" -C "$work"
-    [[ -f $work/data/secret.key && -f $work/config/config.yaml ]] || fail '备份缺少主密钥或配置。'
-    docker exec "$DB" dropdb -U postgres --if-exists swr_v4_restore
+    if ! (
+        tar -xzf "$snap/files.tgz" -C "$work" &&
+        [[ -f $work/data/secret.key && -f $work/config/config.yaml ]]
+    ); then
+        rm -rf "$work"
+        fail '备份缺少主密钥或配置。'
+    fi
+    docker exec "$DB" dropdb -U postgres --if-exists --force swr_v4_restore
     docker exec "$DB" createdb -U postgres -O swr -T template0 swr_v4_restore
-    docker exec -i "$DB" pg_restore -U postgres --exit-on-error --single-transaction -d swr_v4_restore < "$snap/database.dump"
+    if ! docker exec -i "$DB" pg_restore -U postgres --exit-on-error --single-transaction -d swr_v4_restore < "$snap/database.dump"; then
+        rm -rf "$work"
+        fail '数据库快照还原失败。'
+    fi
     psql_db swr_v4_restore <<<'SELECT max(version) FROM schema_migrations' >/dev/null
-    docker exec "$DB" dropdb -U postgres --if-exists swr_v4_displaced
+    docker exec "$DB" dropdb -U postgres --if-exists --force swr_v4_displaced
     psql_db postgres <<'SQL' >/dev/null
-SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='swr_v4';
-BEGIN;
+ALTER DATABASE swr_v4 WITH ALLOW_CONNECTIONS false;
+SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname='swr_v4' AND pid<>pg_backend_pid();
 ALTER DATABASE swr_v4 RENAME TO swr_v4_displaced;
 ALTER DATABASE swr_v4_restore RENAME TO swr_v4;
-COMMIT;
 SQL
     if [[ -e $ROOT/data ]]; then mv -T "$ROOT/data" "$work/previous-data"; fi
     mv -T "$work/data" "$ROOT/data"
-    # Keep the PostgreSQL bootstrap secret's host path available across a power failure.
-    # The service is stopped, so each configuration file can be replaced atomically.
+    # Keep the PostgreSQL bootstrap secret's host path and inode stable when unchanged.
     while IFS= read -r -d '' entry; do
         rel=${entry#"$ROOT/config/"}
         if [[ ! -e $work/config/$rel && ! -L $work/config/$rel ]]; then rm -f -- "$entry"; fi
@@ -225,14 +304,20 @@ SQL
     while IFS= read -r -d '' entry; do
         rel=${entry#"$work/config/"}
         mkdir -p "$ROOT/config/$(dirname -- "$rel")"
+        if [[ $rel == postgres-password && -f $ROOT/config/$rel ]] && cmp -s "$entry" "$ROOT/config/$rel"; then
+            rm -f -- "$entry"
+            continue
+        fi
         mv -Tf "$entry" "$ROOT/config/$rel"
     done < <(find "$work/config" -mindepth 1 ! -type d -print0)
+    restore_host_tools "$snap"
     rm -rf "$work"
 }
 
 recover_pending() {
     local j="$ROOT/pending" mode old new snap
     [[ -d $j ]] || return 0
+    cleanup_orphans
     mode=$(<"$j/mode"); old=$(<"$j/from"); new=$(<"$j/to")
     snap="$ROOT/backups/$(<"$j/backup")"
     if [[ $mode == update && $(current_id) == "$new" ]] || [[ $mode == rollback && $(current_id) == "$old" ]]; then
@@ -245,7 +330,7 @@ recover_pending() {
         launch "$old"
         switch_current "$old"
     fi
-    if [[ $mode == rollback || -f $j/changing ]]; then docker exec "$DB" dropdb -U postgres --if-exists swr_v4_displaced; fi
+    if [[ $mode == rollback || -f $j/changing ]]; then docker exec "$DB" dropdb -U postgres --if-exists --force swr_v4_displaced; fi
     mv -T "$j" "$ROOT/.done-$$"
     rm -rf "$ROOT/.done-$$"
 }

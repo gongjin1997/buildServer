@@ -5,9 +5,11 @@ import { ElMessage as message } from 'element-plus'
 import { api, optionsFor } from '@/api/http'
 import type { Row } from '@/api/types'
 import { defaultERPBaseImage, descriptionField, environmentFields, platformName } from '@/domain/environment'
-import { formatValue } from '@/domain/format'
+import { errorMessage, formatValue } from '@/domain/format'
+import { validateFields } from '@/domain/forms'
 import { requestId } from '@/domain/request-id'
 import { useDraft } from '@/composables/workflow'
+import { useWorkspaceStore } from '@/stores/workspace'
 import Fields from '@/components/Fields.vue'
 import EnvironmentRequirements from '@/components/EnvironmentRequirements.vue'
 import TaskWizard from '@/components/TaskWizard.vue'
@@ -30,13 +32,26 @@ const destinationQuery = computed(() => {
   return route.query.tab ? scope : {}
 })
 const steps = ['基本信息', '资源要求', '配置预置', '确认']
+const basicFields = computed(() => [
+  { key: 'code', label: '环境编码', required: true },
+  ...environmentFields,
+  { key: 'preset_id', label: '环境预置', type: 'select' as const, options: presets.value },
+  descriptionField,
+])
+const selectedPresetLabel = computed(() => presets.value.find(p => p.value === draft.value.preset_id)?.label)
+const missingLabels = computed(() =>
+  (plan.value?.readiness?.items || [])
+    .filter((r: Row) => plan.value?.missing?.includes(r.key))
+    .map((r: Row) => r.label)
+    .join('、'),
+)
 onMounted(async () => {
   loadController = new AbortController()
   try {
     const items = await optionsFor('/api/presets', loadController.signal)
     if (!loadController.signal.aborted) presets.value = items
   } catch (e) {
-    if (!loadController.signal.aborted) error.value = e instanceof Error ? e.message : '预置列表加载失败'
+    if (!loadController.signal.aborted) error.value = errorMessage(e, '预置列表加载失败')
   }
 })
 watch(
@@ -52,6 +67,13 @@ function previous(index: number) {
 }
 async function next() {
   if (busy.value) return
+  if (step.value === 0) {
+    const invalid = validateFields(basicFields.value, draft.value)
+    if (invalid) {
+      error.value = invalid
+      return
+    }
+  }
   busy.value = true
   error.value = ''
   try {
@@ -62,7 +84,7 @@ async function next() {
     plan.value = await api.post('/api/environments/preview', draft.value)
     step.value = Math.min(3, step.value + 1)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '检查失败'
+    error.value = errorMessage(e, '检查失败')
   } finally {
     busy.value = false
   }
@@ -74,6 +96,7 @@ async function create() {
     return
   }
   busy.value = true
+  error.value = ''
   try {
     const body = { ...draft.value, catalog_version: plan.value?.catalog?.version }
     const fingerprint = JSON.stringify(body)
@@ -87,11 +110,12 @@ async function create() {
       { 'Idempotency-Key': createKey },
     )
     clean()
+    useWorkspaceStore().invalidate()
     message.success('环境已创建，请继续关联命名空间与配置资源')
     busy.value = false
     await router.replace({ path: '/environments/' + result.id, query: destinationQuery.value })
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '创建失败'
+    error.value = errorMessage(e, '创建失败')
   } finally {
     busy.value = false
   }
@@ -103,12 +127,7 @@ async function create() {
     @cancel="router.push({ path: '/environments', query: route.query })">
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <template v-if="step === 0">
-      <Fields v-model="draft" :disabled="busy" :fields="[
-        { key: 'code', label: '环境编码', required: true },
-        ...environmentFields,
-        { key: 'preset_id', label: '环境预置', type: 'select', options: presets },
-        descriptionField,
-      ]" />
+      <Fields v-model="draft" :disabled="busy" :fields="basicFields" />
       <ERPBaseImageFields v-model="draft" :disabled="busy" />
     </template>
     <EnvironmentRequirements v-else-if="step === 1" :items="plan?.readiness?.items || []" v-model:selections="draft.selections" editable />
@@ -120,19 +139,22 @@ async function create() {
         <el-descriptions-item label="待绑定">{{ plan.catalog.binding }}</el-descriptions-item>
       </el-descriptions>
       <el-descriptions v-for="set in plan?.config_sets || []" :key="set.name" :title="set.name" :column="2" border>
-        <el-descriptions-item label="类型">{{ set.kind }}</el-descriptions-item>
+        <el-descriptions-item label="类型">{{ formatValue('kind', set.kind) }}</el-descriptions-item>
         <el-descriptions-item label="条目">{{ set.entries?.length || 0 }}</el-descriptions-item>
       </el-descriptions>
     </template>
     <template v-else>
-      <el-alert v-if="plan?.missing?.length" type="warning" :closable="false"
-        :title="'创建后待补齐：' + plan.readiness.items.filter((r: Row) => plan?.missing.includes(r.key)).map((r: Row) => r.label).join('、')" />
+      <el-alert v-if="missingLabels" type="warning" :closable="false"
+        :title="'创建后待补齐：' + missingLabels" />
       <el-descriptions :column="1" border>
         <el-descriptions-item label="名称">{{ draft.name }}</el-descriptions-item>
         <el-descriptions-item label="编码">{{ draft.code }}</el-descriptions-item>
-        <el-descriptions-item label="默认基础镜像">{{ draft.erp_base_image }}</el-descriptions-item>
+        <el-descriptions-item label="默认基础镜像"><span class="mono">{{ draft.erp_base_image }}</span></el-descriptions-item>
         <el-descriptions-item label="平台">{{ platformName(draft.platform) }}</el-descriptions-item>
         <el-descriptions-item label="级别">{{ formatValue('tier', draft.tier) }}</el-descriptions-item>
+        <el-descriptions-item v-if="draft.region" label="区域">{{ draft.region }}</el-descriptions-item>
+        <el-descriptions-item v-if="selectedPresetLabel" label="环境预置">{{ selectedPresetLabel }}</el-descriptions-item>
+        <el-descriptions-item v-if="draft.description" label="说明">{{ draft.description }}</el-descriptions-item>
       </el-descriptions>
     </template>
   </TaskWizard>

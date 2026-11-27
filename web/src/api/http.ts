@@ -138,7 +138,12 @@ export function upload(
         body = JSON.parse(xhr.responseText);
       } catch {}
       if (xhr.status >= 200 && xhr.status < 300) resolve(body);
-      else reject(new ApiError(xhr.status, body.detail || "上传失败", body.code, xhr.getResponseHeader("X-Request-ID") || trace));
+      else {
+        if (xhr.status === 401) window.dispatchEvent(new Event("swr-v4:expired"));
+        if (body?.code === "PASSWORD_CHANGE_REQUIRED")
+          window.dispatchEvent(new Event("swr-v4:password-required"));
+        reject(new ApiError(xhr.status, body.detail || "上传失败", body.code, xhr.getResponseHeader("X-Request-ID") || trace));
+      }
     };
     xhr.onerror = () => {
       finish();

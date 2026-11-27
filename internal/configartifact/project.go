@@ -50,7 +50,7 @@ func Project(p *Package, lookup Lookup, runtime map[string]string, sensitive fun
 			if err != nil {
 				return nil, err
 			}
-			if found && !v.Secret && strings.Contains(v.Text, "${") {
+			if found && strings.Contains(v.Text, "${") {
 				if _, local := expressions[ref]; !local {
 					expressions[ref] = v.Text
 					work = append(work, ref)
@@ -117,13 +117,13 @@ func Project(p *Package, lookup Lookup, runtime map[string]string, sensitive fun
 				case r.HasDefault:
 					out.Sources[r.Key] = "表达式默认值"
 					err = check(r.Default, depth+1)
-				case !secret && runtime[r.Key] != "":
+				case runtime[r.Key] != "":
 					out.Sources[r.Key] = runtime[r.Key]
 				default:
 					out.Missing[r.Key] = out.Missing[r.Key] || secret
 					out.Sources[r.Key] = "待补充"
 				}
-				if err == nil && !checked[r.Key] && ((found && !v.Secret && strings.Contains(v.Text, "${")) || (!found && has(properties, r.Key))) {
+				if err == nil && !checked[r.Key] && ((found && strings.Contains(v.Text, "${")) || (!found && has(properties, r.Key))) {
 					if checking[r.Key] {
 						return "", false, fmt.Errorf("配置引用循环涉及 %s", r.Key)
 					}
@@ -167,7 +167,7 @@ func ResolvePrivate(p *Package, keys []string, lookup Lookup) (map[string]string
 				return "", false, err
 			}
 			if ok {
-				if v.Secret || !strings.Contains(v.Text, "${") {
+				if !strings.Contains(v.Text, "${") {
 					return v.Text, true, nil
 				}
 				if visiting[r.Key] {

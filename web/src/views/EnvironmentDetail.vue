@@ -1,35 +1,37 @@
 <script setup lang="ts">
-import { computed, provide, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onScopeDispose, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, ArrowLeft, SetUp } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
 import { useSession } from '@/stores/session'
-import { useWorkspaceContext } from '@/composables/useWorkspace'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { editorReturnLabel } from '@/composables/useEditorPages'
 import EditorDialog from '@/components/EditorDialog.vue'
 import { environmentIdentityKey } from '@/composables/environmentIdentity'
 import { confirmAction } from '@/composables/workflow'
 import { platformName } from '@/domain/environment'
-import { formatValue } from '@/domain/format'
+import { errorMessage, formatValue } from '@/domain/format'
 import DataTable from '@/components/DataTable.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import EnvironmentInfoEditor from '@/components/EnvironmentInfoEditor.vue'
-import EnvironmentCatalog from '@/components/EnvironmentCatalog.vue'
-import EnvironmentRequest from '@/components/EnvironmentRequest.vue'
-import EnvironmentNamespaces from '@/components/EnvironmentNamespaces.vue'
-import EnvironmentReleases from '@/components/EnvironmentReleases.vue'
-import EnvironmentPreparations from '@/components/EnvironmentPreparations.vue'
-import EnvironmentApplicationResources from '@/components/EnvironmentApplicationResources.vue'
-import EnvironmentBindings from '@/components/EnvironmentBindings.vue'
-import EnvironmentSystemConfig from '@/components/EnvironmentSystemConfig.vue'
-import Configurations from './Configurations.vue'
-import Resources from './Resources.vue'
+
+const EnvironmentInfoEditor = defineAsyncComponent(() => import('@/components/EnvironmentInfoEditor.vue'))
+const EnvironmentCatalog = defineAsyncComponent(() => import('@/components/EnvironmentCatalog.vue'))
+const EnvironmentRequest = defineAsyncComponent(() => import('@/components/EnvironmentRequest.vue'))
+const EnvironmentNamespaces = defineAsyncComponent(() => import('@/components/EnvironmentNamespaces.vue'))
+const EnvironmentReleases = defineAsyncComponent(() => import('@/components/EnvironmentReleases.vue'))
+const EnvironmentPreparations = defineAsyncComponent(() => import('@/components/EnvironmentPreparations.vue'))
+const EnvironmentApplicationResources = defineAsyncComponent(() => import('@/components/EnvironmentApplicationResources.vue'))
+const EnvironmentBindings = defineAsyncComponent(() => import('@/components/EnvironmentBindings.vue'))
+const EnvironmentSystemConfig = defineAsyncComponent(() => import('@/components/EnvironmentSystemConfig.vue'))
+const Configurations = defineAsyncComponent(() => import('./Configurations.vue'))
+const Resources = defineAsyncComponent(() => import('./Resources.vue'))
 
 const route = useRoute(),
   router = useRouter(),
   session = useSession(),
-  context = useWorkspaceContext()
+  workspace = useWorkspaceStore()
 const id = computed(() => Number(route.params.id))
 const base = computed(() => '/api/environments/' + id.value)
 const env = ref<Row | null>(null),
@@ -37,13 +39,14 @@ const env = ref<Row | null>(null),
   loading = ref(false),
   review = ref<Row | null>(null)
 provide(environmentIdentityKey, computed(() => env.value ? { name: env.value.name, code: env.value.code } : undefined))
-const directory = ref<InstanceType<typeof EnvironmentCatalog>>()
+const infoEditor = ref<{ openEditor?: () => void }>()
+const directory = ref<{ reload?: () => Promise<unknown> }>()
 const sourceList = router.options.history.state?.environmentList
 const environmentList = typeof sourceList === 'string' && /^\/environments(?:\?|$)/.test(sourceList) ? sourceList : '/environments'
-const bindings = ref<InstanceType<typeof EnvironmentBindings>>()
-const system = ref<InstanceType<typeof EnvironmentSystemConfig>>()
-const requests = ref<InstanceType<typeof EnvironmentRequest>>()
-const applicationResources = ref<InstanceType<typeof EnvironmentApplicationResources>>()
+const bindings = ref<{ reload?: () => Promise<unknown> }>()
+const system = ref<{ reload?: () => Promise<unknown> }>()
+const requests = ref<{ reload?: () => Promise<unknown> }>()
+const applicationResources = ref<{ reload?: () => Promise<unknown> }>()
 const profiles = computed(() => session.can('environment.config', 'config.manage', 'namespace.view', 'service.config'))
 const canPublish = computed(() => session.user?.deploy_enabled && session.can('deploy.view', 'environment.config'))
 const canViewUnits = computed(() => session.can('namespace.view', 'app.view', 'service.create', 'service.config'))
@@ -108,8 +111,8 @@ function destination(tab: string, panel?: string) {
 }
 async function refreshWorkspace() {
   await Promise.all([
-    load(), directory.value?.reload(), requests.value?.reload(), bindings.value?.reload(), system.value?.reload(),
-    applicationResources.value?.reload(),
+    load(), directory.value?.reload?.(), requests.value?.reload?.(), bindings.value?.reload?.(), system.value?.reload?.(),
+    applicationResources.value?.reload?.(),
   ])
 }
 function focusSection(event: KeyboardEvent) {
@@ -130,21 +133,32 @@ function focusSection(event: KeyboardEvent) {
   tabs[next].focus()
   tabs[next].click()
 }
+let loadController: AbortController | undefined
+onScopeDispose(() => loadController?.abort())
 async function load() {
+  loadController?.abort()
+  const controller = new AbortController()
+  loadController = controller
   const path = base.value
   error.value = ''
   loading.value = true
   try {
-    const result = await api.get(path)
-    if (path === base.value) {
+    const result = await api.get(path, {}, controller.signal)
+    if (!controller.signal.aborted && path === base.value) {
       env.value = result
     }
   } catch (e) {
-    if (path === base.value) error.value = String(e)
+    if (!controller.signal.aborted && path === base.value) error.value = errorMessage(e, '环境加载失败')
   } finally {
-    if (path === base.value) loading.value = false
+    if (!controller.signal.aborted && path === base.value) loading.value = false
   }
 }
+watch([env, infoEditor, () => route.query.edit_env], ([loadedEnv, editor, editEnv]) => {
+  if (!loadedEnv || !editor?.openEditor || editEnv !== '1' || !session.global('environment.config')) return
+  editor.openEditor()
+  const { edit_env: _, ...rest } = route.query
+  void router.replace({ query: rest })
+})
 watch(
   id,
   () => {
@@ -157,8 +171,15 @@ watch(
 const presetChoices = ref<Row[]>([]),
   presetChoice = ref<number>(),
   presetDiff = ref<Row>(),
-  presetOpen = ref(false)
+  presetOpen = ref(false),
+  presetError = ref('')
+const upgrade = ref<Row>(),
+  governanceBusy = ref(false)
 async function choosePreset() {
+  if (governanceBusy.value) return
+  governanceBusy.value = true
+  error.value = ''
+  presetError.value = ''
   try {
     const items: Row[] = []
     let total = 1
@@ -173,13 +194,16 @@ async function choosePreset() {
     presetDiff.value = undefined
     presetOpen.value = true
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '加载预置列表失败')
+  } finally {
+    governanceBusy.value = false
   }
 }
 async function applyTemplate() {
   const preset = presetChoices.value.find((p) => p.id === presetChoice.value)
-  if (!preset) return
+  if (!preset || governanceBusy.value) return
   governanceBusy.value = true
+  presetError.value = ''
   try {
     const body = { preset_id: preset.id, preset_version: preset.version }
     if (!presetDiff.value) {
@@ -188,66 +212,88 @@ async function applyTemplate() {
     }
     await api.post(base.value + '/apply-preset', { ...body, checksum: presetDiff.value.checksum })
     presetOpen.value = false
+    workspace.invalidate()
     await load()
+    ElMessage.success('环境预置已应用')
   } catch (e) {
-    error.value = String(e)
+    presetError.value = errorMessage(e, '套用环境预置失败')
     presetDiff.value = undefined
   } finally {
     governanceBusy.value = false
   }
 }
-const upgrade = ref<Row>(),
-  governanceBusy = ref(false)
 async function inspectDirectory() {
+  if (governanceBusy.value) return
+  governanceBusy.value = true
+  error.value = ''
   try {
     upgrade.value = await api.get(base.value + '/catalog-upgrade')
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '检查目录更新失败')
+  } finally {
+    governanceBusy.value = false
   }
 }
 async function applyDirectory() {
-  if (!upgrade.value) return
+  if (!upgrade.value || governanceBusy.value) return
   governanceBusy.value = true
+  error.value = ''
   try {
     await api.post(base.value + '/catalog-upgrade', { checksum: upgrade.value.checksum })
-    await inspectDirectory()
+    workspace.invalidate()
+    upgrade.value = await api.get(base.value + '/catalog-upgrade')
     await load()
+    ElMessage.success('目录更新已应用')
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '应用目录更新失败')
   } finally {
     governanceBusy.value = false
   }
 }
 async function retryIsolation() {
+  if (governanceBusy.value) return
   governanceBusy.value = true
+  error.value = ''
   try {
     await api.post(base.value + '/isolation/retry')
     await load()
+    ElMessage.success('迁移校验已刷新')
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '重新校验迁移失败')
   } finally {
     governanceBusy.value = false
   }
 }
 async function migration() {
+  if (governanceBusy.value) return
+  governanceBusy.value = true
+  error.value = ''
   try {
     review.value = await api.get(base.value + '/migration-review')
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '配置迁移检查失败')
+  } finally {
+    governanceBusy.value = false
   }
 }
 async function confirmMigration() {
-  if (!review.value || !(await confirmAction('确认采用环境管控优先规则？'))) return
+  if (!review.value || governanceBusy.value || !(await confirmAction('确认采用环境管控优先规则？'))) return
+  governanceBusy.value = true
+  error.value = ''
   try {
     await api.post(base.value + '/migration-review/confirm', { checksum: review.value.checksum })
     review.value = null
+    workspace.invalidate()
     await load()
+    ElMessage.success('已采用新配置规则')
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '确认迁移规则失败')
+  } finally {
+    governanceBusy.value = false
   }
 }
 function namespacesUpdated() {
-  void context.load()
+  workspace.invalidate()
   void load()
 }
 </script>
@@ -267,7 +313,7 @@ function namespacesUpdated() {
           <div class="env-caption">
             <div class="env-title">
               <h1 :title="env.name + ' · ' + env.code">{{ env.name }}</h1>
-              <EnvironmentInfoEditor v-if="session.global('environment.config')" :environment="env" @saved="load" />
+              <EnvironmentInfoEditor v-if="session.global('environment.config')" ref="infoEditor" :environment="env" @saved="workspace.invalidate(); load()" />
             </div>
             <p>{{ platformName(env.platform) }} · {{ formatValue('tier', env.tier) }}</p>
           </div>
@@ -290,9 +336,10 @@ function namespacesUpdated() {
               :aria-current="p.key === panel ? 'page' : undefined">{{ p.label }}</RouterLink>
           </nav>
           <el-dropdown v-if="section.key === 'system' && profiles" trigger="click" @command="router.push(destination('system', $event))">
-            <el-button text class="config-tools" aria-label="配置工具" title="配置工具"><el-icon class="config-tools-symbol"><SetUp /></el-icon><span>配置工具</span><el-icon class="config-tools-arrow"><ArrowDown /></el-icon></el-button>
+            <el-button text :type="['sets', 'directory', 'sources'].includes(panel || '') ? 'primary' : undefined" class="config-tools" aria-label="配置工具" title="配置工具"><el-icon class="config-tools-symbol"><SetUp /></el-icon><span>配置工具</span><el-icon class="config-tools-arrow"><ArrowDown /></el-icon></el-button>
             <template #dropdown><el-dropdown-menu>
               <el-dropdown-item command="sets">配置集与文件</el-dropdown-item>
+              <el-dropdown-item command="directory">完整配置目录</el-dropdown-item>
               <el-dropdown-item v-if="session.global('environment.config')" command="sources">预置升级与迁移</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
@@ -322,10 +369,10 @@ function namespacesUpdated() {
                 <span class="muted">环境目录 v{{ env.catalog_version }} · {{ env.isolation_status === 'ready' ? '独立配置' : env.isolation_message || '等待迁移' }}</span>
               </div>
               <div class="table-actions">
-                <el-button @click="choosePreset">套用环境预置</el-button>
-                <el-button @click="inspectDirectory">检查目录更新</el-button>
+                <el-button :loading="governanceBusy" @click="choosePreset">套用环境预置</el-button>
+                <el-button :loading="governanceBusy" @click="inspectDirectory">检查目录更新</el-button>
                 <el-button v-if="env.isolation_status === 'review'" :loading="governanceBusy" @click="retryIsolation">重新校验迁移</el-button>
-                <el-button @click="migration">配置迁移检查</el-button>
+                <el-button :loading="governanceBusy" @click="migration">配置迁移检查</el-button>
               </div>
             </div>
             <div v-if="upgrade">
@@ -383,20 +430,20 @@ function namespacesUpdated() {
       </section>
     </template>
     <EditorDialog v-model="presetOpen" title="套用环境预置" :size="presetDiff ? 'medium' : 'small'" :confirm-text="presetDiff ? '应用差异' : '预览差异'"
-      :confirm-disabled="!presetChoice" :busy="governanceBusy" :error="error" @save="applyTemplate">
+      :confirm-disabled="!presetChoice" :busy="governanceBusy" :error="presetError" @save="applyTemplate">
       <el-select
         v-model="presetChoice"
         aria-label="环境预置"
         filterable
         placeholder="选择预置"
-        @change="presetDiff = undefined"
+        @change="presetDiff = undefined; presetError = ''"
         ><el-option v-for="p in presetChoices" :key="p.id" :value="p.id" :label="p.name + ' · v' + p.version"
       /></el-select>
       <div v-if="presetDiff">
         <p>目标版本 v{{ presetDiff.to }} · 配置差异 {{ presetDiff.changes.length }} 项</p>
         <ul>
           <li v-for="r in presetDiff.changes" :key="r.set + '/' + r.key">
-            {{ r.set }} / {{ r.key }} · {{ r.action }}
+            {{ r.set }} / {{ r.key }} · {{ formatValue('action', r.action) }}
           </li>
         </ul>
         <p>

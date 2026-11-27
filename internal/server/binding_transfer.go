@@ -70,7 +70,7 @@ func (s *Server) bindingTransferRows(q *Request, t transferTarget) ([]map[string
 		}
 		attrs := store.Object(unit["unit_attributes"])
 		row := map[string]string{"项目": store.String(unit["project_name"]), "应用": store.String(unit["app_name"]), "部署单元": store.String(unit["name"]), "命名空间": store.String(unit["namespace_name"]), "集群": store.String(unit["cluster_name"]), "工作负载": delivery.WorkloadKind(spec), "资源绑定": bindingTexts(pins), "状态": status}
-		for _, k := range []string{"appId", "opAccount", "templateRenterScope"} {
+		for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
 			row[k] = store.String(attrs[k])
 		}
 		out = append(out, row)
@@ -102,7 +102,7 @@ func (s *Server) sheetDirectory(q *Request) (bindingDirectory, error) {
 }
 func nativeArchitectureCells(c map[string]string) (map[string]string, error) {
 	result := map[string]string{"应用": c["productName"], "部署单元": c["duName"], "命名空间": c["application::namespace"], "集群": c["infrastructure::cce_cluster"]}
-	for _, k := range []string{"appId", "opAccount", "templateRenterScope"} {
+	for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
 		result[k] = c[k]
 	}
 	if v := strings.ToLower(strings.TrimSpace(c["containerType"])); v != "" && v != "cce" && v != "k8s" && v != "kubernetes" {
@@ -224,12 +224,64 @@ func (s *Server) planBindingTransfer(q *Request, tx *sql.Tx, t transferTarget, b
 		return p, err
 	}
 	seen := map[string]bool{}
-	for _, line := range book.Rows {
+	rowsToPlan := book.Rows
+	if book.XAC {
+		// Merge XAC multi-schema duplicate (namespace, duName) rows cleanly by combining their resource bindings.
+		type mergedRow struct {
+			number int
+			cells  map[string]string
+			err    error
+		}
+		order := []string{}
+		byKey := map[string]*mergedRow{}
+		for _, line := range book.Rows {
+			c, er := nativeArchitectureCells(line.Cells)
+			key := strings.TrimSpace(c["命名空间"]) + "/" + strings.TrimSpace(c["部署单元"])
+			if er != nil || strings.TrimSpace(c["命名空间"]) == "" || strings.TrimSpace(c["部署单元"]) == "" {
+				unique := fmt.Sprintf("#%d", line.Number)
+				order = append(order, unique)
+				byKey[unique] = &mergedRow{number: line.Number, cells: c, err: er}
+				continue
+			}
+			if prev, exists := byKey[key]; exists {
+				combined := map[string]bool{}
+				for _, linePin := range strings.Split(prev.cells["资源绑定"]+"\n"+c["资源绑定"], "\n") {
+					if lp := strings.TrimSpace(linePin); lp != "" {
+						combined[lp] = true
+					}
+				}
+				mergedPins := make([]string, 0, len(combined))
+				for lp := range combined {
+					mergedPins = append(mergedPins, lp)
+				}
+				sort.Strings(mergedPins)
+				prev.cells["资源绑定"] = strings.Join(mergedPins, "\n")
+				for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
+					if prev.cells[k] == "" && c[k] != "" {
+						prev.cells[k] = c[k]
+					}
+				}
+			} else {
+				order = append(order, key)
+				byKey[key] = &mergedRow{number: line.Number, cells: c}
+			}
+		}
+		rowsToPlan = make([]configxlsx.Row, 0, len(order))
+		for _, key := range order {
+			m := byKey[key]
+			if m.err != nil {
+				r := store.Row{"row": m.number, "key": m.cells["部署单元"], "action": "error", "message": m.err.Error()}
+				p.counts["error"]++
+				p.rows = append(p.rows, r)
+				p.versions = append(p.versions, store.Digest([]any{r, ""}))
+				continue
+			}
+			rowsToPlan = append(rowsToPlan, configxlsx.Row{Number: m.number, Cells: m.cells})
+		}
+	}
+	for _, line := range rowsToPlan {
 		c := line.Cells
 		var er error
-		if book.XAC {
-			c, er = nativeArchitectureCells(c)
-		}
 		r := store.Row{"row": line.Number, "key": c["部署单元"]}
 		var effect func() error
 		var version string
@@ -308,7 +360,7 @@ func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c ma
 		return nil, "", forbidden()
 	}
 	attrsBefore := store.JSON(attrs)
-	for _, k := range []string{"appId", "opAccount", "templateRenterScope"} {
+	for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
 		if c[k] != "" {
 			if len(c[k]) > 128 {
 				return nil, "", invalid(k + " 最多 128 字节")

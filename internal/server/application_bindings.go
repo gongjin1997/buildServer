@@ -25,6 +25,7 @@ func (s *Server) deploymentWorkspaceRoutes() {
 	s.Handle("PUT", root+"/units/{unit}/certificates", "service.config", false, false, s.editUnit)
 	s.Handle("GET", root+"/system-config", "authenticated", false, false, s.systemFields)
 	s.Handle("PUT", root+"/system-config/{field}", "authenticated", false, false, s.saveSystemField)
+	s.Handle("POST", root+"/system-config/{field}/reveal", "authenticated", false, false, s.revealSystemField)
 	s.Handle("DELETE", root+"/system-config/{field}", "authenticated", false, false, func(q *Request) (any, error) {
 		if _, err := s.workspaceEnv(q); err != nil {
 			return nil, err
@@ -512,8 +513,15 @@ func (s *Server) editUnit(q *Request) (any, error) {
 			if raw, ok := m["attributes"]; ok {
 				attrs := store.Object(raw)
 				for k, v := range attrs {
-					if (k != "opAccount" && k != "templateRenterScope" && k != "appId") || len(store.String(v)) > 128 {
+					val := store.String(v)
+					if (k != "opAccount" && k != "templateRenterScope" && k != "appId" && k != "serviceCode" && k != "containerType") || len(val) > 128 {
 						return invalid("部署单元属性无效")
+					}
+					if k == "containerType" {
+						ct := strings.ToLower(strings.TrimSpace(val))
+						if ct != "" && ct != "cce" && ct != "k8s" && ct != "kubernetes" {
+							return invalid("容器类型仅支持 cce、k8s 或 kubernetes")
+						}
 					}
 				}
 				if _, err = tx.ExecContext(ctx, "UPDATE services SET unit_attributes=$1 WHERE id=$2", store.JSON(attrs), id); err != nil {

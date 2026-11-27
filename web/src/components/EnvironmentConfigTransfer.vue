@@ -72,6 +72,7 @@ const previewTable = useTemplateRef<TableInstance>('previewTable')
 const preview = shallowRef<Preview>()
 const page = shallowRef(1)
 const pageSize = shallowRef(20)
+const actionFilter = shallowRef<Action | ''>('')
 const error = shallowRef('')
 const downloadError = shallowRef('')
 const submitting = shallowRef(false)
@@ -98,10 +99,15 @@ const mayApply = computed(() => !!preview.value?.can_apply && !!preview.value.to
   && !preview.value.counts.error && !preview.value.rows.some((row) => row.action === 'error'))
 const mobile = window.matchMedia('(max-width: 767px)')
 const compact = shallowRef(mobile.matches)
-const visibleRows = computed(() => preview.value?.rows.slice((page.value - 1) * pageSize.value, page.value * pageSize.value) || [])
+const filteredRows = computed(() => {
+  const rows = preview.value?.rows || []
+  return actionFilter.value ? rows.filter((row) => row.action === actionFilter.value) : rows
+})
+const visibleRows = computed(() => filteredRows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
 const handleViewport = (event: MediaQueryListEvent) => { compact.value = event.matches }
 mobile.addEventListener('change', handleViewport)
-watch(preview, () => { page.value = 1 })
+watch(preview, () => { page.value = 1; actionFilter.value = '' })
+watch(actionFilter, () => { page.value = 1 })
 watch([page, pageSize], () => previewTable.value?.setScrollTop(0), { flush: 'post' })
 
 function resetImport() {
@@ -235,10 +241,14 @@ function displayValue(value: string | undefined, secret: boolean | undefined) {
       </div>
       <p v-if="!file" class="muted transfer-file-name">支持 .xlsx，最大 10 MiB。可在模板中查看填写说明和字段参考。</p>
       <template v-if="preview">
-        <div class="transfer-summary" aria-label="导入预检统计">
-          <el-tag v-for="action in actions" :key="action.key" :type="action.type" disable-transitions>
+        <div class="transfer-summary" role="group" aria-label="导入预检统计与筛选">
+          <el-check-tag :checked="actionFilter === ''" @change="actionFilter = ''">
+            全部 {{ preview.rows.length }}
+          </el-check-tag>
+          <el-check-tag v-for="action in actions" :key="action.key" :checked="actionFilter === action.key"
+            @change="actionFilter = actionFilter === action.key ? '' : action.key">
             {{ action.label }} {{ preview.counts[action.key] || 0 }}
-          </el-tag>
+          </el-check-tag>
         </div>
         <el-alert v-if="preview.counts.error" title="请修正表格中的错误后重新上传。" type="warning" :closable="false" show-icon />
         <el-alert v-else-if="!mayApply" title="当前文件没有可提交的变更。" type="info" :closable="false" />
@@ -274,7 +284,7 @@ function displayValue(value: string | undefined, secret: boolean | undefined) {
           </el-table-column>
           <el-table-column prop="message" label="说明" min-width="180" show-overflow-tooltip />
         </el-table>
-        <ListPager v-model:page="page" v-model:size="pageSize" :total="preview.rows.length" />
+        <ListPager v-model:page="page" v-model:size="pageSize" :total="filteredRows.length" />
       </template>
     </div>
   </EditorDialog>

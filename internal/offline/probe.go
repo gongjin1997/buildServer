@@ -10,9 +10,13 @@ import (
 	"time"
 )
 
-// Probe checks the published port, including database readiness and the requested frontend.
+// Probe checks the published port directly (bypassing HTTP proxy env vars),
+// including database readiness and the requested frontend.
 func Probe(origin, indexPath string) error {
-	client := &http.Client{Timeout: 4 * time.Second}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	client := &http.Client{Timeout: 4 * time.Second, Transport: transport}
+	defer transport.CloseIdleConnections()
 	get := func(path string) ([]byte, error) {
 		resp, err := client.Get(origin + path)
 		if err != nil {

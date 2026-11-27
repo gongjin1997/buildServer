@@ -117,6 +117,7 @@ func Load(path string) (Config, error) {
 	c.Build.TimeoutSeconds = 3600
 	c.Build.DockerBinary = "docker"
 	c.Build.MaxExtractMB = 4096
+	c.Build.CleanupLocalImages = true
 	c.Security.PasswordMinLength = 10
 	c.Security.SessionHours = 8
 	c.Security.MaxLoginFailures = 5

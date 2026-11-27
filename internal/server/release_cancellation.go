@@ -2,6 +2,9 @@ package server
 
 import (
 	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
 
 	"swr.local/swr-builder/internal/store"
 )
@@ -58,6 +61,16 @@ func (s *Server) cancelDeployment(q *Request) (any, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	s.mu.Lock()
+	if cancel := s.cancelDeploy[q.ID()]; cancel != nil {
+		cancel()
+	}
+	s.mu.Unlock()
+	logPath := filepath.Join(s.Config.DataDir, "deployments", fmt.Sprint(q.ID())+".log")
+	if f, openErr := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); openErr == nil {
+		_, _ = f.WriteString(now() + " 发布已由 " + store.String(q.User.User["username"]) + " 取消\n")
+		_ = f.Close()
 	}
 	return store.Row{"ok": true}, nil
 }

@@ -35,7 +35,37 @@ const labels: Record<string, string> = {
   secret_files: "敏感文件",
   unverified: "未验证",
   connected: "已连接",
+  disconnected: "未连接",
+  approved: "已批准",
+  ready: "已就绪",
+  completed: "已完成",
+  draft: "草稿",
+  deploy: "部署发布",
+  rollback: "回滚发布",
+  restart: "重新发布",
+  adopt: "接管发布",
+  create: "新增",
+  update: "更新",
+  delete: "删除",
+  keep: "保持",
+  skip: "跳过",
+  unchanged: "无变更",
+  replace: "替换",
+  reuse: "复用",
+  import: "导入",
 };
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes < 1024) return `${bytes} 字节`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let idx = 0;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx++;
+  }
+  return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[idx]}`;
+}
 export function formatValue(field: string, value: unknown): string {
   if (field === "default_mode") return value === "full" ? "全量构建" : value && value !== "incremental" ? String(value) : "累加构建";
   if (value === null || value === undefined || value === "") return "—";
@@ -54,7 +84,7 @@ export function formatValue(field: string, value: unknown): string {
       : "—";
   }
   if(field === "scope_type" && value === "global")return "全局";
-  if (["status", "scope_type", "level", "kind", "tier", "mode"].includes(field))
+  if (["status", "scope_type", "level", "kind", "tier", "mode", "action", "decision"].includes(field))
     return labels[String(value)] || String(value);
   return String(value);
 }

@@ -61,6 +61,10 @@ function closeEditor() {
   error.value = ''
   clean()
 }
+async function cancelEditor() {
+  if (dirty.value && !(await allowed())) return
+  closeEditor()
+}
 
 async function loadVersions(id: number) {
   if (!id || versions.value[id]) return
@@ -224,7 +228,7 @@ async function restore() {
         <el-input v-model="draft.mount_path" aria-label="证书挂载路径" placeholder="/etc/app/tls.pem" />
       </el-form-item>
       <div class="pin-actions">
-        <el-button @click="closeEditor">取消</el-button>
+        <el-button @click="cancelEditor">取消</el-button>
         <el-button native-type="submit" type="primary" :loading="busy" :disabled="!dirty">保存</el-button>
       </div>
     </el-form>
@@ -259,7 +263,7 @@ async function restore() {
           <div class="pin-actions">
             <template v-if="editing === row.certificate_id">
               <el-button link type="primary" :loading="busy" :disabled="!dirty || confirmationPending" @click="save">保存</el-button>
-              <el-button link :disabled="busy || confirmationPending" @click="closeEditor">取消</el-button>
+              <el-button link :disabled="busy || confirmationPending" @click="cancelEditor">取消</el-button>
             </template>
             <template v-else>
               <el-button link type="primary" :disabled="busy || confirmationPending || loading" @click="open(row.certificate_id)">编辑</el-button>

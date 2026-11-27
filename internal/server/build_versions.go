@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	buildengine "swr.local/swr-builder/internal/build"
@@ -61,6 +62,10 @@ func (s *Server) appVersions(q *Request, details bool) (any, error) {
 		reserved, err = s.reservedBuildTags(ctx, erpDestination(app, target))
 	} else {
 		cfg, target, err = s.resolveBuildConnection(ctx, app, selection)
+		if err == nil {
+			destRepo := registryHost(cfg.Registry.Server) + "/" + strings.Trim(store.String(target["organization"]), "/") + "/" + strings.Trim(store.String(store.Object(app["data"])["repository"]), "/")
+			reserved, err = s.reservedBuildTags(ctx, destRepo)
+		}
 	}
 	if err != nil {
 		return nil, err

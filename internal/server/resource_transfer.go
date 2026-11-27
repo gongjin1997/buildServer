@@ -412,10 +412,14 @@ func (s *Server) resolveWorkbookResourceLinks(q *Request, inventory resourceTran
 		if typ == "" || name == "" {
 			return resourceTransferLink{}, invalid("关联资源需要类型和名称")
 		}
-		keys := []resourceNaturalKey{{row.key.scope, row.key.id, name}, {"platform", 0, name}}
+		keys := []resourceNaturalKey{{row.key.scope, row.key.id, name}}
+		if row.key.scope == "namespace" && q.ID() > 0 {
+			keys = append(keys, resourceNaturalKey{"environment", q.ID(), name})
+		}
+		keys = append(keys, resourceNaturalKey{"platform", 0, name})
 		if strings.HasPrefix(typ, "platform:") {
 			typ = strings.TrimPrefix(typ, "platform:")
-			keys = keys[1:]
+			keys = []resourceNaturalKey{{"platform", 0, name}}
 		}
 		for _, key := range keys {
 			current, candidate := inventory.resources[key], pending[key]

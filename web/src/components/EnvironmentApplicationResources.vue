@@ -6,6 +6,7 @@ import { api } from '@/api/http'
 import type { Row } from '@/api/types'
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import EmptyState from './EmptyState.vue'
 import EnvironmentApplicationTemplate from './EnvironmentApplicationTemplate.vue'
 import WorkloadTemplateLibrary from './WorkloadTemplateLibrary.vue'
@@ -49,7 +50,7 @@ watch([base, updated], async ([path], _, onCleanup) => {
     const data = await api.get(path + '/app-bindings', {}, request.signal)
     if (!request.signal.aborted) catalog.value = data
   } catch (reason) {
-    if (!request.signal.aborted) loadError.value = String(reason)
+    if (!request.signal.aborted) loadError.value = errorMessage(reason, '加载环境资源目录失败')
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
@@ -77,7 +78,7 @@ watch([environmentEndpoint, () => props.view, updated], async ([path, tab], _, o
       }
     }
   } catch (reason) {
-    if (!request.signal.aborted) environmentError.value = String(reason)
+    if (!request.signal.aborted) environmentError.value = errorMessage(reason, '加载环境模板失败')
   }
 }, { immediate: true })
 async function saveEnvironmentTemplate() {
@@ -93,7 +94,7 @@ async function saveEnvironmentTemplate() {
     reload()
     ElMessage.success('环境工作负载模板已更新')
   } catch (reason) {
-    environmentError.value = String(reason)
+    environmentError.value = errorMessage(reason, '保存环境模板失败')
   } finally {
     environmentBusy.value = false
   }

@@ -4,9 +4,13 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$HERE/common.sh"
 [[ $# == 0 ]] || fail '用法：sudo bash ./install.sh，默认安装到 /opt/swr-v4。'
 init_host "${SWR_ROOT:-/opt/swr-v4}"
+for cmd in tar gzip sha256sum flock find diff realpath od; do
+    command -v "$cmd" >/dev/null 2>&1 || fail "目标主机缺少必要命令：$cmd"
+done
 (cd "$HERE" && sha256sum --quiet -c SHA256SUMS)
 mkdir -p "$ROOT"
 lock_root
+check_disk_space "$ROOT" 2048
 if [[ ! -f $ROOT/.swr-v4 ]]; then
     [[ -z $(find "$ROOT" -mindepth 1 -maxdepth 1 ! -name .lock -print -quit) ]] || fail "首装需要空目录：$ROOT"
     printf '%s\n' "$ROOT" > "$ROOT/.swr-v4"
@@ -25,8 +29,20 @@ ensure_engine() {
         mkdir -p "$ROOT/engine"/{bin,netfilter}
         tar -xzf "$HERE/tools/docker-arm64.tgz" -C "$ROOT/engine/bin" --strip-components=1
         tar -xzf "$HERE/tools/netfilter.tgz" -C "$ROOT/engine/netfilter"
-        mkdir -p /usr/local/bin
+        mkdir -p /usr/local/bin /etc/docker
         ln -sfn "$ROOT/engine/bin/docker" /usr/local/bin/docker
+        if [[ ! -f /etc/docker/daemon.json ]]; then
+            cat > /etc/docker/daemon.json <<'JSON'
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "50m",
+    "max-file": "5"
+  }
+}
+JSON
+            chmod 644 /etc/docker/daemon.json
+        fi
         cat > /etc/systemd/system/docker.service <<UNIT
 [Unit]
 Description=Docker Engine (SWR offline distribution)
@@ -97,7 +113,7 @@ server:
 database:
   driver: postgres
   url: postgres://swr:$(<"$work/app-password")@db:5432/swr_v4?sslmode=disable
-  pool_size: 10
+  pool_size: 25
 data_dir: /var/lib/swr-v4
 web_dir: $MOUNT/web/dist
 CFG
@@ -107,7 +123,9 @@ if ! owns network "$NET"; then docker network create --label "$LABEL=$ROOT" "$NE
 if ! owns volume "$VOL"; then docker volume create --label "$LABEL=$ROOT" "$VOL" >/dev/null; fi
 if ! owns container "$DB"; then
     docker run --pull=never --platform linux/arm64 -d --name "$DB" --network "$NET" --network-alias db \
-        --label "$LABEL=$ROOT" --restart=unless-stopped -e POSTGRES_PASSWORD_FILE=/run/secrets/pg-password \
+        --label "$LABEL=$ROOT" --restart=unless-stopped \
+        --log-driver json-file --log-opt max-size=50m --log-opt max-file=5 \
+        -e TZ=Asia/Shanghai -e POSTGRES_PASSWORD_FILE=/run/secrets/pg-password \
         -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 \
         --mount "type=bind,src=$ROOT/config/postgres-password,dst=/run/secrets/pg-password,readonly" \
         --mount "type=volume,src=$VOL,dst=/var/lib/postgresql/data" "$PGIMAGE" >/dev/null

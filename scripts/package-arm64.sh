@@ -38,12 +38,17 @@ cid=''
 cleanup() { if [[ -n $cid ]]; then docker rm -v "$cid" >/dev/null; fi; rm -rf "$work"; }
 trap cleanup EXIT
 release="$work/context/release"
-mkdir -p "$release"/{bin,web/dist} "$work/frontend"
+mkdir -p "$release"/{bin,scripts,web/dist} "$work/frontend"
 export CGO_ENABLED=0
+build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+ldflags="-s -w -X swr.local/swr-builder/internal/version.Release=$version -X swr.local/swr-builder/internal/version.BuildTime=$build_time"
 for cmd in swr-builder swrctl; do
-    GOOS=linux GOARCH=arm64 go build -buildvcs=false -mod=readonly -trimpath -ldflags='-s -w' -o "$release/bin/$cmd" "./cmd/$cmd"
+    GOOS=linux GOARCH=arm64 go build -buildvcs=false -mod=readonly -trimpath -ldflags="$ldflags" -o "$release/bin/$cmd" "./cmd/$cmd"
 done
-go build -buildvcs=false -mod=readonly -trimpath -o "$work/swrctl" ./cmd/swrctl
+for s in common.sh update.sh rollback.sh; do
+    install -m 755 "deploy/offline/$s" "$release/scripts/$s"
+done
+go build -buildvcs=false -mod=readonly -trimpath -ldflags="$ldflags" -o "$work/swrctl" ./cmd/swrctl
 cp -r web/{index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,src} "$work/frontend/"
 (cd "$work/frontend" && npm ci --prefer-offline --no-audit --no-fund && npm run build -- --outDir "$release/web/dist")
 [[ -d $sql ]] || { echo "缺少 SQL 目录 $sql" >&2; exit 1; }

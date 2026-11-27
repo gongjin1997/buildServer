@@ -49,7 +49,8 @@ const table = ref<InstanceType<typeof DataTable>>(),
   fields = ref<Field[]>([]),
   editing = shallowRef<Row>(),
   error = ref(""),
-  saving = ref(false);
+  saving = ref(false),
+  testingClusterId = ref<number>();
 const editLoading = ref(false), editorReady = ref(false), createVisible = ref(false);
 const rowEditorHeading = ref<HTMLHeadingElement>();
 const rowEditorError = ref<HTMLElement>();
@@ -257,6 +258,7 @@ async function save() {
     saving.value = false;
   }
   closeEditor();
+  useWorkspaceStore().invalidate();
   await table.value?.reload();
   message.success("已保存");
 }
@@ -280,15 +282,22 @@ function canRecycle(row: Row) {
 }
 async function remove(row: Row) {
   const kind = recyclableTypes[key.value];
-  if (kind && await recycleObject(kind, row.id)) await table.value?.reload();
+  if (kind && await recycleObject(kind, row.id)) {
+    useWorkspaceStore().invalidate();
+    await table.value?.reload();
+  }
 }
 async function testCluster(row: Row) {
+  if (testingClusterId.value === row.id) return;
+  testingClusterId.value = row.id;
   try {
     await api.post(`/api/clusters/${row.id}/test`);
     message.success("集群连接正常");
     await table.value?.reload();
   } catch (e) {
-    message.error(e instanceof Error ? e.message : "连接失败");
+    message.error(errorMessage(e, "连接失败"));
+  } finally {
+    if (testingClusterId.value === row.id) testingClusterId.value = undefined;
   }
 }
 watch([key, () => route.query.create, () => route.query.edit], async ([entity, create, id], _previous, onCleanup) => {
@@ -368,10 +377,10 @@ defineExpose({ reload: () => table.value?.reload() });
       <template #cell-project_name="{row}"><RouterLink v-if="session.scoped('project',row.project_id,'project.view')" :to="`/projects/${row.project_id}`">{{row.project_name}}</RouterLink><span v-else>{{row.project_name}}</span></template>
       <template #cell-latest_image="{row}"><span :title="row.latest_image || ''">{{ imageVersion(row.latest_image) }}</span></template>
       <template #cell-deployment_status="{row}"><StatusTag v-if="row.deployment_status" :status="row.deployment_status"/><span v-else>尚未发布</span><div v-if="row.config_pending" class="muted">配置待发布</div></template>
-      <template #actions="{row}"><el-button v-if="key==='roles'" link type="primary" @click="inspectRole(row)">查看权限</el-button><RouterLink v-if="key==='services' && row.mode !== 'image_only' && row.environment_id && row.permissions?.['service.config']"
-        :to="{ path: '/environments/' + row.environment_id, query: { tab:'system', panel:'unit', project_id: row.project_id, app_id: row.app_id, unit_id: row.id } }">单元配置</RouterLink><el-button v-else-if="definition.detail" link type="primary" @click="router.push(detailLink(row))">详情</el-button><el-button v-if="key==='clusters'" link type="primary" :disabled="!!editing" @click="testCluster(row)">测试连接</el-button><el-button v-if="canEditRow(row)" link type="primary" :aria-expanded="rowKey(row) === editingRowKey" :disabled="!!editing || saving" @click="edit(row, $event)">编辑</el-button><el-dropdown v-if="canRecycle(row)" trigger="click" :disabled="!!editing">
+      <template #actions="{row}"><el-button v-if="key==='roles'" link type="primary" @click="inspectRole(row)">查看权限</el-button><el-button v-if="definition.detail" link type="primary" @click="router.push(detailLink(row))">详情</el-button><RouterLink v-if="key==='services' && row.mode !== 'image_only' && row.environment_id && row.permissions?.['service.config']"
+        :to="{ path: '/environments/' + row.environment_id, query: { tab:'system', panel:'unit', project_id: row.project_id, app_id: row.app_id, unit_id: row.id } }">单元配置</RouterLink><el-button v-if="key==='clusters'" link type="primary" :loading="testingClusterId === row.id" :disabled="!!editing" @click="testCluster(row)">测试连接</el-button><el-button v-if="canEditRow(row)" link type="primary" :aria-expanded="rowKey(row) === editingRowKey" :disabled="!!editing || saving" @click="edit(row, $event)">编辑</el-button><el-dropdown v-if="canRecycle(row)" trigger="click" :disabled="!!editing">
         <el-button link :aria-label="'更多 ' + (row.name || row.username || row.code) + ' 操作'">更多</el-button>
-        <template #dropdown><el-dropdown-menu><el-dropdown-item @click="remove(row)">删除</el-dropdown-item></el-dropdown-menu></template>
+        <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除</el-dropdown-item></el-dropdown-menu></template>
       </el-dropdown></template>
       <template #row-editor="{ row }">
         <section class="entity-row-editor" aria-label="编辑记录" :aria-busy="editLoading || saving">

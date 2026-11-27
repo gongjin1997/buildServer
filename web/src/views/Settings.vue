@@ -9,7 +9,8 @@ import type { Row } from '@/api/types'
 import Fields from '@/components/Fields.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import SectionNav from '@/components/SectionNav.vue'
-import { useDraft } from '@/composables/workflow'
+import { confirmAction, useDraft } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import { validateFields, type Field } from '@/domain/forms'
 import { useSession } from '@/stores/session'
 
@@ -38,6 +39,7 @@ const selected = computed(() => sections.find(({ key }) => key === route.query.t
 const saved = ref<LiveSettingsView>()
 const draft = ref<Row>({ general: {}, build: {}, security: {} })
 const error = ref('')
+const loading = ref(false)
 const busy = ref(false)
 const selectedFields = computed<Field[]>(() => {
   const key = selected.value.key
@@ -70,6 +72,7 @@ async function load() {
   loadController?.abort()
   const controller = new AbortController()
   loadController = controller
+  loading.value = true
   error.value = ''
   try {
     const result = await api.get<LiveSettingsView>('/api/system/settings', {}, controller.signal)
@@ -77,7 +80,9 @@ async function load() {
     saved.value = result
     restore()
   } catch (reason) {
-    if (!controller.signal.aborted) error.value = reason instanceof Error ? reason.message : '设置加载失败'
+    if (!controller.signal.aborted) error.value = errorMessage(reason, '设置加载失败')
+  } finally {
+    if (!controller.signal.aborted) loading.value = false
   }
 }
 async function refresh() {
@@ -89,6 +94,9 @@ async function save() {
   const values = draft.value[key]
   error.value = validateFields(selectedFields.value, values)
   if (error.value) return
+  if (key === 'general' && saved.value.general.deploy_enabled && !values.deploy_enabled) {
+    if (!(await confirmAction('确认关闭应用发布功能？', '关闭后会取消所有尚未下发的发布任务，并隐藏发布与审批入口。'))) return
+  }
   busy.value = true
   try {
     const previous: Row = saved.value[key]
@@ -102,7 +110,7 @@ async function save() {
     await Promise.allSettled([load(), session.load()])
     ElMessage.success('设置已生效')
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : '设置保存失败'
+    error.value = errorMessage(reason, '设置保存失败')
   } finally {
     busy.value = false
   }
@@ -111,10 +119,12 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="stack platform-settings">
+  <div v-loading="loading && !saved" class="stack platform-settings">
     <PageHeader title="参数设置" :refresh="refresh" />
     <SectionNav label="设置分类" :items="sections" :selected="selected.key" :disabled="busy" @select="select" />
-    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon>
+      <el-button v-if="!saved" link type="primary" @click="load">重试</el-button>
+    </el-alert>
     <section v-if="saved" class="hi-card" :aria-label="selected.title">
       <Fields v-model="draft[selected.key]" layout="rows" :fields="selectedFields" :disabled="busy" @submit="save" />
       <footer class="form-footer">

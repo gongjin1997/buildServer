@@ -20,3 +20,25 @@ it('末页记录全部回收后补读实际最后一页，并给路由返回修�
     expect(table.total.value).toBe(0)
   } finally { scope.stop() }
 })
+
+it('静默刷新保留现有行且不闪烁加载态，失败时保留已有记录', async () => {
+  let resolveSecond!: (value: { items: { id: number }[]; total: number }) => void
+  const get = vi.fn()
+    .mockResolvedValueOnce({ items: [{ id: 1 }], total: 1 })
+    .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r }))
+    .mockRejectedValueOnce(new Error('网络波动'))
+  const scope = effectScope()
+  const table = scope.run(() => useTable(get))!
+  try {
+    await table.load()
+    expect(table.rows.value).toEqual([{ id: 1 }])
+    const pending = table.load({}, true)
+    expect(table.loading.value).toBe(false)
+    resolveSecond({ items: [{ id: 2 }], total: 1 })
+    await pending
+    expect(table.rows.value).toEqual([{ id: 2 }])
+    await table.load({}, true)
+    expect(table.rows.value).toEqual([{ id: 2 }])
+    expect(table.error.value).toBe('网络波动')
+  } finally { scope.stop() }
+})

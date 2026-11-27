@@ -137,7 +137,7 @@ func (s *Server) queuePreparation(q *Request, m store.Row) (store.Row, error) {
 			result = rows[0]
 			return nil
 		}
-		ns, err := store.One(ctx, tx, "SELECT n.name,n.cluster_id,c.server FROM namespaces n JOIN clusters c ON n.cluster_id=c.id AND c.deleted_at IS NULL WHERE n.id=$1 AND n.environment_id=$2 AND n.deleted_at IS NULL FOR UPDATE OF n", nid, q.ID())
+		ns, err := store.One(ctx, tx, "SELECT n.name,n.cluster_id,c.server FROM namespaces n JOIN clusters c ON n.cluster_id=c.id AND c.deleted_at IS NULL AND c.enabled=TRUE AND c.status<>'draft' WHERE n.id=$1 AND n.environment_id=$2 AND n.deleted_at IS NULL FOR UPDATE OF n", nid, q.ID())
 		if err != nil {
 			return err
 		}
@@ -251,7 +251,7 @@ func (s *Server) advancePreparation(ctx context.Context) error {
 		if e != nil || r["status"] != "queued" {
 			return e
 		}
-		ns, e := store.One(ctx, tx, "SELECT n.id,coalesce(pin.server,c.server) AS server,coalesce(pin.credential,c.credential_encrypted) AS credential_encrypted FROM namespaces n JOIN clusters c ON c.id=n.cluster_id LEFT JOIN environment_cluster_connections pin ON pin.environment_id=n.environment_id AND pin.cluster_id=n.cluster_id JOIN environments env ON env.id=n.environment_id WHERE n.id=$1 AND n.environment_id=$2 AND n.cluster_id=$3 AND n.name=$4 AND n.deleted_at IS NULL AND c.deleted_at IS NULL AND env.deleted_at IS NULL", r["namespace_id"], r["environment_id"], r["cluster_id"], r["namespace_name"])
+		ns, e := store.One(ctx, tx, "SELECT n.id,coalesce(pin.server,c.server) AS server,coalesce(pin.credential,c.credential_encrypted) AS credential_encrypted FROM namespaces n JOIN clusters c ON c.id=n.cluster_id LEFT JOIN environment_cluster_connections pin ON pin.environment_id=n.environment_id AND pin.cluster_id=n.cluster_id JOIN environments env ON env.id=n.environment_id WHERE n.id=$1 AND n.environment_id=$2 AND n.cluster_id=$3 AND n.name=$4 AND n.deleted_at IS NULL AND c.deleted_at IS NULL AND c.enabled=TRUE AND c.status<>'draft' AND env.deleted_at IS NULL", r["namespace_id"], r["environment_id"], r["cluster_id"], r["namespace_name"])
 		failRow := func(msg string) error {
 			return store.Update(ctx, tx, "environment_preparations", id, store.Row{"status": "failed", "message": msg, "updated_at": now()})
 		}

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
@@ -610,6 +611,15 @@ func (s *Server) parameterRoutes() {
 				if limits["min"] != nil && n < store.Int(limits["min"]) || limits["max"] != nil && n > store.Int(limits["max"]) {
 					return nil, invalid(key + " 超出范围")
 				}
+			}
+			limits := store.Object(field["constraints"])
+			if choices := store.Strings(limits["choices"]); len(choices) > 0 {
+				if !slices.Contains(choices, store.String(value)) {
+					return nil, invalid(key + " 不在允许的取值范围内")
+				}
+			}
+			if maxLen := store.Int(limits["max_length"]); maxLen > 0 && int64(len(store.String(value))) > maxLen {
+				return nil, invalid(key + " 超过最大长度限制")
 			}
 		}
 		var result store.Row

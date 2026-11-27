@@ -64,6 +64,9 @@ func Resolve(sets []store.Row, legacy bool) (store.Row, error) {
 	for _, set := range layers {
 		kind := store.String(set["kind"])
 		origin := store.Row{"scope_type": set["scope_type"], "scope_id": set["scope_id"], "level": set["level"], "config_set_id": set["id"], "version": set["version"]}
+		if label := store.String(set["source_label"]); label != "" {
+			origin["source_label"] = label
+		}
 		if kind == "files" || kind == "secret_files" {
 			name := store.String(set["name"])
 			if prev := files[name]; prev != nil && store.String(prev["kind"]) != kind {

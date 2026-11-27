@@ -33,6 +33,7 @@ const error = ref('')
 const loadError = ref('')
 const ready = ref(false)
 const busy = ref(false)
+const checkingKey = ref('')
 const changingEditor = ref(false)
 let nextEntryId = 0
 let retainedEntries: Row[] = []
@@ -107,6 +108,10 @@ function closeEditor() {
   entries.value = []
   clean()
 }
+async function cancelEditor() {
+  if (dirty.value && !(await allowed())) return
+  closeEditor()
+}
 async function edit(kind: 'parameters' | 'resources', key = '', precheckRefresh = false) {
   if (!ready.value || !writable.value || busy.value || changingEditor.value || (editing.value === kind && focused.value === key)) return
   const editPath = path.value
@@ -177,7 +182,8 @@ async function save() {
   }
 }
 async function check(key: string) {
-  if (busy.value || editing.value || !writable.value) return
+  if (busy.value || checkingKey.value || editing.value || !writable.value) return
+  checkingKey.value = key
   busy.value = true
   error.value = ''
   try {
@@ -188,6 +194,7 @@ async function check(key: string) {
   } catch (e) {
     error.value = errorMessage(e, '资源检测失败')
   } finally {
+    checkingKey.value = ''
     busy.value = false
   }
 }
@@ -212,7 +219,7 @@ async function check(key: string) {
         <EnvironmentResourceSelection :environment-id="environmentId" :items="state.items"
           v-model:selections="requestDraft.selections" v-model:organization="requestDraft.target_organization" v-model:refresh="requestDraft.refresh_versions" />
         <div class="request-editor-actions">
-          <el-button @click="closeEditor">取消</el-button>
+          <el-button @click="cancelEditor">取消</el-button>
           <el-button native-type="submit" type="primary" :loading="busy" :disabled="!dirty">保存</el-button>
         </div>
       </el-form>
@@ -235,7 +242,7 @@ async function check(key: string) {
                 <template v-else>
                   <el-button v-if="slotVersionDrift(slot)" link type="warning" :disabled="busy || changingEditor" @click="edit('resources', slot.key, true)">更新版本</el-button>
                   <el-button v-if="slot.candidates?.length || slot.target?.id && slot.type !== 'image_secret'" link type="primary" :disabled="busy || changingEditor" @click="edit('resources', slot.key)">{{ slot.target?.id ? '更换' : '选择资源' }}</el-button>
-                  <el-button v-if="slot.target?.id" link type="primary" :disabled="busy || !!editing" @click="check(slot.key)">检测</el-button>
+                  <el-button v-if="slot.target?.id" link type="primary" :loading="checkingKey === slot.key" :disabled="(busy && checkingKey !== slot.key) || !!editing" @click="check(slot.key)">检测</el-button>
                   <span v-else-if="!slot.candidates?.length" class="muted">—</span>
                 </template>
               </div></td>
@@ -247,7 +254,7 @@ async function check(key: string) {
                   <EnvironmentResourceSelection :environment-id="environmentId" :items="state.items" :only-key="focused"
                     v-model:selections="requestDraft.selections" v-model:organization="requestDraft.target_organization" v-model:refresh="requestDraft.refresh_versions" />
                   <div class="request-editor-actions">
-                    <el-button @click="closeEditor">取消</el-button>
+                    <el-button @click="cancelEditor">取消</el-button>
                     <el-button native-type="submit" type="primary" :loading="busy" :disabled="!dirty">保存</el-button>
                   </div>
                 </el-form>
@@ -280,7 +287,7 @@ async function check(key: string) {
             </div>
             <div class="request-editor-actions">
               <el-button v-if="editing === 'parameters'" class="request-add-entry" @click="addEntry">再添加一项</el-button>
-              <el-button @click="closeEditor">取消</el-button>
+              <el-button @click="cancelEditor">取消</el-button>
               <el-button native-type="submit" type="primary" :loading="busy" :disabled="!dirty">保存</el-button>
             </div>
           </el-form>

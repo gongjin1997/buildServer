@@ -64,6 +64,56 @@ func fieldPublic(r, unit store.Row, t unitTarget) store.Row {
 	}
 	return out
 }
+func (s *Server) revealSystemField(q *Request) (any, error) {
+	if _, e := s.workspaceEnv(q); e != nil {
+		return nil, e
+	}
+	fieldID := routeID(q, "field")
+	sid := q.Int("unit_id")
+	if sid == 0 && q.R.Body != nil {
+		if m, bodyErr := q.Body(); bodyErr == nil {
+			sid = store.Int(m["unit_id"])
+		}
+	}
+	var unit store.Row
+	if sid > 0 {
+		var err error
+		unit, err = s.workspaceUnit(q, sid, false)
+		if err != nil {
+			return nil, err
+		}
+	}
+	allowed := q.User.Can("secret.view") || (sid > 0 && unit != nil && q.User.In("namespace", store.Int(unit["namespace_id"]), "secret.view"))
+	if !allowed {
+		return nil, forbidden()
+	}
+	t, err := s.fieldTarget(q.Context(), q.ID(), sid)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.DB.One(q.Context(), fieldQuery+" AND c.id=$4", q.ID(), t.App, sid, fieldID)
+	if err != nil {
+		return nil, err
+	}
+	d := store.Object(r["definition"])
+	if !store.Bool(d["secret"]) {
+		return nil, invalid("仅支持查看敏感配置项明文")
+	}
+	rawCipher := store.String(r["ciphertext"])
+	if sid > 0 && store.String(r["unit_cipher"]) != "" && !(store.Bool(r["locked"]) && store.Bool(r["enabled"])) {
+		rawCipher = store.String(r["unit_cipher"])
+	}
+	if rawCipher == "" {
+		return store.Row{"value": "", "has_value": false}, nil
+	}
+	clear, err := s.Box.Decrypt(rawCipher)
+	if err != nil {
+		return nil, err
+	}
+	q.AuditContext("environment.system_config.reveal", fieldID, store.Row{"object_name": r["key_name"], "environment_id": q.ID(), "service_id": sid})
+	return store.Row{"value": clear, "has_value": true}, nil
+}
+
 func (s *Server) systemFields(q *Request) (any, error) {
 	if _, e := s.workspaceEnv(q); e != nil {
 		return nil, e
@@ -321,7 +371,7 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 	if secret && (sid == 0 || m["value"] != nil || fresh) && !(q.User.Can("secret.manage") || sid > 0 && q.User.In("namespace", store.Int(unit["namespace_id"]), "secret.manage")) {
 		return forbidden()
 	}
-	if sid > 0 && store.Bool(r["locked"]) && store.Bool(r["enabled"]) && (m["value"] != nil || m["enabled"] != nil && !secret) {
+	if sid > 0 && store.Bool(r["locked"]) && store.Bool(r["enabled"]) && (m["value"] != nil || m["enabled"] != nil) {
 		return conflict("环境已锁定此配置")
 	}
 	if sid > 0 && m["locked"] != nil {
@@ -367,7 +417,11 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 			return invalid("配置值需要为文本且不超过 64 KiB")
 		}
 		if secret {
-			if str != "" {
+			if str == "" {
+				if cipher == nil && enabled {
+					return invalid("请输入实际敏感值")
+				}
+			} else {
 				if strings.Trim(str, "*") == "" {
 					return invalid("请输入实际敏感值")
 				}
@@ -400,6 +454,24 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 		return invalid("请先填写配置值")
 	}
 	if sid == 0 {
+		defUpdated := false
+		if v, ok := m["description"]; ok {
+			if desc, ok := v.(string); ok {
+				d["description"] = strings.TrimSpace(desc)
+				defUpdated = true
+			}
+		}
+		if v, ok := m["groups"]; ok {
+			d["groups"] = store.Strings(v)
+			defUpdated = true
+		}
+		if v, ok := m["flows"]; ok {
+			d["flows"] = store.Strings(v)
+			defUpdated = true
+		}
+		if defUpdated {
+			r["definition"] = store.JSON(d)
+		}
 		lock := store.Bool(r["locked"])
 		if v, ok := m["locked"]; ok {
 			lock = store.Bool(v)

@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
 import { usePolling, confirmAction } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import StatusTag from './StatusTag.vue'
 import ExecutionOutput from './ExecutionOutput.vue'
@@ -17,6 +18,7 @@ const job = shallowRef<Row>()
 const log = shallowRef('')
 const trimmed = shallowRef(false)
 const cancelling = shallowRef(false)
+const reconciling = shallowRef(false)
 const actionError = shallowRef('')
 const active = computed(() => ['queued', 'uploading', 'running'].includes(job.value?.status))
 const canCancel = computed(() => {
@@ -24,6 +26,16 @@ const canCancel = computed(() => {
   return !!current && active.value && !current.cancel_requested && (
     session.scoped('project', current.project_id, 'job.cancel') ||
     (current.created_by === session.user?.id && session.scoped('project', current.project_id, 'job.cancel.own'))
+  )
+})
+const canDeploy = computed(() => {
+  const current = job.value
+  return !!current && current.status === 'success' && !!current.digest && !!session.user?.deploy_enabled && session.can('deploy.view')
+})
+const canReconcile = computed(() => {
+  const current = job.value
+  return !!current && current.status === 'unknown' && (
+    current.project_id != null ? session.scoped('project', current.project_id, 'build.run') : session.can('build.run')
   )
 })
 const logPlaceholder = computed(() => {
@@ -44,14 +56,14 @@ const { start: refresh, stop, error: logError } = usePolling(async signal => {
   const current = await api.get(`/api/jobs/${id}`, {}, signal)
   if (signal.aborted || props.id !== id) return false
   job.value = current
-  const chunk = await api.get<{ text: string; offset: number }>(`/api/jobs/${id}/log`, { offset }, signal)
+  const chunk = await api.get<{ text: string; offset: number; has_more?: boolean }>(`/api/jobs/${id}/log`, { offset }, signal)
   if (signal.aborted || props.id !== id) return false
   const previous = offset
   offset = chunk.offset ?? previous
   const combined = (offset < previous ? '' : log.value) + (chunk.text || '')
   trimmed.value = (offset >= previous && trimmed.value) || combined.length > visibleLogLimit
   log.value = combined.slice(-visibleLogLimit)
-  const more = active.value || offset - previous >= logChunkBytes
+  const more = active.value || chunk.has_more === true || (chunk.has_more === undefined && offset - previous >= logChunkBytes)
   if (!more && !notified) {
     notified = true
     emit('finished', current)
@@ -86,9 +98,24 @@ async function cancel() {
     await api.post(`/api/jobs/${id}/cancel`)
     if (selected === selectionVersion) refresh()
   } catch (e) {
-    if (selected === selectionVersion) actionError.value = e instanceof Error ? e.message : '取消失败'
+    if (selected === selectionVersion) actionError.value = errorMessage(e, '取消失败')
   } finally {
     if (selected === selectionVersion) cancelling.value = false
+  }
+}
+async function reconcile() {
+  const id = props.id
+  const selected = selectionVersion
+  if (!id || !canReconcile.value || reconciling.value) return
+  reconciling.value = true
+  actionError.value = ''
+  try {
+    await api.post(`/api/jobs/${id}/reconcile`)
+    if (selected === selectionVersion) refresh()
+  } catch (e) {
+    if (selected === selectionVersion) actionError.value = errorMessage(e, '核对失败')
+  } finally {
+    if (selected === selectionVersion) reconciling.value = false
   }
 }
 </script>
@@ -118,7 +145,8 @@ async function cancel() {
         <p v-if="job?.image" class="mono job-image">{{ job.image }}</p>
       </article>
       <el-alert v-if="job?.status === 'running' && job.cancel_requested" title="正在取消构建" type="info" :closable="false" />
-      <el-alert v-if="logError || actionError || job?.error" :title="logError || actionError || job?.error" :type="job?.error ? 'error' : 'warning'" :closable="false" show-icon />
+      <el-alert v-if="job?.error" :title="job.error" type="error" :closable="false" show-icon />
+      <el-alert v-if="logError || actionError" :title="logError || actionError" type="warning" :closable="false" show-icon />
       <ExecutionOutput
         :key="id"
         :log="log"
@@ -130,8 +158,14 @@ async function cancel() {
         fill
       />
       <footer class="job-footer action-group">
-        <el-button link type="primary" @click="router.push(`/jobs/${id}`)">查看任务详情</el-button>
-        <el-button v-if="canCancel" type="danger" plain :loading="cancelling" @click="cancel">取消构建</el-button>
+        <div class="action-group">
+          <el-button link type="primary" @click="router.push(`/jobs/${id}`)">查看任务详情</el-button>
+          <el-button v-if="canDeploy" link type="primary" @click="router.push({ path: '/releases', query: { project_id: job?.project_id, app_id: job?.app_id, job_id: id } })">发布此镜像</el-button>
+        </div>
+        <div class="action-group">
+          <el-button v-if="canReconcile" type="primary" plain :loading="reconciling" @click="reconcile">核对仓库结果</el-button>
+          <el-button v-if="canCancel" type="danger" plain :loading="cancelling" @click="cancel">取消构建</el-button>
+        </div>
       </footer>
     </div>
   </section>

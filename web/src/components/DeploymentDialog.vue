@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
+import { getActivePinia } from "pinia";
 import { useRouter } from "vue-router";
 import { ApiError, api } from "@/api/http";
 import type { Row, PageResult } from "@/api/types";
 import { operationKeys, useDraft } from "@/composables/workflow";
+import { errorMessage } from "@/domain/format";
+import { useSession } from "@/stores/session";
 import EditorDialog from "./EditorDialog.vue";
 import ContextTrail from "./ContextTrail.vue";
 import FormSection from "./FormSection.vue";
@@ -11,6 +14,7 @@ import ReleasePlanPreview from "./ReleasePlanPreview.vue";
 const props = defineProps<{ serviceId?: number; jobId?: number }>(),
   emit = defineEmits<{ close: []; submitted: [number] }>();
 const router = useRouter(),
+  session = getActivePinia() ? useSession() : undefined,
   record = ref<Row>(),
   builds = ref<Row[]>([]),
   draft = ref({ job_id: undefined as number | undefined, remark: "" }),
@@ -55,7 +59,7 @@ watch(
         error.value = "指定构建不属于此应用或不可发布，请重新选择";
     } catch (e) {
       if (!controller.signal.aborted)
-        error.value = e instanceof Error ? e.message : "加载失败";
+        error.value = errorMessage(e, "加载失败");
     } finally {
       if (!controller.signal.aborted) loading.value = false;
     }
@@ -85,7 +89,7 @@ watch([() => props.serviceId, () => draft.value.job_id, previewRefresh], async (
     const response = await api.get('/api/services/' + service + '/release-target', { job_id: job, validate: validate.value || undefined }, controller.signal)
     if (!controller.signal.aborted) target.value = response
   } catch (e) {
-    if (!controller.signal.aborted) targetError.value = e instanceof Error ? e.message : '预览失败'
+    if (!controller.signal.aborted) targetError.value = errorMessage(e, '预览失败')
   } finally {
     if (!controller.signal.aborted) checking.value = false
   }
@@ -115,7 +119,7 @@ async function submit() {
     window.dispatchEvent(new Event("swr-v4:inbox-changed"));
     await router.push(`/releases/${result.id}`);
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "提交失败";
+    error.value = errorMessage(e, "提交失败");
     if (e instanceof ApiError && e.code === 'RELEASE_PLAN_CHANGED') refreshPreview();
   } finally {
     busy.value = false;
@@ -130,7 +134,8 @@ async function submit() {
     :busy="busy"
     :error="error"
     :before-close="allowed"
-    :can-save="!!record?.permissions?.['service.deploy'] && !!target?.ready && !!target?.preview_token && !checking"
+    :can-save="!!record?.permissions?.['service.deploy']"
+    :confirm-disabled="!selected || !target?.ready || !target?.preview_token || checking"
     confirm-text="提交发布"
     @save="submit"
     @update:model-value="!$event && emit('close')"
@@ -154,7 +159,16 @@ async function submit() {
             ><el-empty
               v-if="!builds.length"
               description="此应用还没有可发布的构建"
-              :image-size="48" /><el-descriptions class="deployment-summary" v-if="selected"
+              :image-size="48"
+              ><el-button
+                v-if="session?.scoped('project', record.project_id, 'build.run')"
+                type="primary"
+                plain
+                size="small"
+                @click="emit('close'); router.push({ path: '/build', query: { project_id: record.project_id, app_id: record.app_id, environment_id: record.environment_id || undefined } })"
+                >去构建镜像</el-button
+              ></el-empty
+            ><el-descriptions class="deployment-summary" v-if="selected"
               :column="1"
               border
               ><el-descriptions-item label="构建镜像"
@@ -171,7 +185,7 @@ async function submit() {
                 <div class="table-actions">
                   <el-button :disabled="checking || busy" @click="refreshPreview()">刷新发布计划</el-button>
                   <el-button :disabled="checking || busy || !target?.resources?.length" @click="refreshPreview(true)">集群预检</el-button>
-                  <span v-if="target?.validated" role="status">集群预检通过</span>
+                  <el-tag v-if="target?.validated" type="success" effect="light" role="status">集群预检通过</el-tag>
                 </div>
                 <ReleasePlanPreview v-if="target" :plan="target" />
               </div><el-form-item label="发布说明" class="mt-16"

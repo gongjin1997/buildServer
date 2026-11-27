@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"swr.local/swr-builder/internal/access"
 	"swr.local/swr-builder/internal/delivery"
@@ -153,15 +154,11 @@ func (s *Server) deploymentRoutes() {
 					return e
 				}
 				if decision == "approve" {
-					n, e := store.One(q.Context(), tx, "SELECT COUNT(*) AS n FROM approvals WHERE deployment_id=$1 AND decision='approved'", q.ID())
-					if e != nil {
-						return e
+					ok, err := s.validApprovalsWith(q.Context(), tx, r, ns)
+					if err != nil {
+						return err
 					}
-					required := delivery.RequiredApprovals(policy, store.String(ns["tier"]))
-					if saved := delivery.RequiredApprovals(snapshot, store.String(r["environment"])); saved > required {
-						required = saved
-					}
-					if store.Int(n["n"]) >= required {
+					if ok {
 						status = "queued"
 					}
 				}
@@ -584,6 +581,9 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 	return s.DB.One(q.Context(), "SELECT * FROM deployments WHERE id=$1", id)
 }
 func (s *Server) validApprovals(ctx context.Context, d, ns store.Row) (bool, error) {
+	return s.validApprovalsWith(ctx, s.DB.Reader(ctx), d, ns)
+}
+func (s *Server) validApprovalsWith(ctx context.Context, db store.Queryer, d, ns store.Row) (bool, error) {
 	policy := delivery.Policy(store.Object(ns["policy_json"]))
 	snapshot := store.Object(d["policy_snapshot"])
 	required := delivery.RequiredApprovals(policy, store.String(ns["tier"]))
@@ -593,7 +593,7 @@ func (s *Server) validApprovals(ctx context.Context, d, ns store.Row) (bool, err
 	if required == 0 {
 		return true, nil
 	}
-	rows, e := s.DB.Query(ctx, "SELECT u.* FROM approvals a JOIN users u ON u.id=a.approver_id WHERE a.deployment_id=$1 AND a.decision='approved' AND u.enabled=TRUE AND u.deleted_at IS NULL", d["id"])
+	rows, e := store.Query(ctx, db, "SELECT u.* FROM approvals a JOIN users u ON u.id=a.approver_id WHERE a.deployment_id=$1 AND a.decision='approved' AND u.enabled=TRUE AND u.must_change_password=FALSE AND u.deleted_at IS NULL", d["id"])
 	if e != nil {
 		return false, e
 	}
@@ -602,7 +602,7 @@ func (s *Server) validApprovals(ctx context.Context, d, ns store.Row) (bool, err
 		if store.Int(u["id"]) == store.Int(d["created_by"]) {
 			continue
 		}
-		p, e := access.Load(ctx, s.DB, u)
+		p, e := access.LoadFrom(ctx, db, u)
 		if e != nil {
 			return false, e
 		}
@@ -615,6 +615,18 @@ func (s *Server) validApprovals(ctx context.Context, d, ns store.Row) (bool, err
 		count++
 	}
 	return count >= required, nil
+}
+func (s *Server) configReleaseWorker(ctx context.Context) {
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			s.advanceConfigReleases(ctx)
+		}
+	}
 }
 func (s *Server) deploymentWorker(ctx context.Context) {
 	const maxConcurrentDeployments = 6
@@ -633,6 +645,10 @@ func (s *Server) deploymentWorker(ctx context.Context) {
 					slog.Error("清理过期会话失败", "error", err)
 				}
 			}
+			// Auto-expire stale pending_approval deployments after 24 hours so forgotten approvals do not lock a service forever.
+			if _, err := s.DB.Exec(ctx, "UPDATE deployments SET status='cancelled',error='审批超过 24 小时未处理，已自动取消',finished_at=CURRENT_TIMESTAMP WHERE status='pending_approval' AND created_at<=CURRENT_TIMESTAMP - INTERVAL '24 hours'"); err != nil && ctx.Err() == nil {
+				slog.Error("清理超时待审批发布失败", "error", err)
+			}
 			if _, err := s.DB.Exec(ctx, "UPDATE deployments SET status='unknown',error='发布租约过期，请核对集群实际状态',finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL WHERE status IN ('applying','verifying') AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)"); err != nil && ctx.Err() == nil {
 				slog.Error("回收过期发布租约失败", "error", err)
 			}
@@ -642,10 +658,8 @@ func (s *Server) deploymentWorker(ctx context.Context) {
 					"finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL WHERE status='queued'"); err != nil && ctx.Err() == nil {
 					slog.Error("关闭排队发布任务失败", "error", err)
 				}
-				s.advanceConfigReleases(ctx)
 				continue
 			}
-			s.advanceConfigReleases(ctx)
 			queued, qErr := s.DB.Query(ctx, "SELECT 1 FROM deployments WHERE status='queued' LIMIT 1")
 			if qErr != nil {
 				if ctx.Err() == nil {
@@ -695,9 +709,18 @@ func (s *Server) deploymentWorker(ctx context.Context) {
 func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	ctx, cancel := context.WithTimeout(parent, time.Hour)
 	id, token := store.Int(d["id"]), store.Int(d["fencing_token"])
+	s.mu.Lock()
+	if s.cancelDeploy == nil {
+		s.cancelDeploy = map[int64]context.CancelFunc{}
+	}
+	s.cancelDeploy[id] = cancel
+	s.mu.Unlock()
 	path := filepath.Join(s.Config.DataDir, "deployments")
-	os.MkdirAll(path, 0700)
-	log, _ := os.OpenFile(filepath.Join(path, fmt.Sprint(id)+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	_ = os.MkdirAll(path, 0700)
+	log, logErr := os.OpenFile(filepath.Join(path, fmt.Sprint(id)+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if logErr != nil {
+		slog.Warn("无法打开发布日志文件", "deployment_id", id, "error", logErr)
+	}
 	if log != nil {
 		defer log.Close()
 	}
@@ -710,6 +733,9 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	hbDone := make(chan struct{})
 	defer func() {
 		cancel()
+		s.mu.Lock()
+		delete(s.cancelDeploy, id)
+		s.mu.Unlock()
 		close(done)
 		<-hbDone
 	}()
@@ -758,10 +784,16 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 		finish("unknown", "无法读取发布回执")
 		return
 	}
-	guard := func() error {
+	leaseGuard := func() error {
 		r, e := s.DB.One(ctx, "SELECT id FROM deployments WHERE "+releaseLeasePredicate, id, s.WorkerID, token)
 		if e != nil || r == nil {
 			return fmt.Errorf("发布租约已失效")
+		}
+		return nil
+	}
+	guard := func() error {
+		if err := leaseGuard(); err != nil {
+			return err
 		}
 		ns, e := s.get(ctx, "namespaces", store.Int(d["namespace_id"]))
 		if e != nil {
@@ -799,9 +831,21 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	}
 	p, e := access.Load(ctx, s.DB, user)
 	permission := deploymentPermission(d["kind"])
-	if e != nil || !store.Bool(user["enabled"]) || !p.In("namespace", store.Int(ns["id"]), permission) || (d["kind"] == "adopt" && (!p.In("namespace", store.Int(ns["id"]), "service.create") || !p.In("project", store.Int(d["project_id"]), "app.view"))) {
+	if e != nil || !store.Bool(user["enabled"]) || store.Bool(user["must_change_password"]) || !p.In("namespace", store.Int(ns["id"]), permission) || (d["kind"] == "adopt" && (!p.In("namespace", store.Int(ns["id"]), "service.create") || !p.In("project", store.Int(d["project_id"]), "app.view"))) {
 		finish("failed", "发布账号权限已变化")
 		return
+	}
+	if allowed := store.Strings(delivery.Policy(store.Object(ns["policy_json"]))["allowed_registry_orgs"]); len(allowed) > 0 && d["kind"] != "restart" {
+		img := strings.TrimSpace(store.String(d["image"]))
+		if _, rest, ok := strings.Cut(img, "/"); ok {
+			org, _, _ := strings.Cut(rest, "/")
+			org, _, _ = strings.Cut(org, ":")
+			org, _, _ = strings.Cut(org, "@")
+			if org != "" && !slices.Contains(allowed, org) {
+				finish("failed", "命名空间策略已更新，当前镜像组织不在允许范围内")
+				return
+			}
+		}
 	}
 	actual, e := s.artifactDigest(ctx, store.String(d["image"]), d["registry_id"], d["registry_version"])
 	if e != nil {
@@ -1110,7 +1154,8 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for time.Now().Before(deadline) {
-		if e = guard(); e != nil {
+		// Post-write rollout polling checks lease/cancel only (not deploy window), so a closing window cannot abort an active healthy rollout.
+		if e = leaseGuard(); e != nil {
 			finish("unknown", e.Error())
 			return
 		}
@@ -1122,8 +1167,15 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 			}
 			meta, spec := store.Object(live["metadata"]), store.Object(live["spec"])
 			ann := store.Object(store.Object(store.Object(spec["template"])["metadata"])["annotations"])
-
+			if uid != "" && store.String(meta["uid"]) != "" && store.String(meta["uid"]) != uid {
+				finish("unknown", "工作负载在滚动期间被重建或替换，请核对集群状态")
+				return
+			}
 			ready := unchanged || store.String(ann["swr-builder/deployment-id"]) == fmt.Sprint(id)
+			if !unchanged && !adopt && !store.Bool(workload["x-swr-image-only"]) && store.String(ann["swr-builder/deployment-id"]) != "" && store.String(ann["swr-builder/deployment-id"]) != fmt.Sprint(id) {
+				finish("unknown", "工作负载已被更新的发布覆盖，请核对集群状态")
+				return
+			}
 			if adopt {
 				ready = false
 				pin := store.Object(pins["_takeover"])

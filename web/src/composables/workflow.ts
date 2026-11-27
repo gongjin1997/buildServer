@@ -30,7 +30,7 @@ export function useDraft(value: Ref<unknown>, options?: {
     clean()
     return true
   }
-  const canLeave = () => options?.canNavigate?.() !== false && (options ? canDiscard() : allowed())
+  const canLeave = () => options?.canNavigate?.() !== false && allowed()
   onBeforeRouteLeave(canLeave)
   onBeforeRouteUpdate((to, from) => {
     if (options?.watchQuery && Object.keys({ ...to.query, ...from.query }).some(
@@ -41,7 +41,8 @@ export function useDraft(value: Ref<unknown>, options?: {
         to.query.mode !== from.query.mode || to.query.unit_id !== from.query.unit_id ||
         to.query.app_id !== from.query.app_id || to.query.project_id !== from.query.project_id))
       return canLeave()
-    if (from.name === 'settings' && to.query.tab !== from.query.tab) return canLeave()
+    if (['settings', 'account', 'services-detail', 'environment-service', 'jobs-detail', 'releases-detail', 'namespaces-detail', 'environment-namespace'].includes(String(from.name || '')) && to.query.tab !== from.query.tab)
+      return canLeave()
   })
   const unload = (e: BeforeUnloadEvent) => { if (dirty.value) { e.preventDefault(); e.returnValue = '' } }
   onMounted(() => window.addEventListener('beforeunload', unload))

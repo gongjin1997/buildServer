@@ -4,12 +4,13 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
-import { formatValue } from '@/domain/format'
+import { errorMessage } from '@/domain/format'
 import { requestId } from '@/domain/request-id'
-import { confirmAction } from '@/composables/workflow'
+import { confirmAction, usePolling } from '@/composables/workflow'
 import { useSession } from '@/stores/session'
 import DataTable from './DataTable.vue'
 import EditorDialog from './EditorDialog.vue'
+import StatusTag from './StatusTag.vue'
 const props = defineProps<{ environmentId: number }>(),
   session = useSession(),
   router = useRouter()
@@ -51,6 +52,25 @@ watch(
   },
 )
 const count = computed(() => Object.keys(choice.value).length)
+const progressPoll = usePolling(async (signal) => {
+  const id = selected.value?.id
+  if (!id || selected.value?.status !== 'running') return false
+  const row = await api.get('/api/config-releases/' + id, {}, signal)
+  if (signal.aborted || selected.value?.id !== id) return false
+  selected.value = row
+  if (row.status !== 'running') {
+    await history.value?.reload(true)
+    return false
+  }
+  return true
+}, 3000, { immediate: false, backoff: true })
+watch(() => [selected.value?.id, selected.value?.status], ([id, status]) => {
+  if (id && status === 'running') progressPoll.start()
+  else progressPoll.stop()
+})
+async function closePreview() {
+  return !count.value || confirmAction('退出配置发布预览？', '当前已勾选的服务选择将被清空。')
+}
 function show() {
   choice.value = {}
   key.value = requestId()
@@ -77,7 +97,7 @@ async function progress(id: number) {
     const row = await api.get('/api/config-releases/' + id, {}, controller.signal)
     if (!controller.signal.aborted) selected.value = row
   } catch (e) {
-    if (!controller.signal.aborted) error.value = e instanceof Error ? e.message : '加载批次失败'
+    if (!controller.signal.aborted) error.value = errorMessage(e, '加载批次失败')
   }
 }
 async function publish() {
@@ -101,11 +121,12 @@ async function publish() {
     const result = await api.post(endpoint.value, body, { 'Idempotency-Key': requestKey })
     if (environment !== props.environmentId) return
     open.value = false
+    window.dispatchEvent(new Event('swr-v4:inbox-changed'))
     await history.value?.reload()
     if (environment === props.environmentId) await progress(result.id)
   } catch (e) {
     if (environment !== props.environmentId) return
-    error.value = e instanceof Error ? e.message : '提交配置发布失败'
+    error.value = errorMessage(e, '提交配置发布失败')
     if ((e as { status?: number }).status === 409) {
       choice.value = {}
       key.value = requestId()
@@ -127,8 +148,9 @@ async function cancel() {
     error.value = ''
     submitted = true
     await api.post('/api/config-releases/' + id + '/cancel')
+    window.dispatchEvent(new Event('swr-v4:inbox-changed'))
   } catch (e) {
-    if (environment === props.environmentId) error.value = e instanceof Error ? e.message : '停止批次失败'
+    if (environment === props.environmentId) error.value = errorMessage(e, '停止批次失败')
   } finally {
     if (submitted && environment === props.environmentId && id === selected.value?.id) {
       await progress(id)
@@ -137,6 +159,7 @@ async function cancel() {
     cancelling.value = false
   }
 }
+defineExpose({ reload: () => history.value?.reload() })
 </script>
 <template>
   <div class="stack">
@@ -163,11 +186,13 @@ async function cancel() {
     >
     <section v-if="selected" class="hi-card">
       <div class="panel-heading">
-        <h3>批次 #{{ selected.id }}</h3>
-        <div>
+        <div class="flex gap-8"><h3>批次 #{{ selected.id }}</h3><StatusTag :status="selected.status" /></div>
+        <div class="action-group">
           <el-button @click="progress(selected.id)">刷新进度</el-button
           ><el-button
             v-if="selected.status === 'running' && session.global('environment.config')"
+            type="danger"
+            plain
             :loading="cancelling" @click="cancel"
             >停止后续服务</el-button
           >
@@ -176,12 +201,12 @@ async function cancel() {
       <el-table :data="selected.items"
         ><el-table-column prop="service_name" label="服务" /><el-table-column
           label="批次状态"
-        ><template #default="{ row }">{{ formatValue('status', row.status) }}</template></el-table-column><el-table-column label="发布状态"><template #default="{ row }">{{ formatValue('status', row.deployment_status) }}</template></el-table-column><el-table-column
+        ><template #default="{ row }"><StatusTag :status="row.status" /></template></el-table-column><el-table-column label="发布状态"><template #default="{ row }"><StatusTag v-if="row.deployment_status" :status="row.deployment_status" /><span v-else class="muted">—</span></template></el-table-column><el-table-column
           prop="message"
           label="结果"
         /><el-table-column label="发布"
           ><template #default="{ row }"
-            ><el-button v-if="row.deployment_id" link @click="router.push('/releases/' + row.deployment_id)"
+            ><el-button v-if="row.deployment_id" link type="primary" @click="router.push('/releases/' + row.deployment_id)"
               >查看发布</el-button
             ></template
           ></el-table-column
@@ -192,8 +217,10 @@ async function cancel() {
       v-model="open"
       title="预览配置影响"
       size="wide"
+      :before-close="closePreview"
       :error="error"
       :busy="busy"
+      :confirm-disabled="!count"
       :confirm-text="'发布选中的 ' + count + ' 个服务'"
       @save="publish"
     >

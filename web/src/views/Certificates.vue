@@ -12,6 +12,7 @@ import { useDraft } from '@/composables/workflow'
 import { recycleObject } from "@/composables/useRecycle"
 import { useListLocation } from '@/composables/useListLocation'
 import { downloadFile, type DownloadFile } from '@/domain/download'
+import { errorMessage, formatBytes, formatValue } from '@/domain/format'
 import DataTable from '@/components/DataTable.vue'
 import EditorDialog from '@/components/EditorDialog.vue'
 import EnvironmentUnitPicker from '@/components/EnvironmentUnitPicker.vue'
@@ -53,15 +54,24 @@ const columns = computed(() => [
   { field: 'kind', title: '证书类型', minWidth: 108 },
   ...(props.embedded ? [{ field: 'mounts', title: '应用与部署单元', minWidth: 150 }] : []),
   { field: 'version', title: '当前版本', minWidth: 100 },
-  { field: 'not_after', title: '到期时间', minWidth: 150 },
+  { field: 'not_after', title: '到期时间', minWidth: 185, overflowTooltip: false },
   { field: 'description', title: '描述', minWidth: 156 },
-  { field: 'size', title: '字节数', minWidth: 96 },
+  { field: 'size', title: '大小', minWidth: 96 },
 ])
 const params = computed(() => ({
   q: filterQuery.value || undefined,
   kind: filterKind.value || undefined,
   unit_id: selectedUnit.value,
 }))
+function expiryBadge(notAfter?: string): { text: string; type: 'danger' | 'warning' } | undefined {
+  if (!notAfter) return undefined
+  const ms = Date.parse(notAfter)
+  if (!Number.isFinite(ms)) return undefined
+  const diff = ms - Date.now()
+  if (diff <= 0) return { text: '已过期', type: 'danger' }
+  if (diff <= 30 * 86400 * 1000) return { text: '即将到期', type: 'warning' }
+  return undefined
+}
 function queryCertificates(reset = false) {
   if (reset) {
     nameDraft.value = ''
@@ -125,14 +135,23 @@ async function remove(row: Row) {
   }
 }
 let fileTicket = 0
+const uploadFiles = ref<UploadFile[]>([])
 function open(row?: Row) {
   fileTicket++
   reading.value = false
   editing.value = row
-  draft.value = { name: row?.name || '', base_version: row?.version }
+  uploadFiles.value = []
+  draft.value = { name: row?.name || '', description: row?.description || '', base_version: row?.version }
   error.value = ''
   clean()
   visible.value = true
+}
+function replaceCertificateFile(files: File[]) {
+  const first = files[0]
+  if (!first) return
+  const entry = { name: first.name, size: first.size, uid: Date.now(), status: 'ready', raw: first } as UploadFile
+  uploadFiles.value = [entry]
+  void readFile(entry)
 }
 function removeFile() {
   fileTicket++
@@ -154,10 +173,12 @@ async function readFile(item: UploadFile) {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer())
     if (ticket !== fileTicket || !visible.value) return
-    let content = ''
-    for (const byte of bytes) content += String.fromCharCode(byte)
+    const chunks: string[] = []
+    for (let i = 0; i < bytes.length; i += 8192) {
+      chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)))
+    }
     draft.value.filename = file.name
-    draft.value.content_base64 = btoa(content)
+    draft.value.content_base64 = btoa(chunks.join(''))
   } catch {
     if (ticket === fileTicket) error.value = '无法读取证书文件'
   } finally {
@@ -166,6 +187,10 @@ async function readFile(item: UploadFile) {
 }
 async function save() {
   if (busy.value || reading.value || !managed.value) return
+  if (!editing.value && !String(draft.value.name || '').trim()) {
+    error.value = '请填写证书名称'
+    return
+  }
   if (!draft.value.content_base64) {
     error.value = '请选择证书文件'
     return
@@ -180,7 +205,7 @@ async function save() {
     await reload()
     ElMessage.success('证书已保存，既有引用仍使用固定版本')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '上传失败'
+    error.value = errorMessage(e, '上传失败')
   } finally {
     busy.value = false
   }
@@ -246,18 +271,23 @@ async function openVersions(row: Row) {
       </template>
       <template #cell-kind="{ row }">{{ kinds.find((kind) => kind.value === row.kind)?.label || '—' }}</template>
       <template #cell-version="{ row }">{{ row.version ? 'v' + row.version : '—' }}</template>
+      <template #cell-not_after="{ row }">
+        <span>{{ formatValue('not_after', row.not_after) }}</span>
+        <el-tag v-if="expiryBadge(row.not_after)" :type="expiryBadge(row.not_after)!.type" size="small" class="expiry-tag">{{ expiryBadge(row.not_after)!.text }}</el-tag>
+      </template>
+      <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>
       <template #cell-mounts="{ row }">
         <el-button v-if="row.mounts?.length" link type="primary" @click="mounts = row; mountsOpen = true">{{ row.mounts.length }} 处挂载</el-button>
         <span v-else class="muted">—</span>
       </template>
       <template #actions="{ row }">
         <el-button v-if="managed" :icon="embedded ? Upload : undefined" link type="primary" title="上传新版本"
-          aria-label="上传新版本" :disabled="deleting === row.id" @click="open(row)"><span v-if="!embedded">上传新版本</span></el-button>
-        <el-button v-if="canDownload" :icon="embedded ? Download : undefined" link type="primary" title="下载原文件" aria-label="下载原文件"
+          :aria-label="'上传新版本 ' + row.name" :disabled="deleting === row.id" @click="open(row)"><span v-if="!embedded">上传新版本</span></el-button>
+        <el-button v-if="canDownload" :icon="embedded ? Download : undefined" link type="primary" title="下载原文件" :aria-label="'下载原文件 ' + row.name"
           :loading="downloading === row.id" :disabled="!!downloading && downloading !== row.id" @click="download(row)"><span v-if="!embedded">下载原文件</span></el-button>
         <el-dropdown v-if="managed" trigger="click">
           <el-button link :disabled="!!deleting" :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
-          <template #dropdown><el-dropdown-menu><el-dropdown-item @click="remove(row)">删除证书</el-dropdown-item></el-dropdown-menu></template>
+          <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除证书</el-dropdown-item></el-dropdown-menu></template>
         </el-dropdown>
       </template>
     </DataTable>
@@ -273,13 +303,13 @@ async function openVersions(row: Row) {
       <div class="stack">
         <FormSection title="证书信息">
           <Fields v-model="draft" :disabled="busy" :fields="[
-            { key: 'name', label: '证书名称', disabled: !!editing },
+            { key: 'name', label: '证书名称', required: !editing, disabled: !!editing },
             { key: 'description', label: '说明', disabled: !!editing },
             { key: 'note', label: '版本说明', wide: true },
           ]" />
         </FormSection>
         <FormSection title="证书文件" description="文件最大 512 KiB。已有引用继续使用固定版本。">
-          <el-upload drag :disabled="busy" :auto-upload="false" :limit="1" :on-change="readFile" :on-remove="removeFile">
+          <el-upload v-model:file-list="uploadFiles" drag :disabled="busy" :auto-upload="false" :limit="1" :on-change="readFile" :on-remove="removeFile" :on-exceed="replaceCertificateFile">
             <div class="certificate-drop"><el-icon :size="28"><UploadFilled /></el-icon><p>拖入证书文件，或 <b>点击选择</b></p></div>
           </el-upload>
         </FormSection>
@@ -296,13 +326,18 @@ async function openVersions(row: Row) {
     <EditorDialog
       v-model="versionsOpen"
       :title="(detail?.name || '证书') + ' · 版本记录'"
+      size="large"
       :error="versionError"
       :can-save="false"
     >
       <el-table v-loading="versionLoading" :data="detail?.versions || []" empty-text="暂无版本">
-        <el-table-column prop="number" label="版本" width="76" />
-        <el-table-column prop="filename" label="文件名" min-width="120" />
-        <el-table-column prop="note" label="版本说明" min-width="100" />
+        <el-table-column prop="number" label="版本" width="76"><template #default="{ row }">v{{ row.number }}</template></el-table-column>
+        <el-table-column prop="filename" label="文件名" min-width="130" show-overflow-tooltip />
+        <el-table-column label="大小" width="88"><template #default="{ row }">{{ formatBytes(row.size) }}</template></el-table-column>
+        <el-table-column label="到期时间" min-width="148"><template #default="{ row }">{{ formatValue('not_after', row.not_after) }}</template></el-table-column>
+        <el-table-column label="SHA256" min-width="126"><template #default="{ row }"><code v-if="row.sha256" :title="row.sha256">{{ String(row.sha256).slice(0, 12) }}</code><span v-else>—</span></template></el-table-column>
+        <el-table-column prop="note" label="版本说明" min-width="110" show-overflow-tooltip />
+        <el-table-column label="上传时间" min-width="148"><template #default="{ row }">{{ formatValue('created_at', row.created_at) }}</template></el-table-column>
       </el-table>
       <el-button v-if="versionError && detail" link type="primary" @click="openVersions(detail)">重试</el-button>
     </EditorDialog>
@@ -314,4 +349,5 @@ async function openVersions(row: Row) {
 .certificate-filter-status { width: 100%; }
 .certificate-filter-status:empty { display: none; }
 .certificate-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.expiry-tag { margin-inline-start: 6px; }
 </style>

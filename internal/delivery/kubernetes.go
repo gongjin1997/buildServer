@@ -70,12 +70,12 @@ func parseKubeconfig(raw, contextName string) (string, string, store.Row, error)
 		return "", "", nil, fmt.Errorf("kubeconfig 上下文必须引用有效集群和用户")
 	}
 	for _, k := range []string{"exec", "auth-provider", "tokenFile", "client-certificate", "client-key", "username", "password"} {
-		if user[k] != nil {
+		if hasNonEmptyKubeValue(user[k]) {
 			return "", "", nil, fmt.Errorf("不支持 kubeconfig 的 %s，请使用内嵌静态凭据", k)
 		}
 	}
-	for _, k := range []string{"certificate-authority", "proxy-url", "tls-server-name"} {
-		if cluster[k] != nil {
+	for _, k := range []string{"certificate-authority", "proxy-url"} {
+		if hasNonEmptyKubeValue(cluster[k]) {
 			return "", "", nil, fmt.Errorf("不支持 kubeconfig 的 %s", k)
 		}
 	}
@@ -83,7 +83,16 @@ func parseKubeconfig(raw, contextName string) (string, string, store.Row, error)
 		if v == nil {
 			return "", nil
 		}
-		b, e := base64.StdEncoding.DecodeString(store.String(v))
+		rawStr := strings.Map(func(r rune) rune {
+			if r == ' ' || r == '\t' || r == '\r' || r == '\n' {
+				return -1
+			}
+			return r
+		}, store.String(v))
+		if rawStr == "" {
+			return "", nil
+		}
+		b, e := base64.StdEncoding.DecodeString(rawStr)
 		if e != nil {
 			return "", fmt.Errorf("kubeconfig 内嵌证书编码错误")
 		}
@@ -98,6 +107,12 @@ func parseKubeconfig(raw, contextName string) (string, string, store.Row, error)
 		return "", "", nil, fmt.Errorf("不能同时提供 CA 与跳过 TLS 校验")
 	}
 	credentials := store.Row{"ca_pem": ca, "insecure_skip_tls_verify": insecure}
+	if sni := strings.TrimSpace(store.String(cluster["tls-server-name"])); sni != "" {
+		if !validCCEDNS(strings.ToLower(strings.TrimSuffix(sni, "."))) {
+			return "", "", nil, fmt.Errorf("kubeconfig 的 tls-server-name 格式无效")
+		}
+		credentials["tls_server_name"] = sni
+	}
 	kind := "sa_token"
 	token := store.String(user["token"])
 	if token != "" {
@@ -130,12 +145,34 @@ func parseKubeconfig(raw, contextName string) (string, string, store.Row, error)
 	}
 	return server, kind, credentials, nil
 }
+func hasNonEmptyKubeValue(v any) bool {
+	if v == nil {
+		return false
+	}
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x) != ""
+	case map[string]any:
+		return len(x) > 0
+	case store.Row:
+		return len(x) > 0
+	case []any:
+		return len(x) > 0
+	default:
+		return true
+	}
+}
+
 func NewKubeClient(server string, credential store.Row) (*KubeClient, error) {
 	u, e := url.Parse(server)
 	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, fmt.Errorf("API Server 必须是无凭据的 HTTPS 地址")
 	}
-	t := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: store.Bool(credential["insecure_skip_tls_verify"])}
+	t := &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: store.Bool(credential["insecure_skip_tls_verify"]),
+		ServerName:         strings.TrimSpace(store.String(credential["tls_server_name"])),
+	}
 	if ca := store.String(credential["ca_pem"]); ca != "" {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM([]byte(ca)) {
@@ -177,11 +214,30 @@ var reportedField = regexp.MustCompile(`(?i)(?:unknown field|duplicate field) "(
 var fieldPath = regexp.MustCompile(`^[a-zA-Z0-9_.\[\]/-]{1,200}$`)
 var knownCause = map[string]bool{"FieldValueRequired": true, "FieldValueInvalid": true, "FieldValueForbidden": true, "FieldValueNotSupported": true, "FieldValueDuplicate": true, "FieldValueNotFound": true, "FieldValueTypeInvalid": true}
 
-func kubeDiagnostics(header http.Header, status int, response []byte) []KubeDiagnostic {
+var knownKubeReasons = map[string]string{
+	"Unauthorized":        "认证失败",
+	"Forbidden":           "权限不足",
+	"NotFound":            "对象不存在",
+	"AlreadyExists":       "对象已存在",
+	"Conflict":            "字段或版本冲突",
+	"Invalid":             "对象字段校验未通过",
+	"UnprocessableEntity": "对象校验未通过",
+	"Timeout":             "服务端处理超时",
+	"TooManyRequests":     "触发集群 API 限流",
+	"ServiceUnavailable":  "集群服务暂不可用",
+}
+
+func kubeDiagnostics(header http.Header, status int, response []byte, cceTarget bool) []KubeDiagnostic {
 	out := []KubeDiagnostic{}
 	for _, warning := range header.Values("Warning") {
 		if path := reportedField.FindStringSubmatch(warning); len(path) > 0 {
-			out = append(out, KubeDiagnostic{path[1], "FIELD_REJECTED", "error"})
+			// On CCE targets, Ingress path property extensions may trigger an OpenAPI warning even when CCE admits them;
+			// cceIngressDiagnostics verifies whether the cluster actually echoed the property.
+			if cceTarget && strings.HasSuffix(path[1], ".property") {
+				out = append(out, KubeDiagnostic{path[1], "API_WARNING", "warning"})
+			} else {
+				out = append(out, KubeDiagnostic{path[1], "FIELD_REJECTED", "error"})
+			}
 		} else {
 			out = append(out, KubeDiagnostic{Code: "API_WARNING", Level: "warning"})
 		}
@@ -266,10 +322,19 @@ func (k *KubeClient) do(ctx context.Context, method, path string, body any, diag
 		return nil, fmt.Errorf("集群响应超过 16 MiB 大小限制")
 	}
 	if diagnostics != nil {
-		*diagnostics = append(*diagnostics, kubeDiagnostics(resp.Header, resp.StatusCode, b)...)
+		*diagnostics = append(*diagnostics, kubeDiagnostics(resp.Header, resp.StatusCode, b, k.CCETarget != "")...)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		status := &KubeError{Status: resp.StatusCode, Message: fmt.Sprintf("集群返回 HTTP %d，请检查权限、对象状态或字段冲突", resp.StatusCode)}
+		msg := fmt.Sprintf("集群返回 HTTP %d，请检查权限、对象状态或字段冲突", resp.StatusCode)
+		var kstatus struct {
+			Reason string `json:"reason"`
+		}
+		if json.Unmarshal(b, &kstatus) == nil {
+			if desc, ok := knownKubeReasons[kstatus.Reason]; ok {
+				msg = fmt.Sprintf("集群返回 HTTP %d（%s：%s）", resp.StatusCode, kstatus.Reason, desc)
+			}
+		}
+		status := &KubeError{Status: resp.StatusCode, Message: msg}
 		if req.URL.Query().Get("dryRun") == "All" && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity) {
 			message := strings.ToLower(string(b))
 			status.dryRunRejected = strings.Contains(message, "dryrun") || strings.Contains(message, "dry-run") || strings.Contains(message, "dry run")
@@ -420,7 +485,9 @@ func (k *KubeClient) DeleteOwned(ctx context.Context, obj store.Row, dryRun bool
 		pre["resourceVersion"] = meta["resourceVersion"]
 	}
 	if dryRun {
-		path += "?dryRun=All"
+		path += "?dryRun=All&propagationPolicy=Background"
+	} else {
+		path += "?propagationPolicy=Background"
 	}
 	_, e = k.Do(ctx, "DELETE", path, store.Row{"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Background", "preconditions": pre})
 	return e
@@ -477,6 +544,18 @@ func ValidateApplyTarget(live, obj store.Row, adopt bool) error {
 		}
 		return nil
 	}
+	if store.String(wanted["swr-builder/shared"]) == "true" {
+		if owner != "" {
+			return fmt.Errorf("对象已归其他服务管理，不能接管")
+		}
+		if meta["deletionTimestamp"] != nil || len(store.Array(meta["ownerReferences"])) != 0 {
+			return fmt.Errorf("对象正在删除或已由其他控制器管理")
+		}
+		if !adopt && labels["app.kubernetes.io/managed-by"] != "swr-builder" {
+			return fmt.Errorf("对象未由平台管理，请通过接管发布确认")
+		}
+		return nil
+	}
 	if owner != "" && owner != store.String(wanted["swr-builder/service"]) {
 		return fmt.Errorf("对象已归其他服务管理，不能接管")
 	}
@@ -503,31 +582,61 @@ func (k *KubeClient) mutationPath(path string, dryRun bool) string {
 	return path + "&dryRun=All&fieldValidation=" + validation
 }
 
+func managerOwnsReplicas(live store.Row, manager string) bool {
+	for _, raw := range store.Array(store.Object(live["metadata"])["managedFields"]) {
+		entry := store.Object(raw)
+		if store.String(entry["manager"]) != manager {
+			continue
+		}
+		fields := store.Object(entry["fieldsV1"])
+		if store.Object(fields["f:spec"])["f:replicas"] != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (k *KubeClient) apply(ctx context.Context, obj store.Row, dryRun, adopt bool, diagnostics *[]KubeDiagnostic) (store.Row, error) {
 	path, e := ObjectPath(obj)
 	if e != nil {
 		return nil, e
 	}
 	if store.Bool(obj["x-swr-image-only"]) {
-		live, err := k.Do(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
+		for attempt := range 2 {
+			live, err := k.Do(ctx, "GET", path, nil)
+			if err != nil {
+				return nil, err
+			}
+			meta := store.Object(live["metadata"])
+			if err := ValidateApplyTarget(live, obj, false); err != nil {
+				return nil, err
+			}
+			patched := store.Clone(obj)
+			desired := store.Object(patched["metadata"])
+			delete(desired, "labels")
+			delete(desired, "uid")
+			desired["resourceVersion"] = meta["resourceVersion"]
+			res, err := k.do(ctx, "PATCH", k.mutationPath(path+"?fieldManager=swr-builder", dryRun), patched, diagnostics)
+			var ke *KubeError
+			if err != nil && attempt == 0 && errors.As(err, &ke) && ke.Status == http.StatusConflict {
+				continue
+			}
+			return res, err
 		}
-		meta := store.Object(live["metadata"])
-		if err := ValidateApplyTarget(live, obj, false); err != nil {
-			return nil, err
-		}
-		obj = store.Clone(obj)
-		desired := store.Object(obj["metadata"])
-		delete(desired, "labels")
-		delete(desired, "uid")
-		desired["resourceVersion"] = meta["resourceVersion"]
-		path += "?fieldManager=swr-builder"
-		return k.do(ctx, "PATCH", k.mutationPath(path, dryRun), obj, diagnostics)
 	}
-	liveMeta, e := k.ownedObject(ctx, path, obj, adopt)
+	live, e := k.Do(ctx, "GET", path, nil)
+	if ke, ok := e.(*KubeError); ok && ke.Status == 404 {
+		live, e = nil, nil
+	}
 	if e != nil {
 		return nil, e
+	}
+	var liveMeta store.Row
+	if live != nil {
+		if err := ValidateApplyTarget(live, obj, adopt); err != nil {
+			return nil, err
+		}
+		liveMeta = store.Object(live["metadata"])
 	}
 	if adopt {
 		// Updating the pinned native document changes ownership labels without forcing
@@ -541,10 +650,29 @@ func (k *KubeClient) apply(ctx context.Context, obj store.Row, dryRun, adopt boo
 		path += "?fieldManager=swr-builder-takeover"
 		return k.do(ctx, "PUT", k.mutationPath(path, dryRun), obj, diagnostics)
 	}
+	// HPA enablement replica handover: if HPA is enabled (desired Deployment omits spec.replicas)
+	// and swr-builder previously owned spec.replicas, transfer ownership to swr-builder-handover first
+	// so SSA does not reset spec.replicas to nil (1 replica) and cause an accidental scale-down.
+	if !dryRun && live != nil && obj["kind"] == "Deployment" && store.Object(obj["spec"])["replicas"] == nil {
+		if liveReplicas := store.Object(live["spec"])["replicas"]; liveReplicas != nil && managerOwnsReplicas(live, "swr-builder") {
+			handover := store.Row{
+				"apiVersion": "apps/v1",
+				"kind":       "Deployment",
+				"metadata":   store.Row{"name": store.Object(obj["metadata"])["name"], "namespace": store.Object(obj["metadata"])["namespace"]},
+				"spec":       store.Row{"replicas": liveReplicas},
+			}
+			if _, err := k.do(ctx, "PATCH", path+"?fieldManager=swr-builder-handover&force=true", handover, nil); err != nil {
+				return nil, fmt.Errorf("启用 HPA 前移交副本数管理权失败: %w", err)
+			}
+			// Re-read live metadata so resourceVersion stays fresh after handover.
+			if refreshed, err := k.Do(ctx, "GET", path, nil); err == nil {
+				liveMeta = store.Object(refreshed["metadata"])
+			}
+		}
+	}
 	obj = store.Clone(obj)
-	force := store.Bool(obj["x-swr-native-object"])
 	delete(obj, "x-swr-native-object")
-	if force && store.String(obj["apiVersion"]) == "" {
+	if store.String(obj["apiVersion"]) == "" {
 		group := strings.SplitN(path, "/namespaces/", 2)[0]
 		obj["apiVersion"] = strings.TrimPrefix(strings.TrimPrefix(group, "/apis/"), "/api/")
 	}
@@ -555,6 +683,7 @@ func (k *KubeClient) apply(ctx context.Context, obj store.Row, dryRun, adopt boo
 	if liveMeta != nil && liveMeta["resourceVersion"] != nil {
 		meta["resourceVersion"] = liveMeta["resourceVersion"]
 	}
-	path += "?fieldManager=swr-builder&force=" + fmt.Sprint(force)
+	// Use force=true for managed SSA applies (matching SWR-v2 and avoiding 409 conflicts with CCE cfe-apiserver / HPA / ELB controllers).
+	path += "?fieldManager=swr-builder&force=true"
 	return k.do(ctx, "PATCH", k.mutationPath(path, dryRun), obj, diagnostics)
 }

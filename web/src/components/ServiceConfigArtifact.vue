@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
+import { useDraft } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
 import type { Row } from '@/api/types'
 const props = defineProps<{ serviceId: number }>()
@@ -9,6 +11,7 @@ const emit = defineEmits<{ saved: [] }>()
 const endpoint = computed(() => '/api/services/' + props.serviceId + '/config-artifact')
 const state = ref<Row>(), selected = ref(0), sources = ref<Record<string,string>>({}), filter = ref(''), editing=ref(false)
 const busy=ref(false), error=ref(''), page=ref(1), reload=ref(0)
+const { clean, allowed } = useDraft(computed(() => ({ selected: selected.value, sources: sources.value })))
 const selectedRow = computed(() => state.value?.versions?.find((v: Row) => v.id === selected.value))
 const active = computed(() => state.value?.versions?.find((v: Row) => v.id === state.value?.config_artifact_version_id))
 const references = computed<string[]>(() => (selectedRow.value?.manifest.ordinary_refs || []).filter((k:string) => k.toLowerCase().includes(filter.value.trim().toLowerCase())))
@@ -17,9 +20,9 @@ watch([filter,selected], () => {page.value=1})
 watch([endpoint,reload],async ([url],_,cleanup) => {
   const c = new AbortController();cleanup(()=>c.abort());state.value=undefined;error.value='';editing.value=false
   try {const result=await api.get(url,{},c.signal);if(!c.signal.aborted) state.value=result}
-  catch(reason){if(!c.signal.aborted)error.value=String(reason)}
+  catch(reason){if(!c.signal.aborted)error.value=errorMessage(reason,'加载服务配置制品失败')}
 },{immediate:true})
-function edit() { selected.value=state.value?.config_artifact_version_id||0;sources.value={...state.value?.runtime_sources};filter.value='';editing.value=true }
+function edit() { selected.value=state.value?.config_artifact_version_id||0;sources.value={...state.value?.runtime_sources};filter.value='';clean();editing.value=true }
 function change(id: number) {sources.value=id===state.value?.config_artifact_version_id?{...state.value?.runtime_sources}:{}}
 function setSource(key:string,value:string){ if(value)sources.value[key]=value;else delete sources.value[key] }
 async function save(){
@@ -28,8 +31,8 @@ async function save(){
   busy.value=true;error.value=''
   try{const result=await api.put(url,{base_version:state.value.base_version,config_artifact_version_id:selected.value,runtime_sources:sources.value})
     if(url!==endpoint.value)return
-    state.value=result;editing.value=false;ElMessage.success('已保存服务配置制品');emit('saved')
-  }catch(reason){if(url===endpoint.value)error.value=String(reason)}finally{busy.value=false}
+    state.value=result;clean();editing.value=false;ElMessage.success('已保存服务配置制品');emit('saved')
+  }catch(reason){if(url===endpoint.value)error.value=errorMessage(reason,'保存服务配置制品失败')}finally{busy.value=false}
 }
 </script>
 <template>
@@ -37,7 +40,7 @@ async function save(){
   <div class="panel-heading"><div><strong>配置制品</strong><span class="artifact-current">{{ active?.version || '通用配置' }}</span></div>
    <el-button v-if="state?.can_edit" @click="edit">选择配置制品</el-button></div>
   <el-alert v-if="error && !editing" type="error" :title="error" :closable="false"><el-button link @click="reload++">重试</el-button></el-alert>
-  <EditorDialog v-model="editing" title="服务配置制品" :busy="busy" :error="error" confirm-text="保存选择" @save="save">
+  <EditorDialog v-model="editing" title="服务配置制品" :before-close="allowed" :busy="busy" :error="error" confirm-text="保存选择" @save="save">
    <el-form label-position="top" :disabled="busy">
     <el-form-item label="配置版本"><el-select v-model="selected" filterable aria-label="服务配置版本" @change="change">
      <el-option label="通用配置" :value="0"/><el-option v-for="v in state?.versions" :key="v.id" :label="v.version" :value="v.id"/>

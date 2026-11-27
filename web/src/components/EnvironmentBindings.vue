@@ -7,6 +7,7 @@ import { api } from '@/api/http'
 import type { Row } from '@/api/types'
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import EmptyState from './EmptyState.vue'
 import BindingCheckStatus from './BindingCheckStatus.vue'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
@@ -34,10 +35,20 @@ const editor = ref<Row>(), draft = ref<Row>({ bindings: [], attributes: {} })
 const detailBusy = ref(false), busy = ref(false), error = ref('')
 const pendingChecks = ref(new Set<string>())
 const checkErrors = ref<Record<string, string>>({})
-const { clean, dirty } = useDraft(draft)
+const { clean, dirty, allowed } = useDraft(draft)
+const resourceTypeNames: Record<string, string> = {
+  gauss_cluster: 'GaussDB 实例', gauss_db: 'GaussDB 数据库', gauss_user: 'GaussDB 账号', gauss_schema: 'GaussDB Schema',
+  mysql: 'MySQL', postgres: 'PostgreSQL', redis: 'Redis 缓存', kafka: 'Kafka', rocketmq: 'RocketMQ',
+  obs: 'OBS 对象存储', sfs: 'SFS 文件存储', elb: 'ELB 负载均衡', elb_certificate: 'ELB 证书',
+  iam_endpoint: 'IAM 认证端点', nacos: 'Nacos 注册中心', elasticsearch: 'Elasticsearch',
+  swr: 'SWR 镜像仓库', cluster: 'CCE 集群', custom: '自定义资源',
+}
+function resourceTypeLabel(type?: string) {
+  return type ? resourceTypeNames[type] || type : '—'
+}
 let controller: AbortController | undefined
 let detail: AbortController | undefined
-onScopeDispose(() => { controller?.abort(); detail?.abort() })
+onScopeDispose(() => { controller?.abort(); detail?.abort(); clearTimeout(searchTimer) })
 
 async function reload() {
   controller?.abort()
@@ -49,7 +60,7 @@ async function reload() {
     const value = await api.get<BindingCatalog>(base.value + '/app-bindings', {}, request.signal)
     if (!request.signal.aborted) catalog.value = value
   } catch (e) {
-    if (!request.signal.aborted) loadError.value = String(e)
+    if (!request.signal.aborted) loadError.value = errorMessage(e, '资源绑定目录加载失败')
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
@@ -60,9 +71,18 @@ watch(base, () => {
 }, { immediate: true })
 defineExpose({ reload })
 
-const search = computed({
-  get: () => typeof route.query.tree_q === 'string' ? route.query.tree_q : '',
-  set: (term: string) => { void router.replace({ query: { ...route.query, tree_q: term || undefined } }) },
+const search = ref(typeof route.query.tree_q === 'string' ? route.query.tree_q : '')
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => route.query.tree_q, (value) => {
+  const next = typeof value === 'string' ? value : ''
+  if (next !== search.value) search.value = next
+})
+watch(search, (term) => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    const current = typeof route.query.tree_q === 'string' ? route.query.tree_q : ''
+    if (term !== current) void router.replace({ query: { ...route.query, tree_q: term || undefined } })
+  }, 180)
 })
 const term = computed(() => search.value.trim().toLocaleLowerCase())
 function matches(record: Row) {
@@ -123,8 +143,9 @@ const canCreate = computed(() => !!selectedApp.value
   && session.scoped('project', selectedApp.value.project_id, 'app.view')
   && projectNamespaces.value.some((ns) => ns.permissions?.['service.create'] ?? session.scoped('namespace', ns.id, 'service.create')))
 const canAllocate = computed(() => session.global('project.manage'))
-function choose(project: Row, app?: Row, unit?: Row) {
+async function choose(project: Row, app?: Row, unit?: Row) {
   if (busy.value) return
+  if (dirty.value && !(await allowed())) return
   treeOpen.value = false
   void router.replace({ query: { ...route.query, tab: 'bindings', project_id: project.id, app_id: app?.id, unit_id: unit?.id } })
 }
@@ -152,6 +173,8 @@ const attributes: Field[] = [
   { key: 'appId', label: '应用标识' },
   { key: 'opAccount', label: '运维账号' },
   { key: 'templateRenterScope', label: '模板租户范围' },
+  { key: 'serviceCode', label: '服务编码' },
+  { key: 'containerType', label: '容器类型' },
 ]
 const attributeFields = computed(() => attributes.map((field) => {
   const inherited = editor.value?.own_attributes && !editor.value.own_attributes[field.key]
@@ -227,7 +250,7 @@ async function loadUnit() {
       resetDraft()
     }
   } catch (e) {
-    if (!request.signal.aborted) error.value = String(e)
+    if (!request.signal.aborted) error.value = errorMessage(e, '加载部署单元失败')
   } finally {
     if (!request.signal.aborted) detailBusy.value = false
   }
@@ -286,7 +309,7 @@ async function save() {
     await reload()
     ElMessage.success('资源绑定已保存')
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '保存资源绑定失败')
   } finally {
     busy.value = false
   }
@@ -396,12 +419,12 @@ async function save() {
                       <el-select v-if="editingIndex === index && !binding.architecture" v-model="binding.resource_id" aria-label="绑定资源" placeholder="选择资源"
                         filterable :disabled="busy || !writable" @change="setResource(binding)">
                         <el-option v-if="binding.resource_id && !lookup(candidates, binding.resource_id)" :value="binding.resource_id" :label="resourceName(binding)" disabled />
-                        <el-option v-for="resource in candidates" :key="resource.id" :value="resource.id" :label="resource.name + ' · ' + resource.type" />
+                        <el-option v-for="resource in candidates" :key="resource.id" :value="resource.id" :label="resource.name + ' · ' + resourceTypeLabel(resource.type)" />
                       </el-select>
                       <span v-else>{{ binding.resource_id ? resourceName(binding) : '待选择资源' }}</span>
                       <small v-if="binding.architecture" class="binding-origin">继承应用部署架构</small>
                     </th>
-                    <td data-label="资源类型">{{ lookup(candidates, binding.resource_id)?.type || binding.type || '—' }}</td>
+                    <td data-label="资源类型">{{ resourceTypeLabel(lookup(candidates, binding.resource_id)?.type || binding.type) }}</td>
                     <td data-label="用途 / 别名"><el-input v-if="editingIndex === index && !binding.architecture" v-model="binding.alias" placeholder="用途或别名"
                       aria-label="资源用途或别名" maxlength="63" :disabled="busy || !writable" /><span v-else>{{ binding.alias || '—' }}</span></td>
                     <td data-label="固定版本"><span class="version">{{ binding.version ? 'v' + binding.version : '—' }}</span>
@@ -442,7 +465,7 @@ async function save() {
 .binding-toolbar { margin: 0; }
 .binding-toolbar .el-input { width: min(100%, 290px); }
 .binding-toolbar .el-icon + span { margin-inline-start: 6px; }
-.binding-layout { display: grid; grid-template-columns: clamp(188px, 15%, 230px) minmax(0, 1fr); gap: 16px; }
+.binding-layout { display: grid; grid-template-columns: clamp(220px, 18%, 270px) minmax(0, 1fr); gap: 16px; }
 .binding-tree, .binding-details { min-width: 0; }
 .binding-tree { border-inline-end: 1px solid var(--hi-border) !important; padding-inline-end: 16px !important; }
 .tree-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }

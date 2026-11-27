@@ -9,6 +9,7 @@ import { formatValue } from '@/domain/format'
 import { useTable } from '@/composables/useTable'
 import { useListLocation } from '@/composables/useListLocation'
 import { useSession } from '@/stores/session'
+import { useWorkspaceStore } from '@/stores/workspace'
 import PageHeader from '@/components/PageHeader.vue'
 import ListSearch from '@/components/ListSearch.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -64,7 +65,10 @@ function environmentLink(id: number, tab?: string, panel?: string) {
   return { path: '/environments/' + id, query, state: { environmentList: route.fullPath } }
 }
 async function remove(id: number) {
-  if (await recycleObject('environment', id)) await reload()
+  if (await recycleObject('environment', id)) {
+    useWorkspaceStore().invalidate()
+    await reload()
+  }
 }
 </script>
 <template>
@@ -128,7 +132,7 @@ async function remove(id: number) {
             <el-dropdown v-if="session.global('environment.config')" trigger="click">
               <el-button link :aria-label="'更多 ' + env.name + ' 操作'">更多</el-button>
               <template #dropdown><el-dropdown-menu>
-                <el-dropdown-item @click="remove(env.id)">删除环境</el-dropdown-item>
+                <el-dropdown-item class="danger-item" @click="remove(env.id)">删除环境</el-dropdown-item>
               </el-dropdown-menu></template>
             </el-dropdown></div>
           </div>
@@ -173,9 +177,11 @@ async function remove(id: number) {
           </footer>
         </article>
       </div>
-      <EmptyState v-else-if="!loading" :title="query || tier ? '没有匹配的环境' : '暂无环境'"
-        ><el-button v-if="query || tier" link type="primary" @click="reset">清除筛选</el-button></EmptyState
-      >
+      <EmptyState v-else-if="!loading" :title="query || tier ? '没有匹配的环境' : '暂无环境'">
+        <el-button v-if="query || tier" link type="primary" @click="reset">清除筛选</el-button>
+        <el-button v-else-if="session.global('environment.config')" type="primary" :icon="Plus"
+          @click="router.push({ path: '/environments/new', query: route.query })">新增环境</el-button>
+      </EmptyState>
       <ListPager v-model:page="page" v-model:size="size" :total="total" @change="list.paginate(page, size)" />
     </section>
   </div>
@@ -228,7 +234,7 @@ async function remove(id: number) {
 .env-card-top {
   justify-content: space-between;
 }
-.env-status-actions { position: relative; display: flex; align-items: center; gap: 10px; flex: none; }
+.env-status-actions { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; flex: none; }
 .env-card h2 {
   margin: 0;
   font-size: 19px;
@@ -330,10 +336,8 @@ async function remove(id: number) {
   .directory-toolbar > .directory-actions { flex-wrap: nowrap; justify-self: end; }
 }
 @media (min-width: 768px) and (max-width: 1199px) {
-  .directory-toolbar :deep(.el-radio-button__inner), .directory-actions :deep(.el-button) { padding-inline: 9px; }
-}
-@media (min-width: 768px) and (max-width: 1199px) {
   .directory-toolbar { grid-template-columns: minmax(0, 1fr) max-content; }
+  .directory-toolbar :deep(.el-radio-button__inner), .directory-actions :deep(.el-button) { padding-inline: 9px; }
   .directory-toolbar > .tier-filters { grid-area: 1 / 1 / 2 / -1; justify-self: start; }
   .directory-toolbar > .search-form { grid-area: 2 / 1 / 3 / 2; }
   .directory-toolbar > .directory-actions { grid-area: 2 / 2 / 3 / 3; }

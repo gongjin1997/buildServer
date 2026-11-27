@@ -10,16 +10,23 @@ import (
 )
 
 const DockerSecretType = "kubernetes.io/dockerconfigjson"
+const LegacyDockerSecretType = "kubernetes.io/dockercfg"
 
 func PullSecretValid(live store.Row) bool {
-	if live["type"] != DockerSecretType {
+	switch live["type"] {
+	case DockerSecretType:
+		contents, err := base64.StdEncoding.DecodeString(store.String(store.Object(live["data"])[".dockerconfigjson"]))
+		var config struct {
+			Auths map[string]json.RawMessage `json:"auths"`
+		}
+		return err == nil && json.Unmarshal(contents, &config) == nil && len(config.Auths) > 0
+	case LegacyDockerSecretType:
+		contents, err := base64.StdEncoding.DecodeString(store.String(store.Object(live["data"])[".dockercfg"]))
+		var auths map[string]json.RawMessage
+		return err == nil && json.Unmarshal(contents, &auths) == nil && len(auths) > 0
+	default:
 		return false
 	}
-	contents, err := base64.StdEncoding.DecodeString(store.String(store.Object(live["data"])[".dockerconfigjson"]))
-	var config struct {
-		Auths map[string]json.RawMessage `json:"auths"`
-	}
-	return err == nil && json.Unmarshal(contents, &config) == nil && len(config.Auths) > 0
 }
 func kubeMissing(e error) bool { k, ok := e.(*KubeError); return ok && k.Status == 404 }
 func (k *KubeClient) EnsureNamespace(ctx context.Context, name string) (string, error) {

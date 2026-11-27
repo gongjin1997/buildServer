@@ -1874,6 +1874,10 @@
             "nullable": true,
             "type": "integer"
           },
+          "credential_expires_at": {
+            "nullable": true,
+            "type": "string"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -4436,6 +4440,10 @@
       }
     },
     "securitySchemes": {
+      "bearerAuth": {
+        "scheme": "bearer",
+        "type": "http"
+      },
       "sessionCookie": {
         "in": "cookie",
         "name": "swr_v4_session",
@@ -10569,6 +10577,53 @@
         "x-permission": "authenticated"
       }
     },
+    "/api/environments/{id}/system-config/{field}/reveal": {
+      "post": {
+        "operationId": "POST_api_environments_id_system-config_field_reveal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/system-config/{field}/reveal",
+        "x-permission": "authenticated"
+      }
+    },
     "/api/environments/{id}/units/{unit}": {
       "get": {
         "operationId": "GET_api_environments_id_units_unit",
@@ -11264,6 +11319,45 @@
           }
         ],
         "summary": "/api/jobs/{id}/log",
+        "x-permission": "job.view"
+      }
+    },
+    "/api/jobs/{id}/reconcile": {
+      "post": {
+        "operationId": "POST_api_jobs_id_reconcile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/jobs/{id}/reconcile",
         "x-permission": "job.view"
       }
     },
@@ -13183,6 +13277,45 @@
         ],
         "summary": "/api/resources/{id}",
         "x-permission": "resource.manage"
+      }
+    },
+    "/api/resources/{id}/check": {
+      "post": {
+        "operationId": "POST_api_resources_id_check",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/resources/{id}/check",
+        "x-permission": "resource.view"
       }
     },
     "/api/resources/{id}/reveal": {

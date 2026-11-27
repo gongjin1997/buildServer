@@ -161,6 +161,11 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 			return buildPlanChanged()
 		}
 		snapshot := store.Clone(store.Object(app["data"]))
+		if !erp {
+			if rawExtract := strings.TrimSpace(q.R.FormValue("extract_zip")); rawExtract != "" {
+				snapshot["extract_zip"] = strings.EqualFold(rawExtract, "true") || rawExtract == "1"
+			}
+		}
 		delete(snapshot, "expected_arch")
 		if arch := store.String(plan["expected_arch"]); arch != "" {
 			snapshot["expected_arch"] = arch
@@ -217,7 +222,7 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 			lease.failed("制品上传未完成")
 		}
 	}()
-	names, err := persistBuildUploads(dir, files, artifact)
+	names, err := persistBuildUploads(ctx, dir, files, artifact)
 	if err != nil {
 		return nil, err
 	}
@@ -241,15 +246,18 @@ func lockBuildRegistry(ctx context.Context, tx *sql.Tx, plan store.Row) error {
 	return nil
 }
 
-func persistBuildUploads(dir string, files []*multipart.FileHeader, artifact store.Row) ([]any, error) {
+func persistBuildUploads(ctx context.Context, dir string, files []*multipart.FileHeader, artifact store.Row) ([]any, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
 	names := []any{}
 	seen := map[string]bool{}
 	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		name := f.Filename
-		if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "\\\x00\r\n\"") || seen[name] {
+		if name == "" || len(name) > 255 || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "\\:\x00\r\n\t\x1b\"") || seen[name] {
 			return nil, invalid("文件名无效或重复")
 		}
 		seen[name] = true

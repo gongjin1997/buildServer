@@ -142,12 +142,13 @@ type Server struct {
 	mu              sync.Mutex
 	failed          map[string][]time.Time
 	cancelBuild     map[int64]context.CancelFunc
+	cancelDeploy    map[int64]context.CancelFunc
 	WorkerID        string
 }
 
 func New(db *store.DB, box *security.Box, c config.Config) *Server {
 	webRoot, _ := filepath.Abs(c.WebDir)
-	s := &Server{DB: db, Box: box, Config: c, webRoot: webRoot, Mux: http.NewServeMux(), failed: map[string][]time.Time{}, cancelBuild: map[int64]context.CancelFunc{}, WorkerID: security.Random(16)}
+	s := &Server{DB: db, Box: box, Config: c, webRoot: webRoot, Mux: http.NewServeMux(), failed: map[string][]time.Time{}, cancelBuild: map[int64]context.CancelFunc{}, cancelDeploy: map[int64]context.CancelFunc{}, WorkerID: security.Random(16)}
 	s.authRoutes()
 	s.catalogRoutes()
 	s.recycleRoutes()

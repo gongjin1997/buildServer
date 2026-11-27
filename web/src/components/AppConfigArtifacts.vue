@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { PageResult, Row } from '@/api/types'
 import ArtifactSourceEditor from './ArtifactSourceEditor.vue'
-import { formatValue } from '@/domain/format'
+import { errorMessage, formatValue } from '@/domain/format'
 
 const props = defineProps<{ appId: number; writable: boolean }>()
 const editor = ref<InstanceType<typeof ArtifactSourceEditor>>()
@@ -22,7 +22,7 @@ watch([endpoint, page, refresh], async ([url], _, cleanup) => {
   try {
     const result = await api.get<PageResult>(url, { offset: (page.value - 1) * 12, limit: 12 }, controller.signal)
     if (!controller.signal.aborted) { rows.value = result.items; total.value = result.total }
-  } catch (reason) { if (!controller.signal.aborted) error.value = String(reason) }
+  } catch (reason) { if (!controller.signal.aborted) error.value = errorMessage(reason, '加载配置制品失败') }
   finally { if (!controller.signal.aborted) loading.value = false }
 }, { immediate: true })
 function pick(event: Event) {
@@ -39,7 +39,7 @@ async function upload() {
     if (url !== endpoint.value) return
     file.value = undefined; if (input.value) input.value.value = ''
     zipOpen.value = false; page.value = 1; refresh.value++; ElMessage.success('已登记配置版本 ' + result.version)
-  } catch (reason) { if (url === endpoint.value) error.value = String(reason) }
+  } catch (reason) { if (url === endpoint.value) error.value = errorMessage(reason, '上传配置制品失败') }
   finally { uploading.value = false }
 }
 </script>

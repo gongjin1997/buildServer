@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,9 +35,24 @@ func (s *Server) buildPlanWith(ctx context.Context, app, m store.Row, c liveSett
 	defer cancel()
 	data := store.Clone(store.Object(app["data"]))
 	data["organization"] = target["organization"]
-	plan, err := buildengine.Plan(ctx, s.registryClient(c), data, c.Registry.Organization, store.String(m["mode"]), store.String(m["tag"]), store.String(m["base_tag"]))
+	destRepo := registryHost(c.Registry.Server) + "/" + strings.Trim(store.String(target["organization"]), "/") + "/" + strings.Trim(store.String(data["repository"]), "/")
+	reserved, err := s.reservedBuildTags(ctx, destRepo)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := buildengine.PlanWithReserved(ctx, s.registryClient(c), data, c.Registry.Organization, store.String(m["mode"]), store.String(m["tag"]), store.String(m["base_tag"]), reserved)
 	if err != nil {
 		return nil, buildReadError("应用镜像", err, invalid(err.Error()))
+	}
+	if df, dfErr := buildengine.RenderDockerfile(data, store.Row{
+		"mode":       plan["mode"],
+		"base_image": plan["base_image"],
+		"new_tag":    plan["new_tag"],
+		"prev_tag":   plan["latest"],
+		"image":      plan["image"],
+		"app_name":   app["name"],
+	}); dfErr == nil {
+		plan["dockerfile"] = df
 	}
 	plan["registry_id"] = target["id"]
 	plan["registry_version"] = target["version"]
@@ -110,6 +126,12 @@ func (s *Server) buildRoutes() {
 		if !q.User.In("project", pid, "job.cancel") && !(q.User.In("project", pid, "job.cancel.own") && store.Int(r["created_by"]) == q.User.ID()) {
 			return nil, forbidden()
 		}
+		if r["status"] == "cancelled" {
+			return store.Row{"ok": true}, nil
+		}
+		if r["status"] != "queued" && r["status"] != "running" && r["status"] != "uploading" {
+			return nil, conflict("构建任务已结束，无法取消")
+		}
 		result, e := s.DB.Exec(q.Context(), `UPDATE jobs SET cancel_requested=TRUE,
 			status=CASE WHEN status='running' THEN status ELSE 'cancelled' END,
 			finished_at=CASE WHEN status='running' THEN finished_at ELSE CURRENT_TIMESTAMP END
@@ -126,10 +148,53 @@ func (s *Server) buildRoutes() {
 			if r["status"] == "queued" && !s.current().Build.KeepContext {
 				_ = os.RemoveAll(filepath.Join(s.Config.DataDir, "jobs", fmt.Sprint(q.ID()), "files"))
 			}
+			q.Audit("build.cancel", q.ID())
 		}
-		q.Audit("build.cancel", q.ID())
 		return store.Row{"ok": true}, nil
 	})
+	s.Handle("POST", "/api/jobs/{id}/reconcile", "job.view", false, false, s.reconcileBuildJob)
+}
+
+func (s *Server) reconcileBuildJob(q *Request) (any, error) {
+	ctx := q.Context()
+	job, err := s.DB.One(ctx, "SELECT * FROM jobs WHERE id=$1", q.ID())
+	if err != nil {
+		return nil, err
+	}
+	pid := store.Int(job["project_id"])
+	if !q.User.In("project", pid, "build.run") && !q.User.Can("platform.admin") {
+		return nil, forbidden()
+	}
+	if job["status"] != "unknown" {
+		return nil, conflict("仅处于“结果待核对”状态的构建任务需要核对")
+	}
+	readSettings, err := s.connectionAt(ctx, job["registry_id"], job["registry_version"], registryBuildRead)
+	if err != nil {
+		return nil, fail(502, "REGISTRY_READ_FAILED", "无法读取构建目标仓库凭据："+err.Error())
+	}
+	reader := s.registryClient(readSettings)
+	readCtx := buildengine.WithRegistryLog(ctx, "job_id", job["id"], "registry_id", job["registry_id"], "registry_version", job["registry_version"], "build_role", "reconcile")
+	info, err := reader.Info(readCtx, store.String(job["repository"]), store.String(job["new_tag"]), store.String(job["platform"]))
+	if err != nil {
+		if errors.Is(err, buildengine.ErrImageNotFound) {
+			info = nil
+		} else {
+			return nil, buildReadError("核对仓库镜像", err, fail(502, "REGISTRY_READ_FAILED", err.Error()))
+		}
+	}
+	if info == nil || !imageSHA256.MatchString(store.String(info["digest"])) {
+		if _, err := s.DB.Exec(ctx, "UPDATE jobs SET status='failed',error='核对确认目标标签未成功推送至仓库',finished_at=COALESCE(finished_at,CURRENT_TIMESTAMP) WHERE id=$1 AND status='unknown'", q.ID()); err != nil {
+			return nil, err
+		}
+		q.Audit("build.reconcile", q.ID())
+		return store.Row{"status": "failed", "found": false}, nil
+	}
+	digest := store.String(info["digest"])
+	if _, err := s.DB.Exec(ctx, "UPDATE jobs SET status='success',step='done',digest=$2,error='',finished_at=COALESCE(finished_at,CURRENT_TIMESTAMP) WHERE id=$1 AND status='unknown'", q.ID(), digest); err != nil {
+		return nil, err
+	}
+	q.Audit("build.reconcile", q.ID())
+	return store.Row{"status": "success", "found": true, "digest": digest}, nil
 }
 
 func hideBuildInputs(r store.Row) {
@@ -146,12 +211,19 @@ func readLog(path string, offset int64) (store.Row, error) {
 	}
 	f, e := os.Open(path)
 	if os.IsNotExist(e) {
-		return store.Row{"text": "", "offset": 0}, nil
+		return store.Row{"text": "", "offset": int64(0), "size": int64(0), "has_more": false}, nil
 	}
 	if e != nil {
 		return nil, e
 	}
 	defer f.Close()
+	var totalSize int64
+	if info, statErr := f.Stat(); statErr == nil {
+		totalSize = info.Size()
+	}
+	if offset > totalSize && totalSize > 0 {
+		offset = totalSize
+	}
 	if _, e = f.Seek(offset, 0); e != nil {
 		return nil, e
 	}
@@ -167,14 +239,15 @@ func readLog(path string, offset int64) (store.Row, error) {
 			b = b[:len(b)-trim]
 		}
 	}
-	return store.Row{"text": string(b), "offset": offset + int64(len(b))}, e
+	nextOffset := offset + int64(len(b))
+	return store.Row{"text": string(b), "offset": nextOffset, "size": totalSize, "has_more": nextOffset < totalSize}, e
 }
 func (s *Server) StartWorkers(ctx context.Context) {
-	s.workerWG.Add(1)
+	s.workerWG.Add(4)
 	go func() { defer s.workerWG.Done(); s.buildWorker(ctx) }()
-	s.workerWG.Add(2)
 	go func() { defer s.workerWG.Done(); s.preparationWorker(ctx) }()
 	go func() { defer s.workerWG.Done(); s.deploymentWorker(ctx) }()
+	go func() { defer s.workerWG.Done(); s.configReleaseWorker(ctx) }()
 }
 func (s *Server) buildWorker(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
@@ -432,12 +505,12 @@ func (s *Server) executeBuild(parent context.Context, job store.Row) {
 	}
 	reader := s.registryClient(readSettings)
 	readContext := buildengine.WithRegistryLog(ctx, "registry_id", job["registry_id"], "registry_version", job["registry_version"], "build_role", "verify_output", "credential_purpose", "build_read")
-	existingDigest, e := reader.ManifestDigest(readContext, store.String(job["repository"]), store.String(job["new_tag"]))
+	tags, e := reader.Tags(readContext, store.String(job["repository"]))
 	if e != nil {
 		failBuild(e)
 		return
 	}
-	if existingDigest != "" {
+	if slices.Contains(tags, store.String(job["new_tag"])) {
 		failBuild(fmt.Errorf("推送前发现版本已存在，停止覆盖"))
 		return
 	}
@@ -509,7 +582,8 @@ func (s *Server) executeBuild(parent context.Context, job store.Row) {
 			failBuild(e)
 			return
 		}
-		if e = lease.update(ctx, "digest=$4,lease_until="+buildLeaseDurationSQL, " AND cancel_requested=FALSE", digest); e != nil {
+		stage = "push_latest"
+		if e = lease.update(ctx, "step='push_latest',digest=$4,lease_until="+buildLeaseDurationSQL, " AND cancel_requested=FALSE", digest); e != nil {
 			failBuild(e)
 			return
 		}

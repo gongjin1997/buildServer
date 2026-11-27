@@ -11,7 +11,10 @@ import { useSession } from '../src/stores/session'
 
 vi.mock('vue-router', () => ({useRouter: () => ({push: vi.fn()})}))
 vi.mock('../src/api/http', () => ({api: {get: vi.fn(), post: vi.fn()}}))
-vi.mock('../src/composables/workflow', () => ({confirmAction: vi.fn().mockResolvedValue(true)}))
+vi.mock('../src/composables/workflow', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/composables/workflow')>()
+  return { ...actual, confirmAction: vi.fn().mockResolvedValue(true) }
+})
 const dialog = defineComponent({
   props: ['modelValue','confirmText'],
   emits: ['save'],

@@ -470,6 +470,18 @@
         "type": "string",
         "required": true,
         "secret": false
+      },
+      "user": {
+        "label": "管理员账号",
+        "type": "string",
+        "required": false,
+        "secret": false
+      },
+      "password": {
+        "label": "管理员密码",
+        "type": "string",
+        "required": false,
+        "secret": true
       }
     },
     "exports": []

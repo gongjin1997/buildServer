@@ -2,7 +2,8 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api, request } from '@/api/http'
 import type { Row } from '@/api/types'
-import { templateBases, type TemplateDefinition, type TemplateObject } from '@/domain/workload-template'
+import { templateBases, type TemplateDefinition, type TemplateObject } from '@/domain/workload-template-meta'
+import { errorMessage } from '@/domain/format'
 import { useWorkspaceContext } from '@/composables/useWorkspace'
 import WorkloadObjectConditions from './WorkloadObjectConditions.vue'
 
@@ -66,7 +67,7 @@ watch([env, tab, retry], async ([id, active], _, invalidate) => {
     const data = await api.get('/api/environments/'+id+'/app-bindings', {}, controller.signal)
     if (!controller.signal.aborted) remoteUnits.value = data.units || []
   } catch (e) {
-    if (!controller.signal.aborted) error.value = String(e)
+    if (!controller.signal.aborted) error.value = errorMessage(e, '加载部署单元失败')
   } finally { if (!controller.signal.aborted) finding.value = false }
 }, { immediate: true })
 watch([units, tab], ([items, active]) => {
@@ -87,7 +88,7 @@ watch([env, unit, tab, selectedImage, reload, () => props.edition.id], async ([e
     const data = await request<Row>('/api/workload-templates/'+props.edition.template_id+'/versions/'+props.edition.id+'/preview',
       { method:'POST', data:{ environment_id:eid, unit_id:uid, image:selectedImage.value }, signal:controller.signal })
     if (!controller.signal.aborted) result.value = data
-  } catch (e) { if (!controller.signal.aborted) error.value = String(e) }
+  } catch (e) { if (!controller.signal.aborted) error.value = errorMessage(e, '模板渲染失败') }
   finally { if (!controller.signal.aborted) waiting.value = false }
 }, { immediate: true })
 function render() {

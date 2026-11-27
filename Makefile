@@ -1,16 +1,25 @@
-.PHONY: test build web contract clean
+VERSION ?= 4.0.0-dev.1
+RELEASE ?=
+BUILD_TIME := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS := -s -w -X swr.local/swr-builder/internal/version.Version=$(VERSION) -X swr.local/swr-builder/internal/version.Release=$(RELEASE) -X swr.local/swr-builder/internal/version.BuildTime=$(BUILD_TIME)
+
+.PHONY: test build web web-build contract clean distclean
 test:
-	go test ./...
+	go test -race ./...
 	go vet ./...
 	cd web && npm test && npm run typecheck
 web:
 	cd web && npm ci && npm run build
-build: web
+web-build:
+	cd web && npm run build
+build: web-build
 	mkdir -p bin
-	CGO_ENABLED=0 go build -trimpath -o bin/swr-builder ./cmd/swr-builder
-	CGO_ENABLED=0 go build -trimpath -o bin/swrctl ./cmd/swrctl
+	CGO_ENABLED=0 go build -trimpath -ldflags='$(LDFLAGS)' -o bin/swr-builder ./cmd/swr-builder
+	CGO_ENABLED=0 go build -trimpath -ldflags='$(LDFLAGS)' -o bin/swrctl ./cmd/swrctl
 contract:
 	go run ./cmd/swr-builder -openapi api/openapi.json
 	node scripts/generate-contracts.mjs
 clean:
+	rm -rf bin
+distclean:
 	rm -rf bin artifacts

@@ -118,6 +118,7 @@ type Connection struct {
 	CCEEndpointCASet      bool     `json:"cce_endpoint_ca_set,omitempty"`
 	CCECredentialsSet     bool     `json:"cce_credentials_set,omitempty"`
 	CertDurationDays      *int     `json:"cert_duration_days,omitempty"`
+	CredentialExpiresAt   *string  `json:"credential_expires_at,omitempty"`
 }
 type ConnectionPage struct {
 	Items []Connection `json:"items"`

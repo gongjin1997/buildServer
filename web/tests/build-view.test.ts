@@ -114,8 +114,32 @@ it('版本读取失败时仍显示实际协议和固定版本，并说明当前�
   expect(view.text()).toContain('本环境固定使用 v4；仓库当前为 v5（https://registry.example）')
   expect(view.text()).toContain('TCP 连接时超时')
   const update = view.findAllComponents(RouterLinkStub).find(link => link.text() === '在环境配置中更新固定版本')
-  expect(update?.props('to')).toBe('/environments/3')
+  expect(update?.props('to')).toEqual({ path: '/environments/3', query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } })
   expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('registry_version=4'))).toBe(true)
+})
+
+it('ERP 单环境首次加载 build-targets 复用随附目标，不发起二次往返', async () => {
+  query.project_id = '1'
+  query.app_id = '2'
+  const environment = { id: 3, name: '测试环境', tier: 'test', erp_base_image: 'registry.example/sdk/base:8' }
+  vi.mocked(api.get).mockImplementation(async (path, params) => {
+    if (path === '/api/apps') return page([{ ...app, build_profile: 'erp' }])
+    return catalog(path, params)
+  })
+  vi.mocked(request).mockImplementation(async path => {
+    if (path.endsWith('/build-targets')) {
+      return {
+        environments: [environment],
+        environment,
+        items: [{ id: 4, name: '开发仓库', organization: 'team', version: 4, default: true, endpoint: 'https://registry.example' }],
+      }
+    }
+    return { ...plan, tags: ['1.0.0'] }
+  })
+  await start()
+  expect(vi.mocked(api.get).mock.calls.filter(([path]) => path.endsWith('/build-targets'))).toHaveLength(0)
+  expect(vi.mocked(request).mock.calls.filter(([path]) => path.endsWith('/build-targets'))).toHaveLength(1)
+  expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('/build-versions?') && path.includes('environment_id=3'))).toBe(true)
 })
 
 it('在预览之前显示基础镜像实际连接，独立连接缺失时保留可操作的配置入口', async () => {
@@ -143,7 +167,7 @@ it('在预览之前显示基础镜像实际连接，独立连接缺失时保留�
   expect(view.text()).toContain('基础镜像没有可用的拉取连接')
   expect(button('预览计划').attributes('disabled')).toBeDefined()
   const configure = view.findAllComponents(RouterLinkStub).find(link => link.text() === '调整环境基础镜像连接')
-  expect(configure?.props('to')).toBe('/environments/3')
+  expect(configure?.props('to')).toEqual({ path: '/environments/3', query: { edit_env: '1' } })
 })
 
 it('切换项目会清除旧版本输入并保护本次制品，拒绝迟到的应用响应', async () => {

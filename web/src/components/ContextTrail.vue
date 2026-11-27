@@ -23,7 +23,7 @@ const session = useSession();
     ><span v-if="record.environment_id"
       >环境
       <RouterLink
-        v-if="session.can('namespace.view', 'environment.config', 'config.manage')"
+        v-if="session.can('namespace.view', 'environment.config', 'config.manage', 'resource.view', 'service.config', 'certificate.view', 'project.view', 'app.view')"
         :to="`/environments/${record.environment_id}`"
         >{{
           record.environment_name || `#${record.environment_id}`
@@ -37,7 +37,7 @@ const session = useSession();
         v-if="
           session.scoped('namespace', record.namespace_id, 'namespace.view')
         "
-        :to="(environmentContext ? '/environments/'+record.environment_id : '')+'/namespaces/'+record.namespace_id"
+        :to="(environmentContext && record.environment_id != null ? '/environments/'+record.environment_id : '')+'/namespaces/'+record.namespace_id"
         >{{ record.namespace_name || `#${record.namespace_id}` }}</RouterLink
       ><b v-else>{{
         record.namespace_name || `#${record.namespace_id}`

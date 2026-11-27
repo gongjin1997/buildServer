@@ -8,6 +8,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import ScopePicker from '@/components/ScopePicker.vue'
 import { environmentOwnsScope, useWorkspaceContext } from '@/composables/useWorkspace'
 import { useDraft } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import { recycleObject } from '@/composables/useRecycle'
 import { useSession } from '@/stores/session'
 
@@ -24,11 +25,13 @@ const target = ref<Row>(
       },
 )
 const draft = ref<Row>({ entries: [], inherit_enabled: false, version: 0 })
-const { clean, allowed } = useDraft(draft)
+const savedSnapshot = ref<Row>({ entries: [], inherit_enabled: false, version: 0 })
+const { clean, allowed, dirty } = useDraft(draft)
 const catalog = ref<Row[]>([]),
   selected = ref<string>(),
   error = ref(''),
   busy = ref(false),
+  loading = ref(false),
   ready = ref(false)
 const platformOnly = computed(() => !props.environmentId && route.query.scope_type === 'platform')
 const canSave = computed(() => {
@@ -61,26 +64,38 @@ async function load() {
   error.value = ''
   selected.value = undefined
   draft.value = { entries: [], inherit_enabled: false, version: 0 }
+  savedSnapshot.value = { entries: [], inherit_enabled: false, version: 0 }
   clean()
   if (scope_type !== 'platform' && !scope_id) return
+  loading.value = true
   try {
     const data = await api.get('/api/parameters', { scope_type, scope_id }, signal)
     if (!signal.aborted) {
       draft.value = data
+      savedSnapshot.value = structuredClone(data)
       clean()
       ready.value = true
     }
   } catch (e) {
-    if (!signal.aborted) error.value = String(e)
+    if (!signal.aborted) error.value = errorMessage(e, '加载结构参数失败')
+  } finally {
+    if (!signal.aborted) loading.value = false
   }
+}
+function resetDraft() {
+  draft.value = structuredClone(savedSnapshot.value)
+  clean()
 }
 async function refresh() {
   if (!(await allowed())) return
+  loading.value = true
   try {
     catalog.value = (await api.get('/api/parameters/catalog')).items
     await load()
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '加载参数目录失败')
+  } finally {
+    loading.value = false
   }
 }
 onMounted(refresh)
@@ -95,8 +110,9 @@ function add() {
   selected.value = undefined
 }
 async function save() {
-  if (busy.value || !canSave.value) return
+  if (busy.value || !canSave.value || !dirty.value) return
   busy.value = true
+  error.value = ''
   try {
     await api.put('/api/parameters', {
       ...target.value,
@@ -108,7 +124,7 @@ async function save() {
     await load()
     ElMessage.success('结构参数已保存，发布后生效')
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '保存结构参数失败')
   } finally {
     busy.value = false
   }
@@ -119,7 +135,7 @@ async function remove() {
 </script>
 
 <template>
-  <div class="stack">
+  <div v-loading="loading" class="stack">
     <PageHeader :compact="!!environmentId" :title="platformOnly ? '平台结构参数' : '结构参数'" :refresh="refresh" />
     <section v-if="!platformOnly" class="hi-card">
       <ScopePicker
@@ -149,8 +165,16 @@ async function remove() {
           ><span class="muted">{{ field(entry.key).group }}</span>
         </div>
         <div class="filter-bar">
+          <el-select
+            v-if="field(entry.key).constraints?.choices?.length"
+            v-model="entry.value"
+            :disabled="!canSave || busy"
+            aria-label="参数值"
+          >
+            <el-option v-for="c in field(entry.key).constraints.choices" :key="String(c)" :label="String(c)" :value="c" />
+          </el-select>
           <el-switch
-            v-if="field(entry.key).type === 'boolean'"
+            v-else-if="field(entry.key).type === 'boolean'"
             v-model="entry.value"
             :disabled="!canSave || busy"
             aria-label="参数值"
@@ -163,7 +187,7 @@ async function remove() {
             :max="field(entry.key).constraints?.max"
             aria-label="参数值"
           />
-          <el-input v-else v-model="entry.value" :disabled="!canSave || busy" aria-label="参数值" />
+          <el-input v-else v-model="entry.value" :maxlength="field(entry.key).constraints?.max_length" :disabled="!canSave || busy" aria-label="参数值" />
           <el-switch
             v-model="entry.locked"
             :disabled="!canSave || busy"
@@ -179,6 +203,7 @@ async function remove() {
             >恢复继承</el-button
           >
         </div>
+        <p v-if="field(entry.key).description" class="field-help">{{ field(entry.key).description }}</p>
       </div>
       <el-empty
         v-if="!draft.entries.length"
@@ -198,10 +223,14 @@ async function remove() {
           <el-button :disabled="!selected || busy" @click="add">添加覆盖</el-button>
         </div>
         <div class="form-actions">
-          <el-button type="primary" :loading="busy" @click="save">保存参数</el-button>
-          <el-button v-if="draft.id" link type="danger" :disabled="busy" @click="remove">删除参数配置</el-button>
+          <el-button v-if="draft.id" class="param-delete-btn" link type="danger" :disabled="busy" @click="remove">删除参数配置</el-button>
+          <el-button v-if="dirty" :disabled="busy" @click="resetDraft">撤销修改</el-button>
+          <el-button type="primary" :disabled="!dirty" :loading="busy" @click="save">保存参数</el-button>
         </div>
       </template>
     </section>
   </div>
 </template>
+<style scoped>
+.param-delete-btn { margin-inline-end: auto; }
+</style>

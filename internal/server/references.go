@@ -32,12 +32,14 @@ func (s *Server) bindingIndex(ctx context.Context, sid int64, pins []any) (store
 			r := store.Object(raw)
 			versions[store.Int(r["resource_id"])] = store.Int(r["version"])
 		}
-		id := store.Int(pin["resource_id"])
 		seen := map[int64]bool{}
 		merged := store.Row{}
-		for id > 0 {
-			if seen[id] {
-				return nil, invalid("资源父链存在循环")
+		queue := []int64{store.Int(pin["resource_id"])}
+		for len(queue) > 0 {
+			id := queue[0]
+			queue = queue[1:]
+			if id <= 0 || seen[id] {
+				continue
 			}
 			seen[id] = true
 			query := "SELECT r.*,v.attributes FROM resources r JOIN resource_versions v ON v.resource_id=r.id WHERE r.id=$1"
@@ -65,13 +67,28 @@ func (s *Server) bindingIndex(ctx context.Context, sid int64, pins []any) (store
 			group := store.Object(types[kind])
 			group[fmt.Sprint(id)] = attrs
 			types[kind] = group
-			id = store.Int(r["parent_id"])
+			if pid := store.Int(r["parent_id"]); pid > 0 && !seen[pid] {
+				queue = append(queue, pid)
+			}
+			if deps, depErr := s.DB.Query(ctx, "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1 ORDER BY dependency_id", id); depErr == nil {
+				for _, dep := range deps {
+					if did := store.Int(dep["dependency_id"]); did > 0 && !seen[did] {
+						queue = append(queue, did)
+					}
+				}
+			}
 		}
 		if alias := store.String(pin["alias"]); alias != "" {
 			aliases[alias] = merged
 		}
 	}
 	return store.Row{"aliases": aliases, "types": types}, nil
+}
+
+var nonBindingPlaceholderPrefixes = map[string]bool{
+	"SPRING": true, "JAVA": true, "JVM": true, "APP": true, "ENV": true, "SERVER": true,
+	"POD": true, "K8S": true, "KUBERNETES": true, "META": true, "HOST": true, "SYSTEM": true,
+	"LOGGING": true, "MANAGEMENT": true, "NACOS": true, "CONFIG": true, "SERVICE": true,
 }
 
 func (s *Server) referenceString(value string, index store.Row, secret bool) (string, error) {
@@ -90,7 +107,7 @@ func (s *Server) referenceString(value string, index store.Row, secret bool) (st
 				for _, v := range group {
 					attrs = v
 				}
-			} else if upperAlias.MatchString(target) {
+			} else if upperAlias.MatchString(target) && !nonBindingPlaceholderPrefixes[target] {
 				err = invalid("绑定别名不存在: " + target)
 				return ""
 			} else {

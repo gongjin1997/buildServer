@@ -2,7 +2,8 @@
 import { computed, shallowRef, watch } from 'vue'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
-import { listWorkloadTemplates } from '@/domain/workload-template'
+import { listWorkloadTemplates } from '@/domain/workload-template-meta'
+import { errorMessage } from '@/domain/format'
 
 const props = defineProps<{ environmentId: number; modelValue?: number; templateId?: number; label?: string; disabled?: boolean; inherit?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [id: number]; 'change': [version?: Row] }>()
@@ -26,7 +27,7 @@ watch(() => props.environmentId, async (environmentId, _, onCleanup) => {
     const result = await listWorkloadTemplates(environmentId, request.signal)
     if (!request.signal.aborted) templates.value = result
   } catch (reason) {
-    if (!request.signal.aborted) error.value = String(reason)
+    if (!request.signal.aborted) error.value = errorMessage(reason, '加载模板列表失败')
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
@@ -52,7 +53,7 @@ watch([published, () => props.modelValue, () => props.templateId], async ([avail
       }
     }
   } catch (reason) {
-    if (!request.signal.aborted) error.value = String(reason)
+    if (!request.signal.aborted) error.value = errorMessage(reason, '加载模板列表失败')
   } finally {
     if (!request.signal.aborted) resolving.value = false
   }
@@ -67,7 +68,7 @@ watch(selection, async (id, _, onCleanup) => {
     const template = await api.get('/api/workload-templates/' + id, {}, request.signal)
     if (!request.signal.aborted) versions.value = (template.versions || []).slice().sort((a: Row, b: Row) => b.number - a.number)
   } catch (reason) {
-    if (!request.signal.aborted) error.value = String(reason)
+    if (!request.signal.aborted) error.value = errorMessage(reason, '加载模板版本列表失败')
   }
 })
 async function choose(id: number) {
@@ -86,7 +87,7 @@ async function choose(id: number) {
     emit('update:modelValue', id)
     emit('change', version)
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '读取模板版本失败')
   }
 }
 </script>

@@ -103,6 +103,12 @@ deploy/offline/sql/20261201_001_dictionary/ddl/001_create_dictionary.sql
 deploy/offline/sql/20261201_001_dictionary/dml/001_seed_dictionary.sql
 ```
 
-组名为八位日期、三位顺序号和小写名称。新增组排在所有历史组之后。已经发布的目录、文件名及原文随每个代码包保留，修正另建新组。使用可在事务内执行的 PostgreSQL SQL，避免在文件里自行提交事务。业务 SQL 的执行记录在 `patch_scripts`，内置 schema 在 `schema_migrations`。当前首装版通过内置迁移初始化 schema 24。
+组名为八位日期、三位顺序号和小写名称。新增组排在所有历史组之后。已经发布的目录、文件名及原文随每个代码包保留，修正另建新组。使用可在事务内执行的 PostgreSQL SQL，避免在文件里自行提交事务。业务 SQL 的执行记录在 `patch_scripts`，内置 schema 在 `schema_migrations`。当前版本通过内置迁移初始化至 schema 26（包含构建/发布/审计高频查询索引）。
+
+版本比较已切换为 SemVer 语义比较（`swrctl version-compare`），确保从预发布版本（如 `4.0.0-dev.1-*`）升级到正式版（`4.0.0`）顺畅通过。更新完成后会自动同步升级宿主机 `/opt/swr-v4/tools/swrctl` 及维护脚本；容器日志默认启用 `json-file` 轮转（`max-size=50m, max-file=5`），如需调整日志级别（如 `BUILDER_LOG_LEVEL=debug`），可写入 `/opt/swr-v4/config/runtime.env` 后重启容器。现场排查 Docker 与私有仓库证书问题可运行：
+
+```bash
+sudo /opt/swr-v4/tools/swrctl doctor --registry https://<现场仓库域名>
+```
 
 重新制作完整镜像包时，在制包环境准备 ARM64 PostgreSQL 16.15 镜像、Docker 28.5.2 CLI 镜像、Docker 官方 aarch64 静态发行包和网络工具归档。网络工具可在 Debian 12 ARM64 上用 `scripts/collect-arm64-netfilter.sh netfilter.tgz` 生成。默认镜像名为 `swr-postgres:16.15-bookworm-arm64` 和 `docker:28.5.2-cli`，可用 `SWR_PG_IMAGE`、`SWR_CLI_IMAGE` 指向同版本本地镜像。完整包由 `scripts/package-arm64.sh 发布号 --full --docker-tgz 路径 --netfilter-tgz 路径` 生成。运行时接口、数据库大版本或 Docker 平台依赖变化时，另行制作和验证对应的基础设施升级方案。

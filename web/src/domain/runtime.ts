@@ -6,7 +6,7 @@ function badge(label: string, tone: Tone, reason = '', detail = '') { return { l
 export function workloadStatus(work: Row) {
   const status = work.status || {}
   const daemon = work.kind === 'DaemonSet'
-  const desired: number | undefined = daemon ? status.desiredNumberScheduled : work.spec?.replicas
+  const desired: number | undefined = daemon ? status.desiredNumberScheduled : work.spec ? (work.spec.replicas ?? 1) : undefined
   const observed = Object.keys(status).length > 0
   const count = (name: string): number | undefined => observed ? status[name] ?? 0 : undefined
   const ready = count(daemon ? 'numberReady' : 'readyReplicas')

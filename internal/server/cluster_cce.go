@@ -229,10 +229,10 @@ func (s *Server) configureCCE(ctx context.Context, m, old store.Row) (store.Row,
 		config.CertDays = 30
 	}
 	if v, ok := m["cert_duration_days"]; ok && config.Mode == cceDirect {
-		if n := store.Int(v); n >= 1 && n <= 1827 {
+		if n := store.Int(v); n == -1 || (n >= 1 && n <= 1827) {
 			config.CertDays = int(n)
 		} else {
-			return nil, invalid("CCE 证书有效期须为 1–1827 天")
+			return nil, invalid("CCE 证书有效期须为 1–1827 天（或 -1 表示最长 5 年）")
 		}
 	}
 	if config == prior {
@@ -248,6 +248,9 @@ func (s *Server) configureCCE(ctx context.Context, m, old store.Row) (store.Row,
 	selected, err := cloud.FindCluster(ctx, config.ClusterID)
 	if err != nil {
 		return nil, fail(422, "CCE_CLUSTER_SELECTION_FAILED", err.Error())
+	}
+	if selected.Phase == "Deleting" || selected.Phase == "Error" || selected.Phase == "Unavailable" {
+		return nil, fail(422, "CCE_CLUSTER_UNAVAILABLE", fmt.Sprintf("所选 CCE 集群当前状态为 %s，无法接入", selected.Phase))
 	}
 	server, authType := "", "cce_ak_sk"
 	var expiresAt any
@@ -362,11 +365,14 @@ func (s *Server) kubeForCCE(ctx context.Context, server, key string, cce cceConn
 type cceCertificateCache struct {
 	mu           sync.Mutex
 	certificates map[string]delivery.CCECertificate
+	failUntil    map[string]time.Time
 	refresh      singleflight.Group
 }
 
 func (cache *cceCertificateCache) current(ctx context.Context, key string, cce cceConnection) (delivery.CCECertificate, error) {
 	if cert := cache.valid(key, cce.Certificate); time.Until(cert.ExpiresAt) > cceCertificateRenewBefore {
+		return cert, nil
+	} else if time.Now().Before(cert.ExpiresAt) && cache.coolingDown(key) {
 		return cert, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -377,11 +383,15 @@ func (cache *cceCertificateCache) current(ctx context.Context, key string, cce c
 		if time.Until(cert.ExpiresAt) > cceCertificateRenewBefore {
 			return cert, nil
 		}
+		if time.Now().Before(cert.ExpiresAt) && cache.coolingDown(key) {
+			return cert, nil
+		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		fresh, err := cce.renew(ctx)
 		if err != nil {
 			if time.Now().Before(cert.ExpiresAt) {
+				cache.markFailed(key, time.Minute)
 				return cert, nil
 			}
 			return delivery.CCECertificate{}, err
@@ -398,6 +408,32 @@ func (cache *cceCertificateCache) current(ctx context.Context, key string, cce c
 	case <-ctx.Done():
 		return delivery.CCECertificate{}, ctx.Err()
 	}
+}
+
+func (cache *cceCertificateCache) coolingDown(key string) bool {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	until, ok := cache.failUntil[key]
+	return ok && time.Now().Before(until)
+}
+
+func (cache *cceCertificateCache) markFailed(key string, d time.Duration) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.failUntil == nil {
+		cache.failUntil = map[string]time.Time{}
+	}
+	cache.failUntil[key] = time.Now().Add(d)
+}
+
+func (cache *cceCertificateCache) expiresAt(key string) (time.Time, bool) {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	cert, ok := cache.certificates[key]
+	if !ok || cert.ExpiresAt.IsZero() {
+		return time.Time{}, false
+	}
+	return cert.ExpiresAt, true
 }
 
 func (cache *cceCertificateCache) valid(key string, original delivery.CCECertificate) delivery.CCECertificate {

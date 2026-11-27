@@ -7,13 +7,13 @@ export function useTable(fetcher: (params: Row, signal: AbortSignal) => Promise<
   let request: AbortController | undefined
   let disposed = false
 
-  async function load(params: Row = {}): Promise<number | undefined> {
+  async function load(params: Row = {}, silent = false): Promise<number | undefined> {
     if (disposed) return
     request?.abort()
     const current = new AbortController()
     request = current
-    loading.value = true
-    error.value = ''
+    if (!silent || !rows.value.length) loading.value = true
+    if (!silent) error.value = ''
     const requestedPage = page.value
     const limit = size.value
     try {
@@ -29,12 +29,15 @@ export function useTable(fetcher: (params: Row, signal: AbortSignal) => Promise<
         page.value = Math.min(at, last)
         rows.value = result.items
         total.value = result.total
+        error.value = ''
         return page.value === requestedPage ? undefined : page.value
       }
     } catch (e) {
       if (!current.signal.aborted) {
-        rows.value = []
-        total.value = 0
+        if (!silent || !rows.value.length) {
+          rows.value = []
+          total.value = 0
+        }
         error.value = e instanceof Error ? e.message : '加载失败'
       }
     } finally {

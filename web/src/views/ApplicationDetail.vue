@@ -5,9 +5,10 @@ import { ElMessage } from "element-plus";
 import { api } from "@/api/http";
 import type { Row } from "@/api/types";
 import { useSession } from "@/stores/session";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { useWorkspaceContext } from "@/composables/useWorkspace";
 import { confirmAction } from "@/composables/workflow";
-import { formatValue } from "@/domain/format";
+import { errorMessage, formatValue } from "@/domain/format";
 import AppConfigArtifacts from "@/components/AppConfigArtifacts.vue";
 import AppBuildMigration from "@/components/AppBuildMigration.vue";
 import DataTable from "@/components/DataTable.vue";
@@ -77,7 +78,7 @@ async function load() {
     }
   } catch (e) {
     if (!signal.aborted)
-      error.value = e instanceof Error ? e.message : "加载失败";
+      error.value = errorMessage(e, "加载失败");
   } finally {
     if (!signal.aborted) loading.value = false;
   }
@@ -95,10 +96,11 @@ async function assign() {
       namespace_id: namespace.value,
     });
     namespace.value = undefined;
+    useWorkspaceStore().invalidate();
     await load();
     ElMessage.success("命名空间已分配，可为项目应用创建服务");
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "分配失败";
+    error.value = errorMessage(e, "分配失败");
   } finally {
     busy.value = false;
   }
@@ -115,9 +117,11 @@ async function unassign(row: Row) {
   error.value = "";
   try {
     await api.del(`/api/projects/${id.value}/namespaces/${row.id}`);
+    useWorkspaceStore().invalidate();
     await load();
+    ElMessage.success("已取消命名空间分配");
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "取消分配失败";
+    error.value = errorMessage(e, "取消分配失败");
   } finally {
     busy.value = false;
   }
@@ -169,7 +173,7 @@ const visibleAppFacts = computed(() => erp.value
                   ? session.global('project.manage')
                   : session.scoped('project', record.project_id, 'app.manage')
               "
-              @click="go('/' + entity, { edit: id })"
+              @click="project ? go('/projects', { edit: id }) : router.push(`/apps/${id}/edit`)"
               >编辑{{ project ? "项目" : "应用" }}</el-button
             ><el-button
               v-if="
@@ -182,7 +186,7 @@ const visibleAppFacts = computed(() => erp.value
             ><el-button
               v-if="project && session.scoped('project', id, 'app.manage')"
               type="primary"
-              @click="go('/apps', { create: '1' })"
+              @click="go('/apps/new')"
               >新增应用</el-button
             >
           </div>
@@ -247,9 +251,9 @@ const visibleAppFacts = computed(() => erp.value
               empty-text="尚未分配命名空间，请先分配，再创建服务"
               ><el-table-column label="命名空间" min-width="180"
                 ><template #default="{ row }"
-                  ><RouterLink :to="`/namespaces/${row.id}`">{{
+                  ><RouterLink v-if="session.scoped('namespace', row.id, 'namespace.view')" :to="`/namespaces/${row.id}`">{{
                     row.name
-                  }}</RouterLink></template
+                  }}</RouterLink><span v-else>{{ row.name }}</span></template
                 ></el-table-column
               ><el-table-column
                 prop="environment_name"
@@ -304,7 +308,7 @@ const visibleAppFacts = computed(() => erp.value
               <el-button @click="tab = 'services'">查看各环境服务</el-button
               ><el-button
                 v-if="session.can('service.create')"
-                @click="go('/services', { create: '1' })"
+                @click="go('/services/new')"
                 >创建服务实例</el-button
               ><el-button v-if="session.can('job.view')" @click="tab = 'jobs'"
                 >构建版本与日志</el-button
@@ -354,6 +358,7 @@ const visibleAppFacts = computed(() => erp.value
       >
       <DataTable
         v-if="tab === 'services'"
+        :key="`services-${refreshKey}`"
         title="环境中的服务实例"
         endpoint="/api/services"
         :params="filtered"
@@ -369,8 +374,7 @@ const visibleAppFacts = computed(() => erp.value
             v-if="session.can('service.create')"
             type="primary"
             @click="
-              go('/services', {
-                create: '1',
+              go('/services/new', {
                 environment_id: route.query.environment_id,
               })
             "
@@ -401,6 +405,7 @@ const visibleAppFacts = computed(() => erp.value
       >
       <DataTable
         v-if="tab === 'jobs'"
+        :key="`jobs-${refreshKey}`"
         title="应用构建"
         endpoint="/api/jobs"
         :params="scope"
@@ -432,6 +437,7 @@ const visibleAppFacts = computed(() => erp.value
       >
       <DataTable
         v-if="tab === 'releases' && session.user?.deploy_enabled"
+        :key="`releases-${refreshKey}`"
         title="发布记录"
         endpoint="/api/deployments"
         :params="filtered"
@@ -454,6 +460,7 @@ const visibleAppFacts = computed(() => erp.value
       >
       <DataTable
         v-if="tab === 'resources'"
+        :key="`resources-${refreshKey}`"
         title="服务已绑定的资源"
         endpoint="/api/resources"
         :params="filtered"

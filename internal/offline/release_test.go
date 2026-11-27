@@ -113,3 +113,32 @@ func TestArchiveTraversal(t *testing.T) {
 		t.Fatal("路径逃逸必须拒绝")
 	}
 }
+
+func TestCompareReleaseVersionAndValidReleaseID(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"4.0.0-dev.1-20261124.5", "4.0.0-rc.1", -1},
+		{"4.0.0-rc.1", "4.0.0", -1},
+		{"v4.0.0", "4.0.0", 0},
+		{"4.0.0-dev.1-20261123.1", "4.0.0-dev.1-20261124.5", -1},
+		{"4.0.10", "4.0.2", 1},
+		{"4.1.0", "4.0.99", 1},
+	}
+	for _, tc := range cases {
+		if got := CompareReleaseVersion(tc.a, tc.b); got != tc.want {
+			t.Fatalf("CompareReleaseVersion(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+	for _, valid := range []string{"4.0.0", "4.0.0-dev.1-20261124.5", "rel_2026.11"} {
+		if !ValidReleaseID(valid) {
+			t.Fatalf("expected valid release ID: %q", valid)
+		}
+	}
+	for _, invalid := range []string{"", ".", "..", "../escape", "a/b", "a\\b", "-leading"} {
+		if ValidReleaseID(invalid) {
+			t.Fatalf("expected invalid release ID: %q", invalid)
+		}
+	}
+}

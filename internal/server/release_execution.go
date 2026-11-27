@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"swr.local/swr-builder/internal/delivery"
@@ -209,6 +212,43 @@ func releaseObjectMatches(live, desired store.Row) bool {
 	return includesReleaseFields(live, want)
 }
 
+func parseKubeQuantityValue(raw string) (float64, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, false
+	}
+	suffixes := []struct {
+		unit string
+		mult float64
+	}{
+		{"Ki", 1024}, {"Mi", 1024 * 1024}, {"Gi", 1024 * 1024 * 1024}, {"Ti", 1024 * 1024 * 1024 * 1024},
+		{"k", 1e3}, {"M", 1e6}, {"G", 1e9}, {"T", 1e12}, {"m", 1e-3},
+	}
+	mult := 1.0
+	for _, suf := range suffixes {
+		if strings.HasSuffix(s, suf.unit) {
+			s = strings.TrimSuffix(s, suf.unit)
+			mult = suf.mult
+			break
+		}
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v * mult, true
+}
+
+func kubeItemKey(item any) (string, string) {
+	m := store.Object(item)
+	for _, k := range []string{"name", "mountPath", "containerPort", "port"} {
+		if v := store.String(m[k]); v != "" {
+			return k, v
+		}
+	}
+	return "", ""
+}
+
 func includesReleaseFields(actual, expected any) bool {
 	switch want := expected.(type) {
 	case store.Row:
@@ -227,13 +267,40 @@ func includesReleaseFields(actual, expected any) bool {
 			return false
 		}
 		for i, value := range want {
-			if !includesReleaseFields(have[i], value) {
+			if includesReleaseFields(have[i], value) {
+				continue
+			}
+			// Fallback to keyed list matching for K8s lists reordered by controllers/admission webhooks (env, volumes, ports, mounts).
+			keyField, keyVal := kubeItemKey(value)
+			if keyField == "" {
+				return false
+			}
+			matched := false
+			for _, candidate := range have {
+				if store.String(store.Object(candidate)[keyField]) == keyVal && includesReleaseFields(candidate, value) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
 				return false
 			}
 		}
 		return true
 	default:
-		return store.Digest(actual) == store.Digest(expected)
+		if store.Digest(actual) == store.Digest(expected) {
+			return true
+		}
+		if aStr, aOK := actual.(string); aOK {
+			if eStr, eOK := expected.(string); eOK {
+				if av, okA := parseKubeQuantityValue(aStr); okA {
+					if ev, okE := parseKubeQuantityValue(eStr); okE && math.Abs(av-ev) <= 1e-6*math.Max(1, math.Abs(ev)) {
+						return true
+					}
+				}
+			}
+		}
+		return false
 	}
 }
 

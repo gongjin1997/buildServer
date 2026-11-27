@@ -14,7 +14,7 @@ const props = withDefaults(
     params?: Row
     title?: string
     emptyTitle?: string
-    columns: { field: string; title: string; minWidth?: number }[]
+    columns: { field: string; title: string; minWidth?: number; overflowTooltip?: boolean }[]
     inactive?: boolean
     actions?: boolean
     actionWidth?: number
@@ -57,9 +57,9 @@ async function findRowPage(key: string | number, signal?: AbortSignal) {
     if (result.items.length < limit || offset + limit >= result.total) return
   }
 }
-async function reload() {
+async function reload(silent = false) {
   if (props.inactive) return clear()
-  const corrected = await load(props.params)
+  const corrected = await load(props.params, silent)
   if (corrected !== undefined && props.currentPage !== undefined) emit('paginate', corrected, size.value)
 }
 watch(
@@ -97,6 +97,7 @@ watchPostEffect((cleanup) => {
   const surface = panel?.closest('.env-work-surface')
   if (!environmentList || mobile.value || !main || !surface || !results || !panel) { sheetHeight.value = undefined; return }
   // Keep the table header, pager and step navigation in view as the filters wrap.
+  let rafId = 0
   function measure() {
     if (!panel!.getClientRects().length) return
     const pager = panel!.querySelector('.list-pager')
@@ -105,11 +106,22 @@ watchPostEffect((cleanup) => {
     const reserve = (pager?.getBoundingClientRect().height ?? 0) + (footer?.getBoundingClientRect().height ?? 0) + (compactConfig ? 16 : 38)
     sheetHeight.value = Math.max(148, Math.floor(main!.getBoundingClientRect().bottom - results!.getBoundingClientRect().top - main!.scrollTop - reserve))
   }
+  function scheduleMeasure() {
+    if (rafId) return
+    rafId = requestAnimationFrame(() => {
+      rafId = 0
+      measure()
+    })
+  }
   measure()
-  const observer = new ResizeObserver(measure)
+  const observer = new ResizeObserver(scheduleMeasure)
   for (const el of [main, ...panel.children, ...surface.children, ...surface.parentElement!.children]) observer.observe(el)
-  window.addEventListener('resize', measure)
-  cleanup(() => { observer.disconnect(); window.removeEventListener('resize', measure) })
+  window.addEventListener('resize', scheduleMeasure)
+  cleanup(() => {
+    cancelAnimationFrame(rafId)
+    observer.disconnect()
+    window.removeEventListener('resize', scheduleMeasure)
+  })
 })
 function resize() {
   mobile.value = media.matches
@@ -132,10 +144,14 @@ defineExpose({ reload, findRowPage })
     </div>
     <slot v-if="!inactive" name="feedback" />
     <div v-if="inactive" class="table-inactive"><slot name="empty" /></div>
-    <el-alert v-else-if="error" :title="error" type="error" :closable="false" show-icon
-      ><el-button link type="primary" @click="reload">重试</el-button></el-alert
+    <el-alert v-else-if="error && !rows.length" :title="error" type="error" :closable="false" show-icon
+      ><el-button link type="primary" @click="reload()">重试</el-button></el-alert
     >
-    <div v-else ref="resultsElement" class="table-results" v-loading="loading" :aria-busy="loading">
+    <template v-else>
+      <el-alert v-if="error" :title="error" type="warning" :closable="false" show-icon class="table-inline-error"
+        ><el-button link type="primary" @click="reload()">重试</el-button></el-alert
+      >
+      <div ref="resultsElement" class="table-results" v-loading="loading" :aria-busy="loading">
       <div v-if="mobileRecords && rows.length" class="mobile-records">
         <article v-for="row in rows" :key="getRowKey(row)" class="mobile-record">
           <dl>
@@ -173,7 +189,7 @@ defineExpose({ reload, findRowPage })
           :prop="col.field"
           :label="col.title"
           :min-width="col.minWidth || 120"
-          show-overflow-tooltip
+          :show-overflow-tooltip="col.overflowTooltip !== false"
           ><template #default="{ row }"
             ><slot :name="'cell-' + col.field" :row="row" :value="row[col.field]"
               ><StatusTag v-if="col.field === 'status'" :status="row.status" /><span v-else>{{
@@ -193,7 +209,8 @@ defineExpose({ reload, findRowPage })
       </el-table>
       <EmptyState v-if="!rows.length && !loading" :title="empty"><slot name="empty" /></EmptyState>
     </div>
-    <ListPager v-if="!inactive && !error" v-model:page="page" v-model:size="size" :total="total" :show-controls="environmentList && !mobile" @change="paginate" />
+    </template>
+    <ListPager v-if="!inactive && (!error || rows.length)" v-model:page="page" v-model:size="size" :total="total" :show-controls="environmentList && !mobile" @change="paginate" />
   </section>
 </template>
 <style scoped>
@@ -211,6 +228,7 @@ defineExpose({ reload, findRowPage })
   min-height: 85px;
 }
 .table-results > .empty-state { flex: 1 0 auto; }
+.table-inline-error { margin-bottom: 12px; }
 .table-head-only :deep(.el-table__empty-block) { display: none; }
 .mobile-record {
   padding: 13px 0;

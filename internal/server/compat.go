@@ -37,16 +37,19 @@ func (s *Server) resourceLayers(ctx context.Context, serviceID int64, pins []any
 			p := store.Object(x)
 			parentVersions[store.Int(p["resource_id"])] = store.Int(p["version"])
 		}
-		for id > 0 {
-			if seen[id] {
-				return nil, invalid("资源父链存在循环")
+		queue := []struct{ id, ver int64 }{{id, version}}
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			if cur.id <= 0 || seen[cur.id] {
+				continue
 			}
-			seen[id] = true
+			seen[cur.id] = true
 			query := "SELECT r.*,v.attributes,v.number AS version FROM resources r JOIN resource_versions v ON v.resource_id=r.id WHERE r.id=$1"
-			args := []any{id}
-			if version > 0 {
+			args := []any{cur.id}
+			if cur.ver > 0 {
 				query += " AND v.number=$2"
-				args = append(args, version)
+				args = append(args, cur.ver)
 			} else {
 				query += " AND v.id=r.current_version_id"
 			}
@@ -55,8 +58,16 @@ func (s *Server) resourceLayers(ctx context.Context, serviceID int64, pins []any
 				return nil, e
 			}
 			chain = append(chain, r)
-			id = store.Int(r["parent_id"])
-			version = parentVersions[id]
+			if pid := store.Int(r["parent_id"]); pid > 0 && !seen[pid] {
+				queue = append(queue, struct{ id, ver int64 }{pid, parentVersions[pid]})
+			}
+			if deps, depErr := s.DB.Query(ctx, "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1 ORDER BY dependency_id", cur.id); depErr == nil {
+				for _, dep := range deps {
+					if did := store.Int(dep["dependency_id"]); did > 0 && !seen[did] {
+						queue = append(queue, struct{ id, ver int64 }{did, parentVersions[did]})
+					}
+				}
+			}
 		}
 		attrs := store.Row{}
 		secretKeys := map[string]bool{}
@@ -234,9 +245,17 @@ func checkNamespaceSpec(spec, profile, policy store.Row) error {
 		}
 		suffixes := store.Strings(p["host_suffixes"])
 		if len(suffixes) > 0 {
+			host := strings.TrimSpace(store.String(ingress["host"]))
+			if host == "" {
+				baseName := store.String(spec["base"])
+				if baseName == "" {
+					baseName = "service"
+				}
+				host = strings.NewReplacer("{base}", baseName, "{namespace}", "namespace").Replace(store.String(profile["host"]))
+			}
 			ok := false
 			for _, suffix := range suffixes {
-				ok = ok || strings.HasSuffix(store.String(ingress["host"]), suffix)
+				ok = ok || strings.HasSuffix(host, suffix)
 			}
 			if !ok {
 				return invalid("Ingress 域名不在策略允许的后缀范围内")

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"slices"
 	"swr.local/swr-builder/internal/delivery"
@@ -20,6 +21,17 @@ func (s *Server) resourceDependencies(q *Request, r store.Row) ([]store.Row, err
 	}
 	return result, nil
 }
+func (s *Server) resourceScopeCompatible(ctx context.Context, db store.Queryer, targetScope string, targetID int64, childScope string, childID int64) bool {
+	if targetScope == "platform" || (targetScope == childScope && targetID == childID) {
+		return true
+	}
+	if childScope == "namespace" && targetScope == "environment" && childID > 0 && targetID > 0 {
+		ns, err := store.One(ctx, db, "SELECT environment_id FROM namespaces WHERE id=$1 AND deleted_at IS NULL", childID)
+		return err == nil && store.Int(ns["environment_id"]) == targetID
+	}
+	return false
+}
+
 func (s *Server) saveResourceDependencies(q *Request, tx *sql.Tx, id int64, r store.Row, raw any) error {
 	allowed := store.Strings(delivery.ResourceTypes[store.String(r["type"])]["dependencies"])
 	if _, e := tx.ExecContext(q.Context(), "DELETE FROM resource_dependencies WHERE resource_id=$1", id); e != nil {
@@ -36,8 +48,8 @@ func (s *Server) saveResourceDependencies(q *Request, tx *sql.Tx, id int64, r st
 			return invalid("依赖类型或权限不匹配")
 		}
 		used[typ] = true
-		if dep["scope_type"] != "platform" && (r["scope_type"] != dep["scope_type"] || store.Int(r["scope_id"]) != store.Int(dep["scope_id"])) {
-			return invalid("依赖须来自相同作用域或平台")
+		if !s.resourceScopeCompatible(q.Context(), tx, store.String(dep["scope_type"]), store.Int(dep["scope_id"]), store.String(r["scope_type"]), store.Int(r["scope_id"])) {
+			return invalid("依赖须来自相同作用域、所属环境或平台")
 		}
 		if _, e = tx.ExecContext(q.Context(), "INSERT INTO resource_dependencies(resource_id,dependency_id) VALUES($1,$2)", id, dep["id"]); e != nil {
 			return e

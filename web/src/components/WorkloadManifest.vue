@@ -7,6 +7,7 @@ import { api } from '@/api/http'
 import ReleasePlanPreview from './ReleasePlanPreview.vue'
 import type { Row } from '@/api/types'
 import { confirmAction, useDraft } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import ServiceConfigArtifact from './ServiceConfigArtifact.vue'
 import ImageOnlyPreview from './ImageOnlyPreview.vue'
 import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
@@ -24,7 +25,7 @@ const dryImage = shallowRef('')
 const dryResult = shallowRef('')
 const dryReport = shallowRef<Row>()
 const candidate = ref<Row>({ template_version_id: undefined, parameters: {} })
-const { clean, dirty } = useDraft(candidate)
+const { clean, dirty, allowed } = useDraft(candidate)
 const parameterDefs = shallowRef<Row[]>([])
 const upgrade = shallowRef<Row>()
 const upgradeOpen = shallowRef(false)
@@ -61,7 +62,7 @@ watch([base, updated], async ([path], _, onCleanup) => {
       if (!dryImage.value && !result.placeholder) dryImage.value = result.image || ''
     }
   } catch (reason) {
-    if (!controller.signal.aborted) error.value = String(reason)
+    if (!controller.signal.aborted) error.value = errorMessage(reason, '加载对象预览失败')
   } finally {
     if (!controller.signal.aborted) loading.value = false
   }
@@ -71,6 +72,12 @@ function openUpgrade() {
   upgradeOpen.value = true
   candidate.value = { template_version_id: undefined, parameters: {} }
   parameterDefs.value = []
+  clean()
+}
+async function cancelUpgrade() {
+  if (dirty.value && !(await allowed())) return
+  upgradeOpen.value = false
+  upgrade.value = undefined
   clean()
 }
 function selectVersion(version?: Row) {
@@ -95,7 +102,7 @@ async function preview() {
       template_version_id: candidate.value.template_version_id, parameters: candidate.value.parameters, base_version: current.value.version,
     })
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '预览模板变更失败')
   } finally {
     busy.value = false
   }
@@ -116,7 +123,7 @@ async function apply() {
     updated.value++
     ElMessage.success('模板版本已应用')
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '应用模板版本失败')
   } finally {
     busy.value = false
   }
@@ -132,7 +139,7 @@ async function validateOnCluster() {
     dryReport.value = result
     dryResult.value = result.validated ? '集群预检通过' : result.message || '集群预检未通过'
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '集群预检失败')
   } finally {
     busy.value = false
   }
@@ -198,7 +205,7 @@ function download() {
         </el-form>
         <el-alert v-if="upgrade && !upgrade.ready && upgrade.missing?.length" type="warning" :title="upgrade.missing.join('、')" :closable="false" />
         <div class="table-actions">
-          <el-button @click="upgradeOpen = false; upgrade = undefined; clean()">取消</el-button>
+          <el-button @click="cancelUpgrade">取消</el-button>
           <el-button :disabled="!dirty" :loading="busy" @click="preview">预览变更</el-button>
           <el-button v-if="upgrade?.preview_token" type="primary" :disabled="!upgrade.ready" :loading="busy" @click="apply">应用版本</el-button>
         </div>
@@ -206,7 +213,7 @@ function download() {
       <div v-else-if="canValidate" class="filter-bar">
         <el-input v-model="dryImage" aria-label="预检镜像" placeholder="用于集群预检的镜像地址" />
         <el-button :disabled="!dryImage.trim()" :loading="busy" @click="validateOnCluster">集群预检</el-button>
-        <span v-if="dryResult" role="status">{{ dryResult }}</span>
+        <el-tag v-if="dryResult" :type="dryReport?.validated ? 'success' : 'danger'" effect="light" role="status">{{ dryResult }}</el-tag>
       </div>
       <ReleasePlanPreview v-if="dryReport || current.dependencies?.length" :plan="{ dependencies: dryReport?.dependencies || current.dependencies, diagnostics: dryReport?.diagnostics }" />
       <WorkloadObjectConditions :items="(upgrade || current).object_conditions" />

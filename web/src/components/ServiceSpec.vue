@@ -36,11 +36,22 @@ const probes = [
   ['livenessProbe', '存活探针'],
 ] as const
 const metrics = [
-  ['cpu', 'CPU 利用率', 70],
-  ['memory', '内存利用率', 75],
-  ['jvmMemory', 'JVM 内存', '650m'],
-  ['qps', '每秒请求数', '300'],
+  ['cpu', 'CPU 利用率（%）', 70, '例如 70'],
+  ['memory', '内存利用率（%）', 75, '例如 75'],
+  ['jvmMemory', 'JVM 内存', '650m', '例如 650m / 512Mi'],
+  ['qps', '每秒请求数（req/s）', '300', '例如 300'],
 ] as const
+const graceError = computed(() => {
+  const pre = Number(read('workload.pre_stop_seconds', 0) || 0)
+  const grace = Number(read('workload.termination_grace_period_seconds', 30) || 0)
+  return grace < pre ? '终止宽限期不应小于退出等待时间' : ''
+})
+const hpaRangeError = computed(() => {
+  if (!read('hpa.enabled', false)) return ''
+  const min = Number(read('hpa.min_replicas', 1) || 1)
+  const max = Number(read('hpa.max_replicas', 4) || 4)
+  return max < min ? '最大副本数不能小于最小副本数' : ''
+})
 function metricOn(key: string, on: boolean, initial: string | number) {
   const s = clone(spec.value)
   s.hpa ??= {}
@@ -97,7 +108,7 @@ function port(value: number) {
           :model-value="read('workload.pre_stop_seconds', 0)"
           @update:model-value="(v) => write('workload.pre_stop_seconds', v)" />
         <p class="field-help">Pod 摘流后等待在途请求完成的时间。</p></el-form-item
-      ><el-form-item label="终止宽限期（秒）"
+      ><el-form-item label="终止宽限期（秒）" :error="graceError"
         ><el-input-number
           :min="0"
           :model-value="read('workload.termination_grace_period_seconds', 30)"
@@ -120,13 +131,13 @@ function port(value: number) {
           :model-value="read('service.enabled', true)"
           @update:model-value="(v) => write('service.enabled', v)"
       /></el-form-item>
-      <el-form-item label="Service 类型"
+      <el-form-item v-if="read('service.enabled', true)" label="Service 类型"
         ><el-select
           :model-value="read('service.type', 'ClusterIP')"
           @update:model-value="(v) => write('service.type', v)"
           ><el-option v-for="t in ['ClusterIP', 'NodePort', 'LoadBalancer']" :key="t" :value="t" /></el-select
       ></el-form-item>
-      <el-form-item label="服务端口"
+      <el-form-item v-if="read('service.enabled', true)" label="服务端口"
         ><el-input-number
           :min="1"
           :max="65535"
@@ -138,8 +149,21 @@ function port(value: number) {
           @update:model-value="(v) => write('ingress.enabled', v)"
       /></el-form-item>
       <el-form-item v-if="read('ingress.enabled', false)" label="入口域名"
-        ><el-input :model-value="read('ingress.host')" @update:model-value="(v) => write('ingress.host', v)"
+        ><el-input :model-value="read('ingress.host')" placeholder="留空按环境域名模板生成" @update:model-value="(v) => write('ingress.host', v)"
       /></el-form-item>
+      <el-form-item v-if="read('ingress.enabled', false)" label="入口路径"
+        ><el-input :model-value="read('ingress.path', '/')" placeholder="/" @update:model-value="(v) => write('ingress.path', v)"
+      /></el-form-item>
+      <el-form-item v-if="read('ingress.enabled', false)" label="转发端口"
+        ><el-input-number :min="1" :max="65535" :model-value="read('ingress.port') || undefined" placeholder="默认服务端口" @update:model-value="(v) => write('ingress.port', v || null)"
+      /></el-form-item>
+      <el-form-item v-if="read('ingress.enabled', false)" label="URL 匹配规则"
+        ><el-select :model-value="read('ingress.url_match_mode', 'STARTS_WITH')" @update:model-value="(v) => write('ingress.url_match_mode', v)">
+          <el-option value="STARTS_WITH" label="前缀匹配（STARTS_WITH）" />
+          <el-option value="EQUAL_TO" label="精确匹配（EQUAL_TO）" />
+          <el-option value="REGEX" label="正则匹配（REGEX）" />
+        </el-select
+      ></el-form-item>
     </section>
     <h3>健康检查</h3>
     <el-collapse
@@ -155,11 +179,11 @@ function port(value: number) {
                 :value="t"
                 :label="t === 'none' ? '关闭' : t.toUpperCase()" /></el-select
           ></el-form-item>
-          <el-form-item label="检查路径"
+          <el-form-item v-if="read('probes.' + k + '.type', read('probe.type', 'http')) === 'http'" label="检查路径"
             ><el-input
               :model-value="read('probes.' + k + '.path', read('probe.path', '/actuator/health'))"
               @update:model-value="(v) => write('probes.' + k + '.path', v)" /></el-form-item
-          ><el-form-item label="端口"
+          ><template v-if="read('probes.' + k + '.type', read('probe.type', 'http')) !== 'none'"><el-form-item label="端口"
             ><el-input-number
               :min="1"
               :max="65535"
@@ -178,7 +202,7 @@ function port(value: number) {
               :min="1"
               :model-value="read('probes.' + k + '.' + f, n)"
               @update:model-value="(v) => write('probes.' + k + '.' + f, v)"
-          /></el-form-item></div></el-collapse-item
+          /></el-form-item></template></div></el-collapse-item
     ></el-collapse>
     <template v-if="!daemon"
       ><h3>自动伸缩</h3>
@@ -195,17 +219,19 @@ function port(value: number) {
           ]"
           :key="f"
           :label="String(l)"
+          :error="f === 'max_replicas' ? hpaRangeError : ''"
           ><el-input-number
             :min="1"
             :model-value="read('hpa.' + f, n)"
             @update:model-value="(v) => write('hpa.' + f, v)"
         /></el-form-item>
-        <el-form-item v-for="[k, l, n] in metrics" :key="k" :label="l"
+        <el-form-item v-for="[k, l, n, ph] in metrics" :key="k" :label="l"
           ><el-switch
             :model-value="read('hpa.metrics.' + k + '.enabled', k === 'cpu')"
             @update:model-value="(v) => metricOn(k, !!v, n)" /><el-input
             v-if="read('hpa.metrics.' + k + '.enabled', k === 'cpu')"
             :aria-label="l + '目标值'"
+            :placeholder="ph"
             :model-value="
               read('hpa.metrics.' + k + '.target', k === 'cpu' ? read('hpa.cpu_utilization', n) : n)
             "

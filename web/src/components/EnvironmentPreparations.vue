@@ -4,8 +4,9 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
 import { useSession } from '@/stores/session'
+import { errorMessage } from '@/domain/format'
 import { requestId } from '@/domain/request-id'
-import { confirmAction } from '@/composables/workflow'
+import { confirmAction, useDraft } from '@/composables/workflow'
 import DataTable from './DataTable.vue'
 import EditorDialog from './EditorDialog.vue'
 const props = defineProps<{ environment: Row }>(),
@@ -19,6 +20,7 @@ const session = useSession(),
   draft = ref<Row>({}),
   key = ref(''),
   active = ref(0)
+const { clean, allowed } = useDraft(draft)
 const path = computed(() => '/api/environments/' + props.environment.id + '/preparations')
 const canPrepare = computed(
   () =>
@@ -50,15 +52,15 @@ async function poll() {
   try {
     const r = await api.get(target + '/' + task)
     if (active.value !== task || path.value !== target) return
-    await table.value?.reload()
-    if (r.status === 'queued') {
+    await table.value?.reload(true)
+    if (['queued', 'running'].includes(r.status)) {
       timer = setTimeout(poll, 1500)
     } else {
       stop()
       emit('updated')
     }
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '轮询准备进度失败')
     stop()
   }
 }
@@ -71,11 +73,12 @@ async function edit() {
       secret_name: '',
       registry_id: request.value.selections.swr,
     }
+    clean()
     key.value = requestId()
     error.value = ''
     open.value = true
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '加载环境准备参数失败')
   }
 }
 async function submit() {
@@ -89,10 +92,10 @@ async function submit() {
     error.value = '请补齐目标与拉取信息'
     return
   }
-  const ns = props.environment.namespaces.find((n: Row) => n.id === d.namespace_id)
+  const ns = (props.environment.namespaces || []).find((n: Row) => n.id === d.namespace_id)
   if (
     !(await confirmAction(
-      '确认准备目标命名空间 ' + ns.name + '？',
+      '确认准备目标命名空间 ' + (ns?.name || '#' + d.namespace_id) + '？',
       d.secret_mode === 'namespace'
         ? '将核对并按需创建该 Namespace。'
         : '目标 Secret 为 ' + d.secret_name + '，成功后写入命名空间部署档案。',
@@ -108,6 +111,7 @@ async function submit() {
       { ...d, registry_version: version },
       { 'Idempotency-Key': key.value },
     )
+    clean()
     open.value = false
     stop()
     active.value = task.id
@@ -115,7 +119,7 @@ async function submit() {
     void poll()
     ElMessage.success('准备任务已提交')
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '提交准备任务失败')
   } finally {
     busy.value = false
   }
@@ -128,7 +132,7 @@ async function retry(row: Row) {
     active.value = row.id
     void poll()
   } catch (e) {
-    error.value = String(e)
+    error.value = errorMessage(e, '重试准备任务失败')
   }
 }
 </script>
@@ -162,6 +166,7 @@ async function retry(row: Row) {
       v-model="open"
       title="准备应用资源"
       size="small"
+      :before-close="allowed"
       :error="error"
       :busy="busy"
       confirm-text="确认准备"

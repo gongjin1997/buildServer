@@ -8,6 +8,7 @@ import { recycleObject } from '@/composables/useRecycle'
 import { editorReturnLabel } from '@/composables/useEditorPages'
 import { useWorkspaceContext } from '@/composables/useWorkspace'
 import { commonFields, listWorkloadTemplates, readObjectFields, templateBases, updateObjectField, type ObjectField, type TemplateDefinition, type TemplateObject } from '@/domain/workload-template'
+import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import EditorDialog from './EditorDialog.vue'
 import PublishedWorkload from './PublishedWorkload.vue'
@@ -28,6 +29,7 @@ const draft = ref<TemplateDefinition>()
 const { clean, dirty, allowed } = useDraft(draft)
 const open = shallowRef(false)
 const createOpen = shallowRef(false)
+const inspectLoading = shallowRef(false)
 const busy = shallowRef(false)
 const error = shallowRef('')
 const revision = shallowRef<number>()
@@ -59,7 +61,7 @@ const fields = computed(() => {
   if (!object.value) return { values: [], fields: [], error: '' }
   const specs = commonFields[object.value.base]
   try { return { values: readObjectFields(object.value.yaml, specs), fields: specs, error: '' } }
-  catch (reason) { return { values: [], fields: specs, error: String(reason) } }
+  catch (reason) { return { values: [], fields: specs, error: errorMessage(reason, 'YAML 字段读取失败') } }
 })
 const list = computed(() => templates.value)
 let request: AbortController | undefined
@@ -75,7 +77,7 @@ async function reload() {
     const result = await listWorkloadTemplates(props.environmentId, controller.signal)
     if (!controller.signal.aborted) templates.value = result
   } catch (reason) {
-    if (!controller.signal.aborted) listError.value = String(reason)
+    if (!controller.signal.aborted) listError.value = errorMessage(reason, '加载模板列表失败')
   } finally {
     if (!controller.signal.aborted) loading.value = false
   }
@@ -100,6 +102,7 @@ async function inspect(row: Row) {
   preview.value = undefined
   previewUnit.value = undefined
   open.value = true
+  inspectLoading.value = true
   error.value = ''
   try {
     const result = await api.get(base + '/' + row.id, {}, controller.signal)
@@ -113,7 +116,9 @@ async function inspect(row: Row) {
       fill(published.definition)
     } else fill(result.definition)
   } catch (reason) {
-    if (!controller.signal.aborted) error.value = String(reason)
+    if (!controller.signal.aborted) error.value = errorMessage(reason, '加载模板详情失败')
+  } finally {
+    if (!controller.signal.aborted) inspectLoading.value = false
   }
 }
 function createDialog(version?: number) {
@@ -122,6 +127,10 @@ function createDialog(version?: number) {
   sourceChoice.value = version ? 'derived' : 'new'
   error.value = ''
   createOpen.value = true
+}
+async function createBeforeClose() {
+  if (!newName.value.trim()) return true
+  return confirmAction('放弃新建模板？', '当前输入尚未保存，关闭后将丢失。')
 }
 async function create() {
   if (!canCreate.value || busy.value || !newName.value.trim() || (sourceChoice.value === 'derived' && !sourceVersion.value)) return
@@ -136,7 +145,7 @@ async function create() {
     await reload()
     await inspect(result)
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '创建模板失败')
   } finally {
     busy.value = false
   }
@@ -161,7 +170,7 @@ async function chooseRevision(id?: number) {
     }
     revision.value = id
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '切换版本失败')
   } finally {
     busy.value = false
   }
@@ -171,7 +180,16 @@ function addObject() {
   draft.value.objects.push({ key: '', base: 'custom', yaml: '' })
   activeObject.value = draft.value.objects.length - 1
 }
-function removeObject() {
+async function removeParameter(index: number) {
+  const param = draft.value?.parameters[index]
+  if (!param) return
+  if (param.name && !(await confirmAction(`移除参数「${param.name}」？`, '移除后引用此参数的条件和配置将失效。'))) return
+  draft.value?.parameters.splice(index, 1)
+}
+async function removeObject() {
+  if (!object.value) return
+  const label = titleFor(object.value, activeObject.value)
+  if (!(await confirmAction(`移除对象「${label}」？`, '移除后保存草稿生效，此对象将不再由模板生成。'))) return
   draft.value?.objects.splice(activeObject.value, 1)
   activeObject.value = Math.max(0, activeObject.value - 1)
 }
@@ -183,7 +201,7 @@ function writeField(field: ObjectField, value: string) {
     object.value.yaml = updateObjectField(object.value.yaml, field, value)
     delete fieldInput.value[field.label]
   }
-  catch (reason) { yamlError.value = String(reason) }
+  catch (reason) { yamlError.value = errorMessage(reason, 'YAML 字段更新失败') }
 }
 function setDefault(parameter: TemplateDefinition['parameters'][number], value: string | number | boolean | null | undefined) {
   if (value === null || value === undefined) delete parameter.default
@@ -229,7 +247,7 @@ async function saveDraft() {
     await reload()
     ElMessage.success('草稿已保存')
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '保存草稿失败')
   } finally {
     busy.value = false
   }
@@ -248,7 +266,7 @@ async function publish() {
     emit('published')
     ElMessage.success('模板版本已发布')
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '发布模板版本失败')
   } finally {
     busy.value = false
   }
@@ -265,7 +283,7 @@ watch(previewEnvironment, async (id, _, onCleanup) => {
     const result = await api.get('/api/environments/' + id + '/app-bindings', {}, controller.signal)
     if (!controller.signal.aborted) platformUnits.value = result.units || []
   } catch (reason) {
-    if (!controller.signal.aborted) error.value = String(reason)
+    if (!controller.signal.aborted) error.value = errorMessage(reason, '加载部署单元失败')
   }
 })
 async function renderDraft() {
@@ -278,7 +296,7 @@ async function renderDraft() {
       environment_id: env, unit_id: previewUnit.value, definition: draft.value,
     })
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '模板预览失败')
   } finally {
     busy.value = false
   }
@@ -313,7 +331,7 @@ async function remove(row: Row) {
           <el-dropdown v-if="canRecycle(row)" trigger="click">
             <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
             <template #dropdown><el-dropdown-menu>
-              <el-dropdown-item @click="remove(row)">删除模板</el-dropdown-item>
+              <el-dropdown-item class="danger-item" @click="remove(row)">删除模板</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
         </div></td>
@@ -321,7 +339,7 @@ async function remove(row: Row) {
     </table></div>
     <EmptyState v-else-if="!loading && !listError" title="暂无工作负载模板" />
     <EditorDialog v-model="createOpen" :title="sourceChoice === 'derived' ? '派生环境模板' : '新建工作负载模板'" size="small" :busy="busy" :error="error"
-      :can-save="canCreate" :confirm-disabled="!newName.trim() || sourceChoice === 'derived' && !sourceVersion" confirm-text="创建草稿" @save="create">
+      :before-close="createBeforeClose" :can-save="canCreate" :confirm-disabled="!newName.trim() || sourceChoice === 'derived' && !sourceVersion" confirm-text="创建草稿" @save="create">
       <el-form label-position="top">
         <el-form-item label="模板名称" required><el-input v-model="newName" aria-label="模板名称" maxlength="100" /></el-form-item>
         <el-form-item v-if="sourceChoice === 'derived' && environmentId" label="来源版本" required>
@@ -332,13 +350,15 @@ async function remove(row: Row) {
     </EditorDialog>
     <EditorDialog presentation="page" v-model="open" :title="active?.name || '工作负载模板'" size="wide" :busy="busy" :error="createOpen ? '' : error"
       :before-close="allowed" :can-save="draftWritable" :confirm-disabled="!dirty || !!yamlError" confirm-text="保存草稿" @save="saveDraft">
-      <div class="stack">
+      <div v-loading="inspectLoading" class="stack">
         <div class="filter-bar">
           <el-select :model-value="revision" aria-label="版本历史" placeholder="当前草稿" :disabled="busy" @update:model-value="chooseRevision">
             <el-option v-if="canEdit" :value="0" label="当前草稿" />
             <el-option v-for="v in active?.versions || []" :key="v.id" :value="v.id" :label="'v' + v.number" />
           </el-select>
-          <el-button v-if="draftWritable" :disabled="dirty || busy" @click="publish">发布新版本</el-button>
+          <el-tooltip v-if="draftWritable" :disabled="!dirty" content="请先保存草稿后再发布新版本" placement="top">
+            <span><el-button :disabled="dirty || busy" @click="publish">发布新版本</el-button></span>
+          </el-tooltip>
         </div>
         <PublishedWorkload v-if="edition && draft" :edition="edition" :definition="draft" :environment-id="environmentId" :units="units" />
         <template v-else-if="draft">
@@ -379,7 +399,7 @@ async function remove(row: Row) {
             <el-input v-else :model-value="typeof p.default === 'string' ? p.default : undefined" placeholder="默认值" aria-label="参数默认值"
               :disabled="!draftWritable || busy" @update:model-value="setDefault(p, $event)" />
             <el-checkbox v-model="p.required" :disabled="!draftWritable || busy">必需</el-checkbox>
-            <el-button v-if="draftWritable" link type="danger" :disabled="busy" @click="draft.parameters.splice(index, 1)">移除参数</el-button>
+            <el-button v-if="draftWritable" link type="danger" :disabled="busy" @click="removeParameter(index)">移除参数</el-button>
           </div>
           <div class="panel-heading"><h3>对象定义</h3>
             <el-button v-if="draftWritable" :disabled="busy" @click="addObject">添加对象</el-button>

@@ -32,21 +32,7 @@ func ApplySQL(ctx context.Context, db *store.DB, dir, patch string, check bool) 
 	if e != nil {
 		return nil, e
 	}
-	sort.Slice(files, func(i, j int) bool {
-		rank := func(p string) int {
-			if strings.Contains(p, "/ddl/") {
-				return 0
-			}
-			if strings.Contains(p, "/dml/") {
-				return 1
-			}
-			return 2
-		}
-		if rank(files[i]) != rank(files[j]) {
-			return rank(files[i]) < rank(files[j])
-		}
-		return files[i] < files[j]
-	})
+	sortSQLFiles(dir, files)
 	results := []store.Row{}
 	for _, path := range files {
 		body, e := os.ReadFile(path)
@@ -95,6 +81,32 @@ func ApplySQL(ctx context.Context, db *store.DB, dir, patch string, check bool) 
 		results = append(results, store.Row{"path": relative, "status": status})
 	}
 	return results, nil
+}
+
+func sortSQLFiles(dir string, files []string) {
+	relOf := func(p string) string {
+		r, err := filepath.Rel(dir, p)
+		if err != nil {
+			return filepath.ToSlash(p)
+		}
+		return filepath.ToSlash(r)
+	}
+	rank := func(rel string) int {
+		if strings.HasPrefix(rel, "ddl/") || strings.Contains(rel, "/ddl/") {
+			return 0
+		}
+		if strings.HasPrefix(rel, "dml/") || strings.Contains(rel, "/dml/") {
+			return 1
+		}
+		return 2
+	}
+	sort.Slice(files, func(i, j int) bool {
+		ri, rj := relOf(files[i]), relOf(files[j])
+		if rank(ri) != rank(rj) {
+			return rank(ri) < rank(rj)
+		}
+		return ri < rj
+	})
 }
 
 var _ = sql.ErrNoRows

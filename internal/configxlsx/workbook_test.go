@@ -55,3 +55,78 @@ func TestWorkbookPreservesLongAndLiteralExcelValues(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestReadRoutesMultiSheetAndXACFormats(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	_ = f.SetSheetName("Sheet1", "通用配置")
+	for i, h := range []string{"业务流程类型", "配置分组", "键", "值", "描述", "类型"} {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		_ = f.SetCellStr("通用配置", col+"1", h)
+	}
+	for i, v := range []string{"ERP", "默认", "APP_TIMEOUT", "30", "超时时间", "global.common"} {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		_ = f.SetCellStr("通用配置", col+"2", v)
+	}
+
+	_, _ = f.NewSheet("租户配置")
+	for i, h := range []string{"配置类型", "产品", "部署单元", "配置名", "配置值", "描述"} {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		_ = f.SetCellStr("租户配置", col+"1", h)
+	}
+	for i, v := range []string{"default.common", "orders", "orders-api", "TENANT_CODE", "cnnc", "租户编码"} {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		_ = f.SetCellStr("租户配置", col+"2", v)
+	}
+
+	// Single-sheet RenterConfigExcelVO check
+	rf := excelize.NewFile()
+	defer rf.Close()
+	_ = rf.SetSheetName("Sheet1", "租户配置")
+	for i, h := range []string{"配置类型", "产品", "部署单元", "配置名", "配置值", "描述"} {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		_ = rf.SetCellStr("租户配置", col+"1", h)
+	}
+	for i, v := range []string{"du.common", "orders", "orders-api", "TENANT_CODE", "cnnc", "租户编码"} {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		_ = rf.SetCellStr("租户配置", col+"2", v)
+	}
+	rbuf, err := rf.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsheet, err := Read(rbuf.Bytes(), "unit", true)
+	if err != nil || !rsheet.XAC || len(rsheet.Rows) != 1 || rsheet.Rows[0].Cells["配置名"] != "TENANT_CODE" {
+		t.Fatalf("RenterConfigExcelVO should parse cleanly: sheet=%+v err=%v", rsheet, err)
+	}
+
+	// Multi-sheet workbook where one sheet is request and one is global should route cleanly to the matching view
+	mf := excelize.NewFile()
+	defer mf.Close()
+	_ = mf.SetSheetName("Sheet1", "申请表")
+	_ = mf.SetCellStr("申请表", "A1", "配置项")
+	_ = mf.SetCellStr("申请表", "B1", "配置项值")
+	_ = mf.SetCellStr("申请表", "A2", "REGION")
+	_ = mf.SetCellStr("申请表", "B2", "cn-north")
+	_, _ = mf.NewSheet("应用敏感配置")
+	for i, h := range []string{"业务流程类型", "配置分组", "键", "值", "描述", "类型"} {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		_ = mf.SetCellStr("应用敏感配置", col+"1", h)
+	}
+	for i, v := range []string{"ERP", "安全", "DB_PASS", "s3cr3t", "数据库密码", "du.secret"} {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		_ = mf.SetCellStr("应用敏感配置", col+"2", v)
+	}
+	mbuf, err := mf.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqSheet, err := Read(mbuf.Bytes(), "request", false)
+	if err != nil || !reqSheet.XAC || reqSheet.Name != "申请表" || len(reqSheet.Rows) != 1 {
+		t.Fatalf("multi-sheet routing to request failed: sheet=%+v err=%v", reqSheet, err)
+	}
+	secSheet, err := Read(mbuf.Bytes(), "sensitive", false)
+	if err != nil || !secSheet.XAC || secSheet.Name != "应用敏感配置" || len(secSheet.Rows) != 1 {
+		t.Fatalf("multi-sheet routing to sensitive failed: sheet=%+v err=%v", secSheet, err)
+	}
+}

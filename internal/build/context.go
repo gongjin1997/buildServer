@@ -111,6 +111,12 @@ func PrepareContext(dir string, app store.Row, files []any, maxBytes int64) (con
 						return fmt.Errorf("ZIP 包含不安全路径")
 					}
 					if member.Mode().IsDir() {
+						dirPath := strings.TrimSuffix(entry, "/")
+						if dirPath != "" {
+							if err := os.MkdirAll(filepath.Join(destDir, filepath.FromSlash(dirPath)), 0755); err != nil {
+								return err
+							}
+						}
 						continue
 					}
 					if !member.Mode().IsRegular() || member.UncompressedSize64 > uint64(remaining) {

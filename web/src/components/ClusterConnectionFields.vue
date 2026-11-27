@@ -48,13 +48,17 @@ const options = computed(() => {
   if (id && props.modelValue.cce_cluster_id === id && !items.some(item => item.id === id)) {
     items.unshift({ id, name: props.previous?.cce_cluster_name || id })
   }
-  return items.map(item => ({ value: item.id, label: `${item.name} · ${item.id}` }))
+  return items.map(item => ({
+    value: item.id,
+    label: [item.name, item.version, item.phase, item.id].filter(Boolean).join(' · '),
+  }))
 })
 const targetFields = computed<Field[]>(() => [
   { key: 'cce_cluster_id', label: '项目中的 CCE 集群', type: 'select', options: options.value, required: true, wide: true,
     disabled: !options.value.length, placeholder: options.value.length ? '请选择 CCE 集群' : '请先发现 CCE 集群' },
   ...(props.modelValue.access_mode === 'direct' ? [
-    { key: 'cert_duration_days', label: '证书有效期（天）', type: 'number' as const, min: 1, max: 1827, required: true },
+    { key: 'cert_duration_days', label: '证书有效期（天）', type: 'number' as const, min: -1, max: 1827, required: true,
+      help: '支持 1–1827 天，或填写 -1 使用 CCE 最长有效期（5 年）。' },
   ] : []),
 ])
 const kubeconfig = computed<Field[]>(() => [
@@ -83,7 +87,8 @@ function update(values: Row) {
 
 async function discover() {
   const data = cceCloudFields(props.modelValue)
-  const reuseKeys = props.previous?.cce_credentials_set && data.cce_endpoint === props.previous?.cce_endpoint
+  const norm = (v?: string) => String(v || '').trim().replace(/\/+$/, '')
+  const reuseKeys = props.previous?.cce_credentials_set && norm(data.cce_endpoint) === norm(props.previous?.cce_endpoint)
   if (!data.cce_endpoint || !data.cce_project_id) {
     discoveryError.value = '请填写 CCE Endpoint 和项目 ID'
     return

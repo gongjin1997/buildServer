@@ -251,7 +251,7 @@ func (r *Registry) Info(ctx context.Context, repo, tag, platform string) (store.
 		return nil, err
 	}
 	if manifest == nil {
-		return nil, fmt.Errorf("镜像版本不存在")
+		return nil, ErrImageNotFound
 	}
 	root := headers.Get("Docker-Content-Digest")
 	info := store.Row{"tag": tag, "digest": root, "multi_arch": false}
@@ -316,6 +316,7 @@ func (r *Registry) Info(ctx context.Context, repo, tag, platform string) (store.
 var tagPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 var numberPattern = regexp.MustCompile(`\d+`)
 var ErrImageTagTaken = errors.New("镜像版本已存在或被构建任务占用")
+var ErrImageNotFound = errors.New("镜像版本不存在")
 
 func VersionLess(a, b string) bool {
 	aa, bb := numberPattern.FindAllString(a, -1), numberPattern.FindAllString(b, -1)
@@ -719,6 +720,10 @@ func imageCreated(value string) time.Time {
 }
 
 func Plan(ctx context.Context, r *Registry, app store.Row, org, mode, tag, base string) (store.Row, error) {
+	return PlanWithReserved(ctx, r, app, org, mode, tag, base, nil)
+}
+
+func PlanWithReserved(ctx context.Context, r *Registry, app store.Row, org, mode, tag, base string, reserved []string) (store.Row, error) {
 	repo, e := r.repository(app, org)
 	if e != nil {
 		return nil, e
@@ -730,7 +735,7 @@ func Plan(ctx context.Context, r *Registry, app store.Row, org, mode, tag, base 
 	if base != "" && !slices.Contains(tags, base) {
 		return nil, fmt.Errorf("基础版本在仓库中不存在")
 	}
-	plan, infoByTag, e := planTagsWithInfo(ctx, r, app, repo, mode, tag, tags, nil, true)
+	plan, infoByTag, e := planTagsWithInfo(ctx, r, app, repo, mode, tag, tags, reserved, true)
 	if e != nil {
 		return nil, e
 	}
@@ -748,15 +753,15 @@ func Plan(ctx context.Context, r *Registry, app store.Row, org, mode, tag, base 
 		} else {
 			info, e = r.Info(ctx, repo, base, store.String(app["platform"]))
 		}
-		if e != nil && (store.Int(app["max_layers"]) > 0 || ctx.Err() != nil) {
+		if e != nil && ctx.Err() != nil {
 			return nil, e
 		}
 		if e != nil {
-			notes = append(notes, "无法读取基础版本详情："+e.Error())
+			notes = append(notes, "无法读取基础版本详情（已跳过层数核对）："+e.Error())
 		}
 		baseInfo = info
 		max := store.Int(app["max_layers"])
-		if max > 0 && store.Int(info["layers"]) >= max {
+		if e == nil && max > 0 && store.Int(info["layers"]) >= max {
 			mode = "full"
 			notes = append(notes, "达到层数限制，切换为全量构建")
 		} else {
@@ -768,7 +773,13 @@ func Plan(ctx context.Context, r *Registry, app store.Row, org, mode, tag, base 
 	if mode == "full" {
 		base = ""
 		baseInfo = nil
-		if host, repo, ref, parseErr := ERPImageReference(baseImage); parseErr == nil && strings.EqualFold(host, strings.TrimPrefix(strings.TrimPrefix(r.Host, "https://"), "http://")) {
+		refCandidate := baseImage
+		if refCandidate != "" && !strings.Contains(refCandidate, "@") {
+			if lastSlash := strings.LastIndex(refCandidate, "/"); lastSlash > 0 && !strings.Contains(refCandidate[lastSlash:], ":") {
+				refCandidate += ":latest"
+			}
+		}
+		if host, repo, ref, parseErr := ERPImageReference(refCandidate); parseErr == nil && strings.EqualFold(host, strings.TrimPrefix(strings.TrimPrefix(r.Host, "https://"), "http://")) {
 			info, err := r.Info(ctx, repo, ref, store.String(app["platform"]))
 			if err != nil {
 				if ctx.Err() != nil {

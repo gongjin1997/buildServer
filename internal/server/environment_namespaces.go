@@ -68,7 +68,6 @@ func (s *Server) environmentNamespaceCandidates(q *Request) (any, error) {
 		defer cancel()
 		client, err := s.namespaceDiscoveryClient(discoveryCtx, environmentID, clusterID)
 		if err == nil {
-			defer client.HTTP.CloseIdleConnections()
 			live, err = listLiveNamespaces(discoveryCtx, client)
 		}
 		if err != nil {
@@ -215,7 +214,6 @@ func (s *Server) confirmLiveNamespace(ctx context.Context, environment, cluster 
 	if err != nil {
 		return fail(502, "NAMESPACE_DISCOVERY_FAILED", namespaceDiscoveryMessage(ctx, err))
 	}
-	defer client.HTTP.CloseIdleConnections()
 	row, err := client.Do(ctx, "GET", "/api/v1/namespaces/"+url.PathEscape(name), nil)
 	if err != nil {
 		var kubeError *delivery.KubeError

@@ -10,6 +10,8 @@ defineEmits<{ refresh: []; 'update:autoRefresh': [value: boolean] }>()
 const work = computed(() => props.runtime?.deployment)
 const health = computed(() => workloadStatus(work.value || {}))
 const pods = computed(() => (props.runtime?.pods || []).map(podStatus))
+const accessPoints = computed<Row[]>(() => props.runtime?.access_points || [])
+const hasAccessSection = computed(() => accessPoints.value.length > 0 || !!props.runtime?.services_error || !!props.runtime?.ingresses_error)
 const events = computed(() => [...(props.runtime?.events || [])].sort((a,b) => Date.parse(eventTime(b)) - Date.parse(eventTime(a))))
 const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', RUNTIME_ACCESS_DENIED:'集群读取权限不足', RUNTIME_TARGET_CHANGED:'登记目标已变更'}[props.errorCode] || '运行状态读取失败'))
 </script>
@@ -33,6 +35,15 @@ const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', 
         </div>
         <el-alert v-if="health.state.detail" :title="health.state.detail" type="error" :closable="false" show-icon class="mb-12" />
         <dl class="work-metrics"><div v-for="[label,value] in health.metrics" :key="label"><dt>{{ label }}</dt><dd>{{ value ?? '—' }}</dd></div></dl>
+      </section>
+      <section v-if="hasAccessSection"><h4>访问入口与路由 <span v-if="accessPoints.length">{{ accessPoints.length }}</span></h4>
+        <el-alert v-if="runtime?.services_error" :title="runtime.services_error" type="warning" :closable="false" show-icon class="mb-12" />
+        <el-alert v-if="runtime?.ingresses_error" :title="runtime.ingresses_error" type="warning" :closable="false" show-icon class="mb-12" />
+        <ul v-if="accessPoints.length" class="access-list"><li v-for="(ap, idx) in accessPoints" :key="String(ap.kind) + ':' + String(ap.name) + ':' + String(ap.target) + ':' + idx">
+          <el-tag size="small" :type="ap.kind === 'Ingress' ? 'primary' : 'info'" effect="light">{{ ap.kind }}<template v-if="ap.type"> · {{ ap.type }}</template></el-tag>
+          <strong>{{ ap.name }}</strong>
+          <code class="mono">{{ ap.target }}</code>
+        </li></ul>
       </section>
       <section><h4>Pod 实例 <span v-if="!runtime?.pods_error">{{ pods.length }}</span></h4>
         <el-alert v-if="runtime?.pods_error" :title="runtime.pods_error" type="warning" :closable="false" show-icon />
@@ -69,7 +80,8 @@ const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', 
 .work-metrics,.pod-list dl {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0}.work-metrics dt,.pod-list dt {color:var(--hi-text-2);font-size:12px}
 .work-metrics dd,.pod-list dd {margin:4px 0 0;overflow-wrap:anywhere}.work-metrics dd {font:600 24px/1.25 var(--hi-font-num);color:var(--hi-text-1)}
 .runtime-panel h4 {margin-bottom:10px;font-size:14px}.runtime-panel h4 span,.events time,.events small,.runtime-panel code {font-size:12px;font-weight:400;color:var(--hi-text-3)}
-.pod-list,.events {list-style:none;margin:0;padding:0}.pod-list {display:grid;gap:8px}.pod-list li,.empty-runtime {padding:12px 16px;border:1px solid var(--hi-border);border-radius:6px}
+.pod-list,.events,.access-list {list-style:none;margin:0;padding:0}.pod-list,.access-list {display:grid;gap:8px}.pod-list li,.access-list li,.empty-runtime {padding:12px 16px;border:1px solid var(--hi-border);border-radius:6px}
+.access-list li {display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}.access-list li strong {color:var(--hi-text-1)}.access-list li code {color:var(--hi-text-2)}
 .pod-list dl {grid-template-columns:1fr 1fr 2fr 1.4fr;margin-top:10px;font-size:13px}.pod-identity strong {font:500 13px var(--hi-font-mono)}
 .runtime-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .mb-12 {margin-bottom:12px}

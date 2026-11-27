@@ -12,6 +12,7 @@ import { cceCloudFields } from '@/domain/cluster-connections'
 import { tiers } from '@/domain/environment'
 import { registryEndpoint, registryUsesHTTP } from '@/domain/registry-connection'
 import { useSession } from '@/stores/session'
+import { useWorkspaceStore } from '@/stores/workspace'
 import DataTable from './DataTable.vue'
 import InfrastructureConnectionForm from './InfrastructureConnectionForm.vue'
 import ClusterConnectionTest from './ClusterConnectionTest.vue'
@@ -37,8 +38,20 @@ function queryConnections(reset = false) {
   void location.filter({ q: search.value.trim() || undefined, tier: tierDraft.value || undefined, status: statusDraft.value || undefined })
 }
 const statusLabels: Record<string, string> = { draft: '待配置', unverified: '待验证', connected: '连接正常', error: '连接失败' }
-const authLabels: Record<string, string> = { sa_token: '服务账号令牌', client_cert: '客户端证书', cce_cert: 'CCE 证书' }
+const authLabels: Record<string, string> = { sa_token: '服务账号令牌', client_cert: '客户端证书', cce_cert: 'CCE 证书直连', cce_ak_sk: 'CCE API 网关' }
 const usageLabels: Record<string, string> = { namespace: '命名空间', environment: '环境', deployment: '发布', build: '构建', project: '项目', resource: '资源', service: '服务' }
+function credentialExpiryNote(expiresAt?: string): { text: string; type: 'danger' | 'warning' } | undefined {
+  if (!expiresAt) return undefined
+  const ms = Date.parse(expiresAt)
+  if (!Number.isFinite(ms)) return undefined
+  const diff = ms - Date.now()
+  if (diff <= 0) return { text: '凭据已过期', type: 'danger' }
+  if (diff <= 7 * 86400 * 1000) return { text: '凭据即将到期', type: 'warning' }
+  return undefined
+}
+function normalizeEndpoint(value?: string) {
+  return String(value || '').trim().replace(/\/+$/, '')
+}
 const tierOptions = tiers
 const statusFilter = computed(() => location.value('status'))
 const tierFilter = computed(() => location.value('tier'))
@@ -119,6 +132,10 @@ function dismissed(value: boolean) {
     clean()
   }
 }
+async function cancelInlineEdit() {
+  if (saving.value || testingDraft.value) return
+  if (await allowed()) dismissed(false)
+}
 function registryPayload(): Row | undefined {
   const row = editing.value
   const data = { ...draft.value }
@@ -169,6 +186,7 @@ async function save() {
     if (row) saved = await api.put(endpoint.value + '/' + row.id, { ...data, base_version: row.version })
     else saved = await api.post(endpoint.value, data)
     dismissed(false)
+    useWorkspaceStore().invalidate()
     await reload()
     const staleEnvs = Array.isArray(saved?.stale_environments) ? saved.stale_environments : []
     if (staleEnvs.length > 0) {
@@ -197,13 +215,13 @@ function clusterPayload(): Row | undefined {
     error.value = '请填写 CCE Endpoint 和项目 ID，并选择该项目中的集群'
     return
   }
-  const reuseKeys = editing.value?.cce_credentials_set && cloud.cce_endpoint === editing.value?.cce_endpoint
+  const reuseKeys = editing.value?.cce_credentials_set && normalizeEndpoint(cloud.cce_endpoint) === normalizeEndpoint(editing.value?.cce_endpoint)
   if (Boolean(cloud.cce_ak) !== Boolean(cloud.cce_sk) || (!reuseKeys && !cloud.cce_ak)) {
     error.value = '请填写一对 AK 和 SK'
     return
   }
-  if (access_mode === 'direct' && (!Number.isInteger(cert_duration_days) || cert_duration_days < 1 || cert_duration_days > 1827)) {
-    error.value = '证书有效期须为 1–1827 天'
+  if (access_mode === 'direct' && (!Number.isInteger(cert_duration_days) || (cert_duration_days !== -1 && (cert_duration_days < 1 || cert_duration_days > 1827)))) {
+    error.value = '证书有效期须为 1–1827 天，或 -1（最长 5 年）'
     return
   }
   return { ...data, ...cloud, cce_cluster_id, ...(access_mode === 'direct' ? { cert_duration_days } : {}) }
@@ -227,7 +245,10 @@ async function test(row: Row) {
   }
 }
 async function remove(row: Row) {
-  if (await recycleObject(registry.value ? 'registry' : 'cluster', row.id)) await reload()
+  if (await recycleObject(registry.value ? 'registry' : 'cluster', row.id)) {
+    useWorkspaceStore().invalidate()
+    await reload()
+  }
 }
 async function inspect(row: Row) {
   usageRequest?.abort()
@@ -294,7 +315,7 @@ function usageLink(row: Row) {
     </div>
   </el-alert>
   <DataTable ref="table" :aria-label="noun" :endpoint="endpoint" :params="{ q: location.value('q'), status: statusFilter, tier: tierFilter }"
-    :columns="columns" :editing-row-key="editorOpen ? editing?.id : undefined" :mobile-fields="['name', 'server', 'tiers', ...(registry ? [] : ['auth_type']), 'status', 'last_test_at']" :action-width="210"
+    :columns="columns" :editing-row-key="editorOpen ? editing?.id : undefined" :mobile-fields="['name', 'server', 'tiers', ...(registry ? [] : ['auth_type']), 'status', 'last_test_at']" :action-width="235"
     :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate">
     <template #toolbar>
       <ListSearch v-model="search" :label="'搜索' + noun" placeholder="按名称或地址搜索" @submit="queryConnections()" @reset="queryConnections(true)">
@@ -333,21 +354,24 @@ function usageLink(row: Row) {
     <template #cell-auth_type="{ row, value }">
       <template v-if="row.provider === 'cce'">{{ row.access_mode === 'direct' ? 'CCE 证书直连' : 'CCE API 网关' }}</template>
       <template v-else>{{ authLabels[value] || '—' }}</template>
+      <el-tag v-if="credentialExpiryNote(row.credential_expires_at)" :type="credentialExpiryNote(row.credential_expires_at)!.type" size="small" class="expiry-badge">
+        {{ credentialExpiryNote(row.credential_expires_at)!.text }}
+      </el-tag>
     </template>
     <template #actions="{ row }">
       <template v-if="editing?.id === row.id">
         <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
-        <el-button size="small" :disabled="saving || testingDraft" @click="dismissed(false)">取消</el-button>
+        <el-button size="small" :disabled="saving || testingDraft" @click="cancelInlineEdit">取消</el-button>
       </template>
       <template v-else>
       <el-button :id="'connection-edit-' + row.id" link type="primary" :disabled="saving || changing" @click="edit(row)">编辑</el-button>
       <el-button link type="primary" :disabled="row.status === 'draft' || testing != null" :loading="testing === row.id" @click="test(row)">测试</el-button>
       <el-button link type="primary" @click="inspect(row)">使用情况</el-button>
-      <el-dropdown trigger="click">
+      <el-dropdown v-if="session.global('audit.view') || row.preset_key !== 'legacy'" trigger="click">
         <el-button link aria-label="更多连接操作">更多</el-button>
         <template #dropdown><el-dropdown-menu>
           <el-dropdown-item v-if="session.global('audit.view')"><RouterLink :to="audit(row)">操作审计</RouterLink></el-dropdown-item>
-          <el-dropdown-item v-if="row.preset_key !== 'legacy'" @click="remove(row)">删除连接</el-dropdown-item>
+          <el-dropdown-item v-if="row.preset_key !== 'legacy'" class="danger-item" @click="remove(row)">删除连接</el-dropdown-item>
         </el-dropdown-menu></template>
       </el-dropdown>
       </template>
@@ -396,4 +420,5 @@ function usageLink(row: Row) {
 .connection-marker { display: block; margin-top: 3px; }
 .stale-env-notice { margin-bottom: 12px; }
 .stale-env-links { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 4px; font-size: 13px; }
+.expiry-badge { display: inline-block; margin-inline-start: 6px; }
 </style>

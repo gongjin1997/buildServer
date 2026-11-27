@@ -6,7 +6,7 @@ import ContextTrail from "@/components/ContextTrail.vue";
 import StatusTag from "@/components/StatusTag.vue";
 import RemovedObjects from "@/components/RemovedObjects.vue";
 import ReleasePlanPreview from "@/components/ReleasePlanPreview.vue";
-import { formatValue } from "@/domain/format";
+import { formatValue, formatBytes, errorMessage } from "@/domain/format";
 import { clone } from "@/domain/forms";
 import PageHeader from "@/components/PageHeader.vue";
 import type { Row } from "@/api/types";
@@ -45,18 +45,6 @@ const endpoint = computed(() =>
     ? "/api/environments"
     : entities[entity.value]?.endpoint || `/api/${entity.value}`,
 );
-const stateNames: Record<string, string> = {
-  queued: "排队中",
-  running: "构建中",
-  success: "成功",
-  failed: "失败",
-  pending_approval: "待审批",
-  applying: "下发中",
-  verifying: "检查就绪",
-  unknown: "结果待核对",
-  cancelled: "已取消",
-  rejected: "已拒绝",
-};
 let detailController: AbortController | undefined;
 onBeforeUnmount(() => detailController?.abort());
 async function load(signal?: AbortSignal) {
@@ -81,7 +69,7 @@ async function pullLog(signal?: AbortSignal) {
   const combined = (logOffset < previous ? "" : log.value) + (next.text || "");
   logTrimmed.value = (logOffset >= previous && logTrimmed.value) || combined.length > 512 * 1024;
   log.value = combined.slice(-512 * 1024);
-  return logOffset - previous >= 256 * 1024;
+  return next.has_more === true || (next.has_more === undefined && logOffset - previous >= 256 * 1024);
 }
 function nextPollDelay(moreLog: boolean): boolean | number {
   if (moreLog) return 1000;
@@ -100,11 +88,19 @@ const polling = usePolling(async (signal) => {
 }, 3000, { immediate: false, backoff: true });
 const canCancelJob = computed(() => {
   const r = record.value;
-  return entity.value === "jobs" &&
-    ["queued", "uploading", "running"].includes(r.status) &&
-    !r.cancel_requested &&
-    (session.scoped("project", r.project_id, "job.cancel") ||
-      (r.created_by === session.user?.id && session.scoped("project", r.project_id, "job.cancel.own")));
+  if (entity.value !== "jobs" || !["queued", "uploading", "running"].includes(r.status) || r.cancel_requested) {
+    return false;
+  }
+  if (r.project_id != null) {
+    return session.scoped("project", r.project_id, "job.cancel") ||
+      ((r.created_by == null || r.created_by === session.user?.id) && session.scoped("project", r.project_id, "job.cancel.own"));
+  }
+  return session.can("job.cancel", "job.cancel.own");
+});
+const canReconcileJob = computed(() => {
+  const r = record.value;
+  if (entity.value !== "jobs" || r.status !== "unknown") return false;
+  return r.project_id != null ? session.scoped("project", r.project_id, "build.run") : session.can("build.run");
 });
 async function initialize() {
   detailController?.abort();
@@ -193,6 +189,9 @@ async function action(path: string, data: Row = {}) {
   }
 }
 async function saveProfile() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
   try {
     await api.put(`/api/namespaces/${id.value}/profile`, {
       profile: draft.value.profile,
@@ -200,13 +199,19 @@ async function saveProfile() {
       base_version: draft.value.version,
     });
     clean();
+    useWorkspaceStore().invalidate();
     await initialize();
     message.success("部署档案已保存");
   } catch (e) {
-    error.value = String(e);
+    error.value = errorMessage(e, "保存部署档案失败");
+  } finally {
+    busy.value = false;
   }
 }
 async function savePolicy() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
   try {
     await api.put(`/api/namespaces/${id.value}` + (route.params.environmentId ? '?environment_id='+route.params.environmentId : ''), {
       name: record.value.name,
@@ -216,10 +221,13 @@ async function savePolicy() {
       policy: draft.value.policy,
     });
     clean();
+    useWorkspaceStore().invalidate();
     await initialize();
     message.success("发布策略已保存");
   } catch (e) {
-    error.value = String(e);
+    error.value = errorMessage(e, "保存发布策略失败");
+  } finally {
+    busy.value = false;
   }
 }
 async function savePreset() {
@@ -237,10 +245,11 @@ async function savePreset() {
     };
     await api.put(`/api/presets/${id.value}`, body);
     clean();
+    useWorkspaceStore().invalidate();
     await load();
     message.success("预置新版本已保存");
   } catch (e) {
-    error.value = String(e);
+    error.value = errorMessage(e, "保存预置版本失败");
   } finally {
     busy.value = false;
   }
@@ -251,6 +260,9 @@ const importSource = ref(""),
   importResults = ref<Row[]>([]),
   importApps = ref<{ label: string; value: any }[]>([]);
 async function analyzeImport() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
   try {
     importAnalysis.value = await api.post(`/api/namespaces/${id.value}/imports/analyze`, {
       source: importSource.value,
@@ -260,31 +272,41 @@ async function analyzeImport() {
     importApps.value = context.apps.filter(app => assignedProjects.has(app.project_id)).map(app => ({label: app.name, value: app.id}));
     importResults.value = [];
   } catch (e) {
-    error.value = String(e);
+    error.value = errorMessage(e, "分析工作负载失败");
+  } finally {
+    busy.value = false;
   }
 }
 async function applyImport() {
-  if (
-    !importAnalysis.value ||
-    !(await confirmAction("登记所选工作负载？", "只登记纳管关系，不修改线上对象。"))
-  )
+  if (busy.value || !importAnalysis.value) return;
+  const selections = importAnalysis.value.items
+    .filter((r: Row) => r.app_id)
+    .map((r: Row) => ({
+      name: r.name,
+      kind: r.kind,
+      app_id: r.app_id,
+      container: r.container || r.containers[0]?.name,
+    }));
+  if (!selections.length) {
+    error.value = "请至少为一个工作负载选择关联应用";
     return;
+  }
+  if (!(await confirmAction("登记所选工作负载？", "只登记纳管关系，不修改线上对象。")))
+    return;
+  busy.value = true;
+  error.value = "";
   try {
     const result = await api.post(`/api/namespaces/${id.value}/imports/apply`, {
       source: importSource.value,
       source_hash: importAnalysis.value.source_hash,
-      selections: importAnalysis.value.items
-        .filter((r: Row) => r.app_id)
-        .map((r: Row) => ({
-          name: r.name,
-          kind: r.kind,
-          app_id: r.app_id,
-          container: r.container || r.containers[0]?.name,
-        })),
+      selections,
     });
     importResults.value = result.items;
+    useWorkspaceStore().invalidate();
   } catch (e) {
-    error.value = String(e);
+    error.value = errorMessage(e, "导入工作负载失败");
+  } finally {
+    busy.value = false;
   }
 }
 watch(importSource, () => {
@@ -338,22 +360,22 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
         <Fields :disabled="!session.scoped('namespace',id,'environment.config')" v-model="profileSchedule" :fields="[{key:'node_pool',label:'节点池'},{key:'node_pool_label',label:'节点池标签'},{key:'anti_affinity',label:'反亲和',type:'boolean'},{key:'zone_spread',label:'可用区分散',type:'boolean'}]"/>
         <Fields :disabled="!session.scoped('namespace',id,'environment.config')" v-model="draft.profile" :fields="[{key:'image_pull_secret',label:'镜像拉取 Secret'},{key:'ingress_class',label:'通用 IngressClass',help:'未绑定 ELB 时使用'}]"/>
         <Fields :disabled="!session.scoped('namespace',id,'environment.config')" v-model="draft.ingress" :fields="[{key:'elb',label:'命名空间 ELB',type:'select',options:ingressResources.filter(r=>r.type==='elb').map(r=>({label:r.name,value:r.id}))},{key:'certificates',label:'ELB 证书',type:'select',multiple:true,options:ingressResources.filter(r=>r.type==='elb_certificate').map(r=>({label:r.name,value:r.id}))}]"/>
-        <div class="form-actions"><el-button v-if="session.scoped('namespace',id,'environment.config')" type="primary" @click="saveProfile">保存档案</el-button></div>
+        <div class="form-actions"><el-button v-if="session.scoped('namespace',id,'environment.config')" type="primary" :loading="busy" @click="saveProfile">保存档案</el-button></div>
       </div></el-tab-pane>
-      <el-tab-pane name="policy" label="发布策略"><Fields :disabled="!session.global('cluster.manage')" v-model="draft.policy" :fields="[{key:'require_approval',label:'需要审批',type:'boolean'},{key:'require_admin_approval',label:'需要平台管理员确认',type:'boolean'},{key:'min_approvals',label:'最少审批人数',type:'number',min:1,max:5},{key:'rollout_timeout',label:'就绪超时（秒）',type:'number',min:30,max:3600},{key:'hpa_enabled',label:'允许 HPA',type:'boolean'},{key:'max_replicas',label:'最大副本数',type:'number',min:1,max:1000}]"/><div class="form-actions"><el-button v-if="session.global('cluster.manage')" type="primary" @click="savePolicy">保存策略</el-button></div></el-tab-pane>
+      <el-tab-pane name="policy" label="发布策略"><Fields :disabled="!session.global('cluster.manage')" v-model="draft.policy" :fields="[{key:'require_approval',label:'需要审批',type:'boolean'},{key:'require_admin_approval',label:'需要平台管理员确认',type:'boolean'},{key:'min_approvals',label:'最少审批人数',type:'number',min:1,max:5},{key:'rollout_timeout',label:'就绪超时（秒）',type:'number',min:30,max:3600},{key:'hpa_enabled',label:'允许 HPA',type:'boolean'},{key:'max_replicas',label:'最大副本数',type:'number',min:1,max:1000}]"/><div class="form-actions"><el-button v-if="session.global('cluster.manage')" type="primary" :loading="busy" @click="savePolicy">保存策略</el-button></div></el-tab-pane>
       <el-tab-pane v-if="session.scoped('namespace',id,'service.create')" name="import" label="导入已有工作负载"><div class="stack">
         <el-alert title="粘贴 kubectl 导出的 YAML，选择应用与容器，登记为纳管服务。不会修改线上配置对象。" type="info" :closable="false"/>
         <el-input v-model="importSource" type="textarea" :rows="12" placeholder="apiVersion: apps/v1 ..." aria-label="工作负载 YAML"/>
-        <el-button :disabled="!importSource.trim()" @click="analyzeImport">分析文档</el-button>
+        <el-button :loading="busy" :disabled="!importSource.trim()" @click="analyzeImport">分析文档</el-button>
         <div v-for="item in importAnalysis?.items||[]" :key="item.kind + '/' + item.name" class="filter-bar"><span>{{item.kind}} / {{item.name}}</span><el-select v-model="item.app_id" placeholder="选择关联应用" clearable><el-option v-for="o in importApps" :key="o.value" :value="o.value" :label="o.label"/></el-select><el-select v-model="item.container" placeholder="选择容器"><el-option v-for="c in item.containers" :key="c.name" :value="c.name" :label="c.name"/></el-select></div>
-        <el-button v-if="importAnalysis" type="primary" @click="applyImport">确认导入</el-button><el-alert v-for="result in importResults" :key="result.kind + '/' + result.name" :type="result.status==='created'?'success':'error'" :title="`${result.name}：${result.status==='created'?'已登记':result.message}`" :closable="false"/>
+        <el-button v-if="importAnalysis" type="primary" :loading="busy" @click="applyImport">确认导入</el-button><el-alert v-for="result in importResults" :key="result.kind + '/' + result.name" :type="result.status==='created'?'success':'error'" :title="`${result.name}：${result.status==='created'?'已登记':result.message}`" :closable="false"/>
       </div></el-tab-pane>
     </el-tabs>
   </section>
   <section v-else-if="entity==='jobs'||entity==='releases'" class="hi-card stack">
     <ContextTrail :record="record"/>
     <el-alert v-if="record.error" :title="record.error" type="error" :closable="false"/>
-    <el-descriptions :column="1" border><el-descriptions-item label="发起人">{{record.operator}}</el-descriptions-item><el-descriptions-item label="版本 / 操作">{{record.new_tag||record.kind}}</el-descriptions-item><el-descriptions-item v-if="record.config_artifact" label="固定配置制品">{{record.config_artifact.version}} · <code>{{record.config_artifact.digest}}</code></el-descriptions-item><el-descriptions-item label="镜像摘要">{{record.digest||'—'}}</el-descriptions-item><el-descriptions-item v-if="record.source_image" label="构建产物">{{record.source_image}}</el-descriptions-item><el-descriptions-item v-if="record.image" :label="entity==='jobs'?'推送镜像':'目标镜像'"><span class="mono">{{record.image}}</span></el-descriptions-item><el-descriptions-item v-if="record.registry_version!=null" label="固定仓库版本">{{ record.registry_name || (record.registry_id ? '仓库 #'+record.registry_id : '原平台仓库') }} · v{{record.registry_version}}</el-descriptions-item><el-descriptions-item v-if="record.cluster_version" label="执行集群">{{record.cluster_name}} · v{{record.cluster_version}} / {{record.namespace_name}}</el-descriptions-item><el-descriptions-item v-if="session.global('audit.view')" label="操作追溯"><RouterLink :to="{path:'/audit',query:{object_type:entity==='jobs'?'build':'deployment',object_id:id}}">查看操作审计</RouterLink></el-descriptions-item></el-descriptions>
+    <el-descriptions :column="1" border><el-descriptions-item label="发起人">{{record.operator}}</el-descriptions-item><el-descriptions-item label="版本 / 操作">{{record.new_tag||formatValue('kind', record.kind)}}</el-descriptions-item><el-descriptions-item v-if="record.config_artifact" label="固定配置制品">{{record.config_artifact.version}} · <code>{{record.config_artifact.digest}}</code></el-descriptions-item><el-descriptions-item label="镜像摘要"><span class="mono">{{record.digest||'—'}}</span></el-descriptions-item><el-descriptions-item v-if="record.source_image" label="构建产物"><span class="mono">{{record.source_image}}</span></el-descriptions-item><el-descriptions-item v-if="record.image" :label="entity==='jobs'?'推送镜像':'目标镜像'"><span class="mono">{{record.image}}</span></el-descriptions-item><el-descriptions-item v-if="record.registry_version!=null" label="固定仓库版本">{{ record.registry_name || (record.registry_id ? '仓库 #'+record.registry_id : '原平台仓库') }} · v{{record.registry_version}}</el-descriptions-item><el-descriptions-item v-if="record.cluster_version" label="执行集群">{{record.cluster_name}} · v{{record.cluster_version}} / {{record.namespace_name}}</el-descriptions-item><el-descriptions-item v-if="session.global('audit.view')" label="操作追溯"><RouterLink :to="{path:'/audit',query:{object_type:entity==='jobs'?'build':'deployment',object_id:id}}">查看操作审计</RouterLink></el-descriptions-item></el-descriptions>
     <RemovedObjects v-if="entity==='releases'" :objects="record.removed_objects" :pending="record.status==='pending_approval'" />
     <ReleasePlanPreview v-if="entity === 'releases' && record.release_plan" :plan="record.release_plan" />
     <template v-if="entity==='jobs' && record.build_profile==='erp'">
@@ -367,14 +389,15 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
         </el-descriptions-item>
         <el-descriptions-item label="拉取连接">{{ record.base_registry_name }} · v{{ record.base_registry_version }}</el-descriptions-item>
         <el-descriptions-item v-for="file in record.files || []" :key="file.name" label="制品">
-          {{ file.name }} · {{ file.size }} 字节<br /><code>{{ file.digest }}</code>
+          {{ file.name }} · {{ formatBytes(file.size) }}<br /><code>{{ file.digest }}</code>
         </el-descriptions-item>
       </el-descriptions>
       <el-alert v-for="note in record.notes || []" :key="note" :title="note" type="info" :closable="false" />
     </template>
     <el-alert v-if="entity==='jobs' && record.status==='running' && record.cancel_requested" title="正在取消构建" type="info" :closable="false" />
     <div class="table-actions"><el-button v-if="canCancelJob" type="danger" :loading="busy" @click="action(`/api/jobs/${id}/cancel`)">取消构建</el-button>
-      <template v-if="entity==='releases'&&record.status==='pending_approval'&&(record.can_approve||record.can_reject)"><el-input v-model="approvalComment" placeholder="审批意见" aria-label="审批意见" maxlength="2000"/><el-button v-if="record.can_approve" type="primary" :loading="busy" @click="action(`/api/deployments/${id}/approve`,{comment:approvalComment})">批准</el-button><el-button v-if="record.can_reject" type="danger" :loading="busy" @click="action(`/api/deployments/${id}/reject`,{comment:approvalComment})">拒绝</el-button></template>
+      <el-button v-if="canReconcileJob" type="primary" :loading="busy" @click="action(`/api/jobs/${id}/reconcile`)">核对仓库结果</el-button>
+      <template v-if="entity==='releases'&&record.status==='pending_approval'&&(record.can_approve||record.can_reject)"><el-input v-model="approvalComment" class="approval-comment-input" placeholder="审批意见（拒绝时必填）" aria-label="审批意见" maxlength="2000"/><el-button v-if="record.can_approve" type="primary" :loading="busy" @click="action(`/api/deployments/${id}/approve`,{comment:approvalComment})">批准</el-button><el-button v-if="record.can_reject" type="danger" :loading="busy" @click="action(`/api/deployments/${id}/reject`,{comment:approvalComment})">拒绝</el-button></template>
       <el-button v-if="entity === 'releases' && record.can_resume" type="primary" :loading="busy" @click="action(`/api/deployments/${id}/resume`)">核对并继续下发</el-button>
       <el-button v-if="entity==='releases'&&record.service_id" @click="router.push(`/services/${record.service_id}?tab=release`)">服务发布与回滚</el-button>
     </div>
@@ -384,7 +407,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
       <ExecutionOutput :key="entity + '-' + id" :log="log" :dockerfile="record.dockerfile" :trimmed="logTrimmed"
         :show-dockerfile="entity === 'jobs'" log-label="执行日志" log-placeholder="暂无日志" />
     </section>
-    <el-table v-if="record.approvals?.length" :data="record.approvals"><el-table-column prop="display_name" label="审批人"/><el-table-column prop="decision" label="决定"/><el-table-column prop="comment" label="意见"/></el-table>
+    <el-table v-if="record.approvals?.length" :data="record.approvals"><el-table-column prop="display_name" label="审批人"/><el-table-column prop="decision" label="决定"><template #default="{ row }"><StatusTag :status="row.decision" /></template></el-table-column><el-table-column prop="comment" label="意见"/></el-table>
   </section>
   <section v-else-if="entity==='presets'" class="hi-card stack">
     <Fields :disabled="!session.global('config.manage')" v-model="draft" :fields="[{key:'name',label:'名称',required:true},{key:'description',label:'说明'}]"/>
@@ -398,7 +421,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
     ]" />
     <Fields v-model="profileDefaults" :disabled="busy || !session.global('config.manage')" :fields="deploymentDefaults" />
     <h3>资源要求</h3><div v-for="(requirement,i) in draft.required_resources||[]" :key="i" class="filter-bar"><el-input :disabled="!session.global('config.manage')" :model-value="typeof requirement==='string'?requirement:requirement.type" aria-label="要求的资源类型" placeholder="资源类型" @update:model-value="draft.required_resources[i]=typeof requirement==='string'?$event:{...requirement,type:$event}"/><el-input :disabled="!session.global('config.manage')" v-if="typeof requirement==='object'" v-model="requirement.name" placeholder="限定名称（可选）" aria-label="要求的资源名称"/><el-button v-if="session.global('config.manage')" @click="draft.required_resources.splice(i,1)">移除</el-button></div><el-button v-if="session.global('config.manage')" @click="draft.required_resources=[...(draft.required_resources||[]),{type:'',name:'',required:true}]">添加资源要求</el-button>
-    <div v-for="(set,index) in draft.default_config_sets||[]" :key="index"><Fields :disabled="!session.global('config.manage')" :model-value="set" @update:model-value="draft.default_config_sets[index]=$event" :fields="[{key:'name',label:'配置名称'},{key:'kind',label:'类型',type:'select',options:['env','secret_env','files','secret_files'].map(value=>({label:value,value}))},{key:'level',label:'优先级',type:'select',options:[{label:'默认',value:'default'},{label:'环境全局',value:'global'}]}]"/><ConfigEntries :disabled="!session.global('config.manage')" v-model="set.entries" :kind="set.kind"/></div>
+    <div v-for="(set,index) in draft.default_config_sets||[]" :key="index"><Fields :disabled="!session.global('config.manage')" :model-value="set" @update:model-value="draft.default_config_sets[index]=$event" :fields="[{key:'name',label:'配置名称'},{key:'kind',label:'类型',type:'select',options:['env','secret_env','files','secret_files'].map(value=>({label:formatValue('kind', value),value}))},{key:'level',label:'优先级',type:'select',options:[{label:'默认',value:'default'},{label:'环境全局',value:'global'}]}]"/><ConfigEntries :disabled="!session.global('config.manage')" v-model="set.entries" :kind="set.kind"/></div>
     <div class="form-actions"><el-button v-if="session.global('config.manage')" @click="draft.default_config_sets=[...(draft.default_config_sets||[]),{name:'env',kind:'env',level:'default',entries:[]}]">添加预置配置集</el-button><el-button v-if="session.global('config.manage')" type="primary" :loading="busy" @click="savePreset">保存预置新版本</el-button></div>
   </section>
   <section v-else class="hi-card"><el-descriptions :column="1" border><el-descriptions-item v-for="[key,value] in overview" :key="key" :label="key">{{formatValue(key,value)}}</el-descriptions-item></el-descriptions></section>
@@ -410,4 +433,5 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
 <style scoped>
 .erp-job-details :deep(.el-descriptions__content) { overflow-wrap: anywhere; }
 .erp-job-details code + a { margin-inline-start: 8px; }
+.approval-comment-input { flex: 1 1 220px; max-width: 360px; }
 </style>

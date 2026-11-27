@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -661,16 +662,16 @@ func (s *Server) requestRoutes() {
 				if typ == "cluster" {
 					cid = store.Int(target["id"])
 				} else if typ == "namespace" {
-					path = "/api/v1/namespaces/" + store.String(target["name"])
+					path = "/api/v1/namespaces/" + url.PathEscape(store.String(target["name"]))
 				} else {
 					ns, err := s.get(q.Context(), "namespaces", store.Int(target["namespace_id"]))
 					if err != nil {
 						return nil, err
 					}
 					cid = store.Int(ns["cluster_id"])
-					path = "/api/v1/namespaces/" + store.String(ns["name"]) + "/secrets/" + store.String(target["name"])
+					path = "/api/v1/namespaces/" + url.PathEscape(store.String(ns["name"])) + "/secrets/" + url.PathEscape(store.String(target["name"]))
 				}
-				connection, err := s.DB.One(q.Context(), effectiveClusterConnection, cid, q.ID())
+				connection, err := s.DB.One(q.Context(), effectiveClusterConnection+" AND c.enabled=TRUE AND c.status<>'draft'", cid, q.ID())
 				var client *delivery.KubeClient
 				if err == nil {
 					client, err = s.kubeForClusterCredential(q.Context(), store.String(connection["server"]), store.String(connection["credential"]), false)
@@ -678,6 +679,9 @@ func (s *Server) requestRoutes() {
 				if err == nil {
 					var live store.Row
 					live, err = client.Do(q.Context(), "GET", path, nil)
+					if err != nil && typ == "cluster" && kubeAPIUnavailable(err) {
+						live, err = client.Do(q.Context(), "GET", "/api/v1", nil)
+					}
 					if err == nil && typ == "image_secret" && !delivery.PullSecretValid(live) {
 						err = fmt.Errorf("对象类型或拉取配置不正确")
 					}

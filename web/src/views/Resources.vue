@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import SearchForm from '@/components/SearchForm.vue'
-import { clone } from "@/domain/forms";
-import { EditPen, Link, View } from '@element-plus/icons-vue';
+import { clone, validateFields } from "@/domain/forms";
+import { Connection, EditPen, Link, View } from '@element-plus/icons-vue';
+import { errorMessage } from "@/domain/format";
+import { useWorkspaceStore } from "@/stores/workspace";
 import PageHeader from "@/components/PageHeader.vue";
 import EditorDialog from "@/components/EditorDialog.vue";
 import ResourceEntryFields from "@/components/ResourceEntryFields.vue";
@@ -59,12 +61,42 @@ const session = useSession(),
   parents = computed(() => dependencyCandidates.value
     .filter(r => r.type === types.value[draft.value.type]?.parent && withinDraftScope(r))
     .map(r => ({label: r.name, value: r.id}))),
-  busy = ref(false);
+  busy = ref(false),
+  checkingId = ref<number>();
 const usage=ref<Row|null>(null),usageOpen=ref(false);
-async function showUsage(row:Row){try{usage.value=await api.get("/api/resources/"+row.id+"/usage");usageOpen.value=true}catch(e){message.error(String(e))}}
+const usageKindNames: Record<string, string> = {
+  service_binding: '服务绑定',
+  resource_parent: '下级资源',
+  resource_dependency: '依赖资源',
+  environment_slot: '环境预制资源',
+  environment_catalog: '环境配置目录',
+  application_template: '应用部署模板',
+  namespace_profile: '命名空间档案',
+};
+async function showUsage(row:Row){try{usage.value=await api.get("/api/resources/"+row.id+"/usage");usageOpen.value=true}catch(e){message.error(errorMessage(e,'读取引用失败'))}}
+async function checkResource(row: Row) {
+  if (checkingId.value === row.id) return;
+  checkingId.value = row.id;
+  try {
+    const result = await api.post(`/api/resources/${row.id}/check`);
+    if (result?.status === 'failed' || result?.ok === false) message.error(result.message || '资源连通检测失败');
+    else message.success(result?.message || '资源连通检测正常');
+  } catch (e) {
+    message.error(errorMessage(e, '资源连通检测失败'));
+  } finally {
+    if (checkingId.value === row.id) checkingId.value = undefined;
+  }
+}
 function withinDraftScope(resource: Row) {
-  return resource.scope_type === "platform" ||
-    (resource.scope_type === draft.value.scope_type && resource.scope_id === draft.value.scope_id)
+  if (resource.scope_type === "platform" ||
+    (resource.scope_type === draft.value.scope_type && resource.scope_id === draft.value.scope_id)) {
+    return true;
+  }
+  if (draft.value.scope_type === "namespace" && resource.scope_type === "environment" && draft.value.scope_id) {
+    const ns = workspace.data.value.namespaces.find(n => n.id === Number(draft.value.scope_id));
+    return !!ns && ns.environment_id === resource.scope_id;
+  }
+  return false;
 }
 const creationDependencies = computed(() => dependencyCandidates.value.filter(r =>
   types.value[draft.value.type]?.dependencies?.includes(r.type) && withinDraftScope(r)
@@ -90,6 +122,10 @@ function closeEditor() {
   editing.value = null
   draft.value = { attributes: {} }
   clean()
+}
+async function cancelEditor() {
+  if (busy.value) return
+  if (await allowed()) closeEditor()
 }
 watch(() => [JSON.stringify(listParams.value), location.page.value, location.size.value], () => {
   if (opening.value || visible.value) closeEditor()
@@ -124,19 +160,25 @@ onMounted(async () => {
   try {
     types.value = (await api.get("/api/resource-types")).types;
   } catch (e) {
-    error.value = String(e);
+    error.value = errorMessage(e, "资源类型加载失败");
   }
 });
 watch(
   () => draft.value.type,
-  () => {
-    if (!editing.value)
+  (nextType, prevType) => {
+    if (!editing.value && nextType) {
+      if (prevType && prevType !== nextType) {
+        draft.value.parent_id = undefined;
+        draft.value.dependency_ids = [];
+      }
       draft.value.attributes = Object.fromEntries(
-        Object.entries(types.value[draft.value.type]?.attributes || {})
+        Object.entries(types.value[nextType]?.attributes || {})
           .filter(([, v]) => (v as Row).default !== undefined)
           .map(([k, v]) => [k, (v as Row).type === "map" ? JSON.stringify((v as Row).default, null, 2) : (v as Row).default]),
       );
+    }
   },
+  { immediate: true },
 );
 async function edit(row?: Row) {
   if (busy.value || opening.value) return
@@ -187,11 +229,27 @@ async function save() {
   busy.value = true;
   error.value = "";
   try {
+    if (!String(draft.value.name || '').trim()) throw new Error('请填写资源名称');
     if(draft.value.scope_type!=='platform'&&!draft.value.scope_id)throw new Error('请选择资源所属范围对象');
     if (!writable(draft.value)) throw new Error('请选择当前范围内可维护的资源对象');
+    const attrDefs = types.value[draft.value.type]?.attributes || {};
+    const requiredFields = attrFields.value.filter(f => f.required && !(editing.value && (attrDefs[f.key] as Row)?.secret));
+    const missing = validateFields(requiredFields, draft.value.attributes || {});
+    if (missing) throw new Error(missing);
+    for (const [k, def] of Object.entries(attrDefs)) {
+      const val = draft.value.attributes?.[k];
+      if ((def as Row).type === 'map' && typeof val === 'string' && val.trim()) {
+        try {
+          const parsed = JSON.parse(val);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
+        } catch {
+          throw new Error(`${(def as Row).label || k} 需填写合法的 JSON 对象`);
+        }
+      }
+    }
     const d = draft.value,
       body = {
-        name: d.name,
+        name: String(d.name).trim(),
         type: d.type,
         scope_type: d.scope_type,
         scope_id: Number(d.scope_id),
@@ -204,21 +262,25 @@ async function save() {
     if (editing.value) await api.put(`/api/resources/${editing.value.id}`, body);
     else await api.post("/api/resources", body);
     closeEditor();
+    useWorkspaceStore().invalidate();
     await table.value?.reload();
     message.success("资源已保存");
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "保存失败";
+    error.value = errorMessage(e, "保存失败");
   } finally {
     busy.value = false;
   }
 }
 async function remove(row: Row) {
-  if (await recycleObject('resource', row.id)) await table.value?.reload()
+  if (await recycleObject('resource', row.id)) {
+    useWorkspaceStore().invalidate();
+    await table.value?.reload();
+  }
 }
 </script>
 <template><div class="stack" :class="{'collection-page':!environmentId}"><PageHeader :compact="!!environmentId" :title="platformOnly ? '平台共享资源' : '资源管理'" :refresh="()=>table?.reload()"/>
   <DataTable ref="table" :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate"
-    :aria-label="environmentId ? '资源台账' : '资源管理'" :action-width="environmentId ? 106 : 168"
+    :aria-label="environmentId ? '资源台账' : '资源管理'" :action-width="environmentId ? 148 : 210"
     :endpoint="environmentId ? '/api/environments/' + environmentId + '/resources' : '/api/resources'" :params="listParams"
     :editing-row-key="visible ? editing?.id : undefined" :columns="columns" :mobile-fields="environmentId ? ['name','type','scope_name','bound_services','version'] : undefined">
     <template #toolbar>
@@ -257,15 +319,16 @@ async function remove(row: Row) {
     <template #actions="{row}">
       <template v-if="visible && editing?.id === row.id">
         <el-button v-if="writable(draft)" link type="primary" :loading="busy" @click="save">保存</el-button>
-        <el-button link :disabled="busy" @click="closeEditor">{{ writable(draft) ? '取消' : '关闭' }}</el-button>
+        <el-button link :disabled="busy" @click="cancelEditor">{{ writable(draft) ? '取消' : '关闭' }}</el-button>
       </template>
       <div v-else :class="environmentId ? 'row-icons' : 'row-actions'">
         <el-button link type="primary" :disabled="opening || busy" :icon="environmentId ? writable(row) ? EditPen : View : undefined" :title="writable(row) ? '编辑资源' : '查看资源'" :aria-label="(writable(row) ? '编辑资源 ' : '查看资源 ') + row.name" @click="edit(row)"><span v-if="!environmentId">{{ writable(row) ? '编辑' : '查看' }}</span></el-button>
+        <el-button link type="primary" :icon="environmentId ? Connection : undefined" :loading="checkingId === row.id" :disabled="opening || busy || (checkingId != null && checkingId !== row.id)" title="连通检测" :aria-label="'连通检测 ' + row.name" @click="checkResource(row)"><span v-if="!environmentId">检测</span></el-button>
         <RouterLink v-if="row.type==='swr' && row.scope_type==='platform' && session.global('settings.manage')" :to="{path:'/connections',query:{tab:'registry',edit:row.id,return_environment:environmentId,return_panel:'catalog',project_id:route.query.project_id,app_id:route.query.app_id}}">维护连接</RouterLink>
         <el-button v-if="!environmentId || row.scope_type !== 'platform'" link :icon="environmentId ? Link : undefined" title="查看引用" :aria-label="'查看引用 ' + row.name" @click="showUsage(row)"><span v-if="!environmentId">引用</span></el-button>
         <el-dropdown v-if="writable(row)" trigger="click">
           <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
-          <template #dropdown><el-dropdown-menu><el-dropdown-item @click="remove(row)">删除资源</el-dropdown-item></el-dropdown-menu></template>
+          <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除资源</el-dropdown-item></el-dropdown-menu></template>
         </el-dropdown>
       </div>
     </template>
@@ -284,7 +347,7 @@ async function remove(row: Row) {
         :busy="busy" :can-create="canCreate" :platform-registry-draft="platformRegistryDraft" :types="types" :parents="parents"
         :creation-dependencies="creationDependencies" :attr-fields="attrFields" :writable="writable" />
   </EditorDialog>
-<EditorDialog v-model="usageOpen" title="资源引用与删除影响" :can-save="false"><p v-if="usage">当前有 {{usage.total}} 项引用。</p><el-table :data="usage?.items||[]" empty-text="此资源没有可见引用"><el-table-column prop="kind" label="来源"/><el-table-column prop="name" label="对象名称"/></el-table></EditorDialog>
+<EditorDialog v-model="usageOpen" title="资源引用与删除影响" :can-save="false"><p v-if="usage">当前有 {{usage.total}} 项引用。</p><el-table :data="usage?.items||[]" empty-text="此资源没有可见引用"><el-table-column prop="kind" label="来源"><template #default="{ row }">{{ usageKindNames[row.kind] || row.kind }}</template></el-table-column><el-table-column prop="name" label="对象名称"/></el-table></EditorDialog>
 </div></template>
 
 <style scoped>

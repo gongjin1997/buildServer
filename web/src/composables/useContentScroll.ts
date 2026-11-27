@@ -16,8 +16,10 @@ export function useContentScroll(content: Readonly<Ref<HTMLElement | null>>) {
       const top = positions.get(path) ?? 0
       let active = true
       let observer: ResizeObserver | undefined
+      let timeout: ReturnType<typeof setTimeout> | undefined
       const stop = () => {
         active = false
+        clearTimeout(timeout)
         observer?.disconnect()
         for (const event of ['pointerdown', 'wheel', 'keydown']) main.removeEventListener(event, stop)
       }
@@ -35,6 +37,7 @@ export function useContentScroll(content: Readonly<Ref<HTMLElement | null>>) {
           main.addEventListener(event, stop, { passive: true })
         observer = new ResizeObserver(restore)
         observer.observe(main.firstElementChild)
+        timeout = setTimeout(stop, 1500)
       })
     },
   )

@@ -5,6 +5,7 @@ import { api } from '@/api/http'
 import type { PageResult, Row } from '@/api/types'
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
 import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
 
@@ -59,7 +60,7 @@ async function chooseCertificate(pin: CertificatePin) {
   try {
     await loadVersions(pin.certificate_id)
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '加载证书版本失败')
   }
 }
 async function loadCertificateChoices(signal: AbortSignal) {
@@ -119,9 +120,9 @@ async function load() {
         pin.certificate_id && certificates.value.some((certificate) => certificate.id === pin.certificate_id)
           ? loadVersions(pin.certificate_id) : undefined,
       ))
-    } else error.value = String(certificatesResult.reason)
+    } else error.value = errorMessage(certificatesResult.reason, '加载证书列表失败')
   } catch (reason) {
-    if (!request.signal.aborted) error.value = String(reason)
+    if (!request.signal.aborted) error.value = errorMessage(reason, '加载应用部署模板失败')
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
@@ -158,7 +159,7 @@ async function save() {
     emit('saved')
     ElMessage.success('应用部署模板已保存')
   } catch (reason) {
-    error.value = String(reason)
+    error.value = errorMessage(reason, '加载证书版本失败')
   } finally {
     busy.value = false
   }

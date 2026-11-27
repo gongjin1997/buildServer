@@ -50,38 +50,48 @@ func CheckEndpoint(ctx context.Context, kind string, attributes store.Row) error
 	if len(values) == 0 {
 		return fmt.Errorf("登记的服务端点为空")
 	}
-	target := values[0]
-	port := field.port
+	if len(values) > 8 {
+		values = values[:8]
+	}
+	defaultPort := field.port
 	if v := store.Int(attributes["port"]); v > 0 {
-		port = strconv.FormatInt(v, 10)
+		defaultPort = strconv.FormatInt(v, 10)
 	}
-	if strings.Contains(target, "://") {
-		u, e := url.Parse(target)
-		if e != nil || u.Hostname() == "" {
-			return fmt.Errorf("服务端点格式无效")
-		}
-		target = u.Hostname()
-		if u.Port() != "" {
-			port = u.Port()
-		} else if u.Scheme == "http" {
-			port = "80"
-		}
-	} else if h, p, e := net.SplitHostPort(target); e == nil {
-		target, port = h, p
-	}
-	address := net.JoinHostPort(strings.Trim(target, "[]"), port)
 	dialer := net.Dialer{
 		Timeout: 3 * time.Second,
 		Control: func(_, addr string, _ syscall.RawConn) error {
 			return checkEndpointIPAllowed(addr)
 		},
 	}
-	conn, e := dialer.DialContext(ctx, "tcp", address)
-	if e != nil {
-		if errors.Is(e, errBlockedEndpoint) {
-			return errBlockedEndpoint
+	for _, rawTarget := range values {
+		target := rawTarget
+		port := defaultPort
+		if strings.Contains(target, "://") {
+			u, e := url.Parse(target)
+			if e != nil || u.Hostname() == "" {
+				return fmt.Errorf("服务端点格式无效")
+			}
+			target = u.Hostname()
+			if u.Port() != "" {
+				port = u.Port()
+			} else if u.Scheme == "http" {
+				port = "80"
+			}
+		} else if h, p, e := net.SplitHostPort(target); e == nil {
+			target, port = h, p
 		}
-		return fmt.Errorf("登记的 TCP 端点未连通")
+		address := net.JoinHostPort(strings.Trim(target, "[]"), port)
+		conn, e := dialer.DialContext(ctx, "tcp", address)
+		if e != nil {
+			if errors.Is(e, errBlockedEndpoint) {
+				return errBlockedEndpoint
+			}
+			if len(values) > 1 {
+				return fmt.Errorf("登记的 TCP 端点 %s 未连通", address)
+			}
+			return fmt.Errorf("登记的 TCP 端点未连通")
+		}
+		_ = conn.Close()
 	}
-	return conn.Close()
+	return nil
 }

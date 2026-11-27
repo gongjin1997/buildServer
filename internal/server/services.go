@@ -525,17 +525,21 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		}
 	}
 	var ingressPins []any
-	if store.Bool(store.Object(spec["ingress"])["enabled"]) {
+	ingressEnabled := store.Bool(store.Object(spec["ingress"])["enabled"])
+	isLoadBalancer := strings.EqualFold(store.String(store.Object(spec["service"])["type"]), "LoadBalancer")
+	if ingressEnabled || isLoadBalancer {
 		entry, pins, err := s.ingressEntry(ctx, svc, ns, p)
 		if err != nil {
 			return nil, nil, err
 		}
-		if store.Bool(version["builtin"]) && entry == nil && store.String(profile["ingress_class"]) == "" {
+		if ingressEnabled && store.Bool(version["builtin"]) && entry == nil && store.String(profile["ingress_class"]) == "" {
 			return nil, nil, invalid("启用 Ingress 前请绑定 ELB 或设置 IngressClass")
 		}
-		profile["ingress_entry"] = entry
-		ingressPins = pins
-		if store.String(store.Object(spec["ingress"])["host"]) == "" {
+		if entry != nil {
+			profile["ingress_entry"] = entry
+			ingressPins = pins
+		}
+		if ingressEnabled && store.String(store.Object(spec["ingress"])["host"]) == "" {
 			store.Object(spec["ingress"])["host"] = strings.NewReplacer("{base}", store.String(svc["name"]), "{namespace}", store.String(ns["name"])).Replace(store.String(profile["host"]))
 		}
 	}
@@ -914,7 +918,10 @@ func (s *Server) runtime(ctx context.Context, svc store.Row, statusOnly bool) (s
 		err              error
 	}
 	selector := runtimeSelector(store.Object(store.Object(dep["spec"])["selector"]))
-	reads := []listRead{{key: "events", label: "工作负载事件", path: "/api/v1/namespaces/" + namespace + "/events?fieldSelector=" + url.QueryEscape("involvedObject.name="+name+",involvedObject.kind="+kind)}}
+	reads := []listRead{
+		{key: "events", label: "工作负载事件", path: "/api/v1/namespaces/" + namespace + "/events?fieldSelector=" + url.QueryEscape("involvedObject.name="+name+",involvedObject.kind="+kind)},
+		{key: "pod_events", label: "Pod 事件", path: "/api/v1/namespaces/" + namespace + "/events?fieldSelector=" + url.QueryEscape("involvedObject.kind=Pod")},
+	}
 	if selector != "" {
 		reads = append(reads, listRead{key: "pods", label: "Pod 列表", path: "/api/v1/namespaces/" + namespace + "/pods?labelSelector=" + url.QueryEscape(selector)})
 	} else {
@@ -924,7 +931,6 @@ func (s *Server) runtime(ctx context.Context, svc store.Row, statusOnly bool) (s
 		reads = append(reads,
 			listRead{key: "services", label: "Service 列表", path: "/api/v1/namespaces/" + namespace + "/services"},
 			listRead{key: "ingresses", label: "Ingress 列表", path: "/apis/networking.k8s.io/v1/namespaces/" + namespace + "/ingresses"},
-			listRead{key: "pod_events", label: "Pod 事件", path: "/api/v1/namespaces/" + namespace + "/events?fieldSelector=" + url.QueryEscape("involvedObject.kind=Pod")},
 		)
 	}
 	var wg sync.WaitGroup
@@ -952,25 +958,25 @@ func (s *Server) runtime(ctx context.Context, svc store.Row, statusOnly bool) (s
 			out[read.key+"_error"] = problem.Error()
 		}
 	}
+	// Always merge Pod events belonging to this workload's pods so image pull / scheduling / OOM events are visible in both status and full views.
+	podNames := map[string]bool{}
+	for _, raw := range store.Array(out["pods"]) {
+		if pName := store.String(store.Object(store.Object(raw)["metadata"])["name"]); pName != "" {
+			podNames[pName] = true
+		}
+	}
+	if len(podNames) > 0 && len(podEvents) > 0 {
+		merged := append([]any{}, store.Array(out["events"])...)
+		for _, raw := range podEvents {
+			ev := store.Object(raw)
+			involved := store.Object(ev["involvedObject"])
+			if podNames[store.String(involved["name"])] {
+				merged = append(merged, raw)
+			}
+		}
+		out["events"] = merged
+	}
 	if !statusOnly {
-		// Merge Pod events belonging to this workload's pods so image pull / scheduling / OOM events are visible.
-		podNames := map[string]bool{}
-		for _, raw := range store.Array(out["pods"]) {
-			if pName := store.String(store.Object(store.Object(raw)["metadata"])["name"]); pName != "" {
-				podNames[pName] = true
-			}
-		}
-		if len(podNames) > 0 && len(podEvents) > 0 {
-			merged := append([]any{}, store.Array(out["events"])...)
-			for _, raw := range podEvents {
-				ev := store.Object(raw)
-				involved := store.Object(ev["involvedObject"])
-				if podNames[store.String(involved["name"])] {
-					merged = append(merged, raw)
-				}
-			}
-			out["events"] = merged
-		}
 		// Narrow namespace Services & Ingresses to objects owned by or routing to this workload.
 		podLabels := store.Object(store.Object(store.Object(dep["spec"])["template"])["metadata"])
 		podLabels = store.Object(podLabels["labels"])
@@ -978,15 +984,26 @@ func (s *Server) runtime(ctx context.Context, svc store.Row, statusOnly bool) (s
 		for k := range ownedServices {
 			matchedServices[k] = true
 		}
+		accessPoints := []any{}
 		if rawServices := store.Array(out["services"]); len(rawServices) > 0 && (len(ownedServices) > 0 || len(podLabels) > 0) {
 			filtered := make([]any, 0, len(rawServices))
 			for _, raw := range rawServices {
 				item := store.Object(raw)
 				sName := store.String(store.Object(item["metadata"])["name"])
-				svcSel := store.Object(store.Object(item["spec"])["selector"])
+				svcSpec := store.Object(item["spec"])
+				svcSel := store.Object(svcSpec["selector"])
 				if ownedServices[sName] || selectorMatchesLabels(svcSel, podLabels) {
 					matchedServices[sName] = true
 					filtered = append(filtered, raw)
+					for _, p := range store.Array(svcSpec["ports"]) {
+						pm := store.Object(p)
+						accessPoints = append(accessPoints, store.Row{
+							"kind":   "Service",
+							"name":   sName,
+							"type":   store.String(svcSpec["type"]),
+							"target": fmt.Sprintf("%s.%s.svc:%s", sName, ns["name"], store.String(pm["port"])),
+						})
+					}
 				}
 			}
 			out["services"] = filtered
@@ -998,10 +1015,21 @@ func (s *Server) runtime(ctx context.Context, svc store.Row, statusOnly bool) (s
 				iName := store.String(store.Object(item["metadata"])["name"])
 				if ownedIngresses[iName] || ingressReferencesServices(item, matchedServices) {
 					filtered = append(filtered, raw)
+					for _, r := range store.Array(store.Object(item["spec"])["rules"]) {
+						rm := store.Object(r)
+						host := store.String(rm["host"])
+						for _, p := range store.Array(store.Object(rm["http"])["paths"]) {
+							pathStr := store.String(store.Object(p)["path"])
+							if host != "" {
+								accessPoints = append(accessPoints, store.Row{"kind": "Ingress", "name": iName, "target": host + pathStr})
+							}
+						}
+					}
 				}
 			}
 			out["ingresses"] = filtered
 		}
+		out["access_points"] = accessPoints
 	}
 	return out, nil
 }

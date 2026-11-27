@@ -208,7 +208,8 @@ func Render(i RenderInput) ([]store.Row, error) {
 	fileObjects := map[string]store.Row{}
 	for _, raw := range store.Array(i.Config["files"]) {
 		file := store.Object(raw)
-		name := store.String(file["name"])
+		rawName := store.String(file["name"])
+		name := rawName
 		if name == "properties" {
 			name = store.String(names["properties"])
 		}
@@ -217,6 +218,12 @@ func Render(i RenderInput) ([]store.Row, error) {
 			kind = "Secret"
 		}
 		obj := object("v1", kind, name)
+		originScope := store.String(store.Object(file["origin"])["scope_type"])
+		if originScope != "" && originScope != "service" && rawName != "properties" {
+			objLabels := store.Object(store.Object(obj["metadata"])["labels"])
+			delete(objLabels, "swr-builder/service")
+			objLabels["swr-builder/shared"] = "true"
+		}
 		data := store.Row{}
 		for _, v := range store.Array(file["entries"]) {
 			entry := store.Object(v)
@@ -256,6 +263,22 @@ func Render(i RenderInput) ([]store.Row, error) {
 	}
 	if store.Bool(service["enabled"]) {
 		svc := object("v1", "Service", store.String(names["service"]))
+		if store.String(service["type"]) == "LoadBalancer" {
+			entry := store.Object(i.Profile["ingress_entry"])
+			ann := store.Clone(store.Object(service["annotations"]))
+			if ann == nil {
+				ann = store.Row{}
+			}
+			if cls := store.String(entry["elb_class"]); cls != "" && ann["kubernetes.io/elb.class"] == nil {
+				ann["kubernetes.io/elb.class"] = cls
+			}
+			if id := store.String(entry["elb_id"]); id != "" && ann["kubernetes.io/elb.id"] == nil {
+				ann["kubernetes.io/elb.id"] = id
+			}
+			if len(ann) > 0 {
+				store.Object(svc["metadata"])["annotations"] = ann
+			}
+		}
 		svc["spec"] = store.Row{"type": service["type"], "selector": selector, "ports": ports}
 		objects = append(objects, svc)
 	}
@@ -345,15 +368,18 @@ func Render(i RenderInput) ([]store.Row, error) {
 	if pull := store.String(i.Profile["image_pull_secret"]); pull != "" {
 		pod["imagePullSecrets"] = []any{store.Row{"name": pull}}
 	}
+	kind := WorkloadKind(spec)
 	schedule := store.Object(i.Profile["scheduling"])
-	if pool := store.String(schedule["node_pool"]); pool != "" {
-		pod["nodeSelector"] = store.Row{store.String(schedule["node_pool_label"]): pool}
+	if pool, poolLabel := store.String(schedule["node_pool"]), store.String(schedule["node_pool_label"]); pool != "" && poolLabel != "" {
+		pod["nodeSelector"] = store.Row{poolLabel: pool}
 	}
-	if store.Bool(schedule["anti_affinity"]) {
-		pod["affinity"] = store.Row{"podAntiAffinity": store.Row{"requiredDuringSchedulingIgnoredDuringExecution": []any{store.Row{"labelSelector": store.Row{"matchLabels": selector}, "topologyKey": "kubernetes.io/hostname"}}}}
-	}
-	if store.Bool(schedule["zone_spread"]) {
-		pod["topologySpreadConstraints"] = []any{store.Row{"maxSkew": 1, "topologyKey": "topology.kubernetes.io/zone", "whenUnsatisfiable": "DoNotSchedule", "labelSelector": store.Row{"matchLabels": selector}}}
+	if kind != "DaemonSet" {
+		if store.Bool(schedule["anti_affinity"]) {
+			pod["affinity"] = store.Row{"podAntiAffinity": store.Row{"requiredDuringSchedulingIgnoredDuringExecution": []any{store.Row{"labelSelector": store.Row{"matchLabels": selector}, "topologyKey": "kubernetes.io/hostname"}}}}
+		}
+		if store.Bool(schedule["zone_spread"]) {
+			pod["topologySpreadConstraints"] = []any{store.Row{"maxSkew": 1, "topologyKey": "topology.kubernetes.io/zone", "whenUnsatisfiable": "DoNotSchedule", "labelSelector": store.Row{"matchLabels": selector}}}
+		}
 	}
 	annotations := store.Object(spec["pod_annotations"])
 	annotations["swr-builder/config-hash"] = store.Digest(i.Config)
@@ -366,7 +392,6 @@ func Render(i RenderInput) ([]store.Row, error) {
 	if i.DeploymentID > 0 {
 		annotations["swr-builder/deployment-id"] = fmt.Sprint(i.DeploymentID)
 	}
-	kind := WorkloadKind(spec)
 	dep := object("apps/v1", kind, store.String(names["deployment"]))
 	depSpec := store.Row{"selector": store.Row{"matchLabels": selector}, "strategy": store.Row{"type": "RollingUpdate"}, "template": store.Row{"metadata": store.Row{"labels": Merge(labels, selector), "annotations": annotations}, "spec": pod}}
 	hpa := store.Object(spec["hpa"])
@@ -389,7 +414,11 @@ func Render(i RenderInput) ([]store.Row, error) {
 		}
 		host := store.String(ingress["host"])
 		if host == "" {
-			host = strings.NewReplacer("{base}", i.Name, "{namespace}", i.Namespace).Replace(store.String(i.Profile["host"]))
+			baseName := store.String(spec["base"])
+			if baseName == "" {
+				baseName = i.Name
+			}
+			host = strings.NewReplacer("{base}", baseName, "{namespace}", i.Namespace).Replace(store.String(i.Profile["host"]))
 		}
 		port := ingress["port"]
 		if port == nil && len(ports) > 0 {
@@ -399,15 +428,30 @@ func Render(i RenderInput) ([]store.Row, error) {
 		entry := store.Object(i.Profile["ingress_entry"])
 		if len(entry) > 0 {
 			annotations := store.Clone(store.Object(entry["annotations"]))
-			annotations["kubernetes.io/elb.class"] = entry["elb_class"]
-			annotations["kubernetes.io/elb.id"] = entry["elb_id"]
-			annotations["kubernetes.io/elb.port"] = store.String(entry["port"])
+			if annotations == nil {
+				annotations = store.Row{}
+			}
+			if cls := store.String(entry["elb_class"]); cls != "" {
+				annotations["kubernetes.io/elb.class"] = cls
+			}
+			if eid := store.String(entry["elb_id"]); eid != "" {
+				annotations["kubernetes.io/elb.id"] = eid
+			}
+			if ep := store.String(entry["port"]); ep != "" {
+				annotations["kubernetes.io/elb.port"] = ep
+			}
 			if certs := store.Strings(entry["certificate_ids"]); len(certs) > 0 {
 				annotations["kubernetes.io/elb.tls-certificate-ids"] = strings.Join(certs, ",")
 			}
-			store.Object(obj["metadata"])["annotations"] = annotations
+			if len(annotations) > 0 {
+				store.Object(obj["metadata"])["annotations"] = annotations
+			}
 		}
-		is := store.Row{"rules": []any{store.Row{"host": host, "http": store.Row{"paths": []any{store.Row{"path": ingress["path"], "pathType": "Prefix", "backend": store.Row{"service": store.Row{"name": names["service"], "port": store.Row{"number": port}}}}}}}}}
+		rule := store.Row{"http": store.Row{"paths": []any{store.Row{"path": ingress["path"], "pathType": "Prefix", "backend": store.Row{"service": store.Row{"name": names["service"], "port": store.Row{"number": port}}}}}}}
+		if host != "" {
+			rule["host"] = host
+		}
+		is := store.Row{"rules": []any{rule}}
 		if cl := store.String(i.Profile["ingress_class"]); cl != "" {
 			is["ingressClassName"] = cl
 		}

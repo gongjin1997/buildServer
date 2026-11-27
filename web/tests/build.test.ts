@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { buildPreview, buildSelectionId, buildUpload } from '../src/domain/build'
+import { buildPreview, buildSelectionId, buildUpload, extractRepositoryPath, repositoryHasRegistryPrefix, validateRepositoryName } from '../src/domain/build'
 
 it('预览只发送构建方式、版本和累加基线字段', () => {
   expect(buildPreview({ app_id: 2, mode: 'incremental', tag: '2.0', base_tag: '1.0', files: [], progress: 20 }))
@@ -28,4 +28,14 @@ it('上传保留文件名、内容、多个同名字段和备注空白', async (
   const uploaded = data.getAll('files') as File[]
   expect(uploaded.map(file => file.name)).toEqual(['a.txt', 'b.txt'])
   expect(await uploaded[1]!.text()).toBe('two')
+})
+it('校验镜像仓库名称时拒绝包含仓库域名或协议，保留合法多段路径并支持一键提取', () => {
+  expect(repositoryHasRegistryPrefix('swr.ndc302-region-1.huaweicloud.cnnc.cn/metaerp-beta15/cnnc-coding-sip-ioa')).toBe(true)
+  expect(repositoryHasRegistryPrefix('https://registry.example.com/team/app')).toBe(true)
+  expect(repositoryHasRegistryPrefix('localhost:5000/app')).toBe(true)
+  expect(repositoryHasRegistryPrefix('orders.v2/api')).toBe(false)
+  expect(validateRepositoryName('swr.ndc302-region-1.huaweicloud.cnnc.cn/metaerp-beta15/cnnc-coding-sip-ioa')).toContain('不应包含仓库域名')
+  expect(validateRepositoryName('orders.v2/api')).toBe('')
+  expect(validateRepositoryName('cnnc-coding-sip-ioa')).toBe('')
+  expect(extractRepositoryPath('https://swr.ndc302-region-1.huaweicloud.cnnc.cn/metaerp-beta15/cnnc-coding-sip-ioa:1.0.0')).toBe('cnnc-coding-sip-ioa')
 })

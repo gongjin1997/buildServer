@@ -4,9 +4,12 @@ import { ElMessage } from 'element-plus'
 import type { RecycleCandidate, RecyclePreview, RecycleTarget } from '@/api/generated'
 import { ApiError, api } from '@/api/http'
 import { recycleTargetKey, recycleTypeNames, useRecycleDialog } from '@/composables/useRecycle'
+import { errorMessage } from '@/domain/format'
+import { useWorkspaceStore } from '@/stores/workspace'
 import EditorDialog from './EditorDialog.vue'
 
 const { current, close } = useRecycleDialog()
+const workspace = useWorkspaceStore()
 const preview = ref<RecyclePreview>()
 const selected = ref<RecycleTarget[]>([])
 const error = ref('')
@@ -91,11 +94,12 @@ async function apply() {
       selected: selected.value,
       preview_token: preview.value.token,
     }, { 'Idempotency-Key': request.key })
+    workspace.invalidate()
     ElMessage.success('已移入回收站')
     close(true)
   } catch (reason) {
     confirmationStale.value = !(reason instanceof ApiError) || reason.status !== 0
-    error.value = reason instanceof Error ? reason.message : '删除未完成'
+    error.value = errorMessage(reason, '删除未完成')
   } finally {
     saving.value = false
   }
@@ -103,7 +107,7 @@ async function apply() {
 </script>
 
 <template>
-  <EditorDialog :model-value="!!current" title="预览删除影响" confirm-text="移入回收站" :busy="saving"
+  <EditorDialog :model-value="!!current" title="预览删除影响" confirm-text="移入回收站" confirm-type="danger" :busy="saving"
     :error="error" :confirm-disabled="!preview?.can_apply || loading || confirmationStale"
     @update:model-value="close()" @save="apply">
     <div v-loading="loading" class="recycle-preview" :aria-busy="loading">

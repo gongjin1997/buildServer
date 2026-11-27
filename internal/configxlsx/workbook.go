@@ -50,7 +50,7 @@ func columns(view string, unit bool) []string {
 		return []string{"资源名称", "资源类型", "作用域", "命名空间", "集群", "说明", "上级类型", "上级名称", "依赖资源", "属性", "状态"}
 	}
 	if view == "bindings" {
-		return []string{"项目", "应用", "部署单元", "命名空间", "集群", "工作负载", "资源绑定", "appId", "opAccount", "templateRenterScope", "状态"}
+		return []string{"项目", "应用", "部署单元", "命名空间", "集群", "工作负载", "资源绑定", "appId", "opAccount", "templateRenterScope", "serviceCode", "containerType", "状态"}
 	}
 	cols := []string{"配置键", "配置值", "启用", "用途"}
 	if unit {
@@ -194,7 +194,7 @@ func Write(view string, unit bool, records []map[string]string, reference ...[]s
 		guide = [][]string{{"项目", "填写方法"}, {"目标", "在目标环境维护资源台账。按作用域、资源类型和名称匹配，命名空间资源同时填写命名空间，可用集群消除同名歧义。"}, {"作用域", "环境或命名空间。平台共享资源只读。"}, {"属性", "输入 JSON 对象，属性名、必填字段和类型见台账中新建该类型资源的表单。示例端点 endpoint 的属性为 {\"name\":\"ORDERS\",\"url\":\"https://orders.example\"}。敏感属性在导出时隐藏。"}, {"依赖资源", "依赖格式为 JSON 数组，例如 [\"gauss_cluster/main\"]。引用平台资源使用 platform:类型/名称，上级类型也可填 platform:类型。可在同一工作簿登记上级和依赖。"}}
 	}
 	if view == "bindings" {
-		guide = [][]string{{"项目", "填写方法"}, {"目标", "每行登记或更新一个部署单元。填写产品树中的项目、应用、单元名称和目标环境内已分配给该项目的命名空间。可填写集群以消除同名歧义。"}, {"新单元", "工作负载可填 Deployment 或 DaemonSet，留空沿用应用模板。资源绑定留空沿用环境预置，缺少必需依赖时先登记待补。"}, {"已有单元", "资源绑定留空保留现有关系；填写时替换为表中各项。填写“清空”可明确移除本单元配置的资源绑定。镜像纳管单元需先整套接管。"}, {"资源绑定", "每行一个资源引用，格式为 作用域/类型/名称@版本#用途别名。可省略作用域、@版本和#别名，省略版本时使用目标资源当前版本。例如 环境/endpoint/orders@1#ORDERS。"}, {"架构属性", "appId、opAccount、templateRenterScope 留空保留目标值。新登记和现有变更均只写数据库，部署仍通过发布流程。"}, {"XAC 部署架构", "也可在本页预检原部署架构工作表。将产品、单元、集群、命名空间及基础设施名称匹配到 SWR 的实际登记。"}}
+		guide = [][]string{{"项目", "填写方法"}, {"目标", "每行登记或更新一个部署单元。填写产品树中的项目、应用、单元名称和目标环境内已分配给该项目的命名空间。可填写集群以消除同名歧义。"}, {"新单元", "工作负载可填 Deployment 或 DaemonSet，留空沿用应用模板。资源绑定留空沿用环境预置，缺少必需依赖时先登记待补。"}, {"已有单元", "资源绑定留空保留现有关系；填写时替换为表中各项。填写“清空”可明确移除本单元配置的资源绑定。镜像纳管单元需先整套接管。"}, {"资源绑定", "每行一个资源引用，格式为 作用域/类型/名称@版本#用途别名。可省略作用域、@版本和#别名，省略版本时使用目标资源当前版本。例如 环境/endpoint/orders@1#ORDERS。"}, {"架构属性", "appId、opAccount、templateRenterScope、serviceCode、containerType 留空保留目标值。新登记和现有变更均只写数据库，部署仍通过发布流程。"}, {"XAC 部署架构", "也可在本页预检原部署架构工作表。将产品、单元、集群、命名空间及基础设施名称匹配到 SWR 的实际登记。"}}
 	}
 	if view == "certificates" {
 		guide = [][]string{{"项目", "填写方法"}, {"归属", "填写应用模板或部署单元。选定单元后可留空目标列，直接填写证书名称、版本和挂载路径。"}, {"挂载", "每行一份证书，按目标环境内的证书名称和版本定位。例：版本 2，挂载路径 /etc/tls/server.pem。目标缺少版本时先到证书库上传，再重新预览。"}, {"操作", "挂载可新增或更改指定证书，卸载仅移除这一项。恢复模板将该单元所有证书挂载交回应用模板。参考行保留目标配置。"}, {"保密", "表中只交换引用。证书或私钥内容使用证书库的原文件上传和授权下载。"}}
@@ -356,18 +356,116 @@ func Read(data []byte, view string, unit bool) (Sheet, error) {
 		return out, errors.New("无法打开 .xlsx 工作簿，请检查格式或文件密码")
 	}
 	defer f.Close()
+	expected := Title(view, unit)
+	classifySheet := func(sheetName string, headers []string) (xac bool, matched bool, errMsg string) {
+		head := map[string]bool{}
+		for i, k := range headers {
+			k = strings.TrimSpace(k)
+			headers[i] = k
+			if k != "" && head[k] {
+				return false, false, fmt.Sprintf("重复表头 %s", k)
+			}
+			head[k] = true
+		}
+		hasArchPrefix := false
+		for k := range head {
+			if strings.HasPrefix(k, "infrastructure::") || strings.HasPrefix(k, "application::") {
+				hasArchPrefix = true
+				break
+			}
+		}
+		switch {
+		case view == "accounts":
+			if sheetName != expected || len(headers) != 4 || !head["用户名"] || !head["显示名称"] || !head["邮箱"] || !head["启用"] {
+				return false, false, "账号导入需要「账号导入」工作表及用户名、显示名称、邮箱、启用四列表头"
+			}
+			return false, true, ""
+		case view == "certificates" && head["归属"] && head["证书名称"] && head["挂载路径"],
+			view == "resources" && head["资源名称"] && head["资源类型"] && head["属性"],
+			view == "bindings" && head["项目"] && head["应用"] && head["部署单元"] && head["命名空间"],
+			head["配置键"] && head["配置值"] && view != "resources" && view != "bindings" && view != "certificates":
+			if sheetName != expected {
+				return false, false, fmt.Sprintf("此页需要「%s」工作表，当前为「%s」", expected, sheetName)
+			}
+			return false, true, ""
+		case view == "bindings" && head["productName"] && head["duName"] && hasArchPrefix:
+			return true, true, ""
+		case head["配置项"] && head["配置项值"] && view == "request":
+			return true, true, ""
+		case head["配置类型"] && head["配置名"] && head["配置值"] && (view == "global" || view == "unit" || view == "sensitive"):
+			// XAC RenterConfigExcelVO: 配置类型, 产品, 部署单元, 配置名, 配置值, 描述
+			return true, true, ""
+		case head["键"] && head["值"] && head["业务流程类型"]:
+			// XAC CommonConfigExcelVO (6 cols), DuConfigExcelVO (8 cols), AppConfigExcelVO (9 cols, both sensitive & non-sensitive)
+			if view != "global" && view != "unit" && view != "sensitive" {
+				return false, false, fmt.Sprintf("XAC 工作表与当前「%s」不匹配", expected)
+			}
+			if view == "sensitive" && !head["类型"] {
+				return false, false, fmt.Sprintf("XAC 工作表与当前「%s」不匹配", expected)
+			}
+			if view != "sensitive" && !head["类型"] && head["部署单元"] != unit {
+				return false, false, "请在对应的全局或部署单元配置页导入此表"
+			}
+			return true, true, ""
+		default:
+			return false, false, fmt.Sprintf("表头与「%s」不符，请下载本页的 Excel 模板", expected)
+		}
+	}
+	var dataSheets []string
 	for _, sheet := range f.GetSheetList() {
 		if sheet == Guide || sheet == Reference {
 			continue
 		}
-		if out.Name != "" {
-			return out, errors.New("工作簿包含多张数据表，请按当前配置类型分开导入")
-		}
-		out.Name = sheet
+		dataSheets = append(dataSheets, sheet)
 	}
-	if out.Name == "" {
+	if len(dataSheets) == 0 {
 		return out, errors.New("工作簿没有配置数据表")
 	}
+	var selectedHeaders []string
+	var firstErr string
+	matchedCount := 0
+	for _, sheet := range dataSheets {
+		r, err := f.Rows(sheet)
+		if err != nil {
+			continue
+		}
+		if !r.Next() {
+			r.Close()
+			if firstErr == "" {
+				firstErr = "工作表缺少表头"
+			}
+			continue
+		}
+		hdrs, err := r.Columns()
+		r.Close()
+		if err != nil {
+			if firstErr == "" {
+				firstErr = "无法读取表头"
+			}
+			continue
+		}
+		xac, ok, msg := classifySheet(sheet, hdrs)
+		if ok {
+			matchedCount++
+			if matchedCount == 1 {
+				out.Name = sheet
+				out.XAC = xac
+				selectedHeaders = hdrs
+			}
+		} else if firstErr == "" {
+			firstErr = msg
+		}
+	}
+	if matchedCount == 0 {
+		if len(dataSheets) > 1 {
+			return out, fmt.Errorf("多表工作簿中未找到匹配「%s」的数据表（%s）", expected, firstErr)
+		}
+		return out, errors.New(firstErr)
+	}
+	if matchedCount > 1 {
+		return out, fmt.Errorf("工作簿包含多张匹配「%s」的数据表，请拆分后导入", expected)
+	}
+	headers := selectedHeaders
 	rows, err := f.Rows(out.Name)
 	if err != nil {
 		return out, errors.New("无法读取工作表")
@@ -375,45 +473,6 @@ func Read(data []byte, view string, unit bool) (Sheet, error) {
 	defer rows.Close()
 	if !rows.Next() {
 		return out, errors.New("工作表缺少表头")
-	}
-	headers, err := rows.Columns()
-	if err != nil {
-		return out, errors.New("无法读取表头")
-	}
-	head := map[string]bool{}
-	for i, k := range headers {
-		k = strings.TrimSpace(k)
-		headers[i] = k
-		if k != "" && head[k] {
-			return out, fmt.Errorf("重复表头 %s", k)
-		}
-		head[k] = true
-	}
-	expected := Title(view, unit)
-	switch {
-	case view == "accounts":
-		if out.Name != expected || len(headers) != 4 || !head["用户名"] || !head["显示名称"] || !head["邮箱"] || !head["启用"] {
-			return out, errors.New("账号导入需要「账号导入」工作表及用户名、显示名称、邮箱、启用四列表头")
-		}
-	case view == "certificates" && head["归属"] && head["证书名称"] && head["挂载路径"], view == "resources" && head["资源名称"] && head["资源类型"] && head["属性"], view == "bindings" && head["项目"] && head["应用"] && head["部署单元"] && head["命名空间"], head["配置键"] && head["配置值"] && view != "resources" && view != "bindings" && view != "certificates":
-		if out.Name != expected {
-			return out, fmt.Errorf("此页需要「%s」工作表，当前为「%s」", expected, out.Name)
-		}
-	case view == "bindings" && head["productName"] && head["duName"] && head["application::namespace"]:
-		out.XAC = true
-	case head["配置项"] && head["配置项值"] && view == "request":
-		out.XAC = true
-	case head["键"] && head["值"] && head["业务流程类型"]:
-		sensitive := head["类型"]
-		if sensitive != (view == "sensitive") || (!sensitive && view != "global" && view != "unit") {
-			return out, fmt.Errorf("XAC 工作表与当前「%s」不匹配", expected)
-		}
-		if !sensitive && head["部署单元"] != unit {
-			return out, errors.New("请在对应的全局或部署单元配置页导入此表")
-		}
-		out.XAC = true
-	default:
-		return out, fmt.Errorf("表头与「%s」不符，请下载本页的 Excel 模板", expected)
 	}
 	limit := rowLimit(view)
 	for n := 2; rows.Next(); n++ {

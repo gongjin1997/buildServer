@@ -131,10 +131,10 @@ func Unpack(archive, destination string) error {
 				return e
 			}
 		case tar.TypeReg:
-			total += h.Size
-			if h.Size < 0 || total > 8<<30 {
+			if h.Size < 0 || h.Size > 8<<30 || total > (8<<30)-h.Size {
 				return fmt.Errorf("归档超过允许大小")
 			}
+			total += h.Size
 			if e = os.MkdirAll(filepath.Dir(path), 0750); e != nil {
 				return e
 			}
@@ -143,9 +143,12 @@ func Unpack(archive, destination string) error {
 				return e
 			}
 			_, e = io.CopyN(out, tr, h.Size)
-			out.Close()
+			closeErr := out.Close()
 			if e != nil {
 				return e
+			}
+			if closeErr != nil {
+				return closeErr
 			}
 		default:
 			return fmt.Errorf("归档不能包含符号链接、设备或其他特殊文件")
@@ -214,45 +217,82 @@ func PackFrom(root, output string, m Manifest, baseManifest string) error {
 	if e != nil {
 		return e
 	}
-	f, e := os.OpenFile(output, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0640)
+	if _, statErr := os.Stat(output); !os.IsNotExist(statErr) {
+		return fmt.Errorf("输出归档已存在，拒绝覆盖: %s", output)
+	}
+	f, e := os.CreateTemp(filepath.Dir(output), ".pack-*.tmp")
 	if e != nil {
 		return e
 	}
-	defer f.Close()
+	tmpPath := f.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if e = f.Chmod(0640); e != nil {
+		_ = f.Close()
+		return e
+	}
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 	if e = tw.WriteHeader(&tar.Header{Name: "manifest.json", Size: int64(len(body)), Mode: 0644, Typeflag: tar.TypeReg}); e != nil {
+		_ = f.Close()
 		return e
 	}
 	if _, e = tw.Write(body); e != nil {
+		_ = f.Close()
 		return e
 	}
 	for _, name := range paths {
 		p := filepath.Join(root, name)
 		st, e := os.Stat(p)
 		if e != nil {
+			_ = f.Close()
 			return e
 		}
 		h, e := tar.FileInfoHeader(st, "")
 		if e != nil {
+			_ = f.Close()
 			return e
 		}
 		h.Name = name
 		if e = tw.WriteHeader(h); e != nil {
+			_ = f.Close()
 			return e
 		}
 		in, e := os.Open(p)
 		if e != nil {
+			_ = f.Close()
 			return e
 		}
 		_, e = io.Copy(tw, in)
 		in.Close()
 		if e != nil {
+			_ = f.Close()
 			return e
 		}
 	}
 	if e = tw.Close(); e != nil {
+		_ = f.Close()
 		return e
 	}
-	return gz.Close()
+	if e = gz.Close(); e != nil {
+		_ = f.Close()
+		return e
+	}
+	if e = f.Sync(); e != nil {
+		_ = f.Close()
+		return e
+	}
+	if e = f.Close(); e != nil {
+		return e
+	}
+	if e = os.Link(tmpPath, output); e != nil {
+		return e
+	}
+	cleanupTmp = false
+	_ = os.Remove(tmpPath)
+	return nil
 }

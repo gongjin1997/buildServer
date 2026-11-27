@@ -27,7 +27,7 @@ const serviceSelect = `SELECT s.*,ac.version AS config_artifact_version,ac.diges
 const deploymentSelect = `SELECT d.*,se.name AS service_name,p.name AS project_name,
  n.name AS namespace_name,n.environment_id,n.tier,n.policy_json AS namespace_policy,
  e.name AS environment_name,c.name AS cluster_name,rg.name AS registry_name,cp.version AS cluster_version,
- (SELECT COUNT(*) FROM approvals x WHERE x.deployment_id=d.id AND x.decision='approved') AS approval_count,
+ (SELECT COUNT(*) FROM approvals x JOIN users u ON u.id=x.approver_id WHERE x.deployment_id=d.id AND x.decision='approved' AND u.enabled=TRUE AND u.must_change_password=FALSE AND u.deleted_at IS NULL) AS approval_count,
  (SELECT COUNT(*) FROM approvals x WHERE x.deployment_id=d.id AND x.approver_id=$1) AS reviewed_by_me,
  ` + releaseNeedsReconciliation + ` AS needs_reconciliation
  FROM deployments d LEFT JOIN services se ON se.id=d.service_id
@@ -193,7 +193,7 @@ func (s *Server) deploymentView(q *Request, r store.Row) store.Row {
 	policy := delivery.Policy(store.Object(r["namespace_policy"]))
 	snapshot := store.Object(r["policy_snapshot"])
 	required := delivery.RequiredApprovals(policy, store.String(r["tier"]))
-	if n := store.Int(snapshot["min_approvals"]); n > required {
+	if n := delivery.RequiredApprovals(snapshot, store.String(r["environment"])); n > required {
 		required = n
 	}
 	admin := store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"]) || r["tier"] == "prod"

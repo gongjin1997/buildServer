@@ -2,11 +2,12 @@ server:
   session_cookie: swr_v4_session
   host: 127.0.0.1
   port: 12821
+  # HTTPS 反向代理后部署时设为 true（也可用环境变量 BUILDER_SECURE_COOKIE=true）
   secure_cookie: false
 database:
   driver: postgres
   url: postgres://swr:<password>@127.0.0.1:5432/swr_v4?sslmode=disable
-  pool_size: 10
+  pool_size: 25
 general:
   site_name: SWR 镜像构建平台
   deploy_enabled: true
@@ -19,7 +20,15 @@ registry:
   project: ''
   ak: ''
   sk: ''
+  # 可选：显式控制明文 HTTP、跳过证书校验、自定义 CA PEM 及独立认证服务地址
+  insecure: false
+  insecure_skip_tls_verify: false
+  ca_pem: ''
+  auth_server: ''
   timeout: 30
+# 日志环境变量（容器可通过 /opt/swr-v4/config/runtime.env 注入）：
+# BUILDER_LOG_LEVEL=info|debug|warn|error（默认 info；设为 debug 可打印每次仓库请求的完整阶段事件）
+# BUILDER_LOG_FORMAT=text|json（默认 text）
 build:
   max_concurrent: 2
   max_upload_mb: 1024
@@ -27,7 +36,7 @@ build:
   timeout_seconds: 3600
   docker_binary: docker
   keep_context: false
-  cleanup_local_images: false
+  cleanup_local_images: true
   extra_build_args: []
 security:
   password_min_length: 10

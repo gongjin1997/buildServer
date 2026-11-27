@@ -7,7 +7,7 @@ import { api, request, ApiError } from "@/api/http";
 import type { PageResult, Row } from "@/api/types";
 import { useSession } from "@/stores/session";
 import { clone } from "@/domain/forms";
-import { formatValue, requestErrorText } from "@/domain/format";
+import { errorMessage, formatValue, requestErrorText } from "@/domain/format";
 import { confirmAction, operationKeys, useDraft, usePolling } from "@/composables/workflow";
 import PageHeader from "@/components/PageHeader.vue";
 import { loadWorkspaceRecord } from "@/composables/useWorkspace";
@@ -43,6 +43,7 @@ const record = ref<Row>(),
   runtimeAutoRefresh = ref(false),
   editingSpec = ref(false),
   manifest = ref<Row>(),
+  manifestLoading = ref(false),
   dryImage = ref(""),
   publishing = ref<number>(),
   rollbackDeployment = ref<number>(),
@@ -157,7 +158,7 @@ async function loadTab() {
       runtimeError.value = ""
       runtimeCode.value = ""
       try {
-        const result = await request(`/api/services/${id.value}/runtime?view=status`, { signal, timeoutMs:40000 })
+        const result = await request(`/api/services/${id.value}/runtime`, { signal, timeoutMs:40000 })
         if (!signal.aborted) {
           runtime.value = result
           runtimeUpdated.value = new Date().toLocaleTimeString('zh-CN', {hour12:false, timeZone:'Asia/Shanghai'})
@@ -175,16 +176,21 @@ async function loadTab() {
     }
     if (tab.value === "manifest") {
       manifest.value = undefined;
-      const result = await api.get(
-        `/api/services/${id.value}/manifest`,
-        {},
-        signal,
-      );
-      if (!signal.aborted) manifest.value = result;
+      manifestLoading.value = true;
+      try {
+        const result = await api.get(
+          `/api/services/${id.value}/manifest`,
+          {},
+          signal,
+        );
+        if (!signal.aborted) manifest.value = result;
+      } finally {
+        if (!signal.aborted) manifestLoading.value = false;
+      }
     }
   } catch (e) {
     if (!signal.aborted)
-      error.value = e instanceof Error ? e.message : "读取失败";
+      error.value = errorMessage(e, "读取失败");
   }
 }
 const runtimePoller = usePolling(async () => {
@@ -261,18 +267,23 @@ async function bind() {
 }
 async function unbind(row: Row) {
   if (
+    busy.value ||
     !(await confirmAction(
       `解除 ${row.name} 的绑定？`,
       "引用此资源的服务配置可能无法解析，请同步检查。",
     ))
   )
     return;
+  busy.value = true;
   error.value = "";
   try {
     await api.del(`/api/services/${id.value}/bindings/${row.resource_id}`);
     await loadTab();
+    ElMessage.success("资源绑定已解除");
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "解绑失败";
+    error.value = errorMessage(e, "解绑失败");
+  } finally {
+    busy.value = false;
   }
 }
 async function operation(kind: string, data: Row = {}) {
@@ -292,9 +303,10 @@ async function operation(kind: string, data: Row = {}) {
       "Idempotency-Key": keys.key(path, data),
     });
     keys.done(path, data);
+    window.dispatchEvent(new Event("swr-v4:inbox-changed"));
     await router.push(`/releases/${result.id}`);
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "提交失败";
+    error.value = errorMessage(e, "提交失败");
   } finally {
     busy.value = false;
   }
@@ -304,15 +316,29 @@ async function dryRun() {
   busy.value = true;
   error.value = "";
   try {
-    manifest.value = await api.post(`/api/services/${id.value}/render`, {
-      image: dryImage.value,
+    const result = await api.post(`/api/services/${id.value}/render`, {
+      image: dryImage.value.trim(),
       dry_run: true,
     });
-    ElMessage.success("服务端 Dry-run 通过");
+    manifest.value = result;
+    if (result?.validated === false) {
+      ElMessage.warning(result.message || "服务端 Dry-run 未通过，请查看诊断信息");
+    } else {
+      ElMessage.success("服务端 Dry-run 通过");
+    }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "校验失败";
+    error.value = errorMessage(e, "校验失败");
   } finally {
     busy.value = false;
+  }
+}
+async function copyManifest() {
+  const text = JSON.stringify(manifest.value?.objects || [], null, 2);
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success("清单内容已复制");
+  } catch {
+    ElMessage.error("无法写入剪贴板，请手动选中复制");
   }
 }
 function configs() {
@@ -446,6 +472,7 @@ function configs() {
                       query: {
                         project_id: record.project_id,
                         app_id: record.app_id,
+                        environment_id: record.environment_id || undefined,
                       },
                     })
                   "
@@ -588,24 +615,47 @@ function configs() {
               :updated="runtimeUpdated" v-model:auto-refresh="runtimeAutoRefresh" @refresh="loadTab" />
           </el-tab-pane>
           <el-tab-pane v-if="record.mode!=='image_only'" label="清单预览" name="manifest" lazy
-            ><div class="stack">
+            ><div v-loading="manifestLoading" class="stack">
               <el-alert
                 title="预览清单不代表已发布。敏感内容仅在下发时注入，真实发布固定镜像摘要。"
                 type="info"
                 :closable="false"
               />
-              <div v-if="can('service.config')" class="filter-bar">
-                <el-input
-                  v-model="dryImage"
-                  placeholder="用于校验的完整镜像地址"
-                  aria-label="校验镜像"
-                /><el-button
-                  :disabled="!dryImage"
-                  :loading="busy"
-                  @click="dryRun"
-                  >服务端 Dry-run</el-button
-                >
+              <div class="filter-bar">
+                <template v-if="can('service.config')">
+                  <el-input
+                    v-model="dryImage"
+                    placeholder="用于校验的完整镜像地址"
+                    aria-label="校验镜像"
+                  /><el-button
+                    :disabled="!dryImage.trim()"
+                    :loading="busy"
+                    @click="dryRun"
+                    >服务端 Dry-run</el-button
+                  >
+                </template>
+                <el-button :disabled="!manifest?.objects?.length" @click="copyManifest">复制清单</el-button>
               </div>
+              <el-alert
+                v-if="manifest?.validated === true"
+                title="服务端 Dry-run 校验通过"
+                type="success"
+                show-icon
+                :closable="false"
+              />
+              <el-alert
+                v-else-if="manifest?.validated === false"
+                :title="manifest.message || '服务端 Dry-run 校验未通过'"
+                type="error"
+                show-icon
+                :closable="false"
+              >
+                <ul v-if="manifest.diagnostics?.length" class="diag-list">
+                  <li v-for="(d, idx) in manifest.diagnostics" :key="idx">
+                    <strong v-if="d.object">{{ d.object }}：</strong>{{ d.message || JSON.stringify(d) }}
+                  </li>
+                </ul>
+              </el-alert>
               <pre class="code">{{
                 JSON.stringify(manifest?.objects || [], null, 2)
               }}</pre>
@@ -649,8 +699,14 @@ function configs() {
                   type="primary"
                   @click="router.push(`/releases/${row.id}`)"
                   >详情</el-button
+                ><el-tag
+                  v-if="row.id === record.active_deployment_id"
+                  size="small"
+                  type="success"
+                  effect="plain"
+                  >当前生效</el-tag
                 ><el-button
-                  v-if="row.status === 'success' && can('service.rollback')"
+                  v-else-if="row.status === 'success' && can('service.rollback')"
                   link
                   type="warning"
                   :disabled="busy"
@@ -737,6 +793,10 @@ function configs() {
 }
 .mono {
   overflow-wrap: anywhere;
+}
+.diag-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
 }
 @media (max-width: 900px) {
   .service-facts {

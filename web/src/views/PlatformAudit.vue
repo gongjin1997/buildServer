@@ -2,6 +2,7 @@
 import SearchForm from '@/components/SearchForm.vue'
 import { computed, ref, watch } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import type { Row } from '@/api/types'
 import DataTable from '@/components/DataTable.vue'
 import EditorDialog from '@/components/EditorDialog.vue'
@@ -63,10 +64,25 @@ function boundary(value?: string, shift = 0) {
 }
 function filter(reset = false) {
   if (reset) draft.value = {}
+  if (draft.value.from && draft.value.to && draft.value.from > draft.value.to) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
   const query = Object.fromEntries(filters.map((key) => [key, draft.value[key]?.trim() || undefined]))
   query.from = boundary(query.from)
   query.to = boundary(query.to, 1)
   void list.filter(query)
+}
+function detailReason(row?: Row): string {
+  const d = row?.detail
+  if (!d) return ''
+  if (typeof d === 'string') return d
+  return String(d.error || d.reason || d.message || d.detail || '')
+}
+function detailPayload(row?: Row): string {
+  const d = row?.detail
+  if (!d || typeof d !== 'object' || !Object.keys(d).length) return ''
+  return JSON.stringify(d, null, 2)
 }
 function target(row: Row) {
   return row.detail?.object_name || (row.object_id ? row.object_label + ' #' + row.object_id : row.object_label)
@@ -140,12 +156,17 @@ function related(row: Row): { text: string; to?: RouteLocationRaw }[] {
         <div><dt>来源地址</dt><dd>{{ detail.ip || '—' }}</dd></div>
         <div class="wide"><dt>原始事件码</dt><dd><code>{{ detail.action }}</code></dd></div>
         <div v-if="detail.detail?.changed_fields?.length" class="wide"><dt>变更字段</dt><dd>{{ detail.detail.changed_fields.map((field: string) => labels[field] || field).join('、') }}</dd></div>
+        <div v-if="detailReason(detail)" class="wide"><dt>详细原因</dt><dd>{{ detailReason(detail) }}</dd></div>
         <div v-if="related(detail).length" class="wide">
           <dt>关联对象</dt><dd class="audit-links">
             <template v-for="link in related(detail)" :key="link.text">
               <RouterLink v-if="link.to" :to="link.to">{{ link.text }}</RouterLink><span v-else>{{ link.text }}</span>
             </template>
           </dd>
+        </div>
+        <div v-if="detailPayload(detail)" class="wide">
+          <dt>附加明细</dt>
+          <dd><details><summary>查看完整明细 JSON</summary><pre class="code mt-8">{{ detailPayload(detail) }}</pre></details></dd>
         </div>
       </dl>
     </EditorDialog>

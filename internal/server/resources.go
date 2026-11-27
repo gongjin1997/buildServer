@@ -329,8 +329,8 @@ func (s *Server) resourceRoutes() {
 				if !s.resourceAllowed(q, r, false) || store.String(r["type"]) != store.String(spec["parent"]) {
 					return nil, invalid("上级资源类型或权限不匹配")
 				}
-				if store.String(r["scope_type"]) != "platform" && (r["scope_type"] != m["scope_type"] || store.Int(r["scope_id"]) != store.Int(m["scope_id"])) {
-					return nil, invalid("上级资源必须属于同一作用域或平台")
+				if !s.resourceScopeCompatible(q.Context(), s.DB.Reader(q.Context()), store.String(r["scope_type"]), store.Int(r["scope_id"]), store.String(m["scope_type"]), store.Int(m["scope_id"])) {
+					return nil, invalid("上级资源必须属于同一作用域、所属环境或平台")
 				}
 			} else if parent > 0 {
 				return nil, invalid("此类资源不允许上级资源")
@@ -348,6 +348,64 @@ func (s *Server) resourceRoutes() {
 			return publicResource(r), e
 		})
 	}
+	s.Handle("POST", "/api/resources/{id}/check", "resource.view", false, false, func(q *Request) (any, error) {
+		r, e := s.resource(q.Context(), q.ID())
+		if e != nil {
+			return nil, e
+		}
+		if !s.resourceAllowed(q, r, false) {
+			return nil, missing()
+		}
+		typ := store.String(r["type"])
+		status, msg := "success", "资源配置已核对"
+		if delivery.HasEndpointCheck(typ) {
+			if err := delivery.CheckEndpoint(q.Context(), typ, store.Object(r["attributes"])); err != nil {
+				status, msg = "failed", err.Error()
+			} else {
+				msg = "已连通登记的服务端点"
+			}
+		} else {
+			seen := map[int64]bool{q.ID(): true}
+			queue := []int64{}
+			enqueueNeighbors := func(res store.Row, resID int64) {
+				if pid := store.Int(res["parent_id"]); pid > 0 && !seen[pid] {
+					queue = append(queue, pid)
+				}
+				if deps, depErr := s.DB.Query(q.Context(), "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1", resID); depErr == nil {
+					for _, dep := range deps {
+						if did := store.Int(dep["dependency_id"]); did > 0 && !seen[did] {
+							queue = append(queue, did)
+						}
+					}
+				}
+			}
+			enqueueNeighbors(r, q.ID())
+			for len(queue) > 0 && len(seen) < 64 {
+				cid := queue[0]
+				queue = queue[1:]
+				if seen[cid] {
+					continue
+				}
+				seen[cid] = true
+				parent, perr := s.resource(q.Context(), cid)
+				if perr != nil {
+					continue
+				}
+				ptyp := store.String(parent["type"])
+				if delivery.HasEndpointCheck(ptyp) {
+					if err := delivery.CheckEndpoint(q.Context(), ptyp, store.Object(parent["attributes"])); err != nil {
+						status, msg = "failed", fmt.Sprintf("关联基础设施 %s（%s）未连通：%s", parent["name"], ptyp, err.Error())
+					} else {
+						msg = fmt.Sprintf("关联基础设施 %s 已连通", parent["name"])
+					}
+					break
+				}
+				enqueueNeighbors(parent, cid)
+			}
+		}
+		q.Audit("resource.check", q.ID())
+		return store.Row{"status": status, "message": msg, "checked_at": now()}, nil
+	})
 	s.Handle("GET", "/api/resources/{id}/usage", "resource.view", false, false, func(q *Request) (any, error) {
 		r, e := s.resource(q.Context(), q.ID())
 		if e != nil {

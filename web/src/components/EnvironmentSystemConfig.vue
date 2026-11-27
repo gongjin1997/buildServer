@@ -8,6 +8,7 @@ import type { Row } from '@/api/types'
 import { useSession } from '@/stores/session'
 import { useListLocation } from '@/composables/useListLocation'
 import { confirmAction, useDraft } from '@/composables/workflow'
+import { errorMessage } from '@/domain/format'
 import { recycleObject } from '@/composables/useRecycle'
 import DataTable from './DataTable.vue'
 import EditorDialog from './EditorDialog.vue'
@@ -106,20 +107,24 @@ async function applyFilters(reset = false) {
   const next: LocationQueryRaw = { ...route.query }
   const prefix = 'system_' + props.view + '_'
   for (const key of filterKeys) {
-    const enabled = key !== (props.view === 'sensitive' ? 'value' : 'kind')
+    const enabled = !(props.view === 'sensitive' && key === 'value')
     next[prefix + key] = enabled && !reset ? filters.value[key]?.trim() || undefined : undefined
   }
-  if (props.view !== 'global' && !reset) {
-    next.unit_id = unitDraft.value || undefined
-    const selected = units.value.find(row => row.id === unitDraft.value)
-    next.app_id = selected?.app_id || appDraft.value || undefined
-    next.project_id = selected?.project_id || assignments.value.apps?.find((row: Row) => row.id === appDraft.value)?.project_id || next.project_id
+  if (props.view !== 'global') {
+    if (reset) {
+      if (props.view === 'sensitive') next.unit_id = undefined
+    } else {
+      next.unit_id = unitDraft.value || undefined
+      const selected = units.value.find(row => row.id === unitDraft.value)
+      next.app_id = selected?.app_id || appDraft.value || undefined
+      next.project_id = selected?.project_id || assignments.value.apps?.find((row: Row) => row.id === appDraft.value)?.project_id || next.project_id
+    }
   }
   next[prefix + 'page'] = undefined
   const failure = await router.replace({ query: next })
   if (reset && (!failure || isNavigationFailure(failure, NavigationFailureType.duplicated))) {
     filters.value = {}
-    unitDraft.value = unitId.value
+    unitDraft.value = props.view === 'sensitive' ? undefined : unitId.value
     appDraft.value = choice.value?.app_id || Number(route.query.app_id) || undefined
   }
 }
@@ -170,7 +175,7 @@ const columns = computed(() => [
 const params = computed(() => ({
   view: props.view, unit_id: unitId.value,
   ...Object.fromEntries(filterKeys
-    .filter((key) => key !== (props.view === 'sensitive' ? 'value' : 'kind'))
+    .filter((key) => !(props.view === 'sensitive' && key === 'value'))
     .map((key) => [key, list.value(key) || undefined])),
 }))
 const label = computed(() => ({
@@ -180,7 +185,7 @@ const label = computed(() => ({
   certificates: '环境证书',
 })[props.view])
 const detailedKeys = computed<FilterKey[]>(() => [
-  ...visibleTextFilters.value.map(field => field.key), ...(props.view === 'global' ? [] : ['category' as const]),
+  ...visibleTextFilters.value.map(field => field.key), ...(props.view === 'global' ? ['kind' as const] : props.view === 'unit' ? ['kind' as const, 'category' as const] : ['category' as const]),
   ...(props.view === 'unit' || props.view === 'sensitive' ? ['state' as const] : []),
 ])
 const activeAdvanced = computed(() => detailedKeys.value.filter(key => list.value(key)).length)
@@ -220,6 +225,13 @@ const visible = shallowRef(false)
 const busy = shallowRef(false)
 const error = shallowRef('')
 const changingEditor = shallowRef(false)
+const revealedValues = ref<Record<number, string>>({})
+const revealingId = shallowRef<number>()
+const canRevealSecret = computed(() =>
+  unitId.value && choice.value
+    ? session.scoped('namespace', choice.value.namespace_id, 'secret.view')
+    : session.global('secret.view'),
+)
 const controlsDisabled = computed(() => busy.value || changingEditor.value || batchBusy.value)
 const isEditing = (row: Row) => selected.value?.id === row.id
 const batchMode = shallowRef(false)
@@ -250,6 +262,7 @@ const valueChoices = computed(() => (selected.value?.choices || []).map((choice:
 const editorContext = shallowRef('')
 watch(contextKey, () => {
   closeEditor()
+  revealedValues.value = {}
   batchMode.value = false
   batchChanges.value = []
   batchError.value = ''
@@ -265,6 +278,31 @@ function closeEditor() {
   draft.value = {}
   error.value = ''
   clean()
+}
+async function cancelEditor() {
+  if (await confirmEditorChange()) closeEditor()
+}
+async function revealSecret(row: Row) {
+  if (!canRevealSecret.value || revealingId.value === row.id) return
+  if (row.id in revealedValues.value) {
+    const next = { ...revealedValues.value }
+    delete next[row.id]
+    revealedValues.value = next
+    return
+  }
+  revealingId.value = row.id
+  try {
+    const revealPath = endpoint.value + '/' + row.id + '/reveal' + (unitId.value ? '?unit_id=' + unitId.value : '')
+    const res = await api.post<{ value: string }>(revealPath, { unit_id: unitId.value })
+    revealedValues.value = { ...revealedValues.value, [row.id]: res.value ?? '' }
+  } catch (e) {
+    ElMessage.error(errorMessage(e, '无法读取敏感配置明文'))
+  } finally {
+    if (revealingId.value === row.id) revealingId.value = undefined
+  }
+}
+function splitList(raw: string): string[] {
+  return raw.split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean)
 }
 async function confirmEditorChange() {
   if (busy.value || batchBusy.value || changingEditor.value) return false
@@ -295,8 +333,11 @@ async function open(row?: Row) {
   editorContext.value = contextKey.value
   selected.value = row
   draft.value = row
-    ? { valueMode: 'keep', value: initialRowValue(row), enabled: !!row.enabled, locked: !!row.locked, referenced: !!row.referenced }
-    : { key: String(route.query.artifact_key === list.value('key') ? (route.query.artifact_key || '') : ''), kind: kindChoices.value[0]?.value, description: '', valueMode: 'replace', value: '', enabled: true, locked: false, filename: '', mount_path: '' }
+    ? {
+        valueMode: 'keep', value: initialRowValue(row), enabled: !!row.enabled, locked: !!row.locked, referenced: !!row.referenced,
+        description: row.description || '', groupsText: (row.groups || []).join('、'), flowsText: (row.flows || []).join('、'),
+      }
+    : { key: String(route.query.artifact_key === list.value('key') ? (route.query.artifact_key || '') : ''), kind: kindChoices.value[0]?.value, description: '', groupsText: '', flowsText: '', valueMode: 'replace', value: '', enabled: true, locked: false, filename: '', mount_path: '' }
   const pending = batchMode.value && row ? batchChanges.value.find((item) => item.key === 'id/' + row.id)?.body : undefined
   if (pending && !pending.inherit) {
     if ('value' in pending) Object.assign(draft.value, { valueMode: 'replace', value: pending.value })
@@ -331,7 +372,7 @@ function setInline(row: Row, field: 'value' | 'enabled', value: string | boolean
   const key = 'id/' + row.id
   const body: Row = { id: row.id, unit_id: unitId.value, base_version: versionFor(row), ...pendingBody(row) }
   delete body.inherit
-  const same = field === 'enabled' ? value === !!row.enabled : row.has_value && value === row.value
+  const same = field === 'enabled' ? value === !!row.enabled : row.has_value && String(value) === String(row.value ?? '')
   if (same) delete body[field]
   else body[field] = value
   if ('enabled' in body || 'value' in body || 'locked' in body) stage(key, row.key, body)
@@ -358,7 +399,7 @@ async function saveBatch() {
     await table.value?.reload()
     ElMessage.success('已保存 ' + result.saved + ' 项配置')
   } catch (reason) {
-    batchError.value = String(reason)
+    batchError.value = errorMessage(reason, '批量保存失败')
   } finally {
     batchBusy.value = false
   }
@@ -402,6 +443,15 @@ async function persist(inherit = false) {
       }
       if (input.enabled !== !!row.enabled) body.enabled = input.enabled
       if (!unit && input.locked !== !!row.locked) body.locked = input.locked
+      if (!unit && String(input.description || '').trim() !== String(row.description || '').trim()) {
+        body.description = String(input.description || '').trim()
+      }
+      if (!unit && input.groupsText !== (row.groups || []).join('、')) {
+        body.groups = splitList(String(input.groupsText || ''))
+      }
+      if (!unit && input.flowsText !== (row.flows || []).join('、')) {
+        body.flows = splitList(String(input.flowsText || ''))
+      }
       if (Object.keys(body).length === 2) {
         const index = batchMode.value ? batchChanges.value.findIndex((item) => item.key === 'id/' + row.id) : -1
         if (index >= 0) batchChanges.value.splice(index, 1)
@@ -426,6 +476,8 @@ async function persist(inherit = false) {
     Object.assign(body, {
       key, kind: input.kind, description: input.description.trim(), value: input.value,
       enabled: input.enabled,
+      ...(input.groupsText?.trim() ? { groups: splitList(input.groupsText) } : {}),
+      ...(input.flowsText?.trim() ? { flows: splitList(input.flowsText) } : {}),
     })
     if (!unit) body.locked = input.locked
     if (isReference.value) body.referenced = true
@@ -535,7 +587,7 @@ async function recycleField(row: Row) {
               <label for="config-q">关键词</label>
               <el-input id="config-q" v-model="filters.q" placeholder="配置键、分组或描述" clearable />
             </div>
-            <div v-if="view === 'sensitive'">
+            <div v-if="view === 'sensitive' || expanded">
               <label for="config-kind">类型</label>
               <el-select id="config-kind" v-model="filters.kind" placeholder="全部类型" clearable>
                 <el-option v-for="item in kindChoices" :key="item.value" :value="item.value" :label="item.label" />
@@ -648,10 +700,25 @@ async function recycleField(row: Row) {
           </template>
         </div>
         <EnvironmentConfigValueField v-else-if="inlineEditable(row)" inline
-          :model-value="pendingBody(row)?.value ?? (row.has_value ? String(row.value ?? '') : '')"
+          :model-value="pendingBody(row)?.value ?? (row.has_value ? (row.type === 'boolean' ? String(row.value) : row.value ?? '') : '')"
+          :choices="(row.choices || []).map((c: Row | string) => typeof c === 'string' ? { label: c, value: c } : c)"
+          :type="row.type"
           :label="row.key + ' 配置值'" :disabled="batchBusy" @update:model-value="setInline(row, 'value', String($event ?? ''))" />
         <template v-else>
-          <span v-if="view === 'sensitive' && row.has_value" class="secret-mask" aria-hidden="true">••••••••</span>{{ valueLabel(row) }}
+          <template v-if="secretRow(row) && row.id in revealedValues">
+            <code class="mono">{{ revealedValues[row.id] || '（空字符串）' }}</code>
+          </template>
+          <template v-else>
+            <span v-if="view === 'sensitive' && row.has_value" class="secret-mask" aria-hidden="true">••••••••</span>{{ valueLabel(row) }}
+          </template>
+          <el-button
+            v-if="secretRow(row) && row.has_value && canRevealSecret"
+            link
+            type="primary"
+            class="reveal-secret-btn"
+            :loading="revealingId === row.id"
+            @click="revealSecret(row)"
+          >{{ row.id in revealedValues ? '隐藏' : '查看明文' }}</el-button>
         </template>
       </template>
       <template #cell-source="{ row }">
@@ -681,7 +748,7 @@ async function recycleField(row: Row) {
         <span v-else-if="row.read_only_source" class="muted">来源只读</span>
         <template v-else-if="isEditing(row)">
           <el-button v-if="canRestore" link type="primary" :disabled="controlsDisabled" @click="restore">{{ isReference ? '恢复环境引用' : '恢复继承' }}</el-button>
-          <el-button size="small" :disabled="controlsDisabled" @click="closeEditor">取消</el-button>
+          <el-button size="small" :disabled="controlsDisabled" @click="cancelEditor">取消</el-button>
           <el-button size="small" type="primary" :loading="busy" :disabled="changingEditor || batchBusy" @click="persist()">{{ batchMode ? '加入待保存' : '保存' }}</el-button>
         </template>
         <el-button v-else-if="canWriteConfig && editableRow(row)" link type="primary" :disabled="busy || batchBusy || changingEditor" @click="open(row)">
@@ -693,7 +760,7 @@ async function recycleField(row: Row) {
         <el-dropdown v-if="selected?.id !== row.id && row.can_recycle && !batchMode" trigger="click">
           <el-button link :aria-label="'更多 ' + row.key + ' 操作'">更多</el-button>
           <template #dropdown><el-dropdown-menu>
-            <el-dropdown-item @click="recycleField(row)">删除配置项</el-dropdown-item>
+            <el-dropdown-item class="danger-item" @click="recycleField(row)">删除配置项</el-dropdown-item>
           </el-dropdown-menu></template>
         </el-dropdown>
       </template>
@@ -721,6 +788,12 @@ async function recycleField(row: Row) {
         <el-form-item label="说明" class="wide">
           <el-input v-model="draft.description" aria-label="说明" />
         </el-form-item>
+        <el-form-item label="分组（可选）">
+          <el-input v-model="draft.groupsText" aria-label="分组" placeholder="多个分组用顿号或逗号分隔" />
+        </el-form-item>
+        <el-form-item label="业务流程类型（可选）">
+          <el-input v-model="draft.flowsText" aria-label="业务流程类型" placeholder="多个流程用顿号或逗号分隔" />
+        </el-form-item>
         <el-form-item v-if="selectedFile" label="文件名" required>
           <el-input v-model="draft.filename" aria-label="文件名" />
         </el-form-item>
@@ -744,6 +817,7 @@ async function recycleField(row: Row) {
 .config-key { font-family: var(--hi-font-mono); overflow-wrap: anywhere; }
 .config-group { display: block; line-height: 17px; overflow: hidden; text-overflow: ellipsis; }
 .secret-mask { margin-inline-end: 6px; letter-spacing: .05em; }
+.reveal-secret-btn { margin-inline-start: 8px; }
 .config-controls { display: flex; align-items: center; gap: 8px; }
 .config-controls > .el-select { flex: 1 1 0; min-width: 0; }
 .config-feedback { margin-bottom: 12px; }

@@ -20,6 +20,9 @@ func (s *Server) publicCluster(row store.Row) store.Row {
 	encrypted := store.String(row["credential_encrypted"])
 	if row["provider"] == clusterCCE {
 		out["cce_credentials_set"] = encrypted != ""
+		if exp, ok := s.cceCertificates.expiresAt(encrypted); ok {
+			out["credential_expires_at"] = exp.UTC().Format("2006-01-02T15:04:05Z")
+		}
 	}
 	if encrypted == "" {
 		out[clusterSkipTLSVerify] = false

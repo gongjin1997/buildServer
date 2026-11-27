@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { Folder, FolderOpened, Grid, Plus, Search } from '@element-plus/icons-vue'
 import { useRouter, useRoute } from 'vue-router'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
+import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
+import { useWorkspaceStore } from '@/stores/workspace'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import RowMenu from '@/components/RowMenu.vue'
@@ -16,10 +18,20 @@ const router = useRouter(),
 const projects = ref<Row[]>([]),
   error = ref(''),
   loading = ref(false)
-const query = computed({
-  get: () => typeof route.query.tree_q === 'string' ? route.query.tree_q : '',
-  set: (term: string) => { void router.replace({query:{...route.query, tree_q:term || undefined}}) },
+const query = ref(typeof route.query.tree_q === 'string' ? route.query.tree_q : '')
+let queryTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => route.query.tree_q, (value) => {
+  const next = typeof value === 'string' ? value : ''
+  if (next !== query.value) query.value = next
 })
+watch(query, (term) => {
+  clearTimeout(queryTimer)
+  queryTimer = setTimeout(() => {
+    const current = typeof route.query.tree_q === 'string' ? route.query.tree_q : ''
+    if (term !== current) void router.replace({ query: { ...route.query, tree_q: term || undefined } })
+  }, 180)
+})
+onScopeDispose(() => clearTimeout(queryTimer))
 const matches = (s: string) => s.toLowerCase().includes(query.value.trim().toLowerCase())
 const visible = computed(() =>
   projects.value
@@ -34,6 +46,7 @@ const selected = computed(
 const app = computed(() => selected.value?.filtered.find((a: Row) => a.id === Number(route.query.app_id)))
 const filters = computed(() => ({ project_id: selected.value?.id, app_id: app.value?.id }))
 const serviceTable = ref<InstanceType<typeof DataTable>>()
+const jobTable = ref<InstanceType<typeof DataTable>>()
 const appTable = ref<InstanceType<typeof DataTable>>()
 function choose(p: Row, a?: Row) {
   void router.replace({ path: '/products', query: { ...route.query, project_id: p.id, app_id: a?.id } })
@@ -49,13 +62,17 @@ async function load() {
     const result = await api.get('/api/product-tree', {}, request.signal)
     if (!request.signal.aborted) { projects.value = result.items; error.value = '' }
   } catch (e) {
-    if (!request.signal.aborted) error.value = e instanceof Error ? e.message : '产品树加载失败'
+    if (!request.signal.aborted) error.value = errorMessage(e, '产品树加载失败')
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
 }
+async function refreshAll() {
+  await Promise.all([load(), serviceTable.value?.reload(), jobTable.value?.reload(), appTable.value?.reload()])
+}
 async function remove(type: 'project' | 'app' | 'service', id: number) {
   if (!await recycleObject(type, id)) return
+  useWorkspaceStore().invalidate()
   await load()
   let navigated = false
   if (type === 'project' && Number(route.query.project_id) === id) {
@@ -65,13 +82,13 @@ async function remove(type: 'project' | 'app' | 'service', id: number) {
     navigated = true
     await router.replace({query: {...route.query, app_id: undefined}})
   }
-  if (!navigated) await Promise.all([serviceTable.value?.reload(), appTable.value?.reload()])
+  if (!navigated) await Promise.all([serviceTable.value?.reload(), jobTable.value?.reload(), appTable.value?.reload()])
 }
 onMounted(load)
 </script>
 <template>
   <div class="stack">
-    <PageHeader title="应用管理" :refresh="load" />
+    <PageHeader title="应用管理" :refresh="refreshAll" />
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <div v-loading="loading" class="product-layout">
       <aside class="hi-card tree-panel" aria-label="产品目录">
@@ -91,7 +108,7 @@ onMounted(load)
             </button>
             <RowMenu v-if="session.scoped('project', p.id, 'app.manage') || session.global('project.manage')" :label="'更多 ' + p.name + ' 操作'">
               <el-dropdown-item v-if="session.scoped('project', p.id, 'app.manage')" @click="router.push({path:'/apps/new',query:{project_id:p.id}})">新增应用</el-dropdown-item>
-              <el-dropdown-item v-if="session.global('project.manage')" @click="remove('project', p.id)">删除项目</el-dropdown-item>
+              <el-dropdown-item v-if="session.global('project.manage')" class="danger-item" @click="remove('project', p.id)">删除项目</el-dropdown-item>
             </RowMenu>
           </div>
           <div v-if="selected?.id === p.id || query" class="leaves">
@@ -101,7 +118,7 @@ onMounted(load)
               </button>
               <RowMenu v-if="session.scoped('project', p.id, 'app.manage')" :label="'更多 ' + a.name + ' 操作'">
                 <el-dropdown-item @click="router.push('/apps/'+a.id+'/edit')">编辑应用</el-dropdown-item>
-                <el-dropdown-item @click="remove('app', a.id)">删除应用</el-dropdown-item>
+                <el-dropdown-item class="danger-item" @click="remove('app', a.id)">删除应用</el-dropdown-item>
               </RowMenu>
             </div>
           </div>
@@ -125,6 +142,11 @@ onMounted(load)
               type="primary"
               @click="router.push({ path: '/apps/new', query: { project_id: selected.id } })"
               >新增应用</el-button
+            >
+            <el-button
+              v-if="app && session.can('service.create')"
+              @click="router.push({ path: '/services/new', query: filters })"
+              >新增托管服务</el-button
             >
             <el-button
               v-if="app && session.scoped('project', selected.id, 'build.run')"
@@ -152,6 +174,7 @@ onMounted(load)
           </template></DataTable>
         <DataTable
           v-if="app && session.scoped('project', selected.id, 'job.view')"
+          ref="jobTable"
           endpoint="/api/jobs"
           :params="filters"
           title="构建记录"
@@ -161,7 +184,14 @@ onMounted(load)
             { field: 'status', title: '状态' },
           ]"
           ><template #actions="{ row }"
-            ><el-button link @click="router.push('/jobs/' + row.id)">详情</el-button></template
+            ><el-button link type="primary" @click="router.push('/jobs/' + row.id)">详情</el-button
+            ><el-button
+              v-if="row.status === 'success' && row.digest && session.user?.deploy_enabled && session.can('deploy.view')"
+              link
+              type="primary"
+              @click="router.push({ path: '/releases', query: { project_id: selected.id, app_id: app.id, job_id: row.id } })"
+              >发布此版本</el-button
+            ></template
           ></DataTable
         >
         <DataTable v-if="!app && session.scoped('project', selected.id, 'app.view')" ref="appTable"

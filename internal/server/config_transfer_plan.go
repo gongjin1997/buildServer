@@ -12,19 +12,33 @@ import (
 
 func fromXAC(c map[string]string, t transferTarget) (map[string]string, string) {
 	r := map[string]string{"配置键": c["键"], "配置值": c["值"], "描述": c["描述"]}
+	if c["配置名"] != "" && r["配置键"] == "" {
+		// XAC RenterConfigExcelVO: 配置类型, 产品, 部署单元, 配置名, 配置值, 描述
+		r["配置键"], r["配置值"] = c["配置名"], c["配置值"]
+	}
 	if t.view == "request" {
 		r["配置键"], r["配置值"], r["描述"] = c["配置项"], c["配置项值"], c["配置项描述"]
 	}
+	rawType := strings.TrimSpace(c["类型"])
+	if rawType == "" {
+		rawType = strings.TrimSpace(c["配置类型"])
+	}
 	if t.view == "sensitive" {
 		r["用途"] = "敏感环境变量"
-		switch c["类型"] {
-		case "全局", "控制":
-			r["定义层级"] = "global"
-		case "默认":
-			r["定义层级"] = "default"
-		case "部署单元":
-			r["定义层级"] = "application"
-		}
+	}
+	switch strings.ToLower(rawType) {
+	case "全局", "控制", "global.common", "global.secret", "global":
+		r["定义层级"] = "global"
+	case "默认", "default.common", "default.secret", "default":
+		r["定义层级"] = "default"
+	case "部署单元", "du.common", "du.secret", "du", "application":
+		r["定义层级"] = "application"
+	}
+	if t.view != "sensitive" && strings.HasSuffix(strings.ToLower(rawType), ".secret") {
+		return r, "该行为敏感配置，请在敏感配置页导入"
+	}
+	if t.view == "sensitive" && strings.HasSuffix(strings.ToLower(rawType), ".common") {
+		return r, "该行为普通配置，请在全局或部署单元配置页导入"
 	}
 	du, product := strings.TrimSpace(c["部署单元"]), strings.TrimSpace(c["产品"])
 	if du != "" && (t.unit == nil || du != store.String(t.unit["name"])) {

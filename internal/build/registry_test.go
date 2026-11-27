@@ -262,3 +262,22 @@ func TestTagPageTimeoutRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanVersionAvoidsReservedConcurrentTags(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"tags":["1.0.0","1.0.1"]}`)
+	}))
+	defer srv.Close()
+	client := NewRegistry(config.RegistryConfig{Server: srv.URL})
+	app := store.Row{"repository": "orders", "platform": "linux/arm64", "latest_strategy": "version", "version_increment": "carry"}
+	plan, err := PlanVersion(t.Context(), client, app, "team", "full", "", []string{"1.0.2", "1.0.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan["latest"] != "1.0.1" || plan["new_tag"] != "1.0.4" {
+		t.Fatalf("expected reserved tags 1.0.2 & 1.0.3 to be skipped -> 1.0.4, got %+v", plan)
+	}
+	if _, err := PlanVersion(t.Context(), client, app, "team", "full", "1.0.2", []string{"1.0.2"}); err == nil {
+		t.Fatal("explicitly requesting an in-flight reserved tag must fail")
+	}
+}

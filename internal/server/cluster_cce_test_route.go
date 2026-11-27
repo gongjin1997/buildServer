@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"swr.local/swr-builder/internal/contracts"
@@ -85,8 +86,13 @@ func checkCCECloud(ctx context.Context, cce cceConnection, server string) error 
 	if err != nil {
 		return err
 	}
-	if _, err := cloud.FindCluster(ctx, cce.ClusterID); err != nil {
+	defer cloud.CloseIdleConnections()
+	cluster, err := cloud.FindCluster(ctx, cce.ClusterID)
+	if err != nil {
 		return err
+	}
+	if cluster.Phase == "Deleting" || cluster.Phase == "Error" || cluster.Phase == "Unavailable" || cluster.Phase == "Hibernation" {
+		return fmt.Errorf("目标 CCE 集群当前状态为 %s，暂不可用于发布", cluster.Phase)
 	}
 	if cce.Mode == cceDirect {
 		private, err := cloud.PrivateServer(ctx, cce.ClusterID)
@@ -146,27 +152,59 @@ func checkCCEReleaseAccess(ctx context.Context, kube *delivery.KubeClient, names
 		{"ConfigMap", "", "configmaps"},
 		{"Secret", "", "secrets"},
 	}
+	type probe struct{ kind, group, name, verb string }
+	probes := make([]probe, 0, len(resources)*3)
 	for _, resource := range resources {
 		for _, verb := range []string{"get", "create", "patch"} {
-			attrs := store.Row{"namespace": namespace, "group": resource.group, "resource": resource.name, "verb": verb}
+			probes = append(probes, probe{resource.kind, resource.group, resource.name, verb})
+		}
+	}
+	type probeResult struct {
+		p       probe
+		allowed bool
+		err     error
+		bad     bool
+	}
+	results := make([]probeResult, len(probes))
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for i, p := range probes {
+		wg.Add(1)
+		go func(idx int, pr probe) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			attrs := store.Row{"namespace": namespace, "group": pr.group, "resource": pr.name, "verb": pr.verb}
 			review := store.Row{"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "spec": store.Row{"resourceAttributes": attrs}}
 			answer, err := kube.Do(ctx, http.MethodPost, reviewAPI, review)
 			if err != nil {
-				check.Message = fmt.Sprintf("无法核对 %s 的 %s 权限（%s）", resource.kind, verb, err)
-				if kubeAPIUnavailable(err) {
-					check.Status = "unsupported"
-					check.Message = "当前接入路径未提供 SelfSubjectAccessReview，无法核对 " + resource.kind + " 的 " + verb + " 权限"
-				}
-				return check, true
+				results[idx] = probeResult{p: pr, err: err}
+				return
 			}
 			allowed, ok := store.Object(answer["status"])["allowed"].(bool)
 			if !ok {
-				check.Message = "自查 API 未返回有效的权限结果，无法核对 " + resource.kind + " 的 " + verb + " 权限"
-				return check, true
+				results[idx] = probeResult{p: pr, bad: true}
+				return
 			}
-			if !allowed {
-				check.Capabilities = append(check.Capabilities, contracts.ClusterCapability{Resource: resource.kind, Verb: verb, Status: "denied"})
+			results[idx] = probeResult{p: pr, allowed: allowed}
+		}(i, p)
+	}
+	wg.Wait()
+	for _, r := range results {
+		if r.err != nil {
+			check.Message = fmt.Sprintf("无法核对 %s 的 %s 权限（%s）", r.p.kind, r.p.verb, r.err)
+			if kubeAPIUnavailable(r.err) {
+				check.Status = "unsupported"
+				check.Message = "当前接入路径未提供 SelfSubjectAccessReview，无法核对 " + r.p.kind + " 的 " + r.p.verb + " 权限"
 			}
+			return check, true
+		}
+		if r.bad {
+			check.Message = "自查 API 未返回有效的权限结果，无法核对 " + r.p.kind + " 的 " + r.p.verb + " 权限"
+			return check, true
+		}
+		if !r.allowed {
+			check.Capabilities = append(check.Capabilities, contracts.ClusterCapability{Resource: r.p.kind, Verb: r.p.verb, Status: "denied"})
 		}
 	}
 	if len(check.Capabilities) > 0 {
