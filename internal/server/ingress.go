@@ -10,16 +10,6 @@ import (
 func (s *Server) ingressEntry(ctx context.Context, svc, ns, profile store.Row) (store.Row, []any, error) {
 	bindings, e := s.serviceBindingPins(ctx, store.Int(svc["id"]))
 	versions := map[int64]int64{}
-	if eid := store.Int(ns["environment_id"]); eid > 0 {
-		rows, err := s.DB.Query(ctx, "SELECT target_id,target_version FROM environment_selections WHERE environment_id=$1 AND target_type IN ('elb','elb_certificate')", eid)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, r := range rows {
-			versions[store.Int(r["target_id"])] = store.Int(r["target_version"])
-		}
-	}
-
 	if e != nil {
 		return nil, nil, e
 	}

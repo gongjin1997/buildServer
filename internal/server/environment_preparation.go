@@ -160,19 +160,18 @@ func (s *Server) queuePreparation(q *Request, m store.Row) (store.Row, error) {
 			if !s.resourceAllowed(q, r, false) || !resourceWithin(r, q.ID(), nid) {
 				return forbidden()
 			}
-			pins, err := store.Query(ctx, tx, "SELECT target_id,target_version FROM environment_selections WHERE environment_id=$1 AND requirement='swr'", q.ID())
+			selections, err := store.Query(ctx, tx, "SELECT target_id FROM environment_selections WHERE environment_id=$1 AND requirement='swr'", q.ID())
 			if err != nil {
 				return err
 			}
 			version = r["version"]
-			if len(pins) > 0 {
-				if store.Int(pins[0]["target_id"]) != rid {
-					return conflict("请选择当前环境固定的拉取仓库")
+			if len(selections) > 0 {
+				if store.Int(selections[0]["target_id"]) != rid {
+					return conflict("请选择当前环境关联的拉取仓库")
 				}
-				version = pins[0]["target_version"]
 			}
 			if v := store.Int(m["registry_version"]); v > 0 && v != store.Int(version) {
-				return conflict("仓库绑定版本已更新，请重新确认")
+				return conflict("仓库配置已变更，请重新确认")
 			}
 			rec, err := store.One(ctx, tx, "SELECT attributes FROM resource_versions WHERE resource_id=$1 AND number=$2", rid, version)
 			if err != nil {
@@ -186,7 +185,7 @@ func (s *Server) queuePreparation(q *Request, m store.Row) (store.Row, error) {
 		if e := pinCluster(ctx, tx, q.ID(), store.Int(ns["cluster_id"]), false); e != nil {
 			return e
 		}
-		connection, e := store.One(ctx, tx, "SELECT server,credential FROM environment_cluster_connections WHERE environment_id=$1 AND cluster_id=$2", q.ID(), ns["cluster_id"])
+		connection, e := store.One(ctx, tx, effectiveClusterConnection+" FOR UPDATE", ns["cluster_id"])
 		if e != nil {
 			return e
 		}

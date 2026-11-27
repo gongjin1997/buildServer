@@ -256,13 +256,7 @@ func (s *Server) saveRegistry(ctx context.Context, tx *sql.Tx, id int64, m store
 	if err = store.Update(ctx, tx, "resources", id, store.Row{"name": name, "current_version_id": vid, "updated_at": now()}); err != nil {
 		return 0, err
 	}
-	// 镜像仓库默认始终使用最新版本，保存后同步更新环境关联版本。
-	if _, err = tx.ExecContext(ctx, "UPDATE environment_selections SET target_version=$1 WHERE target_type='swr' AND target_id=$2", number, id); err != nil {
-		return 0, err
-	}
-	if _, err = tx.ExecContext(ctx, "UPDATE environments SET erp_base_registry_version=$1 WHERE erp_base_registry_id=$2", number, id); err != nil {
-		return 0, err
-	}
+	// 环境按连接 ID 读取当前版本；历史版本仅供已创建的任务快照使用。
 	return id, nil
 }
 

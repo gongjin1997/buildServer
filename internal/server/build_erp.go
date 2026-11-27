@@ -364,5 +364,5 @@ func (s *Server) verifyERPEnqueue(q *Request, tx *sql.Tx, app, selection, plan s
 }
 
 func buildPlanChanged() error {
-	return fail(409, "BUILD_PLAN_CHANGED", "构建输入或仓库版本已变化，请重新预览")
+	return fail(409, "BUILD_PLAN_CHANGED", "构建输入或仓库配置已变更，请重新预览")
 }

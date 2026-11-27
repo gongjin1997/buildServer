@@ -1634,6 +1634,184 @@
         ],
         "type": "object"
       },
+      "ConfigCopyConfirmation": {
+        "properties": {
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "preview_token": {
+            "type": "string"
+          },
+          "source_environment_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "view": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_environment_id",
+          "preview_token"
+        ],
+        "type": "object"
+      },
+      "ConfigCopyEnvironment": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "code",
+          "tier"
+        ],
+        "type": "object"
+      },
+      "ConfigCopyItem": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "category",
+          "kind",
+          "secret",
+          "action",
+          "before",
+          "after",
+          "enabled",
+          "locked",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ConfigCopyPreview": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigCopyItem"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "preview_token": {
+            "type": "string"
+          },
+          "source_environment": {
+            "$ref": "#/components/schemas/ConfigCopyEnvironment"
+          },
+          "target_environment": {
+            "$ref": "#/components/schemas/ConfigCopyEnvironment"
+          },
+          "view": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_environment",
+          "target_environment",
+          "view",
+          "mode",
+          "counts",
+          "items",
+          "preview_token"
+        ],
+        "type": "object"
+      },
+      "ConfigCopyRequest": {
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "source_environment_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "view": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_environment_id"
+        ],
+        "type": "object"
+      },
+      "ConfigCopyResult": {
+        "properties": {
+          "applied": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "keys"
+        ],
+        "type": "object"
+      },
       "ConfigEntry": {
         "properties": {
           "certificate_id": {
@@ -8899,8 +9077,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigCopyConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigCopyResult"
+                }
+              }
+            },
             "description": "操作成功"
           },
           "400": {
@@ -8938,8 +9133,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigCopyRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigCopyPreview"
+                }
+              }
+            },
             "description": "操作成功"
           },
           "400": {

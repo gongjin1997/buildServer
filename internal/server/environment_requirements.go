@@ -154,13 +154,13 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 	if e != nil {
 		return nil, e
 	}
-	pins, err := s.DB.Query(q.Context(), "SELECT requirement,target_id,target_version,target_organization FROM environment_selections WHERE environment_id=$1", env)
+	selections, err := s.DB.Query(q.Context(), "SELECT requirement,target_organization FROM environment_selections WHERE environment_id=$1", env)
 	if err != nil {
 		return nil, err
 	}
-	versions := map[string]store.Row{}
-	for _, r := range pins {
-		versions[store.String(r["requirement"])] = r
+	organizations := map[string]any{}
+	for _, r := range selections {
+		organizations[store.String(r["requirement"])] = r["target_organization"]
 	}
 	checks, e := s.DB.Query(q.Context(), "SELECT requirement,target_id,target_version,status,message,checked_at FROM environment_checks WHERE environment_id=$1 ORDER BY id DESC", env)
 	if e != nil {
@@ -283,23 +283,14 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 			missingKeys = append(missingKeys, req.Key)
 		}
 		item := store.Row{"key": req.Key, "type": req.Type, "label": req.Label, "hint": req.Hint, "actions": req.Actions, "required": req.Required, "options": options, "selected_id": id, "target": chosen, "status": status, "reason": reason, "check_status": "untested"}
-		if req.Key == "swr" && versions[req.Key] != nil {
-			item["target_organization"] = versions[req.Key]["target_organization"]
-		}
-		if chosen != nil && req.Type != "swr" && req.Type != "cluster" {
-			if pin := versions[req.Key]; pin != nil && store.Int(pin["target_id"]) == store.Int(chosen["id"]) && store.Int(pin["target_version"]) > 0 {
-				item["pinned_version"] = pin["target_version"]
-				item["version_available"] = store.Int(pin["target_version"]) != store.Int(chosen["version"])
-			}
+		if req.Key == "swr" && organizations[req.Key] != nil {
+			item["target_organization"] = organizations[req.Key]
 		}
 		effectiveVersion := ""
 		if chosen != nil {
 			effectiveVersion = store.String(chosen["version"])
-			if pv := store.String(item["pinned_version"]); pv != "" {
-				effectiveVersion = pv
-			}
 		}
-		if c := latest[req.Key]; c != nil && chosen != nil && store.Int(c["target_id"]) == store.Int(chosen["id"]) && (store.String(c["target_version"]) == effectiveVersion || store.String(c["target_version"]) == store.String(chosen["version"])) {
+		if c := latest[req.Key]; c != nil && chosen != nil && store.Int(c["target_id"]) == store.Int(chosen["id"]) && store.String(c["target_version"]) == effectiveVersion {
 			item["check_status"] = c["status"]
 			item["check"] = c
 		}
@@ -434,15 +425,14 @@ func (s *Server) saveEnvironmentRequest(q *Request, tx *sql.Tx, env int64, m, pl
 	for _, r := range previous {
 		oldSelected[store.String(r["requirement"])] = true
 	}
-	oldPins, err := store.Query(ctx, tx, "SELECT requirement,target_id,target_version,target_organization FROM environment_selections WHERE environment_id=$1", env)
+	oldSelections, err := store.Query(ctx, tx, "SELECT requirement,target_id,target_organization FROM environment_selections WHERE environment_id=$1", env)
 	if err != nil {
 		return err
 	}
-	pinned := map[string]store.Row{}
-	for _, r := range oldPins {
-		pinned[store.String(r["requirement"])] = r
+	previousSelections := map[string]store.Row{}
+	for _, r := range oldSelections {
+		previousSelections[store.String(r["requirement"])] = r
 	}
-	refresh := store.Object(m["refresh_versions"])
 	if _, e = tx.ExecContext(ctx, "DELETE FROM environment_selections WHERE environment_id=$1", env); e != nil {
 		return e
 	}
@@ -490,13 +480,6 @@ func (s *Server) saveEnvironmentRequest(q *Request, tx *sql.Tx, env int64, m, pl
 				return err
 			}
 		}
-		v := int64(0)
-		if typ != "cluster" && typ != "namespace" {
-			v = store.Int(target["version"])
-			if typ != "swr" && store.Int(pinned[key]["target_id"]) == id && store.Int(pinned[key]["target_version"]) > 0 && !store.Bool(refresh[key]) {
-				v = store.Int(pinned[key]["target_version"])
-			}
-		}
 		organization := ""
 		if typ == "cluster" {
 			if err := clusterTier(ctx, tx, id, store.String(environment["tier"])); err != nil {
@@ -514,15 +497,16 @@ func (s *Server) saveEnvironmentRequest(q *Request, tx *sql.Tx, env int64, m, pl
 			if key == "swr" {
 				if supplied, ok := m["target_organization"]; ok {
 					organization = store.String(supplied)
-				} else if store.Int(pinned[key]["target_id"]) == id {
-					organization = store.String(pinned[key]["target_organization"])
+				} else if store.Int(previousSelections[key]["target_id"]) == id {
+					organization = store.String(previousSelections[key]["target_organization"])
 				}
 				if organization != "" && !registryOrganization.MatchString(organization) {
 					return invalid("目标镜像组织格式无效")
 				}
 			}
 		}
-		if _, e = tx.ExecContext(ctx, "INSERT INTO environment_selections(environment_id,requirement,target_type,target_id,target_version,target_organization) VALUES($1,$2,$3,$4,$5,$6)", env, key, typ, id, v, organization); e != nil {
+		// target_version 已废弃；环境仅关联资源，版本在创建任务或部署单元绑定时快照。
+		if _, e = tx.ExecContext(ctx, "INSERT INTO environment_selections(environment_id,requirement,target_type,target_id,target_organization) VALUES($1,$2,$3,$4,$5)", env, key, typ, id, organization); e != nil {
 			return e
 		}
 	}
@@ -676,9 +660,6 @@ func (s *Server) requestRoutes() {
 				}
 			}
 			effectiveVersion := store.String(target["version"])
-			if pv := store.String(r["pinned_version"]); pv != "" {
-				effectiveVersion = pv
-			}
 			if typ == "swr" {
 				ver := store.Int(effectiveVersion)
 				if ver <= 0 {

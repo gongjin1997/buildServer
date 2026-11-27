@@ -240,7 +240,7 @@ func (s *Server) environmentRoutes() {
 			if e = s.environmentERPFields(q.Context(), tx, erp, m, old); e != nil {
 				return e
 			}
-			res, e := tx.ExecContext(q.Context(), "UPDATE environments SET name=$1,tier=$2,description=$3,region=$4,platform=$5,erp_base_image=$6,erp_base_registry_id=$7,erp_base_registry_version=$8,version=version+1,updated_at=CURRENT_TIMESTAMP,updated_by=$9 WHERE id=$10 AND version=$11", name, tier, store.String(m["description"]), store.String(m["region"]), store.String(m["platform"]), erp["erp_base_image"], erp["erp_base_registry_id"], erp["erp_base_registry_version"], q.User.ID(), q.ID(), version)
+			res, e := tx.ExecContext(q.Context(), "UPDATE environments SET name=$1,tier=$2,description=$3,region=$4,platform=$5,erp_base_image=$6,erp_base_registry_id=$7,version=version+1,updated_at=CURRENT_TIMESTAMP,updated_by=$8 WHERE id=$9 AND version=$10", name, tier, store.String(m["description"]), store.String(m["region"]), store.String(m["platform"]), erp["erp_base_image"], erp["erp_base_registry_id"], q.User.ID(), q.ID(), version)
 			if e != nil {
 				return e
 			}

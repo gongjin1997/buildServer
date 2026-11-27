@@ -98,7 +98,7 @@ func TestERPBuildPreviewAndWorker(t *testing.T) {
 	}
 	_ = hit("POST", basePath+"/preview", store.Row{"environment_id": env["id"]}, 409)
 	env = hit("PUT", "/api/environments/"+store.String(env["id"]), store.Row{"name": env["name"], "tier": "test", "base_version": env["version"], "erp_base_registry_id": rootConnection["id"]}, 200)
-	if env["erp_base_registry_version"] != rootConnection["version"] {
+	if env["erp_base_registry_id"] != rootConnection["id"] || env["erp_base_registry_version"] != nil {
 		t.Fatal(env)
 	}
 	s.Config.Build.MaxUploadMB = 8

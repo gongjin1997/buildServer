@@ -52,8 +52,8 @@ func (s *Server) deploymentRoutes() {
 		})
 	}
 	s.Handle("GET", "/api/deployments", "deploy.view", false, true, func(q *Request) (any, error) {
-		rows, e := s.visibleDeployments(q)
-		return page(q, rows), e
+		rows, total, e := s.visibleDeployments(q, true)
+		return store.Row{"items": rows, "total": total}, e
 	})
 	s.Handle("GET", "/api/deployments/{id}", "deploy.view", false, true, func(q *Request) (any, error) {
 		r, e := s.DB.One(q.Context(), deploymentSelect+" WHERE d.id=$2", q.User.ID(), q.ID())

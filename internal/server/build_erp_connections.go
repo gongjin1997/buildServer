@@ -53,7 +53,8 @@ func (s *Server) environmentERPFields(ctx context.Context, db store.Queryer, fie
 	if supplied, ok := m["erp_base_registry_id"]; ok {
 		id = store.Int(supplied)
 	}
-	fields["erp_base_registry_id"], fields["erp_base_registry_version"] = nil, nil
+	// erp_base_registry_version 已废弃，仅保留兼容列，不再读写环境固定版本。
+	fields["erp_base_registry_id"] = nil
 	if id == 0 {
 		return nil
 	}
@@ -68,7 +69,7 @@ func (s *Server) environmentERPFields(ctx context.Context, db store.Queryer, fie
 		if !strings.EqualFold(registryHost(store.String(item["server"])), host) {
 			return invalid("基础镜像和拉取连接必须属于相同的仓库域名")
 		}
-		fields["erp_base_registry_id"], fields["erp_base_registry_version"] = item["id"], item["version"]
+		fields["erp_base_registry_id"] = item["id"]
 		return nil
 	}
 	return invalid("请选择适用于当前环境级别的拉取连接")
@@ -115,7 +116,7 @@ func (s *Server) erpRootConnection(ctx context.Context, db store.Queryer, env st
 }
 
 func erpEnvironmentRegistry(ctx context.Context, db store.Queryer, environment any) (store.Row, error) {
-	r, err := store.One(ctx, db, "SELECT target_id,target_version,target_organization FROM environment_selections WHERE environment_id=$1 AND requirement='swr' AND target_type='swr'", environment)
+	r, err := store.One(ctx, db, "SELECT target_id,target_organization FROM environment_selections WHERE environment_id=$1 AND requirement='swr' AND target_type='swr'", environment)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

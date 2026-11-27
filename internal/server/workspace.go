@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	buildengine "swr.local/swr-builder/internal/build"
 	"swr.local/swr-builder/internal/delivery"
@@ -77,10 +78,6 @@ func matchSearch(q *Request, r store.Row, keys ...string) bool {
 	}
 	return strings.Contains(strings.ToLower(strings.Join(parts, " ")), needle)
 }
-func matchStatus(q *Request, r store.Row, active []string) bool {
-	value := q.R.URL.Query().Get("status")
-	return value == "" || value == store.String(r["status"]) || value == "active" && slices.Contains(active, store.String(r["status"]))
-}
 func (s *Server) visibleServices(q *Request) ([]store.Row, error) {
 	where := []string{"s.deleted_at IS NULL"}
 	args := []any{}
@@ -137,13 +134,83 @@ const jobListSelect = `SELECT j.id,j.project_id,j.app_id,j.app_name,j.repository
  j.base_job_id,j.base_registry_id,j.base_registry_version,j.base_registry_name,j.target_registry_name,j.cancel_requested,
  p.name AS project_name FROM jobs j LEFT JOIN projects p ON p.id=j.project_id`
 
-func (s *Server) visibleJobs(q *Request) ([]store.Row, error) {
+// workspaceScopeSQL mirrors Principal.In: only the requested permission grants
+// global access; otherwise check that permission in the specified scope map.
+func workspaceScopeSQL(q *Request, scope, column, permission string, arg func(any) string) string {
+	if q.User.Can(permission) {
+		return "TRUE"
+	}
+	grants := q.User.Projects
+	if scope == "namespace" {
+		grants = q.User.Namespaces
+	}
+	ids := []int64{}
+	for id, permissions := range grants {
+		if permissions[permission] {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return "FALSE"
+	}
+	slices.Sort(ids)
+	params := make([]string, 0, len(ids))
+	for _, id := range ids {
+		params = append(params, arg(id))
+	}
+	return column + " IN (" + strings.Join(params, ",") + ")"
+}
+
+// Match the joined text used by matchSearch, including spaces for NULL fields
+// and literal %, _ and backslashes. All expressions are server-owned SQL.
+func workspaceSearchSQL(q *Request, arg func(any) string, columns ...string) string {
+	needle := strings.ToLower(strings.TrimSpace(q.R.URL.Query().Get("q")))
+	if needle == "" {
+		return "TRUE"
+	}
+	if !utf8.ValidString(needle) || strings.ContainsRune(needle, 0) {
+		return "FALSE" // Database text cannot contain these search strings.
+	}
+	parts := make([]string, 0, len(columns))
+	for _, column := range columns {
+		parts = append(parts, "COALESCE(CAST("+column+" AS TEXT),'')")
+	}
+	return "POSITION(" + arg(needle) + " IN LOWER(" + strings.Join(parts, " || ' ' || ") + "))>0"
+}
+
+// The API pages in SQL; the overview still consumes all matching rows for its
+// counts. COUNT uses the exact same relation and predicates as the page, even
+// when the requested offset is past the last row.
+func (s *Server) workspaceList(q *Request, query, order string, args []any, paginated bool) ([]store.Row, int64, error) {
+	var total int64
+	if paginated {
+		count, err := s.DB.One(q.Context(), "SELECT COUNT(*) AS n FROM ("+query+") visible", args...)
+		if err != nil {
+			return nil, 0, err
+		}
+		total = store.Int(count["n"])
+	}
+	query += " ORDER BY " + order
+	if paginated {
+		limit, offset := pagination(q)
+		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(args)+1, len(args)+2)
+		args = append(args, limit, offset)
+	}
+	rows, err := s.DB.Query(q.Context(), query, args...)
+	if !paginated {
+		total = int64(len(rows))
+	}
+	return rows, total, err
+}
+
+func (s *Server) visibleJobs(q *Request, paginated bool) ([]store.Row, int64, error) {
 	where := []string{}
 	args := []any{}
 	arg := func(v any) string {
 		args = append(args, v)
 		return "$" + fmt.Sprint(len(args))
 	}
+	where = append(where, workspaceScopeSQL(q, "project", "j.project_id", "job.view", arg))
 	if id := q.Int("project_id"); id > 0 {
 		where = append(where, "j.project_id="+arg(id))
 	}
@@ -160,53 +227,47 @@ func (s *Server) visibleJobs(q *Request) ([]store.Row, error) {
 	if q.R.URL.Query().Get("mine") == "true" {
 		where = append(where, "j.created_by="+arg(q.User.ID()))
 	}
-	query := jobListSelect
-	if len(where) > 0 {
-		query += " WHERE " + strings.Join(where, " AND ")
-	}
-	query += " ORDER BY j.id DESC"
-	rows, err := s.DB.Query(q.Context(), query, args...)
-	if err != nil {
-		return nil, err
-	}
+	where = append(where, workspaceSearchSQL(q, arg, "j.id", "j.app_name", "p.name", "j.environment_name", "j.new_tag", "j.image", "j.operator", "j.remark"))
 	env := q.Int("environment_id")
 	hasServiceScope := q.Int("namespace_id") > 0 || q.Int("service_id") > 0
-	var environmentsByApp map[int64]map[int64]bool
 	if env > 0 || hasServiceScope {
-		services, e := s.visibleServices(contextRequest(q))
-		if e != nil {
-			return nil, e
+		erp := arg(buildengine.ERPProfile)
+		if env > 0 {
+			where = append(where, "(j.build_profile<>"+erp+" OR j.environment_id="+arg(env)+")")
 		}
-		environmentsByApp = map[int64]map[int64]bool{}
-		for _, svc := range services {
-			app := store.Int(svc["app_id"])
-			if environmentsByApp[app] == nil {
-				environmentsByApp[app] = map[int64]bool{}
+		// Same active relationships as serviceSelect, and the same OR as
+		// serviceAllowed(view). EXISTS avoids duplicates for apps with many services.
+		serviceWhere := []string{"s.deleted_at IS NULL", "s.app_id=j.app_id",
+			"(" + workspaceScopeSQL(q, "namespace", "s.namespace_id", "namespace.view", arg) + " OR " + workspaceScopeSQL(q, "project", "s.project_id", "app.view", arg) + ")"}
+		for _, filter := range []struct{ key, column string }{
+			{"project_id", "s.project_id"}, {"app_id", "s.app_id"}, {"namespace_id", "s.namespace_id"}, {"service_id", "s.id"}, {"environment_id", "n.environment_id"},
+		} {
+			if id := q.Int(filter.key); id > 0 {
+				serviceWhere = append(serviceWhere, filter.column+"="+arg(id))
 			}
-			environmentsByApp[app][store.Int(svc["environment_id"])] = true
 		}
+		if hasServiceScope {
+			// Historical unbound jobs/services both use environment 0 in Go.
+			serviceWhere = append(serviceWhere, "(j.build_profile<>"+erp+" OR COALESCE(n.environment_id,0)=COALESCE(j.environment_id,0))")
+		}
+		membership := `EXISTS(SELECT 1 FROM services s
+			JOIN projects p ON p.id=s.project_id AND p.deleted_at IS NULL
+			JOIN apps a ON a.id=s.app_id AND a.project_id=p.id AND a.deleted_at IS NULL
+			JOIN namespaces n ON n.id=s.namespace_id AND n.deleted_at IS NULL
+			 AND (n.environment_id IS NULL OR EXISTS(SELECT 1 FROM environments active_env WHERE active_env.id=n.environment_id AND active_env.deleted_at IS NULL))
+			JOIN clusters c ON c.id=n.cluster_id AND c.deleted_at IS NULL
+			WHERE ` + strings.Join(serviceWhere, " AND ") + ")"
+		if !hasServiceScope {
+			// ERP environment snapshots remain searchable without a live service.
+			membership = "(j.build_profile=" + erp + " OR " + membership + ")"
+		}
+		where = append(where, membership)
 	}
-	out := []store.Row{}
+	rows, total, err := s.workspaceList(q, jobListSelect+" WHERE "+strings.Join(where, " AND "), "j.id DESC", args, paginated)
 	for _, r := range rows {
-		if !q.User.In("project", store.Int(r["project_id"]), "job.view") || !matchContext(q, r, "project_id", "app_id") || !matchStatus(q, r, activeJobStatuses) || !matchSearch(q, r, "id", "app_name", "project_name", "environment_name", "new_tag", "image", "operator", "remark") {
-			continue
-		}
-		app := store.Int(r["app_id"])
-		if r["build_profile"] == buildengine.ERPProfile {
-			builtIn := store.Int(r["environment_id"])
-			if (env > 0 && builtIn != env) || (hasServiceScope && !environmentsByApp[app][builtIn]) {
-				continue
-			}
-		} else if environmentsByApp != nil && len(environmentsByApp[app]) == 0 {
-			continue
-		}
-		if q.R.URL.Query().Get("mine") == "true" && store.Int(r["created_by"]) != q.User.ID() {
-			continue
-		}
 		hideBuildInputs(r)
-		out = append(out, r)
 	}
-	return out, nil
+	return rows, total, err
 }
 func (s *Server) deploymentView(q *Request, r store.Row) store.Row {
 	policy := delivery.Policy(store.Object(r["namespace_policy"]))
@@ -240,10 +301,9 @@ func (s *Server) deploymentView(q *Request, r store.Row) store.Row {
 	delete(r, "namespace_policy")
 	return r
 }
-func (s *Server) visibleDeployments(q *Request) ([]store.Row, error) {
-	out := []store.Row{}
+func (s *Server) visibleDeployments(q *Request, paginated bool) ([]store.Row, int64, error) {
 	if !s.current().General.DeployEnabled {
-		return out, nil
+		return []store.Row{}, 0, nil
 	}
 	where := []string{}
 	args := []any{q.User.ID()}
@@ -251,6 +311,7 @@ func (s *Server) visibleDeployments(q *Request) ([]store.Row, error) {
 		args = append(args, v)
 		return "$" + fmt.Sprint(len(args))
 	}
+	where = append(where, "("+workspaceScopeSQL(q, "namespace", "d.namespace_id", "deploy.view", arg)+" OR "+workspaceScopeSQL(q, "project", "d.project_id", "deploy.view", arg)+")")
 	if id := q.Int("project_id"); id > 0 {
 		where = append(where, "d.project_id="+arg(id))
 	}
@@ -276,52 +337,26 @@ func (s *Server) visibleDeployments(q *Request) ([]store.Row, error) {
 			where = append(where, "d.status="+arg(st))
 		}
 	}
+	where = append(where, workspaceSearchSQL(q, arg, "d.id", "se.name", "p.name", "d.app_name", "n.name", "e.name", "d.image", "d.operator"))
 	switch q.R.URL.Query().Get("attention") {
 	case "approvals":
-		where = append(where, "d.status='pending_approval'", "d.created_by<>$1")
+		// Admin-only approval still permits rejection by namespace approvers,
+		// so this is the union of deploymentView's can_approve and can_reject.
+		where = append(where, "d.status='pending_approval'", "d.created_by<>$1",
+			workspaceScopeSQL(q, "namespace", "d.namespace_id", "deploy.approve", arg),
+			"NOT EXISTS(SELECT 1 FROM approvals x WHERE x.deployment_id=d.id AND x.approver_id=$1)")
 	case "mine":
 		where = append(where, "d.created_by=$1")
+	case "reviewed":
+		where = append(where, "EXISTS(SELECT 1 FROM approvals x WHERE x.deployment_id=d.id AND x.approver_id=$1)")
 	case "exceptions":
 		where = append(where, "d.status IN ('failed','unknown','rejected')")
 	}
-	query := deploymentSelect
-	if len(where) > 0 {
-		query += " WHERE " + strings.Join(where, " AND ")
-	}
-	query += " ORDER BY d.id DESC"
-	rows, err := s.DB.Query(q.Context(), query, args...)
-	if err != nil {
-		return nil, err
-	}
+	rows, total, err := s.workspaceList(q, deploymentSelect+" WHERE "+strings.Join(where, " AND "), "d.id DESC", args, paginated)
 	for _, r := range rows {
-		if !q.User.In("namespace", store.Int(r["namespace_id"]), "deploy.view") && !q.User.In("project", store.Int(r["project_id"]), "deploy.view") {
-			continue
-		}
-		if !matchContext(q, r, "project_id", "app_id", "service_id", "namespace_id", "environment_id", "job_id") || !matchStatus(q, r, activeDeploymentStatuses) || !matchSearch(q, r, "id", "service_name", "project_name", "app_name", "namespace_name", "environment_name", "image", "operator") {
-			continue
-		}
-		r = s.deploymentView(q, r)
-		switch q.R.URL.Query().Get("attention") {
-		case "approvals":
-			if !store.Bool(r["can_approve"]) && !store.Bool(r["can_reject"]) {
-				continue
-			}
-		case "mine":
-			if store.Int(r["created_by"]) != q.User.ID() {
-				continue
-			}
-		case "reviewed":
-			if store.Int(r["reviewed_by_me"]) == 0 {
-				continue
-			}
-		case "exceptions":
-			if r["status"] != "failed" && r["status"] != "unknown" && r["status"] != "rejected" {
-				continue
-			}
-		}
-		out = append(out, r)
+		s.deploymentView(q, r)
 	}
-	return out, nil
+	return rows, total, err
 }
 
 // Context contains only identifiers and display names, never credentials,
@@ -426,11 +461,11 @@ func (s *Server) workspaceRoutes() {
 		if e != nil {
 			return nil, e
 		}
-		jobs, e := s.visibleJobs(q)
+		jobs, _, e := s.visibleJobs(q, false)
 		if e != nil {
 			return nil, e
 		}
-		deployments, e := s.visibleDeployments(q)
+		deployments, _, e := s.visibleDeployments(q, false)
 		if e != nil {
 			return nil, e
 		}

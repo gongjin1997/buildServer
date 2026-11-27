@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { api } from '@/api/http'
+import { api, ApiError } from '@/api/http'
 import type { Row } from '@/api/types'
+import type { ConfigCopyPreview } from '@/api/generated'
 import { errorMessage, formatValue } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
 
@@ -20,7 +21,7 @@ const environments = ref<Row[]>([])
 const loadingEnvs = ref(false)
 const sourceEnvId = ref<number>()
 const mode = ref<'missing_only' | 'overwrite'>('missing_only')
-const preview = ref<Row>()
+const preview = ref<ConfigCopyPreview>()
 const selectedKeys = ref<string[]>([])
 const busy = ref(false)
 const error = ref('')
@@ -86,7 +87,7 @@ async function runPreview() {
   busy.value = true
   error.value = ''
   try {
-    const res = await api.post<Row>(`/api/environments/${props.environmentId}/config-copy/preview`, {
+    const res = await api.post<ConfigCopyPreview>(`/api/environments/${props.environmentId}/config-copy/preview`, {
       source_environment_id: sourceEnvId.value,
       view: props.view,
       mode: mode.value,
@@ -116,12 +117,17 @@ async function submit() {
       view: props.view,
       mode: mode.value,
       keys: selectedKeys.value,
+      preview_token: preview.value.preview_token,
     })
     ElMessage.success(`已从来源环境复制 ${res.applied} 项${viewLabels[props.view]}`)
     emit('update:modelValue', false)
     emit('copied')
   } catch (e) {
     error.value = errorMessage(e, '执行跨环境复制失败')
+    if (e instanceof ApiError && ['CONFIG_COPY_PLAN_CHANGED', 'CONFIG_COPY_PREVIEW_REQUIRED'].includes(e.code)) {
+      preview.value = undefined
+      selectedKeys.value = []
+    }
   } finally {
     busy.value = false
   }

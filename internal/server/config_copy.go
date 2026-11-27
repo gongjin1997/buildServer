@@ -1,7 +1,9 @@
 package server
 
 import (
+	"crypto/hmac"
 	"database/sql"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -85,12 +87,26 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 			selectedKeys[trimmed] = true
 		}
 	}
+	var confirmedPlan string
+	if apply {
+		if store.String(m["preview_token"]) == "" {
+			return nil, fail(409, "CONFIG_COPY_PREVIEW_REQUIRED", "请先预览配置差异，再确认复制")
+		}
+		confirmedPlan, err = s.Box.Decrypt(store.String(m["preview_token"]))
+		if err != nil {
+			return nil, fail(409, "CONFIG_COPY_PLAN_CHANGED", "复制预览无效，请重新预览")
+		}
+	}
 
 	loadEnvRows := func(db store.Queryer, envID int64) ([]store.Row, error) {
-		return store.Query(q.Context(), db, `SELECT id,environment_id,category,key_name,level,app_id,definition,value_text,ciphertext,enabled,locked,version
+		query := `SELECT id,environment_id,category,key_name,level,app_id,definition,value_text,ciphertext,enabled,locked,version
 			FROM environment_catalog
 			WHERE environment_id=$1 AND deleted_at IS NULL AND app_id=0 AND level NOT LIKE 'unit-%'
-			ORDER BY key_name,id`, envID)
+			ORDER BY key_name,id`
+		if apply {
+			query += " FOR UPDATE"
+		}
+		return store.Query(q.Context(), db, query, envID)
 	}
 	matchesView := func(r store.Row) bool {
 		cat := store.String(r["category"])
@@ -175,7 +191,14 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 					item.Before = "〈已配置〉"
 				}
 			}
-			if dst == nil {
+			if isSecret && tierRank(store.String(sourceEnv["tier"])) > tierRank(store.String(targetEnv["tier"])) {
+				// 申请参数也可能是敏感值，不能通过 view=request 绕过环境级别限制。
+				item.Action = "skip"
+				item.Reason = "不允许把较高级别环境的敏感配置复制到较低级别环境"
+			} else if dst != nil && store.Bool(store.Object(dst["definition"])["secret"]) != isSecret {
+				item.Action = "skip"
+				item.Reason = "来源与目标配置的敏感类型不同，请在目标环境中直接修改"
+			} else if dst == nil {
 				item.Action = "create"
 				item.Reason = "目标环境缺少此项"
 			} else {
@@ -191,7 +214,7 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 				if sameVal {
 					item.Action = "unchanged"
 					item.Reason = "值已一致"
-				} else if dstHasValue && store.Bool(dst["locked"]) {
+				} else if store.Bool(dst["locked"]) {
 					item.Action = "skip"
 					item.Reason = "目标环境此项已锁定，请在目标环境中直接修改"
 				} else if dstHasValue && mode == "missing_only" {
@@ -209,8 +232,18 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 			counts[item.Action]++
 			diffs = append(diffs, item)
 		}
-		sort.Slice(diffs, func(i, j int) bool { return diffs[i].Key < diffs[j].Key })
+		sort.Slice(diffs, func(i, j int) bool {
+			if diffs[i].Key == diffs[j].Key {
+				return diffs[i].Category < diffs[j].Category
+			}
+			return diffs[i].Key < diffs[j].Key
+		})
 		return diffs, counts, nil
+	}
+	planStamp := func(diffs []configCopyDiff) string {
+		// 绑定用户、两端环境、复制条件和真实数据（含密文/定义/版本）；不向客户端返回这些原始值。
+		return "config-copy/" + store.Digest([]any{q.User.ID(), sourceID, targetID, view, mode,
+			sourceEnv["version"], sourceEnv["tier"], targetEnv["version"], targetEnv["tier"], diffs})
 	}
 
 	if !apply {
@@ -218,6 +251,11 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		token, err := s.Box.Encrypt(planStamp(diffs))
+		if err != nil {
+			return nil, err
+		}
+		q.W.Header().Set("Cache-Control", "no-store")
 		rows := make([]store.Row, 0, len(diffs))
 		for _, d := range diffs {
 			rows = append(rows, store.Row{
@@ -240,17 +278,47 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 			"mode":               mode,
 			"counts":             counts,
 			"items":              rows,
+			"preview_token":      token,
 		}, nil
 	}
 
 	appliedKeys := []string{}
+	keyList := make([]string, 0, len(selectedKeys))
+	for key := range selectedKeys {
+		keyList = append(keyList, key)
+	}
+	slices.Sort(keyList)
+	receipt := store.Digest([]any{q.User.ID(), sourceID, targetID, view, mode, keyList, m["preview_token"]})
 	err = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
-		if _, err := store.One(q.Context(), tx, "SELECT id FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", targetID); err != nil {
+		// 按固定顺序锁定两端环境，交叉复制不会因反向获取锁而死锁。
+		envs, err := store.Query(q.Context(), tx, "SELECT id,version,tier FROM environments WHERE id IN ($1,$2) AND deleted_at IS NULL ORDER BY id FOR UPDATE", sourceID, targetID)
+		if err != nil {
+			return err
+		}
+		if len(envs) != 2 {
+			return missing()
+		}
+		for _, env := range envs {
+			if store.Int(env["id"]) == sourceID {
+				sourceEnv = env
+			} else {
+				targetEnv = env
+			}
+		}
+		previous, err := store.One(q.Context(), tx, "SELECT detail FROM audit_logs WHERE username=$1 AND action='environment.config.copy' AND target=$2 AND detail LIKE $3", q.User.User["username"], store.String(targetID), "%\"receipt\":\""+receipt+"\"%")
+		if err == nil {
+			appliedKeys = store.Strings(store.Object(previous["detail"])["keys"])
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		diffs, _, err := buildPlan(tx)
 		if err != nil {
 			return err
+		}
+		if !hmac.Equal([]byte(confirmedPlan), []byte(planStamp(diffs))) {
+			return fail(409, "CONFIG_COPY_PLAN_CHANGED", "配置或复制条件已变化，请重新预览")
 		}
 		for _, d := range diffs {
 			if d.Action != "create" && d.Action != "update" {
@@ -315,19 +383,15 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 			}
 			appliedKeys = append(appliedKeys, d.Key)
 		}
-		return nil
+		slices.Sort(appliedKeys)
+		return insertAudit(q.Context(), tx, q.User, "environment.config.copy", store.String(targetID), q.R.RemoteAddr, store.Row{
+			"source_environment_id": sourceID, "view": view, "mode": mode,
+			"applied": len(appliedKeys), "keys": appliedKeys, "receipt": receipt,
+		})
 	})
 	if err != nil {
 		return nil, err
 	}
-	slices.Sort(appliedKeys)
-	q.AuditContext("environment.config.copy", targetID, store.Row{
-		"source_environment_id": sourceID,
-		"view":                  view,
-		"mode":                  mode,
-		"applied":               len(appliedKeys),
-		"keys":                  appliedKeys,
-	})
 	return store.Row{"applied": len(appliedKeys), "keys": appliedKeys}, nil
 }
 

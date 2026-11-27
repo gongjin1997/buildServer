@@ -88,7 +88,7 @@ func (s *Server) bindingResources(q *Request) ([]store.Row, error) {
 	return out, nil
 }
 func (s *Server) environmentDefaultPins(ctx context.Context, db store.Queryer, env, nid int64) ([]store.Row, error) {
-	rows, e := store.Query(ctx, db, `SELECT r.id AS resource_id,r.name,r.type,r.scope_type,r.scope_id,es.requirement,es.target_version AS version FROM environment_selections es JOIN resources r ON es.target_id=r.id AND es.target_type=r.type WHERE es.environment_id=$1 AND r.deleted_at IS NULL AND (r.scope_type='platform' OR (r.scope_type='environment' AND r.scope_id=$1) OR (r.scope_type='namespace' AND r.scope_id=$2)) ORDER BY es.requirement`, env, nid)
+	rows, e := store.Query(ctx, db, `SELECT r.id AS resource_id,r.name,r.type,r.scope_type,r.scope_id,es.requirement,v.number AS version FROM environment_selections es JOIN resources r ON es.target_id=r.id AND es.target_type=r.type JOIN resource_versions v ON v.id=r.current_version_id WHERE es.environment_id=$1 AND r.deleted_at IS NULL AND (r.scope_type='platform' OR (r.scope_type='environment' AND r.scope_id=$1) OR (r.scope_type='namespace' AND r.scope_id=$2)) ORDER BY es.requirement`, env, nid)
 	if e != nil {
 		return nil, e
 	}

@@ -200,7 +200,8 @@ func TestCrossEnvironmentConfigCopyAndControlView(t *testing.T) {
 	}
 	status, applied, _ := call(t, s, "POST", "/api/environments/"+dstID+"/config-copy", store.Row{
 		"source_environment_id": srcEnv["id"], "view": "global", "mode": "missing_only",
-		"keys": []string{"APP_COMMON_URL", "ENV_LOCKED_SWITCH"},
+		"keys":          []string{"APP_COMMON_URL", "ENV_LOCKED_SWITCH"},
+		"preview_token": prev["preview_token"],
 	}, cookie, true)
 	if status != 200 || store.Int(applied["applied"]) != 2 {
 		t.Fatalf("config-copy apply failed: %d %v", status, applied)
@@ -223,7 +224,8 @@ func TestCrossEnvironmentConfigCopyAndControlView(t *testing.T) {
 	}
 	status, secApplied, _ := call(t, s, "POST", "/api/environments/"+dstID+"/config-copy", store.Row{
 		"source_environment_id": srcEnv["id"], "view": "sensitive", "mode": "missing_only",
-		"keys": []string{"DB_ROOT_PASSWORD"},
+		"keys":          []string{"DB_ROOT_PASSWORD"},
+		"preview_token": secPrev["preview_token"],
 	}, cookie, true)
 	if status != 200 || store.Int(secApplied["applied"]) != 1 {
 		t.Fatalf("sensitive config-copy apply failed: %d %v", status, secApplied)

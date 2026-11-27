@@ -91,8 +91,8 @@ func (s *Server) buildRoutes() {
 	})
 	s.Handle("POST", "/api/builds", "build.run", false, false, s.enqueueBuild)
 	s.Handle("GET", "/api/jobs", "job.view", false, false, func(q *Request) (any, error) {
-		rows, e := s.visibleJobs(q)
-		return page(q, rows), e
+		rows, total, e := s.visibleJobs(q, true)
+		return store.Row{"items": rows, "total": total}, e
 	})
 	s.Handle("GET", "/api/jobs/{id}", "job.view", false, false, func(q *Request) (any, error) {
 		r, e := s.DB.One(q.Context(), "SELECT j.*,p.name AS project_name,COALESCE(j.target_registry_name,r.name) AS registry_name FROM jobs j LEFT JOIN projects p ON p.id=j.project_id LEFT JOIN resources r ON r.id=j.registry_id WHERE j.id=$1", q.ID())

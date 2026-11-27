@@ -86,6 +86,48 @@ type ConfigImportResult struct {
 	Applied int `json:"applied"`
 }
 
+type ConfigCopyRequest struct {
+	SourceEnvironmentID int64  `json:"source_environment_id"`
+	View                string `json:"view,omitempty"`
+	Mode                string `json:"mode,omitempty"`
+}
+type ConfigCopyConfirmation struct {
+	ConfigCopyRequest
+	Keys         []string `json:"keys,omitempty"`
+	PreviewToken string   `json:"preview_token"`
+}
+type ConfigCopyEnvironment struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Code string `json:"code"`
+	Tier string `json:"tier"`
+}
+type ConfigCopyItem struct {
+	Key      string `json:"key"`
+	Category string `json:"category"`
+	Kind     string `json:"kind"`
+	Secret   bool   `json:"secret"`
+	Action   string `json:"action"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+	Enabled  bool   `json:"enabled"`
+	Locked   bool   `json:"locked"`
+	Reason   string `json:"reason"`
+}
+type ConfigCopyPreview struct {
+	SourceEnvironment ConfigCopyEnvironment `json:"source_environment"`
+	TargetEnvironment ConfigCopyEnvironment `json:"target_environment"`
+	View              string                `json:"view"`
+	Mode              string                `json:"mode"`
+	Counts            map[string]int        `json:"counts"`
+	Items             []ConfigCopyItem      `json:"items"`
+	PreviewToken      string                `json:"preview_token"`
+}
+type ConfigCopyResult struct {
+	Applied int      `json:"applied"`
+	Keys    []string `json:"keys"`
+}
+
 type WorkloadDefinition struct {
 	ListMerge     string              `json:"list_merge,omitempty"`
 	PreStopAction string              `json:"pre_stop_action,omitempty"`

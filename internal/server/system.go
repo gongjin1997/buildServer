@@ -292,6 +292,10 @@ func (s *Server) OpenAPI() store.Row {
 			responseType = "AppBindingPreview"
 		}
 		switch r.Path {
+		case "/api/environments/{id}/config-copy/preview":
+			responseType = "ConfigCopyPreview"
+		case "/api/environments/{id}/config-copy":
+			responseType = "ConfigCopyResult"
 		case "/api/recycle":
 			responseType = "RecyclePage"
 		case "/api/recycle/preview":
@@ -418,6 +422,10 @@ func (s *Server) OpenAPI() store.Row {
 		}
 		requestType := ""
 		switch r.Path {
+		case "/api/environments/{id}/config-copy/preview":
+			requestType = "ConfigCopyRequest"
+		case "/api/environments/{id}/config-copy":
+			requestType = "ConfigCopyConfirmation"
 		case "/api/recycle/preview", "/api/recycle/apply":
 			requestType = "RecycleRequest"
 		case "/api/recycle/restore", "/api/recycle/restore/preview":

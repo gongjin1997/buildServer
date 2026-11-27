@@ -276,7 +276,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | D-01 | 单进程，以数据库作为任务队列：不引入 MQ/Redis，Worker 以租约 + fencing 协调 | 已采纳 | 降低离线交付依赖；代价是轮询与表锁，Schema 26 已补充队列索引 |
 | D-02 | 同一套 SQL 同时兼容 PostgreSQL 16 与 openGauss 5.0.3 | 已采纳 | `internal/store/compat.go` 做运行时 DDL 适配；集成测试在双库上执行 |
-| D-03 | 基础设施连接“保存即生效，任务创建时快照”，取代旧的“环境固定连接版本” | 已采纳（2026-11-27） | 页面不再展示连接版本与漂移提示。`resource_versions` / `registry_push_versions` / `jobs.registry_version` / 发布单 `registry_version` 与 `deployment_cluster_snapshots` 是快照基础，必须保留；只有环境侧固定列 `environments.erp_base_registry_version` 与 `environment_selections.target_version` 待停写、废弃（P1-4） |
+| D-03 | 基础设施连接“保存即生效，任务创建时快照”，取代旧的“环境固定连接版本” | 已采纳（2026-11-27） | 页面不再展示连接版本与漂移提示。`resource_versions` / `registry_push_versions` / `jobs.registry_version` / 发布单 `registry_version` 与 `deployment_cluster_snapshots` 是快照基础，必须保留；环境侧固定列 `environments.erp_base_registry_version` 与 `environment_selections.target_version` 已停止业务读写，仅保留存量兼容；新任务和新部署单元绑定在创建时记录当前版本（P1-4） |
 | D-04 | 发布固定镜像摘要与对象清单，并绑定预览令牌 | 已采纳 | 预览到提交之间任何输入变化都会使令牌失效，提交与执行使用同一份清单 |
 | D-05 | 跨环境发布方式 | 已决策（2026-11-27） | 以按环境构建为主线；同一仓库域名内复用其他环境构建时，须显式选择发布位置并获得组织授权（§3.4、§4.4）。平台内镜像晋级列为规划。依据：现网各环境版本线独立、生产使用独立仓库，测试环境存在直接使用开发组织镜像的实际用法 |
 | D-06 | 环境配置对齐 XAC：管控（锁定）> 部署单元 > 全局；敏感、证书独立管理 | 已采纳 | 映射见 §10.1 |
@@ -677,9 +677,9 @@ stateDiagram-v2
      - 跨环境复制（`POST /api/environments/{id}/config-copy/preview` 与 `POST /api/environments/{id}/config-copy`，全局 `environment.config`，敏感项还需全局 `secret.manage`，复制时服务端重加密）；
      - 「配置生效」直达影响预览；
      - 顶部「配置工具」：`配置集与文件`、`完整配置目录`、`预置升级与迁移`。
-     - 敏感项只允许同级或由低级别向高级别复制，否则返回 `SENSITIVE_COPY_DOWNGRADE`；
-     - 目标环境已锁定的项不会被覆盖（预览标为跳过）；
-     - 审计记录复制的键名清单。
+     - 敏感项只允许同级或由低级别向高级别复制；敏感视图降级返回 `SENSITIVE_COPY_DOWNGRADE`，申请参数中的敏感项在预览与提交均跳过；
+     - 目标环境已锁定的项（包括空值）不会被覆盖；两端敏感类型不同的配置项也会跳过；
+     - 预览返回 `preview_token`，绑定用户、来源/目标环境、视图、合并策略及双方配置定义、值与版本。提交时锁定两端环境和目录并校验，变化返回 `CONFIG_COPY_PLAN_CHANGED`；页面恢复预览步骤。写入与键名审计同事务提交，相同令牌和键名选择重试返回原结果。
   4. **应用资源**：
      - `环境准备`（Namespace 与拉取 Secret）；
      - `对象预览`（真实 YAML、来源追踪、升版对比、集群预检、脱敏下载）；
@@ -826,7 +826,7 @@ stateDiagram-v2
   - 列表统一使用 `DataTable` + `SearchForm` / `ListSearch` + `ListPager`，以 URL 查询参数作为筛选的事实源，筛选变化时回到第 1 页。
   - 后台定时轮询的页面（`Inbox` 15s、`Delivery`、`EnvironmentPreparations`、`EnvironmentReleases`）静默刷新，不闪烁遮罩；网络瞬断时只显示告警条。
   - 对象增删改与恢复后调用 `invalidateWorkspace()`，刷新 `30s` TTL 的 `/api/workspace/context` 缓存。
-  - **【部分】** 发布候选构建（`/api/services/{id}/builds`）已改为数据库分页，其余多数列表接口仍是全量查询后在内存中分页（P1-6）。
+  - 构建记录（`/api/jobs`）、发布记录（`/api/deployments`）和发布候选（`/api/services/{id}/builds`）均使用数据库 `COUNT` 与 `LIMIT/OFFSET`；权限、关联对象、关键字、状态和审批条件先于分页。工作台汇总及其余低频列表仍保留既有读取方式，后续按数据量优化。
 - **表单与脏状态（`useDraft`）**：
   - 业务表单使用顶置标签；`Settings` / `Account` 使用 `148px` 左侧标签。
   - 下拉框在 `change` 时校验，文本校验 `whitespace: true`。
@@ -953,11 +953,11 @@ stateDiagram-v2
 | P0-3 | P0 | 纳管导入越权写入治理配置 | §3.5、D-09 | **已整改**：只返回建议，确认接口独立鉴权与审计 |
 | P0-4 | P0 | 交付物不可追溯到提交 | §13.3、D-12 | **已整改**：`.4` 已提交并打 tag，制包门禁与提交号注入已上线 |
 | P1-1 | P1 | 命名空间组织策略拒绝时提示不明确 | §4.5 | **已整改**：`REGISTRY_ORGANIZATION_NOT_ALLOWED` |
-| P1-2 | P1 | 跨环境复制的敏感项降级与锁定项覆盖 | §10.2 | **已整改**（预览令牌暂未引入） |
+| P1-2 | P1 | 跨环境复制的敏感项降级与锁定项覆盖 | §10.2 | **已整改**：预览令牌、敏感申请参数防降级、空值锁定保护及事务内幂等审计已补齐 |
 | P1-3 | P1 | ConfigMap 正文的可见性与脱敏 | §8.4、§9.2 | **已整改**：`secret.view` 门控，并遮蔽 URL 内嵌口令 |
-| P1-4 | P1 | 连接版本语义只拆了一半 | D-03 | **部分**：语义已固化；环境侧固定列待停写 |
+| P1-4 | P1 | 连接版本语义只拆了一半 | D-03 | **已整改**：环境固定列停止业务读写；新任务使用最新连接，旧任务快照保持不变 |
 | P1-5 | P1 | “进行中”筛选误用状态集合（共 3 处） | §7.3 | **已整改** |
-| P1-6 | P1 | 列表接口在内存中分页 | §11.5 | **部分**：发布候选已改为数据库分页；构建与发布列表待改造 |
+| P1-6 | P1 | 列表接口在内存中分页 | §11.5 | **已整改**：构建、发布、发布候选三类接口均在 SQL 内完成权限筛选和分页 |
 | P2-1…6 | P2 | 单包巨石与动态 Map、双配置体系、遗留表、测试反馈慢、页面层级过深、文案 | §6.2、§10.3、§12.2、§11 | 持续收敛（D-07 已冻结环境内新增配置集） |
 
 ### 14.3 演进路线
