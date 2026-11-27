@@ -59,7 +59,7 @@ func (s *Server) appVersions(q *Request, details bool) (any, error) {
 		}
 		target = scope.push
 		cfg = scope.target.settings
-		reserved, err = s.reservedBuildTags(ctx, erpDestination(app, target))
+		reserved, err = s.reservedBuildTags(ctx, erpDestination(app, scope.environment, target))
 	} else {
 		cfg, target, err = s.resolveBuildConnection(ctx, app, selection)
 		if err == nil {
@@ -71,6 +71,9 @@ func (s *Server) appVersions(q *Request, details bool) (any, error) {
 		return nil, err
 	}
 	data := store.Clone(store.Object(app["data"]))
+	if erp {
+		data = appDataForTier(data, store.String(scope.environment["tier"]))
+	}
 	data["organization"] = target["organization"]
 	timeout := max(buildCatalogTimeout, 2*cfg.Registry.RequestTimeout()-10*time.Second)
 	if details {

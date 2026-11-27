@@ -51,6 +51,9 @@ func run() error {
 	args := os.Args[1:]
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
 		fmt.Printf("swr-builder %s\n", version.Display())
+		if version.Commit != "" {
+			fmt.Printf("commit %s\n", version.Commit)
+		}
 		return nil
 	}
 	command := "serve"

@@ -48,7 +48,10 @@ func checkBoundCluster(ctx context.Context, db store.Queryer, env, cluster any) 
 	}
 	return nil
 }
-func (s *Server) releaseImage(ctx context.Context, svc, ns, job store.Row) (store.Row, error) {
+
+// releaseImage 解析本次发布在目标环境仓库中的镜像位置（DESIGN §4.4）。
+// 返回值即使出错也携带候选位置，供发布预检展示原因与可选位置。
+func (s *Server) releaseImage(ctx context.Context, svc, ns, job store.Row, location string) (store.Row, error) {
 	target, err := s.releaseRegistry(ctx, ns)
 	if err != nil {
 		return nil, err
@@ -64,58 +67,69 @@ func (s *Server) releaseImage(ctx context.Context, svc, ns, job store.Row) (stor
 	if err != nil {
 		return nil, err
 	}
-	source := store.String(job["image"])
-	_, path, ok := strings.Cut(source, "/")
-	if !ok {
-		return nil, invalid("构建镜像地址无效")
-	}
-	org, repo, ok := strings.Cut(path, "/")
-	if !ok {
+	buildHost, buildOrg, buildRepo, _ := parseContainerImage(store.String(job["image"]))
+	if buildOrg == "" || buildRepo == "" {
 		return nil, invalid("构建镜像缺少组织或仓库名")
 	}
-	repo, _, _ = strings.Cut(repo, "@")
-	if i := strings.LastIndex(repo, ":"); i > strings.LastIndex(repo, "/") {
-		repo = repo[:i]
-	}
-	if override := store.String(target["target_organization"]); override != "" {
-		org = override
-	} else {
-		// 优先使用应用按环境级别配置的镜像组织，其次回退至纳管服务识别的目标组织，最后沿用构建产物原组织。
-		resolved := ""
-		if appID := store.Int(svc["app_id"]); appID > 0 {
-			if appRow, appErr := s.get(ctx, "apps", appID); appErr == nil {
-				resolved = appTierOnlyOrganization(store.Object(appRow["data"]), store.String(ns["tier"]))
-			}
-		}
-		if resolved == "" {
-			if svcTargetOrg := strings.TrimSpace(store.String(store.Object(store.Object(svc["spec"])["target"])["organization"])); svcTargetOrg != "" && registryOrganization.MatchString(svcTargetOrg) {
-				resolved = svcTargetOrg
-			}
-		}
-		if resolved != "" {
-			org = resolved
-		}
-	}
-	if target["scope_type"] == "platform" && target["enabled"] != nil {
-		rows, err := s.DB.Query(ctx, "SELECT base_prefixes_json FROM project_registry_orgs WHERE project_id=$1 AND namespace=$2 AND registry_id=$3", svc["project_id"], org, target["target_id"])
-		if err != nil {
-			return nil, err
-		}
-		if len(rows) == 0 || !repositoryAllowed(repo, rows[0]["base_prefixes_json"]) {
-			return nil, forbiddenOrg(org)
-		}
-	}
-	if !imageSHA256.MatchString(store.String(job["digest"])) {
+	digest := store.String(job["digest"])
+	if !imageSHA256.MatchString(digest) {
 		return nil, invalid("构建产物缺少有效镜像摘要")
 	}
-	out["image"] = registryHost(cfg.Registry.Server) + "/" + org + "/" + repo + "@" + store.String(job["digest"])
+	appData := store.Row{}
+	if appID := store.Int(svc["app_id"]); appID > 0 {
+		if appRow, appErr := s.get(ctx, "apps", appID); appErr == nil {
+			appData = store.Object(appRow["data"])
+		}
+	}
+	host := registryHost(cfg.Registry.Server)
+	reachable := strings.EqualFold(buildHost, host) || store.Int(job["registry_id"]) == store.Int(target["target_id"])
+	candidates := releaseLocationCandidates(appData, store.Object(svc["spec"]), store.String(ns["tier"]),
+		store.String(target["target_organization"]), buildOrg, buildRepo, reachable)
+	enforceGrant := target["scope_type"] == "platform" && target["enabled"] != nil
+	allowed := store.Strings(store.Object(ns["policy_json"])["allowed_registry_orgs"])
+	rows := make([]store.Row, 0, len(candidates))
+	for i := range candidates {
+		c := &candidates[i]
+		c.Image = host + "/" + c.Organization + "/" + c.Repository + "@" + digest
+		c.PolicyOK = len(allowed) == 0 || slices.Contains(allowed, c.Organization)
+		c.GrantOK = true
+		if enforceGrant {
+			grants, err := s.DB.Query(ctx, "SELECT base_prefixes_json FROM project_registry_orgs WHERE project_id=$1 AND namespace=$2 AND registry_id=$3", svc["project_id"], c.Organization, target["target_id"])
+			if err != nil {
+				return nil, err
+			}
+			c.GrantOK = len(grants) > 0 && repositoryAllowed(c.Repository, grants[0]["base_prefixes_json"])
+		}
+		rows = append(rows, c.row())
+	}
+	chosen, err := pickReleaseLocation(candidates, location)
+	if err != nil {
+		return nil, err
+	}
+	out["image"] = chosen.Image
 	out["registry_id"] = target["target_id"]
 	out["registry_version"] = target["target_version"]
 	out["target_organization"] = target["target_organization"]
+	out["target_registry_name"] = target["name"]
+	out["target_location"] = chosen.Key
+	out["target_candidates"] = rows
+	if !chosen.PolicyOK {
+		return out, orgNotAllowed(chosen.Organization)
+	}
+	if !chosen.GrantOK {
+		return out, forbiddenOrgAt(chosen.Organization, store.String(target["name"]))
+	}
 	return out, nil
 }
 func forbiddenOrg(org string) error {
-	return fail(403, "REGISTRY_ORGANIZATION_DENIED", "项目尚未获准使用目标仓库的组织 "+org+"，请在项目详情「允许的镜像组织」中授权，或配置应用分环境组织/环境目标组织")
+	return forbiddenOrgAt(org, "")
+}
+func forbiddenOrgAt(org, registry string) error {
+	where := "目标仓库"
+	if registry != "" {
+		where = "目标仓库「" + registry + "」"
+	}
+	return fail(403, "REGISTRY_ORGANIZATION_DENIED", "项目尚未获准使用"+where+"的组织 "+org+"，请在项目详情「允许的镜像组织」中授权，或选择其他发布位置")
 }
 func (s *Server) artifactDigest(ctx context.Context, image string, id, version any) (string, error) {
 	cfg, err := s.connectionAt(ctx, id, version, registryPull)
@@ -135,7 +149,7 @@ func (s *Server) artifactDigest(ctx context.Context, image string, id, version a
 		return "", buildReadError("目标仓库镜像清单", err, fail(502, "REGISTRY_UNAVAILABLE", "目标仓库无法校验镜像 "+image+"，请检查连接及拉取权限"))
 	}
 	if digest == "" {
-		return "", conflict("目标仓库缺少镜像 " + image + "，请先同步该摘要")
+		return "", imageNotInTarget(image)
 	}
 	return digest, nil
 }
@@ -223,7 +237,7 @@ func (s *Server) releaseTargetPreview(q *Request) (any, error) {
 	if !s.serviceAllowed(q, svc, "service.deploy") {
 		return nil, missing()
 	}
-	plan, err := s.prepareImageRelease(ctx, q.ID(), q.Int("job_id"))
+	plan, err := s.prepareImageRelease(ctx, q.ID(), q.Int("job_id"), q.R.URL.Query().Get("location"))
 	if plan == nil {
 		return nil, err
 	}
@@ -234,33 +248,40 @@ func (s *Server) releaseTargetPreview(q *Request) (any, error) {
 		source = image
 	}
 	result := store.Row{"source_image": source, "target_image": image, "registry_id": artifact["registry_id"],
-		"registry_version": artifact["registry_version"], "cluster_id": ns["cluster_id"], "namespace": ns["name"],
-		"digest": artifact["digest"], "ready": false, "resources": []store.Row{}, "dependencies": []store.Row{}, "release_effect": releaseEffectUnknown}
+		"registry_version": artifact["registry_version"], "registry_name": artifact["target_registry_name"], "cluster_id": ns["cluster_id"], "namespace": ns["name"],
+		"digest": artifact["digest"], "ready": false, "resources": []store.Row{}, "dependencies": []store.Row{}, "release_effect": releaseEffectUnknown,
+		"target_location": artifact["target_location"], "candidates": artifact["target_candidates"]}
 	if err != nil {
 		var problem *APIError
 		if !errors.As(err, &problem) || problem.Status >= 500 {
 			return nil, err
 		}
 		result["message"] = problem.Detail
+		result["message_code"] = problem.Code
 		result["missing_fields"] = plan.inputs["missing_fields"]
-		return result, nil
-	}
-	orgs := store.Strings(store.Object(ns["policy_json"])["allowed_registry_orgs"])
-	if len(orgs) > 0 {
-		parts := strings.Split(image, "/")
-		if len(parts) < 3 || !slices.Contains(orgs, parts[1]) {
-			return nil, forbidden()
+		if problem.Code == "REGISTRY_ORGANIZATION_DENIED" || problem.Code == "REGISTRY_ORGANIZATION_NOT_ALLOWED" {
+			s.probeReleaseLocations(ctx, artifact, result, "")
 		}
+		return result, nil
 	}
 	digest, err := s.artifactDigest(ctx, image, artifact["registry_id"], artifact["registry_version"])
 	if err != nil {
 		result["message"] = impactError(err)
+		var problem *APIError
+		if errors.As(err, &problem) {
+			result["message_code"] = problem.Code
+			if problem.Code == "IMAGE_NOT_IN_TARGET" {
+				s.markReleaseLocation(result, store.String(artifact["target_location"]), false)
+				s.probeReleaseLocations(ctx, artifact, result, store.String(artifact["target_location"]))
+			}
+		}
 		return result, nil
 	}
 	if digest != store.String(artifact["digest"]) {
 		result["message"] = "目标镜像摘要不符"
 		return result, nil
 	}
+	s.markReleaseLocation(result, store.String(artifact["target_location"]), true)
 	resources, err := s.releasePlanResources(ctx, plan.objects, plan.inputs, plan.baseline)
 	if err != nil {
 		return nil, err
@@ -302,4 +323,40 @@ func (s *Server) releaseTargetPreview(q *Request) (any, error) {
 	result["preview_token"] = s.imageReleaseToken(q.User.ID(), plan)
 	result["ready"] = true
 	return result, nil
+}
+
+// markReleaseLocation 记录某个候选位置是否已存在本次构建的镜像摘要。
+func (s *Server) markReleaseLocation(result store.Row, location string, present bool) {
+	for _, raw := range store.Array(result["candidates"]) {
+		if c := store.Object(raw); store.String(c["location"]) == location {
+			c["digest_present"] = present
+		}
+	}
+}
+
+// probeReleaseLocations 在当前位置不可用时探测其他候选位置是否已有同一摘要，并给出推荐位置。
+// 探测仅读取镜像清单，不改变发布计划；用户确认后以 location 参数重新预检。
+func (s *Server) probeReleaseLocations(ctx context.Context, artifact, result store.Row, skip string) {
+	want := store.String(artifact["digest"])
+	for _, raw := range store.Array(result["candidates"]) {
+		c := store.Object(raw)
+		if store.String(c["location"]) == skip {
+			continue
+		}
+		digest, err := s.artifactDigest(ctx, store.String(c["image"]), artifact["registry_id"], artifact["registry_version"])
+		var problem *APIError
+		switch {
+		case err == nil:
+			c["digest_present"] = digest == want
+		case errors.As(err, &problem) && problem.Code == "IMAGE_NOT_IN_TARGET":
+			c["digest_present"] = false
+		}
+	}
+	for _, raw := range store.Array(result["candidates"]) {
+		c := store.Object(raw)
+		if store.Bool(c["digest_present"]) && store.Bool(c["grant_ok"]) && store.Bool(c["policy_ok"]) {
+			result["recommended_location"] = c["location"]
+			return
+		}
+	}
 }

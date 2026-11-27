@@ -125,3 +125,10 @@ export function requestErrorText(error: unknown, fallback: string): string {
   const { message, requestId } = extractError(error, fallback)
   return requestId ? `${message}（请求编号 ${requestId}）` : message
 }
+
+/** 应用选项与列表统一显示为「名称（中文名称）」；未配置中文名称时只显示名称。 */
+export function appLabel(row: { name?: unknown; display_name?: unknown } | null | undefined): string {
+  const name = String(row?.name ?? '')
+  const display = String(row?.display_name ?? '').trim()
+  return display ? `${name}（${display}）` : name
+}

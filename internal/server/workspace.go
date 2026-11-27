@@ -2,12 +2,23 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	buildengine "swr.local/swr-builder/internal/build"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
+
+// “进行中”的状态集合：列表筛选与工作台计数共用，须与 DESIGN §7.3、§8.3 的状态机一致。
+var (
+	activeJobStatuses        = []string{"uploading", "queued", "running"}
+	activeDeploymentStatuses = []string{"queued", "applying", "verifying"}
+)
+
+func sqlStatusList(statuses []string) string {
+	return "('" + strings.Join(statuses, "','") + "')"
+}
 
 // Read models share exactly the same scope and search rules across lists and the
 // workbench. Authorization is applied before filtering, counting or pagination.
@@ -66,9 +77,9 @@ func matchSearch(q *Request, r store.Row, keys ...string) bool {
 	}
 	return strings.Contains(strings.ToLower(strings.Join(parts, " ")), needle)
 }
-func matchStatus(q *Request, r store.Row) bool {
+func matchStatus(q *Request, r store.Row, active []string) bool {
 	value := q.R.URL.Query().Get("status")
-	return value == "" || value == store.String(r["status"]) || value == "active" && (r["status"] == "queued" || r["status"] == "running" || r["status"] == "applying" || r["status"] == "verifying")
+	return value == "" || value == store.String(r["status"]) || value == "active" && slices.Contains(active, store.String(r["status"]))
 }
 func (s *Server) visibleServices(q *Request) ([]store.Row, error) {
 	where := []string{"s.deleted_at IS NULL"}
@@ -96,9 +107,16 @@ func (s *Server) visibleServices(q *Request) ([]store.Row, error) {
 	if err != nil {
 		return nil, err
 	}
+	displayNames, err := s.appDisplayNames(q.Context())
+	if err != nil {
+		return nil, err
+	}
 	out := []store.Row{}
 	for _, r := range rows {
-		if !s.serviceAllowed(q, r, "view") || !matchContext(q, r, "project_id", "app_id", "namespace_id", "environment_id") || !matchSearch(q, r, "name", "project_name", "app_name", "namespace_name", "environment_name") {
+		if name := displayNames[store.Int(r["app_id"])]; name != "" {
+			r["app_display_name"] = name
+		}
+		if !s.serviceAllowed(q, r, "view") || !matchContext(q, r, "project_id", "app_id", "namespace_id", "environment_id") || !matchSearch(q, r, "name", "project_name", "app_name", "app_display_name", "namespace_name", "environment_name") {
 			continue
 		}
 		if id := q.Int("service_id"); id > 0 && id != store.Int(r["id"]) {
@@ -111,6 +129,7 @@ func (s *Server) visibleServices(q *Request) ([]store.Row, error) {
 	}
 	return out, nil
 }
+
 const jobListSelect = `SELECT j.id,j.project_id,j.app_id,j.app_name,j.repository,j.requested_mode,j.requested_tag,j.requested_base_tag,
  j.mode,j.prev_tag,j.base_tag,j.base_image,j.new_tag,j.image,j.digest,j.status,j.step,j.operator,j.remark,j.files,j.notes,
  j.error,j.created_by,j.created_at,j.started_at,j.finished_at,j.registry_version,j.registry_id,j.build_profile,
@@ -133,7 +152,7 @@ func (s *Server) visibleJobs(q *Request) ([]store.Row, error) {
 	}
 	if st := q.R.URL.Query().Get("status"); st != "" {
 		if st == "active" {
-			where = append(where, "j.status IN ('queued','running','applying','verifying')")
+			where = append(where, "j.status IN "+sqlStatusList(activeJobStatuses))
 		} else {
 			where = append(where, "j.status="+arg(st))
 		}
@@ -169,7 +188,7 @@ func (s *Server) visibleJobs(q *Request) ([]store.Row, error) {
 	}
 	out := []store.Row{}
 	for _, r := range rows {
-		if !q.User.In("project", store.Int(r["project_id"]), "job.view") || !matchContext(q, r, "project_id", "app_id") || !matchStatus(q, r) || !matchSearch(q, r, "id", "app_name", "project_name", "environment_name", "new_tag", "image", "operator", "remark") {
+		if !q.User.In("project", store.Int(r["project_id"]), "job.view") || !matchContext(q, r, "project_id", "app_id") || !matchStatus(q, r, activeJobStatuses) || !matchSearch(q, r, "id", "app_name", "project_name", "environment_name", "new_tag", "image", "operator", "remark") {
 			continue
 		}
 		app := store.Int(r["app_id"])
@@ -252,7 +271,7 @@ func (s *Server) visibleDeployments(q *Request) ([]store.Row, error) {
 	}
 	if st := q.R.URL.Query().Get("status"); st != "" {
 		if st == "active" {
-			where = append(where, "d.status IN ('queued','running','applying','verifying')")
+			where = append(where, "d.status IN "+sqlStatusList(activeDeploymentStatuses))
 		} else {
 			where = append(where, "d.status="+arg(st))
 		}
@@ -278,7 +297,7 @@ func (s *Server) visibleDeployments(q *Request) ([]store.Row, error) {
 		if !q.User.In("namespace", store.Int(r["namespace_id"]), "deploy.view") && !q.User.In("project", store.Int(r["project_id"]), "deploy.view") {
 			continue
 		}
-		if !matchContext(q, r, "project_id", "app_id", "service_id", "namespace_id", "environment_id", "job_id") || !matchStatus(q, r) || !matchSearch(q, r, "id", "service_name", "project_name", "app_name", "namespace_name", "environment_name", "image", "operator") {
+		if !matchContext(q, r, "project_id", "app_id", "service_id", "namespace_id", "environment_id", "job_id") || !matchStatus(q, r, activeDeploymentStatuses) || !matchSearch(q, r, "id", "service_name", "project_name", "app_name", "namespace_name", "environment_name", "image", "operator") {
 			continue
 		}
 		r = s.deploymentView(q, r)
@@ -314,7 +333,7 @@ func (s *Server) workspaceContext(q *Request) (store.Row, error) {
 	for _, kind := range []string{"projects", "apps", "namespaces", "environments"} {
 		query := "SELECT id,name FROM " + kind + " WHERE deleted_at IS NULL ORDER BY name,id"
 		if kind == "apps" {
-			query = "SELECT id,name,project_id FROM apps WHERE deleted_at IS NULL ORDER BY name,id"
+			query = "SELECT id,name,project_id,data FROM apps WHERE deleted_at IS NULL ORDER BY name,id"
 		}
 		if kind == "namespaces" {
 			query = "SELECT n.id,n.name,n.environment_id,n.cluster_id,n.tier,c.name AS cluster_name FROM namespaces n JOIN clusters c ON c.id=n.cluster_id WHERE n.deleted_at IS NULL ORDER BY n.name,n.id"
@@ -340,6 +359,12 @@ func (s *Server) workspaceContext(q *Request) (store.Row, error) {
 				visible = allEnvsVisible || envHasVisibleNamespace[store.Int(r["id"])]
 			}
 			if visible {
+				if kind == "apps" {
+					if name := appDisplayName(store.Object(r["data"])); name != "" {
+						r["display_name"] = name
+					}
+					delete(r, "data")
+				}
 				items = append(items, r)
 			}
 		}
@@ -440,7 +465,7 @@ func (s *Server) workspaceRoutes() {
 		}
 		approvals := []store.Row{}
 		for _, j := range jobs {
-			if j["status"] == "queued" || j["status"] == "running" {
+			if slices.Contains(activeJobStatuses, store.String(j["status"])) {
 				counts["active_builds"] = store.Int(counts["active_builds"]) + 1
 			}
 			if j["status"] == "failed" {
@@ -451,10 +476,10 @@ func (s *Server) workspaceRoutes() {
 			if store.Bool(d["can_approve"]) || store.Bool(d["can_reject"]) {
 				approvals = append(approvals, d)
 			}
-			switch d["status"] {
-			case "queued", "applying", "verifying":
+			switch status := store.String(d["status"]); {
+			case slices.Contains(activeDeploymentStatuses, status):
 				counts["active_releases"] = store.Int(counts["active_releases"]) + 1
-			case "failed", "unknown", "rejected":
+			case status == "failed" || status == "unknown" || status == "rejected":
 				counts["failed_releases"] = store.Int(counts["failed_releases"]) + 1
 			}
 		}

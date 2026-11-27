@@ -30,9 +30,10 @@ export const entities: Record<string, Entity> = {
     detail: true,
     fields: [
       name,
+      { key: "display_name", label: "中文名称" },
       { key: "project_id", label: "所属项目", type: "select", required: true },
-      { key: "repository", label: "镜像仓库名称", required: true, help: "填写组织内的仓库路径，例如 cnnc-coding-sip-ioa（不含域名和组织）。" },
-      { key: "organization", label: "默认镜像组织", help: "留空时按下方分环境级别组织、环境目标组织或构建所选组织确定。" },
+      { key: "repository", label: "镜像仓库名称", required: true, help: "组织内的仓库路径，不含域名和组织。" },
+      { key: "organization", label: "默认镜像组织", help: "未按环境级别单独配置时使用。" },
       { key: "base_image", label: "基础镜像", wide: true },
       {
         key: "default_mode",
@@ -85,6 +86,7 @@ export const entities: Record<string, Entity> = {
     ],
     columns: [
       { field: "name", title: "应用名称" },
+      { field: "display_name", title: "中文名称" },
       { field: "repository", title: "镜像仓库" },
       { field: "platform", title: "架构" },
       { field: "default_mode", title: "构建方式" },

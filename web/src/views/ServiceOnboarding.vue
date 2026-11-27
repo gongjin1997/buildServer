@@ -6,6 +6,7 @@ import { api } from '@/api/http'
 import { operationKeys, useDraft } from '@/composables/workflow'
 import { useSession } from '@/stores/session'
 import { invalidateWorkspace } from '@/stores/workspace'
+import { appLabel, errorMessage } from '@/domain/format'
 import TaskWizard from '@/components/TaskWizard.vue'
 import { useServiceTemplate } from '@/composables/useServiceTemplate'
 import ServiceTemplateSummary from '@/components/ServiceTemplateSummary.vue'
@@ -393,6 +394,37 @@ async function advance() {
     busy.value = false
   }
 }
+// 纳管完成后的配置建议（只建议、不自动写入，需具备相应权限的用户逐项确认）。
+interface ImportSuggestion {
+  type: 'app_tier_target' | 'project_registry_grant' | 'environment_slot'
+  allowed?: boolean
+  app_id?: number; app_name?: string; tier?: string; organization?: string; repository?: string
+  current_organization?: string; current_repository?: string
+  project_id?: number; registry_id?: number; registry_name?: string
+  environment_id?: number; requirement?: string; target_name?: string
+  done?: boolean
+}
+const importedServiceId = ref<number>()
+const importSuggestions = ref<ImportSuggestion[]>([])
+const tierNames: Record<string, string> = { dev: '开发', test: '测试', prod: '生产' }
+async function applySuggestion(item: ImportSuggestion) {
+  if (busy.value || !item.allowed) return
+  busy.value = true
+  error.value = ''
+  try {
+    if (item.type === 'app_tier_target') {
+      await api.put(`/api/apps/${item.app_id}/tier-targets/${item.tier}`, { organization: item.organization, repository: item.repository || '' })
+    } else if (item.type === 'project_registry_grant') {
+      await api.post(`/api/projects/${item.project_id}/registry-orgs/grant`, { registry_id: item.registry_id, organization: item.organization })
+    }
+    item.done = true
+    invalidateWorkspace()
+  } catch (e) {
+    error.value = errorMessage(e, '操作失败')
+  } finally {
+    busy.value = false
+  }
+}
 async function save() {
   if (busy.value) return
   error.value = ''
@@ -402,7 +434,7 @@ async function save() {
     if (importing.value) {
       const selected = workload.value
       if (!importPreview.value || !selected || !container.value) throw new Error('请选择工作负载和目标容器')
-      const result = await api.post<{ items: { service_id?: number; message?: string; detected_organization?: string }[] }>(
+      const result = await api.post<{ items: { service_id?: number; message?: string; detected_organization?: string; suggestions?: ImportSuggestion[] }[] }>(
         '/api/namespaces/' + form.value.namespace_id + '/imports/apply',
         {
           ...importSource(),
@@ -418,8 +450,15 @@ async function save() {
       )
       if (!result.items[0]?.service_id) throw new Error(result.items[0]?.message || '纳管失败')
       unitId = result.items[0].service_id
-      const detectedOrg = result.items[0].detected_organization
-      if (active) ElMessage.success(detectedOrg ? `服务已纳管，已自动识别镜像组织 ${detectedOrg}` : '服务已纳管')
+      if (active) ElMessage.success('服务已纳管')
+      const suggestions = result.items[0].suggestions || []
+      if (active && suggestions.length) {
+        clean()
+        invalidateWorkspace()
+        importedServiceId.value = unitId
+        importSuggestions.value = suggestions
+        return
+      }
     } else {
       if (!managedPreview.value?.preview_token) throw new Error('请重新预览托管清单')
       const path = '/api/environments/' + environmentId.value + '/app-bindings'
@@ -452,7 +491,26 @@ function leave() {
 </script>
 
 <template>
-  <TaskWizard class="service-wizard" :title="title" :steps="steps" :step="step" :busy="busy" :disabled="!canAdvance"
+  <section v-if="importedServiceId" class="hi-card stack import-done" aria-label="纳管完成">
+    <h2 class="section-title">服务已纳管，建议补齐以下配置</h2>
+    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <div v-for="(item, index) in importSuggestions" :key="index" class="suggestion">
+      <span v-if="item.type === 'app_tier_target'">应用 {{ item.app_name }} 的{{ tierNames[item.tier || ''] || item.tier }}镜像位置设为
+        <b class="mono">{{ item.organization }}/{{ item.repository || item.current_repository }}</b>
+        <small class="muted">（当前 {{ item.current_organization || '未配置' }}/{{ item.current_repository }}）</small></span>
+      <span v-else-if="item.type === 'project_registry_grant'">项目授权使用「{{ item.registry_name }}」的组织 <b class="mono">{{ item.organization }}</b></span>
+      <span v-else>环境尚未绑定{{ item.requirement === 'cluster' ? '集群' : '目标镜像仓库' }}{{ item.target_name ? '（' + item.target_name + '）' : '' }}</span>
+      <el-tag v-if="item.done" size="small" type="success" effect="light">已完成</el-tag>
+      <el-button v-else-if="item.type === 'environment_slot' && item.allowed" link type="primary"
+        @click="router.push({ path: '/environments/' + item.environment_id, query: { tab: 'resources', panel: 'slots' } })">去环境预制资源</el-button>
+      <el-button v-else-if="item.allowed" type="primary" plain size="small" :loading="busy" @click="applySuggestion(item)">{{ item.type === 'project_registry_grant' ? '授权' : '应用' }}</el-button>
+      <small v-else class="muted">需要{{ item.type === 'app_tier_target' ? '应用管理' : item.type === 'project_registry_grant' ? '项目管理' : '环境配置' }}权限</small>
+    </div>
+    <div class="table-actions">
+      <el-button type="primary" @click="router.push('/services/' + importedServiceId)">进入服务详情</el-button>
+    </div>
+  </section>
+  <TaskWizard v-else class="service-wizard" :title="title" :steps="steps" :step="step" :busy="busy" :disabled="!canAdvance"
     step-label="服务接入步骤" :body-heading="step === 0 ? '方式' : undefined" :confirm-text="confirmText" :cancel-text="fromBindings ? '返回资源绑定' : '返回服务管理'"
     @submit="advance" @previous="previous" @cancel="leave">
         <el-alert v-if="scopeError || loadError" :title="scopeError || loadError" type="error" :closable="false" show-icon>
@@ -477,7 +535,7 @@ function leave() {
             </el-form-item>
             <el-form-item label="应用（镜像仓库）" required>
               <el-select v-model="form.app_id" aria-label="应用" :placeholder="form.project_id ? '选择应用' : '先选择项目'" :disabled="!form.project_id" filterable>
-                <el-option v-for="a in apps" :key="a.id" :label="a.repository ? a.name + ' · ' + a.repository : a.name" :value="a.id" />
+                <el-option v-for="a in apps" :key="a.id" :label="a.repository ? appLabel(a) + ' · ' + a.repository : appLabel(a)" :value="a.id" />
               </el-select>
             </el-form-item>
             <el-form-item label="目标环境" required>
@@ -687,4 +745,7 @@ function leave() {
 }
 @media (max-width: 479px) { .wizard-targets { gap: 10px; } .wizard-targets .el-form-item:last-child { grid-column: 1 / -1; } }
 @media (max-width: 339px) { .wizard-targets { grid-template-columns: 1fr; } }
+.import-done { max-width: 960px; }
+.suggestion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--hi-border-light); }
+.suggestion .mono { overflow-wrap: anywhere; }
 </style>

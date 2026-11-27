@@ -195,73 +195,6 @@ func (s *Server) importRoutes() {
 				if e = store.Update(q.Context(), tx, "services", serviceID, store.Row{"current_revision_id": rid}); e != nil {
 					return e
 				}
-				// 自动将识别出的镜像组织回填至应用（默认组织 + 分环境级别组织）与项目仓库授权，避免纳管后手工补配。
-				if validOrg {
-					if appRow, err := store.One(q.Context(), tx, "SELECT data FROM apps WHERE id=$1", app["id"]); err == nil {
-						data := store.Object(appRow["data"])
-						changed := false
-						if strings.TrimSpace(store.String(data["organization"])) == "" {
-							data["organization"] = org
-							changed = true
-						}
-						if nsTier := strings.TrimSpace(store.String(ns["tier"])); validTier(nsTier) {
-							tierOrgs := store.Object(data["tier_organizations"])
-							if strings.TrimSpace(store.String(tierOrgs[nsTier])) == "" {
-								tierOrgs[nsTier] = org
-								data["tier_organizations"] = tierOrgs
-								changed = true
-							}
-						}
-						if changed {
-							if err := store.Update(q.Context(), tx, "apps", store.Int(app["id"]), store.Row{"data": store.JSON(data), "updated_at": now()}); err != nil {
-								return err
-							}
-						}
-					}
-					if matchedReg != nil {
-						existingOrg, err := store.Query(q.Context(), tx, "SELECT 1 FROM project_registry_orgs WHERE project_id=$1 AND registry_id=$2 AND namespace=$3", app["project_id"], matchedReg["id"], org)
-						if err != nil {
-							return err
-						}
-						if len(existingOrg) == 0 {
-							if _, err := tx.ExecContext(q.Context(), "INSERT INTO project_registry_orgs(project_id,registry_id,namespace,base_prefixes_json) VALUES($1,$2,$3,'[]')", app["project_id"], matchedReg["id"], org); err != nil {
-								return err
-							}
-						}
-					}
-				}
-				// 环境尚未绑定默认集群或目标仓库时自动补齐，避免纳管后接管/发布报缺资源冲突。
-				if envID := store.Int(ns["environment_id"]); envID > 0 {
-					if envRow, err := store.One(q.Context(), tx, "SELECT id,tier FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", envID); err == nil {
-						envTier := store.String(envRow["tier"])
-						clusterSel, err := store.Query(q.Context(), tx, "SELECT 1 FROM environment_selections WHERE environment_id=$1 AND requirement='cluster'", envID)
-						if err != nil {
-							return err
-						}
-						if len(clusterSel) == 0 {
-							if clusterRow, err := store.One(q.Context(), tx, "SELECT id,enabled,status,tiers FROM clusters WHERE id=$1 AND deleted_at IS NULL", ns["cluster_id"]); err == nil &&
-								store.Bool(clusterRow["enabled"]) && clusterRow["status"] != "draft" && usableInTier(clusterRow["tiers"], envTier) {
-								if _, err := tx.ExecContext(q.Context(), "INSERT INTO environment_selections(environment_id,requirement,target_type,target_id,target_version,target_organization) VALUES($1,'cluster','cluster',$2,0,'')", envID, ns["cluster_id"]); err != nil {
-									return err
-								}
-								if err := pinCluster(q.Context(), tx, envID, store.Int(ns["cluster_id"]), true); err != nil {
-									return err
-								}
-							}
-						}
-						if matchedReg != nil && store.Bool(matchedReg["tier_compatible"]) {
-							swrSel, err := store.Query(q.Context(), tx, "SELECT 1 FROM environment_selections WHERE environment_id=$1 AND requirement='swr'", envID)
-							if err != nil {
-								return err
-							}
-							if len(swrSel) == 0 {
-								if _, err := tx.ExecContext(q.Context(), "INSERT INTO environment_selections(environment_id,requirement,target_type,target_id,target_version,target_organization) VALUES($1,'swr','swr',$2,$3,'')", envID, matchedReg["id"], matchedReg["version"]); err != nil {
-									return err
-								}
-							}
-						}
-					}
-				}
 				return nil
 			})
 			if e != nil {
@@ -280,6 +213,8 @@ func (s *Server) importRoutes() {
 					result["detected_registry_id"] = matchedReg["id"]
 					result["detected_registry_name"] = matchedReg["name"]
 				}
+				// 识别结果只作为建议返回，由具备相应权限的用户逐项确认（问题清单 P0-3）。
+				result["suggestions"] = s.importSuggestions(q, app, ns, org, repo, matchedReg)
 				q.Audit("service.import", serviceID)
 			}
 			results = append(results, result)
@@ -289,3 +224,38 @@ func (s *Server) importRoutes() {
 }
 
 var _ = fmt.Sprint
+
+// importSuggestions 汇总纳管后建议补齐的配置：应用分环境镜像位置、项目仓库组织授权与环境预制资源槽位。
+// 仅读取，不写入；前端按 allowed 决定是否提供一键确认。
+func (s *Server) importSuggestions(q *Request, app, ns store.Row, org, repo string, matchedReg store.Row) []store.Row {
+	ctx := q.Context()
+	out := []store.Row{}
+	if fresh, err := s.get(ctx, "apps", store.Int(app["id"])); err == nil {
+		if suggestion := appTierTargetSuggestion(q, fresh, ns, org, repo); suggestion != nil {
+			out = append(out, suggestion)
+		}
+	}
+	if matchedReg != nil && org != "" && registryOrganization.MatchString(org) {
+		rows, err := s.DB.Query(ctx, "SELECT 1 FROM project_registry_orgs WHERE project_id=$1 AND registry_id=$2 AND namespace=$3", app["project_id"], matchedReg["id"], org)
+		if err == nil && len(rows) == 0 {
+			out = append(out, store.Row{"type": "project_registry_grant", "project_id": app["project_id"], "registry_id": matchedReg["id"],
+				"registry_name": matchedReg["name"], "organization": org, "allowed": q.User.Can("project.manage")})
+		}
+	}
+	if envID := store.Int(ns["environment_id"]); envID > 0 {
+		rows, err := s.DB.Query(ctx, "SELECT requirement FROM environment_selections WHERE environment_id=$1 AND requirement IN ('cluster','swr')", envID)
+		if err == nil {
+			have := map[string]bool{}
+			for _, r := range rows {
+				have[store.String(r["requirement"])] = true
+			}
+			if !have["cluster"] {
+				out = append(out, store.Row{"type": "environment_slot", "environment_id": envID, "requirement": "cluster", "target_id": ns["cluster_id"], "allowed": q.User.Can("environment.config")})
+			}
+			if !have["swr"] && matchedReg != nil {
+				out = append(out, store.Row{"type": "environment_slot", "environment_id": envID, "requirement": "swr", "target_id": matchedReg["id"], "target_name": matchedReg["name"], "allowed": q.User.Can("environment.config")})
+			}
+		}
+	}
+	return out
+}

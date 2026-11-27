@@ -443,6 +443,10 @@ func Render(i RenderInput) ([]store.Row, error) {
 			if certs := store.Strings(entry["certificate_ids"]); len(certs) > 0 {
 				annotations["kubernetes.io/elb.tls-certificate-ids"] = strings.Join(certs, ",")
 			}
+			// 与 XAC 管理的主 Ingress 共用同一 ELB 监听（CCE 现状快照中三套环境均如此）。
+			if master := store.String(entry["listener_master_ingress"]); master != "" {
+				annotations["kubernetes.io/elb.listener-master-ingress"] = master
+			}
 			if len(annotations) > 0 {
 				store.Object(obj["metadata"])["annotations"] = annotations
 			}

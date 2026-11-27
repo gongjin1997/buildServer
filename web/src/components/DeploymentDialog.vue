@@ -26,6 +26,13 @@ const keys = operationKeys(),
   selected = computed(() =>
     builds.value.find((b) => b.id === draft.value.job_id),
   );
+// 本环境构建在前、其他环境构建在后（后端 scope 字段；旧版本无该字段时视为本环境）。
+const currentBuilds = computed(() => builds.value.filter((b) => b.scope !== 'other'));
+const otherBuilds = computed(() => builds.value.filter((b) => b.scope === 'other'));
+function buildLabel(job: Row) {
+  const where = [job.environment_name || job.target_registry_name, job.organization].filter(Boolean).join(' / ');
+  return [`#${job.id}`, job.new_tag || job.image, where].filter(Boolean).join(' · ');
+}
 watch(
   () => props.serviceId,
   async (id, _, cleanup) => {
@@ -69,10 +76,38 @@ watch(
 const target = shallowRef<Row>(), targetError = shallowRef(''), targetErrorCode = shallowRef(''), checking = shallowRef(false)
 const previewRefresh = shallowRef(0)
 const validate = shallowRef(false)
+// 发布位置：空值表示由后端按 DESIGN §4.4 自动选择；用户在候选位置中切换后显式提交。
+const location = shallowRef('')
+const messageCode = computed(() => targetErrorCode.value || String(target.value?.message_code || ''))
 const showOrgShortcuts = computed(() =>
-  targetErrorCode.value === 'REGISTRY_ORGANIZATION_DENIED'
+  ['REGISTRY_ORGANIZATION_DENIED', 'REGISTRY_ORGANIZATION_NOT_ALLOWED'].includes(messageCode.value)
   || /镜像组织|目标仓库的组织/.test(targetError.value || String(target.value?.message || '')),
 )
+const candidates = computed<Row[]>(() => target.value?.candidates || [])
+const currentLocation = computed(() => candidates.value.find((c) => c.location === target.value?.target_location))
+const recommended = computed(() => {
+  const key = target.value?.recommended_location
+  return key && key !== target.value?.target_location ? candidates.value.find((c) => c.location === key) : undefined
+})
+const canGrant = computed(() => !!record.value?.project_id && !!session?.global('project.manage') && !!target.value?.registry_id)
+function chooseLocation(key: string) {
+  if (busy.value || checking.value || key === target.value?.target_location) return
+  location.value = key
+  refreshPreview()
+}
+async function grantOrganization(org: string) {
+  if (!canGrant.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    await api.post(`/api/projects/${record.value!.project_id}/registry-orgs/grant`, { registry_id: target.value!.registry_id, organization: org })
+    refreshPreview()
+  } catch (e) {
+    error.value = errorMessage(e, '授权失败')
+  } finally {
+    busy.value = false
+  }
+}
 function jumpToConfig(location: string | Row) {
   emit('close')
   void router.push(location as never)
@@ -85,6 +120,7 @@ function refreshPreview(dryRun = false) {
 
 watch([() => props.serviceId, () => draft.value.job_id], () => {
   validate.value = false
+  location.value = ''
 })
 watch([() => props.serviceId, () => draft.value.job_id, previewRefresh], async ([service, job], _, cleanup) => {
   target.value = undefined
@@ -95,7 +131,7 @@ watch([() => props.serviceId, () => draft.value.job_id, previewRefresh], async (
   const controller = new AbortController()
   cleanup(() => controller.abort())
   try {
-    const response = await api.get('/api/services/' + service + '/release-target', { job_id: job, validate: validate.value || undefined }, controller.signal)
+    const response = await api.get('/api/services/' + service + '/release-target', { job_id: job, validate: validate.value || undefined, location: location.value || undefined }, controller.signal)
     if (!controller.signal.aborted) target.value = response
   } catch (e) {
     if (!controller.signal.aborted) {
@@ -119,7 +155,7 @@ async function submit() {
   busy.value = true;
   error.value = "";
   const path = `/api/services/${props.serviceId}/deployments`,
-    body = { job_id: draft.value.job_id, preview_token: target.value.preview_token, remark: draft.value.remark.trim() };
+    body = { job_id: draft.value.job_id, preview_token: target.value.preview_token, remark: draft.value.remark.trim(), location: target.value.target_location || undefined };
   try {
     const result = await api.post(path, body, {
       "Idempotency-Key": keys.key(path, body),
@@ -162,11 +198,12 @@ async function submit() {
                 aria-label="发布镜像版本"
                 placeholder="选择成功构建"
                 filterable
-                ><el-option
-                  v-for="job in builds"
-                  :key="job.id"
-                  :value="job.id"
-                  :label="`#${job.id} · ${job.new_tag || job.image}`" /></el-select></el-form-item
+                ><el-option-group v-if="currentBuilds.length" label="本环境构建"
+                  ><el-option v-for="job in currentBuilds" :key="job.id" :value="job.id" :label="buildLabel(job)"
+                /></el-option-group
+                ><el-option-group v-if="otherBuilds.length" label="其他环境构建"
+                  ><el-option v-for="job in otherBuilds" :key="job.id" :value="job.id" :label="buildLabel(job)"
+                /></el-option-group></el-select></el-form-item
             ><el-empty
               v-if="!builds.length"
               description="此应用还没有可发布的构建"
@@ -187,6 +224,7 @@ async function submit() {
                   selected.image
                 }}</span></el-descriptions-item
               > <el-descriptions-item label="环境目标镜像"><span class="mono">{{target?.target_image || (checking?'正在校验…':'待校验')}}</span></el-descriptions-item
+              ><el-descriptions-item v-if="currentLocation" label="发布位置">{{ currentLocation.label }}<span v-if="target?.registry_name" class="muted"> · {{ target.registry_name }}</span></el-descriptions-item
               ><el-descriptions-item v-if="record.mode!=='image_only'" label="固定配置制品">{{target?.config_artifact?.version || '通用配置'}}</el-descriptions-item><el-descriptions-item label="摘要"
                 ><span class="mono">{{
                   selected.digest
@@ -201,7 +239,25 @@ async function submit() {
                 <el-button v-if="record?.environment_id && session?.global('environment.config')" link type="primary"
                   @click="jumpToConfig({ path: '/environments/' + record.environment_id, query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } })">去环境配置目标组织</el-button>
               </div>
-            </el-alert><div v-if="selected" class="stack preview-controls">
+              <div v-if="messageCode === 'IMAGE_NOT_IN_TARGET' && record?.project_id && session?.scoped('project', record.project_id, 'build.run')" class="org-fix-links">
+                <el-button link type="primary"
+                  @click="jumpToConfig({ path: '/build', query: { project_id: record.project_id, app_id: record.app_id, environment_id: record.environment_id || undefined } })">去本环境构建</el-button>
+              </div>
+            </el-alert><div v-if="candidates.length > 1 || (currentLocation && !currentLocation.grant_ok)" class="location-list" role="radiogroup" aria-label="发布位置">
+              <div v-for="c in candidates" :key="c.location" class="location-item" :class="{ active: c.location === target?.target_location }">
+                <el-radio :model-value="target?.target_location" :value="c.location" :disabled="busy || checking" @change="chooseLocation(c.location)">
+                  {{ c.label }} <span class="mono">{{ c.organization }}/{{ c.repository }}</span>
+                </el-radio>
+                <span class="location-tags">
+                  <el-tag size="small" effect="plain" :type="c.grant_ok ? 'success' : 'warning'">{{ c.grant_ok ? '已授权' : '未授权' }}</el-tag>
+                  <el-tag v-if="!c.policy_ok" size="small" effect="plain" type="danger">策略不允许</el-tag>
+                  <el-tag v-if="c.digest_present === true" size="small" effect="plain" type="success">镜像存在</el-tag>
+                  <el-tag v-else-if="c.digest_present === false" size="small" effect="plain" type="info">无此镜像</el-tag>
+                  <el-button v-if="!c.grant_ok && canGrant" link type="primary" size="small" :disabled="busy || checking" @click="grantOrganization(c.organization)">授权</el-button>
+                </span>
+              </div>
+              <el-button v-if="recommended" type="primary" plain size="small" :disabled="busy || checking" @click="chooseLocation(recommended.location)">使用推荐位置：{{ recommended.label }}</el-button>
+            </div><div v-if="selected" class="stack preview-controls">
                 <div class="table-actions">
                   <el-button :disabled="checking || busy" @click="refreshPreview()">刷新发布计划</el-button>
                   <el-button :disabled="checking || busy || !target?.resources?.length" @click="refreshPreview(true)">集群预检</el-button>
@@ -223,6 +279,10 @@ async function submit() {
 <style scoped>
 .preview-controls { margin-block: 12px; }
 .org-fix-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.location-list { display: grid; gap: 6px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--hi-border); border-radius: var(--hi-radius-sm); background: var(--hi-bg-soft); }
+.location-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.location-item .mono { margin-inline-start: 4px; overflow-wrap: anywhere; }
+.location-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .deployment-summary :deep(.el-descriptions__table){table-layout:fixed;width:100%}
 .deployment-summary :deep(.el-descriptions__label){width:100px;white-space:normal;word-break:normal}
 .deployment-summary :deep(.el-descriptions__content){overflow-wrap:anywhere;word-break:break-word}

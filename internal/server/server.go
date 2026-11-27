@@ -155,6 +155,7 @@ func New(db *store.DB, box *security.Box, c config.Config) *Server {
 	s.artifactRoutes()
 	s.connectionRoutes()
 	s.projectRegistryRoutes()
+	s.appTargetRoutes()
 	s.environmentRoutes()
 	s.configCopyRoutes()
 	s.configTransferRoutes()
@@ -181,6 +182,9 @@ func New(db *store.DB, box *security.Box, c config.Config) *Server {
 		payload := store.Row{"status": "ok", "version": version.Version}
 		if version.Release != "" {
 			payload["release"] = version.Release
+		}
+		if version.Commit != "" {
+			payload["commit"] = version.Commit
 		}
 		write(w, 200, payload)
 	})

@@ -168,6 +168,28 @@ type ReleaseTarget struct {
 	ConfigArtifact  map[string]any   `json:"config_artifact,omitempty"`
 	MissingFields   []map[string]any `json:"missing_fields,omitempty"`
 	Message         string           `json:"message,omitempty"`
+	// MessageCode 为 message 对应的错误码，如 IMAGE_NOT_IN_TARGET、REGISTRY_ORGANIZATION_DENIED。
+	MessageCode string `json:"message_code,omitempty"`
+	// RegistryName 为目标环境仓库连接名称。
+	RegistryName string `json:"registry_name,omitempty"`
+	// TargetLocation 为本次预检采用的发布位置键，提交发布时原样回传 location。
+	TargetLocation string `json:"target_location,omitempty"`
+	// RecommendedLocation 为已授权且已存在本摘要的推荐位置。
+	RecommendedLocation string `json:"recommended_location,omitempty"`
+	// Candidates 为同一目标仓库下的候选发布位置及其授权、策略与镜像存在状态。
+	Candidates []ReleaseLocation `json:"candidates,omitempty"`
+}
+
+// ReleaseLocation 描述目标环境仓库中的一个可发布位置（组织/仓库路径）。
+type ReleaseLocation struct {
+	Location      string `json:"location"`
+	Label         string `json:"label"`
+	Organization  string `json:"organization"`
+	Repository    string `json:"repository"`
+	Image         string `json:"image"`
+	GrantOK       bool   `json:"grant_ok"`
+	PolicyOK      bool   `json:"policy_ok"`
+	DigestPresent *bool  `json:"digest_present,omitempty"`
 }
 type BuildSelection struct {
 	RegistryID      *int64         `json:"registry_id,omitempty"`

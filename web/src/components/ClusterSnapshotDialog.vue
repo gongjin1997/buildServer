@@ -268,6 +268,12 @@ async function copyJson() {
                   </el-tag>
                 </template>
               </el-table-column>
+              <el-table-column label="应用" min-width="150">
+                <template #default="{ row }">
+                  <span v-if="row.app_name">{{ row.app_name }}<small v-if="row.app_display_name" class="muted">（{{ row.app_display_name }}）</small></span>
+                  <span v-else class="muted">—</span>
+                </template>
+              </el-table-column>
               <el-table-column label="关联服务" min-width="150">
                 <template #default="{ row }">
                   <RouterLink v-if="row.service_id" :to="`/services/${row.service_id}`" @click="emit('update:modelValue', false)">

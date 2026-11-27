@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import ListSearch from './ListSearch.vue'
 import { contextOptions, useWorkspaceContext } from '@/composables/useWorkspace'
-import { formatValue } from '@/domain/format'
+import { appLabel, formatValue } from '@/domain/format'
 
 const props = withDefaults(defineProps<{
   fields?: string[]
@@ -65,7 +65,7 @@ function submit(reset = false) {
             :aria-label="'筛选' + field.title" filterable clearable :loading="context.loading.value"
             @update:model-value="choose(field.key, $event)">
             <el-option v-for="row in choices[field.source]" :key="row.id" :value="row.id"
-              :label="field.key === 'namespace_id' ? row.cluster_name + ' / ' + row.name : row.name" />
+              :label="field.key === 'namespace_id' ? row.cluster_name + ' / ' + row.name : field.key === 'app_id' ? appLabel(row) : row.name" />
           </el-select>
         </label>
       </template>

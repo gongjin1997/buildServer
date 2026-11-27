@@ -41,7 +41,7 @@ const canEdit = (permission?: string) => !!permission && (['presets', 'users', '
   ? session.global(permission) : session.can(permission))
 const contextual=computed(()=>['projects','apps','services','jobs','namespaces'].includes(key.value));
 const filterFields=computed(()=>key.value==='projects'?['environment_id']:key.value==='apps'?['project_id','environment_id']:key.value==='jobs'?['project_id','environment_id','app_id']:key.value==='namespaces'?['project_id','environment_id']:['project_id','environment_id','app_id','namespace_id']);
-const columns=computed(()=>key.value==='apps'?[{field:'name',title:'应用名称'},{field:'project_name',title:'所属项目'},{field:'repository',title:'镜像仓库'},{field:'platform',title:'架构'},{field:'default_mode',title:'构建方式'}]:key.value==='services'?[{field:'name',title:'服务名称'},{field:'project_name',title:'项目'},{field:'app_name',title:'应用'},{field:'environment_name',title:'环境'},{field:'namespace_name',title:'命名空间'},{field:'latest_image',title:'最近镜像版本'},{field:'deployment_status',title:'最近发布'}]:key.value==='jobs'?[{field:'id',title:'构建编号'},{field:'app_name',title:'应用'},{field:'project_name',title:'项目'},{field:'new_tag',title:'版本'},{field:'status',title:'状态'},{field:'created_at',title:'创建时间'}]:definition.value.columns);
+const columns=computed(()=>key.value==='apps'?[{field:'name',title:'应用名称'},{field:'display_name',title:'中文名称'},{field:'project_name',title:'所属项目'},{field:'repository',title:'镜像仓库'},{field:'platform',title:'架构'},{field:'default_mode',title:'构建方式'}]:key.value==='services'?[{field:'name',title:'服务名称'},{field:'project_name',title:'项目'},{field:'app_name',title:'应用'},{field:'environment_name',title:'环境'},{field:'namespace_name',title:'命名空间'},{field:'latest_image',title:'最近镜像版本'},{field:'deployment_status',title:'最近发布'}]:key.value==='jobs'?[{field:'id',title:'构建编号'},{field:'app_name',title:'应用'},{field:'project_name',title:'项目'},{field:'new_tag',title:'版本'},{field:'status',title:'状态'},{field:'created_at',title:'创建时间'}]:definition.value.columns);
 const registryOptions=ref<Row[]>([])
 const table = ref<InstanceType<typeof DataTable>>(),
   query = ref(String(route.query.q || "")),
@@ -373,7 +373,7 @@ defineExpose({ reload: () => table.value?.reload() });
           :to="{path:'/bindings',query:{role:row.code,role_name:row.name}}">{{row.name}}</RouterLink>
         <span v-else>{{row.name}}</span>
       </template>
-      <template #cell-app_name="{row}"><RouterLink v-if="session.scoped('project',row.project_id,'app.view')" :to="`/apps/${row.app_id}`">{{row.app_name}}</RouterLink><span v-else>{{row.app_name}}</span></template>
+      <template #cell-app_name="{row}"><RouterLink v-if="session.scoped('project',row.project_id,'app.view')" :to="`/apps/${row.app_id}`">{{row.app_name}}</RouterLink><span v-else>{{row.app_name}}</span><small v-if="row.app_display_name" class="app-cn">{{row.app_display_name}}</small></template>
       <template #cell-project_name="{row}"><RouterLink v-if="session.scoped('project',row.project_id,'project.view')" :to="`/projects/${row.project_id}`">{{row.project_name}}</RouterLink><span v-else>{{row.project_name}}</span></template>
       <template #cell-latest_image="{row}"><span :title="row.latest_image || ''">{{ imageVersion(row.latest_image) }}</span></template>
       <template #cell-deployment_status="{row}"><StatusTag v-if="row.deployment_status" :status="row.deployment_status"/><span v-else>尚未发布</span><div v-if="row.config_pending" class="muted">配置待发布</div></template>
@@ -415,4 +415,5 @@ defineExpose({ reload: () => table.value?.reload() });
 .entity-row-editor { display: grid; gap: 12px; }
 .entity-row-editor > :is(h3, p) { margin: 0; }
 .entity-row-editor :deep(.form-section) { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 0; }
+.app-cn { display: block; color: var(--hi-text-3); font-size: 12px; }
 </style>

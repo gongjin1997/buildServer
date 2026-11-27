@@ -2921,6 +2921,9 @@
       },
       "ProductApp": {
         "properties": {
+          "display_name": {
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -2931,6 +2934,9 @@
           "project_id": {
             "format": "int64",
             "type": "integer"
+          },
+          "repository": {
+            "type": "string"
           }
         },
         "required": [
@@ -3363,6 +3369,45 @@
         ],
         "type": "object"
       },
+      "ReleaseLocation": {
+        "properties": {
+          "digest_present": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "grant_ok": {
+            "type": "boolean"
+          },
+          "image": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "organization": {
+            "type": "string"
+          },
+          "policy_ok": {
+            "type": "boolean"
+          },
+          "repository": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "label",
+          "organization",
+          "repository",
+          "image",
+          "grant_ok",
+          "policy_ok"
+        ],
+        "type": "object"
+      },
       "ReleasePlan": {
         "properties": {
           "baseline_id": {
@@ -3449,6 +3494,12 @@
             "nullable": true,
             "type": "integer"
           },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseLocation"
+            },
+            "type": "array"
+          },
           "cluster_id": {
             "format": "int64",
             "type": "integer"
@@ -3479,6 +3530,9 @@
           "message": {
             "type": "string"
           },
+          "message_code": {
+            "type": "string"
+          },
           "missing_fields": {
             "items": {
               "additionalProperties": {},
@@ -3495,10 +3549,16 @@
           "ready": {
             "type": "boolean"
           },
+          "recommended_location": {
+            "type": "string"
+          },
           "registry_id": {
             "format": "int64",
             "nullable": true,
             "type": "integer"
+          },
+          "registry_name": {
+            "type": "string"
           },
           "registry_version": {
             "format": "int64",
@@ -3532,6 +3592,9 @@
             "type": "array"
           },
           "target_image": {
+            "type": "string"
+          },
+          "target_location": {
             "type": "string"
           },
           "validated": {
@@ -3965,6 +4028,9 @@
           "job_id": {
             "format": "int64",
             "type": "integer"
+          },
+          "location": {
+            "type": "string"
           },
           "preview_token": {
             "type": "string"
@@ -4410,6 +4476,9 @@
           "code": {
             "type": "string"
           },
+          "display_name": {
+            "type": "string"
+          },
           "environment_id": {
             "format": "int64",
             "type": "integer"
@@ -4780,6 +4849,35 @@
           }
         ],
         "summary": "/api/apps",
+        "x-permission": "app.manage"
+      }
+    },
+    "/api/apps/display-names": {
+      "post": {
+        "operationId": "POST_api_apps_display-names",
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/apps/display-names",
         "x-permission": "app.manage"
       }
     },
@@ -5546,6 +5644,53 @@
         ],
         "summary": "/api/apps/{id}/preview",
         "x-permission": "build.run"
+      }
+    },
+    "/api/apps/{id}/tier-targets/{tier}": {
+      "put": {
+        "operationId": "PUT_api_apps_id_tier-targets_tier",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/apps/{id}/tier-targets/{tier}",
+        "x-permission": "app.manage"
       }
     },
     "/api/apps/{id}/versions": {
@@ -12642,6 +12787,45 @@
           }
         ],
         "summary": "/api/projects/{id}/registry-orgs",
+        "x-permission": "project.manage"
+      }
+    },
+    "/api/projects/{id}/registry-orgs/grant": {
+      "post": {
+        "operationId": "POST_api_projects_id_registry-orgs_grant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/projects/{id}/registry-orgs/grant",
         "x-permission": "project.manage"
       }
     },

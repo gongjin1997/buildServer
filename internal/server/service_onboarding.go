@@ -194,10 +194,11 @@ func (s *Server) enrichImportCandidates(q *Request, ns store.Row, items []store.
 		var exact, byRepo []store.Row
 		for _, a := range visibleApps {
 			data := store.Object(a["data"])
-			if store.String(data["repository"]) != repo {
+			tier := store.String(ns["tier"])
+			if store.String(data["repository"]) != repo && appRepositoryFor(data, tier) != repo {
 				continue
 			}
-			appOrg := strings.TrimSpace(store.String(data["organization"]))
+			appOrg := firstNonEmpty(appTierOnlyOrganization(data, tier), store.String(data["organization"]))
 			if org != "" && appOrg == org {
 				exact = append(exact, a)
 			}
@@ -238,6 +239,9 @@ func (s *Server) enrichImportCandidates(q *Request, ns store.Row, items []store.
 				c["matched_app_id"] = matched["id"]
 				c["matched_app_name"] = matched["name"]
 				c["matched_project_id"] = matched["project_id"]
+				if name := appDisplayName(store.Object(matched["data"])); name != "" {
+					c["matched_app_display_name"] = name
+				}
 			}
 		}
 	}

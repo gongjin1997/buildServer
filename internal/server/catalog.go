@@ -186,7 +186,7 @@ func (s *Server) catalogRoutes() {
 						continue
 					}
 				}
-				if search != "" && !strings.Contains(strings.ToLower(store.String(r["name"])+" "+store.String(r["slug"])+" "+store.String(r["project_name"])+" "+store.String(store.Object(r["data"])["repository"])), search) {
+				if search != "" && !strings.Contains(strings.ToLower(store.String(r["name"])+" "+store.String(r["slug"])+" "+store.String(r["project_name"])+" "+store.String(store.Object(r["data"])["repository"])+" "+appDisplayName(store.Object(r["data"]))), search) {
 					continue
 				}
 				out = append(out, s.catalogView(kind, r))

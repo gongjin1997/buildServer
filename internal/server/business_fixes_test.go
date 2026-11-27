@@ -419,32 +419,77 @@ func TestImportAutoDetectsOrgRegistryAndEnvironmentSelections(t *testing.T) {
 		t.Fatalf("apply did not return detected metadata: %v", resItem)
 	}
 
-	// Verify app.data.organization persisted and survives subsequent ERP app edit
-	updatedApp, err := s.get(ctx, "apps", store.Int(app["id"]))
-	if err != nil || store.Object(updatedApp["data"])["organization"] != "metaerp-beta15" {
-		t.Fatalf("app organization not auto-filled: %v %v", updatedApp, err)
+	// 纳管只返回建议，不改写应用、项目授权与环境资源绑定（问题清单 P0-3）。
+	suggestions := map[string]store.Row{}
+	for _, raw := range store.Array(resItem["suggestions"]) {
+		item := store.Object(raw)
+		key := store.String(item["type"])
+		if key == "environment_slot" {
+			key += ":" + store.String(item["requirement"])
+		}
+		suggestions[key] = item
 	}
-	status, editedApp, _ := call(t, s, "PUT", "/api/apps/"+strconv.FormatInt(store.Int(app["id"]), 10), store.Row{
-		"name": "cnnc-erp-order", "project_id": proj["id"], "repository": "cnnc-erp-order", "description": "updated",
-	}, cookie, true)
-	if status != 200 || editedApp["organization"] != "metaerp-beta15" {
-		t.Fatalf("ERP app edit should preserve auto-detected organization: %d %v", status, editedApp)
+	if tier := suggestions["app_tier_target"]; tier == nil || tier["tier"] != "test" || tier["organization"] != "metaerp-beta15" || !store.Bool(tier["allowed"]) {
+		t.Fatalf("expected app tier target suggestion: %v", resItem["suggestions"])
+	}
+	if grant := suggestions["project_registry_grant"]; grant == nil || store.Int(grant["registry_id"]) != store.Int(reg["id"]) || grant["organization"] != "metaerp-beta15" {
+		t.Fatalf("expected registry grant suggestion: %v", resItem["suggestions"])
+	}
+	if suggestions["environment_slot:cluster"] == nil || suggestions["environment_slot:swr"] == nil {
+		t.Fatalf("expected environment slot suggestions: %v", resItem["suggestions"])
+	}
+	untouched, err := s.get(ctx, "apps", store.Int(app["id"]))
+	if err != nil || store.String(store.Object(untouched["data"])["organization"]) != "" || store.Object(untouched["data"])["tier_organizations"] != nil {
+		t.Fatalf("import must not write app organization: %v %v", untouched, err)
+	}
+	if grants, err := s.DB.Query(ctx, "SELECT 1 FROM project_registry_orgs WHERE project_id=$1", proj["id"]); err != nil || len(grants) != 0 {
+		t.Fatalf("import must not grant registry orgs: %v %v", grants, err)
+	}
+	if sels, err := s.DB.Query(ctx, "SELECT 1 FROM environment_selections WHERE environment_id=$1", env["id"]); err != nil || len(sels) != 0 {
+		t.Fatalf("import must not bind environment slots: %v %v", sels, err)
 	}
 
-	// Verify project_registry_orgs auto-authorized
-	grants, err := s.DB.Query(ctx, "SELECT namespace FROM project_registry_orgs WHERE project_id=$1 AND registry_id=$2", proj["id"], reg["id"])
-	if err != nil || len(grants) != 1 || grants[0]["namespace"] != "metaerp-beta15" {
-		t.Fatalf("project_registry_orgs not auto-populated: %v %v", grants, err)
+	// 具备权限的用户逐项确认建议：应用分环境位置、项目组织授权，环境槽位在环境页绑定。
+	appPath := "/api/apps/" + strconv.FormatInt(store.Int(app["id"]), 10)
+	status, tiered, _ := call(t, s, "PUT", appPath+"/tier-targets/test", store.Row{"organization": "metaerp-beta15"}, cookie, true)
+	if status != 200 || store.Object(tiered["tier_organizations"])["test"] != "metaerp-beta15" {
+		t.Fatalf("confirm tier target failed: %d %v", status, tiered)
 	}
-
-	// Verify environment cluster & swr selections auto-bound so releaseRegistry succeeds without 409
-	sels, err := s.DB.Query(ctx, "SELECT requirement,target_id FROM environment_selections WHERE environment_id=$1 ORDER BY requirement", env["id"])
-	if err != nil || len(sels) != 2 {
-		t.Fatalf("environment selections not auto-bound: %v %v", sels, err)
+	grantPath := "/api/projects/" + strconv.FormatInt(store.Int(proj["id"]), 10) + "/registry-orgs/grant"
+	status, granted, _ := call(t, s, "POST", grantPath, store.Row{"registry_id": reg["id"], "organization": "metaerp-beta15"}, cookie, true)
+	if status != 200 || !store.Bool(granted["created"]) {
+		t.Fatalf("confirm registry grant failed: %d %v", status, granted)
+	}
+	if status, again, _ := call(t, s, "POST", grantPath, store.Row{"registry_id": reg["id"], "organization": "metaerp-beta15"}, cookie, true); status != 200 || store.Bool(again["created"]) {
+		t.Fatalf("grant must be idempotent: %d %v", status, again)
+	}
+	if _, err = s.DB.Exec(ctx, "INSERT INTO environment_selections(environment_id,requirement,target_type,target_id,target_version,target_organization) VALUES($1,'cluster','cluster',$2,0,''),($1,'swr','swr',$3,0,'')", env["id"], cluster["id"], reg["id"]); err != nil {
+		t.Fatal(err)
 	}
 	nsRow, _ := s.get(ctx, "namespaces", store.Int(ns["id"]))
 	if relReg, err := s.releaseRegistry(ctx, nsRow); err != nil || store.Int(relReg["target_id"]) != store.Int(reg["id"]) {
-		t.Fatalf("releaseRegistry should succeed immediately after import: %v %v", relReg, err)
+		t.Fatalf("releaseRegistry should succeed after binding slots: %v %v", relReg, err)
+	}
+
+	// 只有 service.create 的纳管者：建议标记为不可确认，确认接口拒绝。
+	operator := workspaceUser(t, s, cookie, "import-operator", false)
+	code, me, _ := call(t, s, "GET", "/api/auth/me", nil, operator, false)
+	if code != 200 {
+		t.Fatal(code, me)
+	}
+	for _, binding := range []store.Row{
+		{"subject_id": me["id"], "role": "namespace_owner", "scope_type": "namespace", "scope_id": ns["id"]},
+		{"subject_id": me["id"], "role": "project_viewer", "scope_type": "project", "scope_id": proj["id"]},
+	} {
+		if code, result, _ := call(t, s, "POST", "/api/bindings", binding, cookie, true); code != 200 {
+			t.Fatal(code, result)
+		}
+	}
+	if code, _, _ := call(t, s, "PUT", appPath+"/tier-targets/prod", store.Row{"organization": "cnnc-erp-pro"}, operator, true); code != 403 {
+		t.Fatalf("operator must not change app tier targets, got %d", code)
+	}
+	if code, _, _ := call(t, s, "POST", grantPath, store.Row{"registry_id": reg["id"], "organization": "cnnc-erp-pro"}, operator, true); code != 403 {
+		t.Fatalf("operator must not grant registry orgs, got %d", code)
 	}
 
 	// Verify build-targets automatically selects the detected org as default

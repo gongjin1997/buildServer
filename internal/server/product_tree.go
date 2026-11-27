@@ -14,6 +14,9 @@ func (s *Server) productTree(q *Request) (any, error) {
 	byProject := map[int64][]store.Row{}
 	for _, a := range apps {
 		a["repository"] = store.Object(a["data"])["repository"]
+		if name := appDisplayName(store.Object(a["data"])); name != "" {
+			a["display_name"] = name
+		}
 		delete(a, "data")
 		pid := store.Int(a["project_id"])
 		if q.User.In("project", pid, "app.view") {

@@ -139,7 +139,11 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 			return err
 		}
 		grant, err := store.One(ctx, tx, "SELECT base_prefixes_json FROM project_registry_orgs WHERE project_id=$1 AND registry_id=$2 AND namespace=$3 FOR UPDATE", app["project_id"], plan["registry_id"], plan["organization"])
-		if err != nil || !repositoryAllowed(store.String(store.Object(app["data"])["repository"]), grant["base_prefixes_json"]) {
+		repository := store.String(store.Object(app["data"])["repository"])
+		if _, planned, ok := strings.Cut(store.String(plan["repo_path"]), "/"); ok && planned != "" {
+			repository = planned // ERP 按环境级别仓库路径校验授权前缀
+		}
+		if err != nil || !repositoryAllowed(repository, grant["base_prefixes_json"]) {
 			return forbiddenOrg(store.String(plan["organization"]))
 		}
 		if _, err := tx.ExecContext(ctx, "LOCK TABLE jobs IN EXCLUSIVE MODE"); err != nil {

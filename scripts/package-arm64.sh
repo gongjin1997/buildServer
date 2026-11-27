@@ -32,6 +32,12 @@ name="swr-v4-$version-linux-arm64"
 code="$name-$kind.tgz"
 bundle="$name-install"
 [[ ! -e $out/$code && ! -e $out/$code.sha256 && ! -e $out/$code.manifest.json ]] || { echo '该代码包已存在。' >&2; exit 1; }
+# 交付追溯（DESIGN §13.3）：只允许从已提交的工作区制包，提交号写入二进制与包内 COMMIT 文件。
+commit=$(git rev-parse HEAD 2>/dev/null) || { echo '制包需要在 git 工作区中执行。' >&2; exit 1; }
+if [[ -n $(git status --porcelain) ]]; then
+    [[ ${SWR_PACKAGE_ALLOW_DIRTY:-} == 1 ]] || { echo '工作区存在未提交的改动，请先提交后再制包（紧急情况可设置 SWR_PACKAGE_ALLOW_DIRTY=1）。' >&2; exit 1; }
+    commit="$commit-dirty"
+fi
 if $full; then [[ ! -e $out/$bundle.tgz && ! -e $out/$name-images.tar ]] || { echo '首装包已存在。' >&2; exit 1; }; fi
 work=$(mktemp -d "$out/.build-XXXXXXXX")
 cid=''
@@ -41,13 +47,14 @@ release="$work/context/release"
 mkdir -p "$release"/{bin,scripts,web/dist} "$work/frontend"
 export CGO_ENABLED=0
 build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-ldflags="-s -w -X swr.local/swr-builder/internal/version.Release=$version -X swr.local/swr-builder/internal/version.BuildTime=$build_time"
+ldflags="-s -w -X swr.local/swr-builder/internal/version.Release=$version -X swr.local/swr-builder/internal/version.BuildTime=$build_time -X swr.local/swr-builder/internal/version.Commit=$commit"
 for cmd in swr-builder swrctl; do
     GOOS=linux GOARCH=arm64 go build -buildvcs=false -mod=readonly -trimpath -ldflags="$ldflags" -o "$release/bin/$cmd" "./cmd/$cmd"
 done
 for s in common.sh update.sh rollback.sh; do
     install -m 755 "deploy/offline/$s" "$release/scripts/$s"
 done
+printf '%s\n' "$commit" > "$release/COMMIT"
 go build -buildvcs=false -mod=readonly -trimpath -ldflags="$ldflags" -o "$work/swrctl" ./cmd/swrctl
 cp -r web/{index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,src} "$work/frontend/"
 (cd "$work/frontend" && npm ci --prefer-offline --no-audit --no-fund && npm run build -- --outDir "$release/web/dist")

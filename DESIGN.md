@@ -1,6 +1,6 @@
 # SWR v4 系统设计（产品 · 领域 · 架构 · 业务契约）
 
-> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`26` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-27
+> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`26` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-27（第二版：D-05/D-07 已决策，P0 整改落地）
 > **维护约定**：根目录 `/data/swr/DESIGN.md` 与 `/data/swr/swr-image-builder-v4/DESIGN.md` 必须逐字一致。本文与源码冲突时以源码为准并同步修订本文。未完成联调或存在已知缺陷的条目必须如实标注，不得写成已完成。
 > **状态标记**：未加标记的条目均为**已实现**，并已与源码核对。其余标记含义：**【部分】** 已实现但有边界；**【缺口】** 已确认的缺陷或缺失；**【待决策】** 需产品负责人拍板；**【规划】** 目标设计，尚未实现。
 
@@ -11,6 +11,7 @@
 
 **关联专题文档**（均位于 `swr-image-builder-v4/docs/`）：
 - 问题与整改：`docs/v4问题诊断与整改清单-20261127.md`（P0/P1/P2 清单，§14.2 引用其编号）
+- 现网现状：`docs/CCE现状快照分析-20261127.md`（三套集群 30 个工作负载的镜像位置矩阵、XAC 配置结构与推荐配置）
 - 总体与验收：`docs/验收报告.md` · `docs/功能映射.md` · `docs/业务流程差异与优化.md` · `docs/全站交互专项/验收说明.md` · `docs/全站交互专项/逐页交互验收.xlsx`
 - 构建与仓库：`docs/构建业务与builder-v2对照.md` · `docs/镜像仓库与v2行为对照.md` · `docs/镜像仓库后台诊断.md` · `docs/ERP构建与部署配置.md`
 - 环境、XAC 与 CCE：`docs/环境部署配置开发与验收.md` · `docs/XAC环境配置对照.md` · `docs/应用配置制品与华为Stack交付.md` · `docs/环境目录铺底清理对照.md`
@@ -89,6 +90,8 @@ v4 独立替代 v2（Python）与 v3，使用独立数据库与数据目录，**
 | --- | --- | --- |
 | 项目 | 权限与归属边界：拥有应用，被分配命名空间，持有镜像组织授权 | `projects`、`project_namespaces`、`project_registry_orgs` |
 | 应用 | 可构建的制品单元，定义仓库路径、版本策略与组织映射。v4 新建应用一律为 ERP 配方，`legacy` 仅来自存量数据 | `apps`（关键字段在 `data` JSON 中） |
+| 应用中文名称 | 应用的显示名称（如 `sip-ioa` → 集团ioa系统集成服务），用于列表、选择器、搜索与现状快照；不参与任何解析 | `apps.data.display_name` |
+| 分环境镜像位置 | 应用在开发 / 测试 / 生产各级别使用的镜像组织与仓库路径，留空沿用默认组织与镜像仓库 | `apps.data.tier_organizations`、`apps.data.tier_repositories` |
 | 构建任务 | 一次镜像构建与推送，成功后产出固定 `sha256` 摘要。ERP 构建记录构建环境 | `jobs` |
 | 镜像仓库连接 | 一个 SWR/OCI 端点及凭据，作为平台资源登记。**同一 SWR 域名可登记多条连接**（例如开发、测试各一条） | `resources(type='swr')`、`resource_versions`、`registry_connections`、`registry_push_versions` |
 | 镜像组织 | 仓库下的命名空间（SWR organization），即镜像路径的第一段，推送/拉取权限按组织授予 | 见 §4 |
@@ -161,38 +164,35 @@ flowchart LR
 4. **执行**：`buildWorker` 领取任务，依次执行 build → login → push，并读取主标签摘要，成功后置为 `success`。推送阶段出现任何异常时置为 `unknown`，由 `POST /api/jobs/{id}/reconcile` 到仓库核对结果（§7.3）。
 
 ### 3.3 发布主线
-1. **选择构建**：发布弹窗调用 `GET /api/services/{id}/builds`。**【缺口】** 当前返回该应用的全部成功构建，不区分构建环境与仓库（问题清单 P0-1）。
+1. **选择构建**：发布弹窗调用 `GET /api/services/{id}/builds`（数据库分页）。本环境构建（`scope=current`：构建环境与服务所在环境相同；存量构建按目标仓库判断）排在前面，其他环境构建（`scope=other`）排在后面；每条构建带构建环境、仓库与组织，弹窗分组显示。
 2. **预检**：调用 `GET /api/services/{id}/release-target?job_id=&validate=true`，依次执行（`releaseTargetPreview`）：
-   1. `prepareImageRelease`：解析目标镜像并校验项目组织准入（§4.4），渲染对象，锁定集群与基线；
-   2. 校验命名空间组织策略（`allowed_registry_orgs`）；
-   3. 确认目标仓库中存在该摘要（`artifactDigest`）；
+   1. `prepareImageRelease`：按发布位置解析目标镜像并校验项目组织准入与命名空间策略（§4.4），渲染对象，锁定集群与基线；
+   2. 确认目标仓库中存在该摘要（`artifactDigest`）；不存在时返回 `IMAGE_NOT_IN_TARGET`，并探测其他候选位置是否已有该摘要、给出推荐位置；
+   3. 返回候选发布位置（`candidates`）及采用的位置（`target_location`）；
    4. 计算对象差异与发布影响，包括 `no_change` 观察；
    5. `validate=true` 时执行集群 Dry-run 并返回诊断；
    6. 签发 `preview_token`。
-3. **提交**：`POST /api/services/{id}/deployments`（需携带 `preview_token` 与 `Idempotency-Key`），按审批规则（§8.3）进入 `pending_approval` 或 `queued`。
+3. **提交**：`POST /api/services/{id}/deployments`（需携带 `preview_token`、预检采用的 `location` 与 `Idempotency-Key`），按审批规则（§8.3）进入 `pending_approval` 或 `queued`。
 4. **执行**：审批通过后由 `deploymentWorker` 执行，状态依次经过 `applying` → `verifying`，结束于 `success`，或在已有写入后异常时置为 `unknown`。`unknown` 由授权人员核对后通过 `POST /api/deployments/{id}/resume` 续跑。
 
-### 3.4 跨环境晋级（dev → test → prod）【缺口 · 待决策】
-- **现状**：
-  - 平台**没有**镜像复制 / 晋级能力。
-  - 发布时 `releaseImage()` 只把镜像引用改写为「目标环境仓库 / 解析出的组织 / 原仓库路径 @ 原摘要」，并要求该摘要**已经存在**于目标组织。否则预检提示、提交时返回 `409`「目标仓库缺少镜像…请先同步该摘要」。
-- **可行路径**：
-  - 在目标环境重新构建（ERP 本来就按环境构建）；
-  - 由仓库侧把镜像同步到目标组织；
-  - 若目标组织与构建组织相同且已获项目授权，可以直接发布。
-- **生产实况（2026-11-27 日志）**：
-  - 开发、测试两条仓库连接指向**同一 SWR 域名**，组织分别为 `metaerp-beta15` 与 `metaerp_sdk`；
-  - 一旦为应用配置 `tier_organizations[test]`，开发构建在测试环境就会被改写到 `metaerp_sdk`，因而缺少镜像。
-- **待决策（D-05）**：
-  - **A**：仅按环境构建，发布只允许本环境构建。
-  - **B**：平台内镜像晋级。按摘要复制：同域名时用 OCI 跨仓库挂载 `POST /v2/<目标>/blobs/uploads/?mount=<digest>&from=<源>`，再 `PUT` 原始 manifest，摘要保持不变；跨域名时流式复制。晋级记录与审计独立落表，且只允许从低级别向高级别晋级。
-- **决策前的必做项**：发布候选按环境分组；缺镜像时使用专用错误码 `IMAGE_NOT_IN_TARGET`（问题清单 P0-1）。
+### 3.4 跨环境发布（dev → test → prod，D-05 已决策）
+- **主线：按环境构建。** ERP 本来就按环境构建（各环境基础镜像不同）。现网快照也显示各环境的版本线相互独立，生产使用独立仓库。因此发布弹窗默认展示本环境构建。
+- **同一仓库域名内复用其他环境的构建：显式选择，按授权放行。**
+  - 预检会列出目标环境仓库下的候选发布位置（§4.4），每个位置标注是否已授权、是否符合命名空间策略、镜像是否存在。
+  - 用户选择「构建原位置」或「推荐位置」后，以该位置重新预检，并按该位置提交。
+  - 典型场景：开发与测试两条仓库连接指向同一 SWR 域名时，把开发组织（如 `metaerp-beta15`）授权给测试仓库后，就能直接发布同一摘要，无需复制镜像。发布弹窗对具备 `project.manage` 的用户提供一键授权。
+- **缺镜像不再静默失败**：所选位置没有该摘要时返回 `IMAGE_NOT_IN_TARGET`，提示改用镜像所在位置，或在目标环境重新构建。
+- **平台内镜像晋级【规划】**：按摘要复制镜像（同域名跨仓库挂载 blob 后 `PUT` 原始 manifest，摘要保持不变）需要在真实 HCS SWR 上验证跨组织挂载的授权行为，暂不实现。复用场景已由“显式位置 + 授权”覆盖。
 
 ### 3.5 纳管与整套接管
 1. **纳管（image_only）**：
    - 调用 `POST /api/namespaces/{id}/imports/analyze` 分析命名空间中的工作负载，解析容器镜像的域名、组织、仓库与标签，并匹配仓库连接与应用。
    - 调用 `POST .../imports/apply` 登记服务。之后发布只以 Strategic Merge Patch 更新目标容器镜像（§8.1）。
-   - **【缺口】** 当前 `apply` 会在同一事务中自动回填应用组织 / `tier_organizations`、写入 `project_registry_orgs`、补齐环境的集群与 SWR 槽位，但只校验了 `service.create`，越权且没有审计（问题清单 P0-3，D-09）。
+   - `apply` 只登记服务，并返回 `suggestions`（不写入任何治理配置，D-09），包括三类：
+     - 应用分环境镜像位置：由 `app.manage` 通过 `PUT /api/apps/{id}/tier-targets/{tier}` 确认；
+     - 项目仓库组织授权：由全局 `project.manage` 通过 `POST /api/projects/{id}/registry-orgs/grant` 确认；
+     - 环境缺少的集群 / SWR 槽位：到环境「预制资源」中绑定。
+   - 确认接口各自鉴权并独立审计（`app.tier_target.save`、`project.registry_orgs.grant`）。
 2. **线上配置**：调用 `GET /api/services/{id}/live-config` 只读获取工作负载规格、环境变量、挂载的 ConfigMap（脱敏）、Secret 键名、Service、Ingress（含 ELB 注解）与 HPA。
 3. **整套接管**：依次调用 `POST .../takeover/preview`（分析线上对象与差异）→ `POST .../takeover`（生成带 `plan_hash` 的待接管修订，服务转为 `managed` 并标记 `native_origin`）→ `POST .../adopt`（以 `fieldManager=swr-builder-takeover` 接管对象所有权）。
 
@@ -209,58 +209,64 @@ flowchart LR
   - 项目能否使用「某连接下的某组织」，由 `project_registry_orgs` 决定，`base_prefixes` 进一步限制仓库路径前缀；
   - 命名空间可以再用 `allowed_registry_orgs` 收窄。
 
-### 4.2 当前配置点（共 6 处）
+### 4.2 配置点
 
 | # | 配置点 | 存储 | 编辑入口 / 权限 | 用于 |
 | --- | --- | --- | --- | --- |
-| 1 | 环境 SWR 槽位目标组织 | `environment_selections.target_organization` | 环境 → 资源申请 → 预制资源 / `environment.config` | 构建默认组织；发布改写优先级 1 |
-| 2 | 应用分环境组织 | `apps.data.tier_organizations[dev/test/prod]` | 应用编辑页 / `app.manage` | 构建默认组织；发布改写优先级 2 |
-| 3 | 纳管服务识别组织 | 服务修订 `spec.target.organization` | 纳管时自动写入 | 发布改写优先级 3 |
-| 4 | 应用默认组织 | `apps.data.organization` | 应用编辑页 / `app.manage` | 构建回退；接管校验 |
-| 5 | 项目仓库组织授权 | `project_registry_orgs` | 项目详情「允许的镜像组织」（`PUT /api/projects/{id}/registry-orgs`）/ `project.manage` | 构建、发布准入 |
+| 1 | 应用分环境镜像位置（组织 + 仓库路径） | `apps.data.tier_organizations` / `tier_repositories`（按 dev / test / prod） | 应用编辑「分环境镜像位置」或 `PUT /api/apps/{id}/tier-targets/{tier}` / `app.manage` | 构建推送位置与发布候选的第一优先 |
+| 2 | 环境 SWR 槽位默认组织 | `environment_selections.target_organization` | 环境 → 资源申请 → 预制资源 / `environment.config` | 应用未按级别配置时的环境默认 |
+| 3 | 纳管服务当前位置 | 服务修订 `spec.target.organization / repository` | 纳管时记录线上镜像 | 发布候选（保持与线上一致） |
+| 4 | 应用默认组织 | `apps.data.organization` | 应用编辑 / `app.manage` | 兜底 |
+| 5 | 项目仓库组织授权 | `project_registry_orgs` | 项目详情「允许的镜像组织」（`PUT /api/projects/{id}/registry-orgs`）、单项授权 `POST /api/projects/{id}/registry-orgs/grant` / 全局 `project.manage` | 构建、发布准入 |
 | 6 | 命名空间组织策略 | `namespaces.policy_json.allowed_registry_orgs` | 命名空间发布策略 | 发布准入 |
 
-### 4.3 构建侧解析（ERP，`erpPushOptions`）
-- **候选**：项目已授权、且可用于该环境级别的「仓库连接 × 组织」，环境 SWR 槽位绑定的连接排在前面。
-- **默认组织**，按以下顺序取第一个有值的：
-  1. 槽位 `target_organization`；
-  2. 应用 `tier_organizations[环境级别]`（为空时回退应用默认组织），且该组织必须在候选内；
-  3. 槽位连接下唯一的已授权组织；
-  4. 连接配置中的组织。
-- 用户可以在候选范围内改选其他组织。
+> 解析代码集中在 `internal/server/app_targets.go`：`appRepositoryFor`、`releaseLocationCandidates`、`pickReleaseLocation`。构建（`erpPushOptions`、`erpDestination`）、发布（`releaseImage`）、接管（`takeoverAppTarget`）、纳管建议（`appTierTargetSuggestion`）都调用这些函数。
 
-### 4.4 发布侧解析与准入（`releaseImage` / `releaseTargetPreview`，当前实现）
+### 4.3 构建侧解析（ERP，`erpPushOptions` / `erpDestination`）
+- **候选**：项目已授权、且可用于该环境级别的「仓库连接 × 组织」，环境 SWR 槽位绑定的连接排在前面。授权前缀按该级别的仓库路径校验。
+- **默认组织**，按以下顺序取第一个有值的：
+  1. 应用分环境组织（必须是已授权组织）；
+  2. 环境槽位默认组织；
+  3. 应用默认组织（必须是已授权组织）；
+  4. 槽位连接下唯一的已授权组织；
+  5. 连接配置的组织。
+- **仓库路径**：应用该级别的分环境仓库路径，未配置时使用应用镜像仓库。版本规划、增量基线与标签预留都按此路径计算。例如在生产环境构建 `sip-pub`，推送目标为 `cnnc-erp-pro/cnnc-sip-pub-pro`。
+
+### 4.4 发布侧解析与准入（`releaseImage` / `releaseTargetPreview`）
 1. **独立命名空间**（未关联环境）：保留构建原镜像，只固定为 `@digest`。
 2. **目标仓库**：取环境 SWR 槽位，要求连接已启用、非草稿、`tiers` 覆盖命名空间级别，且命名空间所属集群已绑定到该环境。
-3. **组织**，按以下顺序取第一个有值的：
-   1. 槽位 `target_organization`；
-   2. 应用 `tier_organizations[命名空间级别]`（**不回退**应用默认组织，与 §4.3 不一致）；
-   3. 纳管服务的 `spec.target.organization`；
-   4. 构建镜像的原组织。
-4. **项目准入**：平台级仓库要求存在 `(项目, 目标仓库, 组织)` 授权，且仓库路径匹配 `base_prefixes`，否则返回 `403 REGISTRY_ORGANIZATION_DENIED`。
-5. **命名空间策略**：`allowed_registry_orgs` 非空时，组织必须在列表内，否则返回 `403 FORBIDDEN`。**【缺口】** 提示与账号权限不足相同（P1-1）。
-6. **摘要存在性**：目标仓库中必须已经存在该摘要（`artifactDigest`），否则提示“目标仓库缺少镜像…请先同步该摘要”。**【缺口】** 平台没有晋级能力（§3.4）。
+3. **候选位置**（同一目标仓库下的「组织 / 仓库路径」，按以下顺序排列，相同位置去重）：
 
-> **已知不一致【缺口】**：组织解析在构建（`build_erp_connections.go`）、发布（`release_connections.go`）、接管（`takeover.go`）、纳管（`imports.go`）四处各自实现，回退顺序不同。另外，「环境 > 应用级别 > 服务实际组织」与“越具体越优先”相反（问题清单 P0-2）。
+   | 顺序 | 位置 | 组织 / 仓库路径来源 |
+   | --- | --- | --- |
+   | 1 | 应用分环境镜像位置 `app_tier` | 分环境组织 / 分环境仓库路径 |
+   | 2 | 环境默认组织 `env_default` | 槽位组织 / 应用该级别仓库路径 |
+   | 3 | 服务当前镜像位置 `service` | 纳管服务线上记录的组织 / 仓库路径 |
+   | 4 | 构建原位置 `build` | 构建镜像的组织 / 仓库路径，仅在构建所在域名与目标仓库相同时列出 |
+   | 5 | 应用默认组织 `app_default` | 应用默认组织 / 应用该级别仓库路径 |
+
+4. **逐个评估候选**：
+   - `grant_ok`：平台级仓库要求存在 `(项目, 目标仓库, 组织)` 授权，且仓库路径符合 `base_prefixes`；
+   - `policy_ok`：命名空间的 `allowed_registry_orgs` 为空，或包含该组织。
+5. **选定位置**：
+   - 请求显式指定 `location` 时，必须是候选之一；
+   - 否则自动取第一个同时满足 `grant_ok` 与 `policy_ok` 的位置；都不满足时取第一个候选，并返回对应错误。
+6. **摘要存在性**：预检对选定位置调用 `artifactDigest`。没有该摘要时返回 `IMAGE_NOT_IN_TARGET`，同时只读探测其他候选的 `digest_present`，把第一个“已授权、符合策略、镜像存在”的位置作为 `recommended_location`。
+7. **提交一致性**：提交时携带预检的 `location`，服务端重新解析，并与预览令牌比对。事务内仍会复核环境目标仓库与组织授权（`deployments.go`）。
 
 ### 4.5 错误与处理入口
 
 | 现象 | 错误码 | 原因 | 处理入口 |
 | --- | --- | --- | --- |
-| 项目尚未获准使用目标仓库的组织 X | `403 REGISTRY_ORGANIZATION_DENIED` | 缺少 `(项目, 目标仓库, X)` 授权，或仓库路径不在 `base_prefixes` 内 | 项目详情「允许的镜像组织」；或调整应用分环境组织 / 环境槽位组织。发布弹窗提供跳转 |
-| 没有执行此操作的权限（发布预检） | `403 FORBIDDEN` | 命名空间 `allowed_registry_orgs` 不含目标组织，也可能是真正的权限不足 | 命名空间发布策略【缺口 P1-1】 |
-| 目标仓库缺少镜像 … 请先同步该摘要 | 预检提示 / 提交返回 `409` | 目标组织下没有该摘要，跨环境发布时常见 | 在目标环境重新构建，或在仓库侧同步【缺口 P0-1】 |
+| 项目尚未获准使用目标仓库「X」的组织 Y | `403 REGISTRY_ORGANIZATION_DENIED` | 所选位置缺少 `(项目, 目标仓库, 组织)` 授权，或仓库路径不在 `base_prefixes` 内 | 发布弹窗一键授权（全局 `project.manage`）、项目详情「允许的镜像组织」，或改选其他位置 |
+| 命名空间发布策略不允许镜像组织 Y | `403 REGISTRY_ORGANIZATION_NOT_ALLOWED` | 命名空间 `allowed_registry_orgs` 不含该组织 | 命名空间发布策略，或改选其他位置 |
+| 目标仓库中没有镜像 … | `409 IMAGE_NOT_IN_TARGET`（预检以 `message_code` 返回） | 所选位置没有该摘要 | 使用推荐位置；或在目标环境重新构建（弹窗提供「去本环境构建」） |
+| 所选发布位置已不可用 | `400 VALIDATION_ERROR` | 配置变化后，显式位置不再是候选 | 刷新发布计划 |
 | 目标仓库无法校验镜像 | `502 REGISTRY_UNAVAILABLE` | 连接、凭据或网络问题 | 基础设施 → 镜像仓库 → 测试连接 |
 
-### 4.6 目标模型【规划】
-1. **唯一解析函数**：`resolveImageTarget(app, namespace/env, job)` 返回 `{registry, organization, repository, image, source, grant_ok, digest_present}`。构建预览、发布预检、接管、纳管统一调用；界面展示目标镜像及其来源（例如「来源：应用分环境组织 · 测试」）。
-2. **收敛配置**：
-   - 「项目授权」负责准入；
-   - 「应用 × 环境级别 → 仓库 / 组织」映射替代 #2 与 #4，并独立成表 `app_registry_targets`；
-   - 「环境槽位组织」只作为显式的强制覆盖；
-   - #3 只作为纳管建议值；
-   - #6 并入项目授权，或在报错中给出位置。
-3. **跨环境发布**按 D-05 的决策实施。
+### 4.6 演进【规划】
+1. 把“应用 × 环境级别”镜像位置从 `apps.data` 提升为独立表 `app_registry_targets(app_id, tier, registry_id, organization, repository)`，便于约束、审计与查询（P2-4）。
+2. 平台内镜像晋级（§3.4），待真实 SWR 验证后实施。
 
 ---
 
@@ -272,14 +278,16 @@ flowchart LR
 | D-02 | 同一套 SQL 同时兼容 PostgreSQL 16 与 openGauss 5.0.3 | 已采纳 | `internal/store/compat.go` 做运行时 DDL 适配；集成测试在双库上执行 |
 | D-03 | 基础设施连接“保存即生效，任务创建时快照”，取代旧的“环境固定连接版本” | 已采纳（2026-11-27） | 页面不再展示连接版本与漂移提示。`resource_versions` / `registry_push_versions` / `jobs.registry_version` / 发布单 `registry_version` 与 `deployment_cluster_snapshots` 是快照基础，必须保留；只有环境侧固定列 `environments.erp_base_registry_version` 与 `environment_selections.target_version` 待停写、废弃（P1-4） |
 | D-04 | 发布固定镜像摘要与对象清单，并绑定预览令牌 | 已采纳 | 预览到提交之间任何输入变化都会使令牌失效，提交与执行使用同一份清单 |
-| D-05 | 跨环境发布方式 | **待决策** | A：仅按环境构建；B：平台内镜像晋级（§3.4）。决策前须先完成发布候选按环境分组（P0-1） |
+| D-05 | 跨环境发布方式 | 已决策（2026-11-27） | 以按环境构建为主线；同一仓库域名内复用其他环境构建时，须显式选择发布位置并获得组织授权（§3.4、§4.4）。平台内镜像晋级列为规划。依据：现网各环境版本线独立、生产使用独立仓库，测试环境存在直接使用开发组织镜像的实际用法 |
 | D-06 | 环境配置对齐 XAC：管控（锁定）> 部署单元 > 全局；敏感、证书独立管理 | 已采纳 | 映射见 §10.1 |
-| D-07 | 旧配置集 `config_sets` 与命名空间档案 `environment_profiles` 的去留 | **待决策** | 建议：环境绑定服务只走 XAC 模型，`config_sets` 改为只读并提供迁移工具（P2-2） |
+| D-07 | 旧配置集 `config_sets` 与命名空间档案 `environment_profiles` 的去留 | 已决策（2026-11-27） | 环境内不再新增配置集（环境「配置集与文件」只保留存量编辑）；环境绑定服务统一走 XAC 主体系。平台级配置集与非环境命名空间的档案保留兼容，确认生产无存量依赖后再迁移清理（P2-2） |
 | D-08 | 托管对象用 SSA（`fieldManager=swr-builder`, `force=true`）写入；纳管只以 SMP 修改镜像 | 已采纳 | 兼容 CCE 控制器注入的字段；纳管不改动他人维护的对象 |
-| D-09 | 纳管识别结果的使用方式 | **需修正** | 现状：导入事务内自动写入治理配置（P0-3）。目标：识别结果只作为建议，由具备相应权限的用户确认并审计 |
+| D-09 | 纳管识别结果的使用方式 | 已采纳（2026-11-27 修正） | 识别结果只作为建议返回，由具备相应权限的用户逐项确认并独立审计；纳管本身不写入应用、项目授权与环境资源绑定 |
 | D-10 | 不调用 IAC / 资源编排创建云资源 | 已采纳 | 资源以登记、Excel 导入或现状采集方式进入台账 |
 | D-11 | v4 新建应用一律采用 ERP 配方，`legacy` 仅服务存量 | 已采纳 | 存量应用可通过 `/api/apps/{id}/build-migration` 单向迁移到 ERP |
-| D-12 | 交付物必须可追溯到 git 提交 | 已采纳（待落实） | 见 §13.3 与 P0-4 |
+| D-12 | 交付物必须可追溯到 git 提交 | 已采纳并落实 | 二进制注入提交号（`/healthz` 返回 `commit`），制包要求工作区干净并在包内写入 `COMMIT`（§13.3） |
+| D-13 | 内置「ERP标准工作负载」与 XAC 现网结构对齐 | **待联调** | 快照显示现网统一为：探针 9080、Service 8003/8443、共享 `production-deploy-config`（含 `application-iac.properties`）、hostPath 日志。改模板会影响已托管服务，因此先以环境与服务配置表达（见 `docs/CCE现状快照分析-20261127.md` §5），在真实 CCE 联调后再升级模板 v4 |
+| D-14 | 应用中文名称存于 `apps.data.display_name` | 已采纳 | 只用于显示与搜索，不参与镜像位置解析；支持按“名称 中文名称”逐行批量导入（`POST /api/apps/display-names`，先预览再确认） |
 
 ---
 
@@ -448,7 +456,7 @@ stateDiagram-v2
 ```
 
 - **`jobs.step` 阶段序列**：`upload` → `queued` → `build` → `login` → `build` → `push` →（可选 `push_latest`，进入时即落库主标签 `digest`）→ `done`。
-- **活跃状态集合**：构建任务为 `uploading` / `queued` / `running`。**【缺口】** 列表筛选 `status=active` 误用了发布单的状态集合，漏掉 `uploading`（P1-5）。
+- **活跃状态集合**：构建任务为 `uploading` / `queued` / `running`，发布单为 `queued` / `applying` / `verifying`。列表筛选 `status=active` 与工作台计数共用同一集合（`activeJobStatuses` / `activeDeploymentStatuses`）。
 - **取消（`POST /api/jobs/{id}/cancel`）**：
   - `uploading` / `queued`：立即置为 `cancelled`，返回 `200`；
   - `running`：置 `cancel_requested=TRUE`，触发内存取消与进程组 `SIGKILL`，返回 `200`；
@@ -571,7 +579,10 @@ stateDiagram-v2
 - **运行态接口**：`GET /api/services/{id}/runtime` 返回 `deployment`、`namespace`、`pods`、`events`（工作负载事件与 Pod 事件合并在同一数组）、`services`、`ingresses`、`access_points`，以及可选的 `*_error` 分项错误。
 - **展示**：`ServiceRuntime.vue` 展示健康指标、访问入口、Pod 列表（含容器退出 / 等待原因）与事件流。Deployment 省略 `spec.replicas` 时按默认副本数 1 解释。
 - **发布历史**：标注 `active_deployment_id` 为「当前生效」，并禁止对其执行回滚。
-- **线上配置**：`GET /api/services/{id}/live-config` 需要服务查看权限与命名空间 `namespace.view`。Secret 只返回键名；ConfigMap 正文按键名规则脱敏。**【部分】** 脱敏为启发式（P1-3）。
+- **线上配置**：`GET /api/services/{id}/live-config` 需要服务查看权限与命名空间 `namespace.view`。
+  - Secret 只返回键名。
+  - ConfigMap 正文只对该命名空间或项目具备 `secret.view` 的用户返回，其他用户只看键名，响应中 `configmap_data_hidden=true`。
+  - 返回的正文按键名规则脱敏，并统一遮蔽 `scheme://user:pass@` 形式的内嵌口令。
 
 ---
 
@@ -605,7 +616,7 @@ stateDiagram-v2
 | 签发客户端证书 | 云管面 | `POST /api/v3/projects/{project_id}/clusters/{cluster_id}/clustercert` | `{"duration": days}`（`1–1827`，或 `-1` 表示最长 5 年，默认 `30`）；校验 `client_cert`、CA、私网地址匹配，以及 `NotBefore` ±5 分钟的时钟偏移 |
 | K8s 数据面 | 数据面 | `/version`、`/api/v1`、`/apis/...` | 经网关（AK/SK + `X-Project-Id`）或直连（mTLS）调用标准 REST / SSA / SMP / Delete。CCE 预检使用 `fieldValidation=Warn`，通用集群使用 `Strict`。`/version` 返回 404 / 405 / 501 时回退到 `/api/v1` |
 | 命名空间权限预检 | 数据面 | `GET /api/v1/namespaces/{ns}` + 12 次 `selfsubjectaccessreviews` | `Deployment` / `Service` / `ConfigMap` / `Secret` × `get` / `create` / `patch`，共 12 项，并发度 4 |
-| 现状采集 | 云管面 + 数据面 | `POST /api/clusters/{id}/snapshot`（`cluster.manage`）、`GET /api/namespaces/{id}/snapshot`（`namespace.view`） | 采集 CCE 元数据与业务命名空间内的工作负载、Service、Ingress、HPA、PVC、ConfigMap、Secret（只取键名），与平台台账对账（`managed` / `image_only` / `unmanaged`），输出脱敏快照 `swr-cce-snapshot-v1`，并提炼镜像组织、ELB/TLS、共享配置、根密钥 Secret 键与中间件端点等洞察 |
+| 现状采集 | 云管面 + 数据面 | `POST /api/clusters/{id}/snapshot`（`cluster.manage`）、`GET /api/namespaces/{id}/snapshot`（`namespace.view`） | 采集 CCE 元数据与业务命名空间内的工作负载、Service、Ingress、HPA、PVC、ConfigMap、Secret（只取键名），与平台台账对账（`managed` / `image_only` / `unmanaged`，并附应用中文名称），输出脱敏快照 `swr-cce-snapshot-v1`，并提炼镜像组织、ELB/TLS、共享配置、根密钥 Secret 键与中间件端点等洞察。ConfigMap 正文只在调用者具备 `secret.view` 时包含。分析示例见 `docs/CCE现状快照分析-20261127.md` |
 
 ### 9.3 证书生命周期、轮换与连接池
 - **证书缓存（`cceCertificateCache`，上限 256 项）**：剩余有效期 `<= 1h` 时经 `singleflight`（15s 超时）续签；续签失败而旧证书尚未过期时，进入 60 秒 `failUntil` 冷却。
@@ -666,7 +677,9 @@ stateDiagram-v2
      - 跨环境复制（`POST /api/environments/{id}/config-copy/preview` 与 `POST /api/environments/{id}/config-copy`，全局 `environment.config`，敏感项还需全局 `secret.manage`，复制时服务端重加密）；
      - 「配置生效」直达影响预览；
      - 顶部「配置工具」：`配置集与文件`、`完整配置目录`、`预置升级与迁移`。
-     - **【缺口】** 敏感项可以从高级别复制到低级别；覆盖模式会改写目标的锁定项（P1-2）。
+     - 敏感项只允许同级或由低级别向高级别复制，否则返回 `SENSITIVE_COPY_DOWNGRADE`；
+     - 目标环境已锁定的项不会被覆盖（预览标为跳过）；
+     - 审计记录复制的键名清单。
   4. **应用资源**：
      - `环境准备`（Namespace 与拉取 Secret）；
      - `对象预览`（真实 YAML、来源追踪、升版对比、集群预检、脱敏下载）；
@@ -680,7 +693,7 @@ stateDiagram-v2
 - **环境目录（XAC 主体系，`environment_catalog` + `unit_config_values`）**：`环境锁定 (rank +200)` > `部署单元覆盖 / 应用级预置 (+100)` > `环境基础值 (+0)`。托管预览与发布共用同一个解析器。
 - **版本化配置集（旧体系，`config_sets`）**：`global 强制 (+200)` > `service (+100)` > `default (+0)`。非环境绑定的命名空间仍使用 `environment_profiles` 档案。
 - **注入与继承**：部署单元属性注入有效配置时，附带 `source_label: "部署单元属性"`。结构参数继承是独立机制，“恢复继承”不等于写入空字符串。
-- **【待决策】D-07**：两套体系同时生效，是“部署配置与 XAC 差距大”的主要来源之一。收敛方向：环境绑定服务只走 XAC 主体系，`config_sets` 只读并提供迁移工具（P2-2）。
+- **D-07（已决策）**：两套体系同时生效，是“部署配置与 XAC 差距大”的主要来源之一。环境「配置工具 → 配置集与文件」已不再提供新增入口，只保留存量编辑；环境绑定服务统一在「系统配置」维护。平台级配置集保留给非环境命名空间，待确认生产无存量依赖后迁移清理（P2-2）。
 
 ### 10.4 资源台账与依赖图谱
 - **16 类注册资源**（`internal/delivery/resource-types.json`）：
@@ -689,7 +702,7 @@ stateDiagram-v2
 | --- | --- | --- | --- |
 | 数据库（GaussDB） | `gauss_cluster`（`user` / `password` 可选）、`gauss_db`、`gauss_schema`、`gauss_user` | `gauss_db → gauss_cluster`；`gauss_schema` 父级与依赖为 `gauss_db`，并依赖 `gauss_user`；`gauss_user` 父级为 `gauss_schema`，依赖 `gauss_db` | `gauss_cluster: servers/5432`；`gauss_db: host/5432`；下级沿链路穿透 |
 | 缓存与消息 | `redis`、`kafka`、`kafka_app`、`mqs` | `kafka_app` 的父级为 `kafka` | `redis: host/6379`、`kafka: brokers/9092`、`mqs: nameserver/9876` |
-| 入口与网关 | `elb`、`elb_certificate`、`iam_endpoint`、`endpoint` | 无 | `iam_endpoint: endpoint/443`、`endpoint: url/443`（ELB 不做直连探测） |
+| 入口与网关 | `elb`（可选「共享监听主 Ingress」`listener_master_ingress`，渲染为 `kubernetes.io/elb.listener-master-ingress`，用于与 XAC 管理的主 Ingress 共用同一监听）、`elb_certificate`、`iam_endpoint`、`endpoint` | 无 | `iam_endpoint: endpoint/443`、`endpoint: url/443`（ELB 不做直连探测） |
 | 存储、配置与平台 | `obs`、`config_center`、`swr`、`etcd` | 无 | `obs: endpoint/443`、`config_center: url/443`、`swr: server/443`、`etcd: endpoints/2379` |
 
 - **图谱与探测**：
@@ -766,6 +779,7 @@ stateDiagram-v2
   - 按 `/` 聚焦（输入框聚焦、IME 组合输入、按修饰键、模态弹窗打开时不响应），上下键选择，回车定位，Esc 收起；
   - 无相关查看权限、处于强制改密状态或打开全页编辑器时隐藏。
 - **页面层级现状【缺口】**：环境详情为 4 步 + 14 个子页 + 3 个配置工具；服务详情有 10 个标签。整改方向是“以任务为中心”（P2-5）。
+- **应用中文名称**：应用管理列表、产品树、应用详情、构建页、服务列表、全局搜索、服务归属条与现状快照，都显示为「名称（中文名称）」或单独一列。批量设置入口在「应用管理 → 选中项目 → 批量设置中文名称」。
 
 ### 11.3 视觉令牌（以 `web/src/styles/tokens.scss`、`index.scss`、`overlays.scss`、`environment.scss` 为准）
 
@@ -812,7 +826,7 @@ stateDiagram-v2
   - 列表统一使用 `DataTable` + `SearchForm` / `ListSearch` + `ListPager`，以 URL 查询参数作为筛选的事实源，筛选变化时回到第 1 页。
   - 后台定时轮询的页面（`Inbox` 15s、`Delivery`、`EnvironmentPreparations`、`EnvironmentReleases`）静默刷新，不闪烁遮罩；网络瞬断时只显示告警条。
   - 对象增删改与恢复后调用 `invalidateWorkspace()`，刷新 `30s` TTL 的 `/api/workspace/context` 缓存。
-  - **【缺口】** 后端多数列表接口是全量查询后在内存中分页（P1-6）。
+  - **【部分】** 发布候选构建（`/api/services/{id}/builds`）已改为数据库分页，其余多数列表接口仍是全量查询后在内存中分页（P1-6）。
 - **表单与脏状态（`useDraft`）**：
   - 业务表单使用顶置标签；`Settings` / `Account` 使用 `148px` 左侧标签。
   - 下拉框在 `change` 时校验，文本校验 `whitespace: true`。
@@ -915,8 +929,8 @@ stateDiagram-v2
 > 真实 Docker / Registry / CCE / K8s 联调结果须在专题验收报告中单独记录，不能用单元测试代替。
 
 ### 13.3 交付与追溯要求（D-12）
-1. **先提交再制包**：工作区必须干净（`git status --porcelain` 为空），每个交付号对应一个提交并打 tag。**【缺口】** `20261127.3` / `.4` 是在未提交的工作区上制作的（P0-4）。
-2. **制品可回溯**：制品 `manifest.json` 与 `/healthz` 须包含提交号。
+1. **先提交再制包**：`scripts/package-arm64.sh` 在工作区不干净时拒绝制包（紧急情况可设 `SWR_PACKAGE_ALLOW_DIRTY=1`，提交号会带 `-dirty` 后缀）。每个交付号对应一个提交并打 tag（例如 `v4.0.0-dev.1-20261127.4`）。
+2. **制品可回溯**：二进制通过 `-ldflags` 注入 `version.Commit`，`/healthz` 与 `swr-builder --version` 都会输出提交号；包内的 `COMMIT` 文件会纳入 manifest 文件哈希。为保持差量包基线身份的兼容，manifest 结构本身不变。
 3. **一会话一进程**：同一个 Agent 会话只能由一个进程驱动，打包、重启等有副作用的步骤不得并发执行。
 4. **固定收尾顺序**：修复 → 四层闸门 → 提交推送 → 制包 → 重启交付实例 → 回复中给出提交号、制品路径与 SHA256。
 
@@ -930,33 +944,31 @@ stateDiagram-v2
 3. **配置制品投影**：只读的 `Project()` 阶段不解密敏感属性，嵌套的 `${...}` 只在 `ResolvePrivate()` 阶段展开。`runtime_sources` 只能绑定公开的 `config_global` 键。
 4. **导出兼容标识**：环境 JSON 导出保留 `swr-environment-v3` 格式标识，只为兼容迁移协议，并不连接或写入 v3 数据库。
 
-### 14.2 待整改问题（来自 2026-11-27 复核，详见 `docs/v4问题诊断与整改清单-20261127.md`）
+### 14.2 整改状态（2026-11-27 复核清单，详见 `docs/v4问题诊断与整改清单-20261127.md`）
 
 | 编号 | 级别 | 问题 | 关联章节 | 状态 |
 | --- | --- | --- | --- | --- |
-| P0-1 | P0 | 发布候选不区分环境；平台没有镜像晋级；分环境组织会把发布改写到没有该摘要的组织 | §3.3、§3.4、D-05 | 待整改 / 待决策 |
-| P0-2 | P0 | 组织配置有 6 处、解析逻辑有 4 套，优先级不一致 | §4 | 待整改 |
-| P0-3 | P0 | 纳管导入以 `service.create` 权限写入应用组织、项目授权与环境绑定，且无审计 | §3.5、D-09 | 待整改 |
-| P0-4 | P0 | 交付物不可追溯到提交 | §13.3 | 待整改 |
-| P1-1 | P1 | 命名空间组织策略拒绝时只提示通用的 FORBIDDEN | §4.5 | 待整改 |
-| P1-2 | P1 | 跨环境复制允许把敏感项从高级别复制到低级别，覆盖模式会改写锁定项 | §10.2 | 待整改 |
-| P1-3 | P1 | 线上配置 / 现状快照的 ConfigMap 脱敏为启发式 | §8.4、§9.2 | 待整改 |
-| P1-4 | P1 | 环境侧版本固定列仍在写入（快照所用的版本表须保留）；令牌失效提示笼统 | D-03 | 待整改 |
-| P1-5 | P1 | 构建记录“进行中”筛选误用发布单状态集合 | §7.3 | 待整改 |
-| P1-6 | P1 | 列表接口全量加载后在内存中分页 | §11.5 | 待整改 |
-| P2-1…6 | P2 | 单包巨石与动态 Map、双配置体系、遗留表、测试反馈慢、页面层级过深、文案 | §6.2、§10.3、§12.2、§11 | 持续收敛 |
+| P0-1 | P0 | 发布候选不区分环境；缺镜像时提示不明确；没有跨环境复用路径 | §3.3、§3.4、D-05 | **已整改**：候选按环境分组；`IMAGE_NOT_IN_TARGET`；显式位置与一键授权。平台内镜像晋级列为规划 |
+| P0-2 | P0 | 组织配置点多，解析逻辑分散，优先级不一致 | §4 | **已整改**：构建、发布、接管、纳管建议统一调用 `app_targets.go`，新增分环境仓库路径。独立表 `app_registry_targets` 列为规划 |
+| P0-3 | P0 | 纳管导入越权写入治理配置 | §3.5、D-09 | **已整改**：只返回建议，确认接口独立鉴权与审计 |
+| P0-4 | P0 | 交付物不可追溯到提交 | §13.3、D-12 | **已整改**：`.4` 已提交并打 tag，制包门禁与提交号注入已上线 |
+| P1-1 | P1 | 命名空间组织策略拒绝时提示不明确 | §4.5 | **已整改**：`REGISTRY_ORGANIZATION_NOT_ALLOWED` |
+| P1-2 | P1 | 跨环境复制的敏感项降级与锁定项覆盖 | §10.2 | **已整改**（预览令牌暂未引入） |
+| P1-3 | P1 | ConfigMap 正文的可见性与脱敏 | §8.4、§9.2 | **已整改**：`secret.view` 门控，并遮蔽 URL 内嵌口令 |
+| P1-4 | P1 | 连接版本语义只拆了一半 | D-03 | **部分**：语义已固化；环境侧固定列待停写 |
+| P1-5 | P1 | “进行中”筛选误用状态集合（共 3 处） | §7.3 | **已整改** |
+| P1-6 | P1 | 列表接口在内存中分页 | §11.5 | **部分**：发布候选已改为数据库分页；构建与发布列表待改造 |
+| P2-1…6 | P2 | 单包巨石与动态 Map、双配置体系、遗留表、测试反馈慢、页面层级过深、文案 | §6.2、§10.3、§12.2、§11 | 持续收敛（D-07 已冻结环境内新增配置集） |
 
 ### 14.3 演进路线
-1. **第一阶段（止血）**：
+1. **第一阶段（止血）【已完成 2026-11-27】**：
    - 提交现状并做到制品可追溯；
    - 去除纳管导入的越权写入；
    - 发布候选按环境分组，缺镜像时使用专用错误码；
    - 修正命名空间策略的报错与“进行中”筛选。
 2. **第二阶段（统一口径）**：
-   - 实现唯一的镜像目标解析函数并在界面展示来源；
-   - 组织映射独立成表；
-   - 用户就 D-05 / D-07 做出决策后，实施晋级或“仅按环境构建”，并冻结 `config_sets`；
-   - 补齐 XAC 管控密钥（随机生成、不可修改）。
+   - 已完成：统一镜像目标解析与界面来源展示、分环境仓库路径、D-05 / D-07 决策与落地、ELB 共享监听；
+   - 待完成：组织映射独立成表；补齐 XAC 管控密钥（随机生成、不可修改）；按 D-13 联调后升级 ERP 工作负载模板 v4。
 3. **第三阶段（结构收敛）**：
    - 新功能落在领域包，核心实体强类型化；
    - 列表接口改为数据库分页；

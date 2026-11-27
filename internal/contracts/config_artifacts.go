@@ -36,9 +36,11 @@ type ArtifactSelection struct {
 	Versions                []ConfigArtifactInfo `json:"versions"`
 }
 type SubmitImageDeployment struct {
-	JobID                   int64  `json:"job_id"`
-	PreviewToken            string `json:"preview_token"`
-	Remark                  string `json:"remark,omitempty"`
+	JobID        int64  `json:"job_id"`
+	PreviewToken string `json:"preview_token"`
+	Remark       string `json:"remark,omitempty"`
+	// Location 为预检采用的发布位置键（release-target 返回的 target_location）。
+	Location                string `json:"location,omitempty"`
 	ConfigArtifactVersionID *int64 `json:"config_artifact_version_id,omitempty"`
 }
 

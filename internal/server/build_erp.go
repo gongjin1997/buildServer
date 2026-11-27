@@ -14,15 +14,16 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-func erpDestination(app, push store.Row) string {
-	return registryHost(store.String(push["server"])) + "/" + store.String(push["organization"]) + "/" + store.String(store.Object(app["data"])["repository"])
+// erpDestination 返回 ERP 构建的目标仓库：推送连接域名 / 推送组织 / 应用在该环境级别的仓库路径。
+func erpDestination(app, env, push store.Row) string {
+	return registryHost(store.String(push["server"])) + "/" + store.String(push["organization"]) + "/" + appRepositoryFor(store.Object(app["data"]), store.String(env["tier"]))
 }
 
 func (s *Server) erpHistory(ctx context.Context, app store.Row, scope erpBuildScope) ([]store.Row, error) {
 	return s.DB.Query(ctx, `SELECT id,new_tag,digest,root_base_digest FROM jobs WHERE build_profile='erp' AND status='success'
 		AND app_id=$1 AND environment_id=$2 AND registry_id IS NOT DISTINCT FROM $3
 		AND destination_repo=$4 AND platform=$5 ORDER BY id DESC`,
-		app["id"], scope.environment["id"], nullable(scope.push["id"]), erpDestination(app, scope.push), store.Object(app["data"])["platform"])
+		app["id"], scope.environment["id"], nullable(scope.push["id"]), erpDestination(app, scope.environment, scope.push), store.Object(app["data"])["platform"])
 }
 
 func verifiedERPImage(ctx context.Context, registry *buildengine.Registry, repo, ref, platform string) (store.Row, error) {
@@ -101,7 +102,7 @@ func erpCandidateTags(history []store.Row, rootDigest string, tags []string) []s
 func (s *Server) erpBuildPlan(q *Request, app, selection store.Row, scope erpBuildScope) (store.Row, error) {
 	ctx := q.Context()
 	env, push := scope.environment, scope.push
-	data := store.Clone(store.Object(app["data"]))
+	data := appDataForTier(store.Object(app["data"]), store.String(env["tier"]))
 	data["organization"] = push["organization"]
 	if err := s.validateERPBuildInput(data, selection); err != nil {
 		return nil, err
@@ -110,7 +111,7 @@ func (s *Server) erpBuildPlan(q *Request, app, selection store.Row, scope erpBui
 		return nil, scope.rootErr
 	}
 	platform := store.String(data["platform"])
-	destination := erpDestination(app, push)
+	destination := erpDestination(app, env, push)
 	reader := scope.target
 	ctx, cancel := context.WithTimeout(ctx, scope.timeout())
 	defer cancel()
@@ -352,7 +353,7 @@ func (s *Server) verifyERPEnqueue(q *Request, tx *sql.Tx, app, selection, plan s
 		return err
 	}
 	target, err := selectERPPushTarget(options, selection)
-	if err != nil || target["id"] != plan["registry_id"] || target["version"] != plan["registry_version"] || erpDestination(app, target) != plan["image_repo"] {
+	if err != nil || target["id"] != plan["registry_id"] || target["version"] != plan["registry_version"] || erpDestination(app, env, target) != plan["image_repo"] {
 		return buildPlanChanged()
 	}
 	root, err := s.erpBuildRootConnection(ctx, tx, env, target)

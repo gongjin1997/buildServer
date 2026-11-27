@@ -185,7 +185,7 @@ function writable(row:Row){
       </template>
       <ScopePicker v-else-if="!platformOnly" v-model="filterScope" allow-all/>
     </template>
-    <template #operations><el-button v-if="canWrite" type="primary" @click="edit()">新增配置集</el-button></template>
+    <template #operations><el-button v-if="canWrite && !props.environmentId" type="primary" @click="edit()">新增配置集</el-button><span v-else-if="props.environmentId" class="muted">新配置请在「系统配置」中维护</span></template>
     <template #actions="{row}">
       <el-button link type="primary" @click="edit(row)">{{writable(row)?'编辑':'查看'}}</el-button>
       <el-button link type="primary" @click="showVersions(row)">版本</el-button>

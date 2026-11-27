@@ -28,6 +28,7 @@ const draft = ref<Row>({
   project_id: Number(route.query.project_id) || undefined,
   organization: '',
   tier_organizations: { dev: '', test: '', prod: '' },
+  tier_repositories: { dev: '', test: '', prod: '' },
   default_mode: 'incremental',
   initial_tag: '1.0.0',
   max_layers: 100,
@@ -37,19 +38,19 @@ const draft = ref<Row>({
   build_profile: 'erp',
 })
 const tierList = [
-  { key: 'dev', label: '开发（dev）', placeholder: '例如 metaerp-beta15' },
-  { key: 'test', label: '测试（test）', placeholder: '例如 metaerp_sdk' },
-  { key: 'prod', label: '生产（prod）', placeholder: '例如 cnnc-erp-pro' },
+  { key: 'dev', label: '开发' },
+  { key: 'test', label: '测试' },
+  { key: 'prod', label: '生产' },
 ] as const
 const projectOrgs = ref<Row[]>([])
-function ensureTierOrgs(raw?: Row) {
+function ensureTier(raw?: Row) {
   return {
     dev: String(raw?.dev || ''),
     test: String(raw?.test || ''),
     prod: String(raw?.prod || ''),
   }
 }
-function cleanTierOrgs(raw?: Row) {
+function cleanTier(raw?: Row) {
   const out: Record<string, string> = {}
   for (const { key } of tierList) {
     const val = String(raw?.[key] || '').trim()
@@ -57,17 +58,15 @@ function cleanTierOrgs(raw?: Row) {
   }
   return out
 }
-function formatTierOrgs(raw?: Row) {
-  const cleaned = cleanTierOrgs(raw)
-  const labels: Record<string, string> = { dev: '开发', test: '测试', prod: '生产' }
-  return Object.entries(cleaned).map(([k, v]) => `${labels[k] || k}: ${v}`).join(' · ')
+// 确认页摘要：开发 org/repo · 测试 org/repo；未单独配置的部分沿用默认值。
+function formatTierTargets(values: Row) {
+  const orgs = cleanTier(values.tier_organizations), repos = cleanTier(values.tier_repositories)
+  return tierList.filter(({ key }) => orgs[key] || repos[key])
+    .map(({ key, label }) => `${label}: ${orgs[key] || values.organization || '默认组织'}/${repos[key] || values.repository || ''}`)
+    .join(' · ')
 }
-function applySuggestedOrg(tier: 'dev' | 'test' | 'prod' | 'default', org: string) {
-  if (tier === 'default') {
-    draft.value = { ...draft.value, organization: org }
-  } else {
-    draft.value = { ...draft.value, tier_organizations: { ...ensureTierOrgs(draft.value.tier_organizations), [tier]: org } }
-  }
+function applySuggestedOrg(org: string) {
+  draft.value = { ...draft.value, organization: org }
 }
 watch(() => draft.value.project_id, async (pid) => {
   projectOrgs.value = []
@@ -149,7 +148,7 @@ async function load() {
     if (app) {
       if (!session.scoped('project', app.project_id, 'app.manage'))
         throw Error('当前账号没有此应用的编辑权限')
-      draft.value = { ...app, tier_organizations: ensureTierOrgs(app.tier_organizations) }
+      draft.value = { ...app, tier_organizations: ensureTier(app.tier_organizations), tier_repositories: ensureTier(app.tier_repositories) }
     } else if (!projects.value.some(project => project.value === draft.value.project_id)) {
       draft.value.project_id = undefined
     }
@@ -203,7 +202,8 @@ async function save() {
     const data: Row = Object.fromEntries(
       fields.value.filter((f) => draft.value[f.key] !== undefined).map((f) => [f.key, draft.value[f.key]]),
     )
-    data.tier_organizations = cleanTierOrgs(draft.value.tier_organizations)
+    data.tier_organizations = cleanTier(draft.value.tier_organizations)
+    data.tier_repositories = cleanTier(draft.value.tier_repositories)
     if (!editing && submittedData !== JSON.stringify(data)) {
       submittedData = JSON.stringify(data)
       createKey = requestId()
@@ -230,20 +230,19 @@ async function save() {
       :disabled="!projects.length" @previous="previous" @submit="next" @cancel="cancel">
       <el-alert v-if="error || !projects.length" :title="error || '当前账号没有可创建应用的项目'" type="error" show-icon :closable="false" />
       <Fields v-if="step < wizardSteps.length - 1" :model-value="draft" @update:model-value="updateWizard" :fields="wizardFields[step] || []" :disabled="busy" />
-      <section v-if="step === 1" class="tier-orgs-box" aria-label="分环境级别镜像组织">
-        <div class="tier-orgs-head">
-          <strong>分环境级别镜像组织（可选）</strong>
-          <span class="muted">开发、测试、生产可使用不同镜像组织，构建和跨环境发布时按目标环境级别自动匹配。</span>
-        </div>
-        <div class="tier-orgs-grid">
-          <div v-for="t in tierList" :key="t.key" class="tier-org-item">
+      <section v-if="step === 1" class="tier-orgs-box" aria-label="分环境镜像位置">
+        <strong>分环境镜像位置（可选）</strong>
+        <div class="tier-grid">
+          <span class="tier-head">环境级别</span><span class="tier-head">镜像组织</span><span class="tier-head">仓库路径</span>
+          <template v-for="t in tierList" :key="t.key">
             <label :for="'wizard-tier-org-' + t.key">{{ t.label }}</label>
-            <el-input :id="'wizard-tier-org-' + t.key" v-model="draft.tier_organizations[t.key]" :placeholder="t.placeholder" :disabled="busy" clearable />
-          </div>
+            <el-input :id="'wizard-tier-org-' + t.key" v-model="draft.tier_organizations[t.key]" :placeholder="draft.organization || '默认组织'" :disabled="busy" clearable :aria-label="t.label + '镜像组织'" />
+            <el-input v-model="draft.tier_repositories[t.key]" :placeholder="draft.repository || '默认仓库路径'" :disabled="busy" clearable :aria-label="t.label + '仓库路径'" />
+          </template>
         </div>
         <div v-if="projectOrgs.length" class="org-suggestions">
-          <span class="muted">项目已授权组织：</span>
-          <el-tag v-for="item in projectOrgs" :key="(item.registry_id || 0) + '/' + item.namespace" size="small" effect="plain" class="org-chip" @click="applySuggestedOrg('default', item.namespace)">
+          <span class="muted">已授权组织：</span>
+          <el-tag v-for="item in projectOrgs" :key="(item.registry_id || 0) + '/' + item.namespace" size="small" effect="plain" class="org-chip" @click="applySuggestedOrg(item.namespace)">
             {{ item.registry_name ? item.registry_name + ' / ' : '' }}{{ item.namespace }}
           </el-tag>
         </div>
@@ -254,7 +253,7 @@ async function save() {
       </el-alert>
       <el-descriptions v-if="step === wizardSteps.length - 1" :column="1" border>
         <el-descriptions-item v-for="fact in wizardFacts" :key="fact.label" :label="fact.label">{{ fact.value }}</el-descriptions-item>
-        <el-descriptions-item v-if="formatTierOrgs(draft.tier_organizations)" label="分环境镜像组织">{{ formatTierOrgs(draft.tier_organizations) }}</el-descriptions-item>
+        <el-descriptions-item v-if="formatTierTargets(draft)" label="分环境镜像位置">{{ formatTierTargets(draft) }}</el-descriptions-item>
         <el-descriptions-item label="构建配置">ERP Java 镜像</el-descriptions-item>
         <el-descriptions-item label="镜像内制品路径"><code>{{ erpArtifactPath }}</code></el-descriptions-item>
       </el-descriptions>
@@ -275,20 +274,19 @@ async function save() {
       <div class="stack settings-form">
         <section v-if="sections[selected]" class="hi-card" :aria-label="sections[selected]!.title">
           <Fields v-model="draft" :fields="sections[selected]!.fields" :disabled="busy" />
-          <section v-if="sections[selected]!.fields.some(f => f.key === 'organization')" class="tier-orgs-box mt-16" aria-label="分环境级别镜像组织">
-            <div class="tier-orgs-head">
-              <strong>分环境级别镜像组织（开发 / 测试 / 生产）</strong>
-              <span class="muted">各环境级别使用不同镜像组织时分别填写；发布时将按目标环境级别自动映射，无需重复修改默认组织。</span>
-            </div>
-            <div class="tier-orgs-grid">
-              <div v-for="t in tierList" :key="t.key" class="tier-org-item">
+          <section v-if="sections[selected]!.fields.some(f => f.key === 'organization')" class="tier-orgs-box mt-16" aria-label="分环境镜像位置">
+            <strong>分环境镜像位置（开发 / 测试 / 生产）</strong>
+            <div class="tier-grid">
+              <span class="tier-head">环境级别</span><span class="tier-head">镜像组织</span><span class="tier-head">仓库路径</span>
+              <template v-for="t in tierList" :key="t.key">
                 <label :for="'edit-tier-org-' + t.key">{{ t.label }}</label>
-                <el-input :id="'edit-tier-org-' + t.key" v-model="draft.tier_organizations[t.key]" :placeholder="t.placeholder" :disabled="busy" clearable />
-              </div>
+                <el-input :id="'edit-tier-org-' + t.key" v-model="draft.tier_organizations[t.key]" :placeholder="draft.organization || '默认组织'" :disabled="busy" clearable :aria-label="t.label + '镜像组织'" />
+                <el-input v-model="draft.tier_repositories[t.key]" :placeholder="draft.repository || '默认仓库路径'" :disabled="busy" clearable :aria-label="t.label + '仓库路径'" />
+              </template>
             </div>
             <div v-if="projectOrgs.length" class="org-suggestions">
-              <span class="muted">项目已授权组织：</span>
-              <el-tag v-for="item in projectOrgs" :key="(item.registry_id || 0) + '/' + item.namespace" size="small" effect="plain" class="org-chip" @click="applySuggestedOrg('default', item.namespace)">
+              <span class="muted">已授权组织：</span>
+              <el-tag v-for="item in projectOrgs" :key="(item.registry_id || 0) + '/' + item.namespace" size="small" effect="plain" class="org-chip" @click="applySuggestedOrg(item.namespace)">
                 {{ item.registry_name ? item.registry_name + ' / ' : '' }}{{ item.namespace }}
               </el-tag>
               <RouterLink v-if="draft.project_id && session.global('project.manage')" :to="'/projects/' + draft.project_id + '?edit_orgs=1'">管理项目组织授权</RouterLink>
@@ -325,12 +323,10 @@ async function save() {
   border-radius: var(--hi-radius-sm);
   background: var(--hi-bg-soft);
 }
-.tier-orgs-head { display: grid; gap: 4px; }
-.tier-orgs-head span { font-size: 12px; }
-.tier-orgs-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.tier-org-item { display: grid; gap: 6px; }
-.tier-org-item label { font-size: 13px; color: var(--hi-text-2); }
+.tier-grid { display: grid; grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.tier-grid label, .tier-head { font-size: 13px; color: var(--hi-text-2); }
+.tier-head { font-size: 12px; }
 .org-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 .org-chip { cursor: pointer; }
-@media (max-width: 767px) { .tier-orgs-grid { grid-template-columns: 1fr; } }
+@media (max-width: 767px) { .tier-grid { grid-template-columns: 1fr; } .tier-head { display: none; } }
 </style>

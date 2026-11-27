@@ -10,7 +10,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-var erpAppFields = []string{"description", "organization", "tier_organizations", "repository", "default_mode", "platform", "initial_tag", "tag_regex", "tag_template", "version_increment", "latest_strategy", "max_layers"}
+var erpAppFields = []string{"display_name", "description", "organization", "tier_organizations", "tier_repositories", "repository", "default_mode", "platform", "initial_tag", "tag_regex", "tag_template", "version_increment", "latest_strategy", "max_layers"}
 
 func normalizeTierOrganizations(raw any) (store.Row, error) {
 	if raw == nil {
@@ -56,21 +56,12 @@ func appTierOrganization(data store.Row, tier string) string {
 
 func normalizeERPApp(data store.Row) error {
 	for _, field := range erpAppFields {
-		if field != "max_layers" && field != "tier_organizations" {
+		if field != "max_layers" && field != "tier_organizations" && field != "tier_repositories" {
 			data[field] = strings.TrimSpace(store.String(data[field]))
 		}
 	}
-	if org := store.String(data["organization"]); org != "" && !registryOrganization.MatchString(org) {
-		return invalid("镜像组织格式无效")
-	}
-	tierOrgs, err := normalizeTierOrganizations(data["tier_organizations"])
-	if err != nil {
+	if err := normalizeAppTargetFields(data); err != nil {
 		return err
-	}
-	if len(tierOrgs) > 0 {
-		data["tier_organizations"] = tierOrgs
-	} else {
-		delete(data, "tier_organizations")
 	}
 	if err := buildengine.ValidateAppRepository(store.String(data["repository"])); err != nil {
 		return invalid(err.Error())
@@ -199,22 +190,8 @@ func (s *Server) saveBuildApplication(q *Request, name string, project int64, ol
 					return invalid(err.Error())
 				}
 			}
-			if org := strings.TrimSpace(store.String(data["organization"])); org != "" {
-				data["organization"] = org
-				if !registryOrganization.MatchString(org) {
-					return invalid("镜像组织格式无效")
-				}
-			}
-			if rawTiers, ok := data["tier_organizations"]; ok {
-				tierOrgs, err := normalizeTierOrganizations(rawTiers)
-				if err != nil {
-					return err
-				}
-				if len(tierOrgs) > 0 {
-					data["tier_organizations"] = tierOrgs
-				} else {
-					delete(data, "tier_organizations")
-				}
+			if err := normalizeAppTargetFields(data); err != nil {
+				return err
 			}
 		}
 		data["name"], data["project_id"] = name, project

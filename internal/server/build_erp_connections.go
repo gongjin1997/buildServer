@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	buildengine "swr.local/swr-builder/internal/build"
@@ -159,8 +160,12 @@ func (s *Server) erpBuildEnvironment(q *Request, app store.Row, id int64) (store
 	return row, nil
 }
 
+// erpPushOptions 列出环境可用、项目已授权的推送仓库与组织，并按 DESIGN §4.3 标记默认组织：
+// 应用分环境组织 > 环境默认组织 > 应用默认组织 > 唯一授权组织 > 连接配置组织。
 func (s *Server) erpPushOptions(ctx context.Context, db store.Queryer, app, env store.Row) ([]store.Row, error) {
-	options, err := s.projectRegistriesFrom(ctx, db, app["project_id"], store.String(store.Object(app["data"])["repository"]))
+	appData := store.Object(app["data"])
+	tier := store.String(env["tier"])
+	options, err := s.projectRegistriesFrom(ctx, db, app["project_id"], appRepositoryFor(appData, tier))
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +177,7 @@ func (s *Server) erpPushOptions(ctx context.Context, db store.Queryer, app, env 
 	out := []store.Row{}
 	var preferred []store.Row
 	for _, item := range options {
-		if !usableInTier(item["tiers"], store.String(env["tier"])) {
+		if !usableInTier(item["tiers"], tier) {
 			continue
 		}
 		out = append(out, item)
@@ -180,54 +185,61 @@ func (s *Server) erpPushOptions(ctx context.Context, db store.Queryer, app, env 
 			preferred = append(preferred, item)
 		}
 	}
-	appOrg := appTierOrganization(store.Object(app["data"]), store.String(env["tier"]))
+	tierOrg := appTierOnlyOrganization(appData, tier)
+	appDefaultOrg := strings.TrimSpace(store.String(appData["organization"]))
+	markDefault := func(match func(store.Row) bool) {
+		for i, item := range out {
+			if match(item) {
+				cloned := store.Clone(item)
+				cloned["default"] = true
+				out[i] = cloned
+			}
+		}
+	}
 	if len(preferred) == 0 {
-		if appOrg != "" {
-			var orgMatches []int
-			for i, item := range out {
-				if store.String(item["organization"]) == appOrg {
-					orgMatches = append(orgMatches, i)
+		// 环境未绑定可用的目标仓库：分环境组织或默认组织在全部候选中唯一匹配时才标记默认。
+		for _, want := range []string{tierOrg, appDefaultOrg} {
+			if want == "" {
+				continue
+			}
+			count := 0
+			for _, item := range out {
+				if store.String(item["organization"]) == want {
+					count++
 				}
 			}
-			if len(orgMatches) == 1 {
-				cloned := store.Clone(out[orgMatches[0]])
-				cloned["default"] = true
-				out[orgMatches[0]] = cloned
+			if count == 1 {
+				markDefault(func(item store.Row) bool { return store.String(item["organization"]) == want })
+				break
 			}
 		}
 		return out, nil
 	}
-	version := store.Int(preferred[0]["version"])
-	org := store.String(bound["target_organization"])
-	if org == "" && appOrg != "" {
-		for _, item := range preferred {
-			if store.String(item["organization"]) == appOrg {
-				org = appOrg
-				break
-			}
-		}
+	granted := func(org string) bool {
+		return org != "" && slices.ContainsFunc(preferred, func(item store.Row) bool { return store.String(item["organization"]) == org })
 	}
-	if org == "" {
-		if len(preferred) == 1 {
-			org = store.String(preferred[0]["organization"])
-		} else {
-			cfg, err := s.pushConfiguration(ctx, db, boundID, version)
-			if err != nil {
-				return nil, err
-			}
-			org = cfg.Organization
+	org := ""
+	switch {
+	case granted(tierOrg):
+		org = tierOrg
+	case store.String(bound["target_organization"]) != "":
+		org = store.String(bound["target_organization"])
+	case granted(appDefaultOrg):
+		org = appDefaultOrg
+	case len(preferred) == 1:
+		org = store.String(preferred[0]["organization"])
+	default:
+		cfg, err := s.pushConfiguration(ctx, db, boundID, store.Int(preferred[0]["version"]))
+		if err != nil {
+			return nil, err
 		}
+		org = cfg.Organization
 	}
 	// 默认始终使用仓库最新配置，仅标记环境默认组织。
-	for i, item := range out {
-		if store.Int(item["id"]) != boundID {
-			continue
-		}
-		if org != "" && store.String(item["organization"]) == org {
-			cloned := store.Clone(item)
-			cloned["default"] = true
-			out[i] = cloned
-		}
+	if org != "" {
+		markDefault(func(item store.Row) bool {
+			return store.Int(item["id"]) == boundID && store.String(item["organization"]) == org
+		})
 	}
 	return out, nil
 }

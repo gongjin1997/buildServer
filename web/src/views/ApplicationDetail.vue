@@ -183,6 +183,7 @@ async function unassign(row: Row) {
   }
 }
 const appFacts = [
+  { key: "display_name", title: "中文名称" },
   { key: "repository", title: "镜像仓库" },
   { key: "organization", title: "默认镜像组织" },
   { key: "base_image", title: "基础镜像" },
@@ -198,15 +199,16 @@ const appFacts = [
 ];
 const erp = computed(() => record.value?.build_profile === 'erp')
 const visibleAppFacts = computed(() => erp.value
-  ? appFacts.filter(field => ['repository', 'organization', 'platform', 'default_mode', 'initial_tag', 'tag_template', 'max_layers'].includes(field.key))
+  ? appFacts.filter(field => ['display_name', 'repository', 'organization', 'platform', 'default_mode', 'initial_tag', 'tag_template', 'max_layers'].includes(field.key))
   : appFacts)
+// 分环境镜像位置：组织/仓库路径，未单独配置的部分沿用默认组织与镜像仓库。
 const tierOrgEntries = computed(() => {
-  const map = record.value?.tier_organizations as Record<string, string> | undefined
-  if (!map || typeof map !== 'object') return []
+  const orgs = (record.value?.tier_organizations || {}) as Record<string, string>
+  const repos = (record.value?.tier_repositories || {}) as Record<string, string>
   const labels: Record<string, string> = { dev: '开发', test: '测试', prod: '生产' }
   return (['dev', 'test', 'prod'] as const)
-    .filter((k) => Boolean(map[k]))
-    .map((k) => ({ tier: k, label: labels[k], org: map[k] }))
+    .filter((k) => Boolean(orgs[k] || repos[k]))
+    .map((k) => ({ tier: k, label: labels[k], org: `${orgs[k] || record.value?.organization || '默认组织'}/${repos[k] || record.value?.repository || ''}` }))
 })
 </script>
 <template>
@@ -220,7 +222,7 @@ const tierOrgEntries = computed(() => {
       ><section class="hi-card record-heading">
         <div class="panel-heading">
           <div>
-            <h1>{{ record.name }}</h1>
+            <h1>{{ record.name }}<small v-if="!project && record.display_name" class="heading-cn">{{ record.display_name }}</small></h1>
             <p v-if="project || record.description" class="muted">
               {{
                 project
@@ -378,13 +380,13 @@ const tierOrgEntries = computed(() => {
                 ><span class="fact-value">{{
                   formatValue(field.key, record[field.key])
                 }}</span></el-descriptions-item
-              ><el-descriptions-item label="分环境镜像组织" :span="2">
+              ><el-descriptions-item label="分环境镜像位置" :span="2">
                 <div v-if="tierOrgEntries.length" class="tier-org-tags">
                   <el-tag v-for="entry in tierOrgEntries" :key="entry.tier" size="small" effect="plain">
                     {{ entry.label }}：{{ entry.org }}
                   </el-tag>
                 </div>
-                <span v-else class="muted">未单独配置（沿用默认组织或环境目标组织）</span>
+                <span v-else class="muted">未单独配置</span>
               </el-descriptions-item></el-descriptions
             >
 
@@ -422,6 +424,7 @@ const tierOrgEntries = computed(() => {
         :params="scope"
         :columns="[
           { field: 'name', title: '应用名称' },
+          { field: 'display_name', title: '中文名称' },
           { field: 'repository', title: '仓库' },
           { field: 'platform', title: '架构' },
           { field: 'default_mode', title: '默认构建' },
@@ -626,4 +629,5 @@ const tierOrgEntries = computed(() => {
     overflow-wrap: anywhere;
   }
 }
+.heading-cn { margin-inline-start: 10px; font-size: 15px; font-weight: 400; color: var(--hi-text-2); }
 </style>

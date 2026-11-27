@@ -135,7 +135,7 @@ func imageOnlyObject(svc, ns, target store.Row, image string) store.Row {
 	}
 }
 
-func (s *Server) prepareImageRelease(ctx context.Context, service, jobID int64) (*imageReleasePlan, error) {
+func (s *Server) prepareImageRelease(ctx context.Context, service, jobID int64, location string) (*imageReleasePlan, error) {
 	db := s.DB.Reader(ctx)
 	if db == s.DB.SQL {
 		tx, err := s.DB.SQL.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -143,7 +143,7 @@ func (s *Server) prepareImageRelease(ctx context.Context, service, jobID int64) 
 			return nil, err
 		}
 		defer tx.Rollback()
-		return s.prepareImageRelease(store.ReadTransaction(ctx, tx), service, jobID)
+		return s.prepareImageRelease(store.ReadTransaction(ctx, tx), service, jobID, location)
 	}
 	svc, err := s.service(ctx, service)
 	if err != nil {
@@ -160,8 +160,12 @@ func (s *Server) prepareImageRelease(ctx context.Context, service, jobID int64) 
 	if err != nil {
 		return nil, err
 	}
-	artifact, err := s.releaseImage(ctx, svc, ns, job)
+	artifact, err := s.releaseImage(ctx, svc, ns, job, location)
 	if err != nil {
+		if artifact != nil {
+			// 位置解析失败时仍返回候选位置，供预检展示原因。
+			return &imageReleasePlan{service: svc, namespace: ns, artifact: artifact, inputs: store.Row{}}, err
+		}
 		return nil, err
 	}
 	artifact = store.Clone(artifact)

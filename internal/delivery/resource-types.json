@@ -48,6 +48,14 @@
           "REGEX"
         ]
       },
+      "listener_master_ingress": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "共享监听主 Ingress",
+        "pattern": "[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?/[a-z0-9](?:[-a-z0-9.]{0,251}[a-z0-9])?",
+        "hint": "命名空间/名称，与已有 Ingress 共用同一 ELB 监听时填写，例如 ccs-op-uat15/ops-common-service-ingress"
+      },
       "annotations": {
         "type": "map",
         "secret": false,

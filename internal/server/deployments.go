@@ -206,7 +206,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		if token == "" {
 			return nil, fail(409, "RELEASE_PREVIEW_REQUIRED", "请先预览并确认此发布计划")
 		}
-		plan, e = s.prepareImageRelease(q.Context(), store.Int(svc["id"]), store.Int(m["job_id"]))
+		plan, e = s.prepareImageRelease(q.Context(), store.Int(svc["id"]), store.Int(m["job_id"]), store.String(m["location"]))
 		if e != nil {
 			var problem *APIError
 			if errors.As(e, &problem) && problem.Status < 500 {
@@ -343,7 +343,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 			ok = ok || org == parts[1]
 		}
 		if !ok {
-			return nil, forbidden()
+			return nil, orgNotAllowed(parts[1])
 		}
 	}
 	if store.Object(svc["spec"])["mode"] == "managed" && objects == nil {
@@ -540,7 +540,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 			}
 		}
 		if plan != nil {
-			fresh, err := s.prepareImageRelease(store.ReadTransaction(q.Context(), tx), store.Int(svc["id"]), store.Int(m["job_id"]))
+			fresh, err := s.prepareImageRelease(store.ReadTransaction(q.Context(), tx), store.Int(svc["id"]), store.Int(m["job_id"]), store.String(m["location"]))
 			if err != nil {
 				var problem *APIError
 				if errors.As(err, &problem) && problem.Status < 500 || errors.Is(err, sql.ErrNoRows) {

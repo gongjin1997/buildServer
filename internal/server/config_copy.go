@@ -19,19 +19,19 @@ func (s *Server) configCopyRoutes() {
 }
 
 type configCopyDiff struct {
-	Key        string
-	Category   string
-	Level      string
-	Kind       string
-	Secret     bool
-	Action     string // create, update, unchanged, skip
-	Before     string
-	After      string
-	Reason     string
-	Locked     bool
-	Enabled    bool
-	SourceRow  store.Row
-	TargetRow  store.Row
+	Key       string
+	Category  string
+	Level     string
+	Kind      string
+	Secret    bool
+	Action    string // create, update, unchanged, skip
+	Before    string
+	After     string
+	Reason    string
+	Locked    bool
+	Enabled   bool
+	SourceRow store.Row
+	TargetRow store.Row
 }
 
 func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
@@ -67,6 +67,10 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 	}
 	if view == "sensitive" && apply && !q.User.Can("secret.manage") {
 		return nil, forbidden()
+	}
+	if view == "sensitive" && tierRank(store.String(sourceEnv["tier"])) > tierRank(store.String(targetEnv["tier"])) {
+		// 敏感值只允许同级或由低级别向高级别复制，防止生产密钥回流到开发/测试（问题清单 P1-2）。
+		return nil, fail(403, "SENSITIVE_COPY_DOWNGRADE", "不允许把较高级别环境的敏感配置复制到较低级别环境")
 	}
 	mode := strings.TrimSpace(store.String(m["mode"]))
 	if mode == "" {
@@ -187,6 +191,9 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 				if sameVal {
 					item.Action = "unchanged"
 					item.Reason = "值已一致"
+				} else if dstHasValue && store.Bool(dst["locked"]) {
+					item.Action = "skip"
+					item.Reason = "目标环境此项已锁定，请在目标环境中直接修改"
 				} else if dstHasValue && mode == "missing_only" {
 					item.Action = "skip"
 					item.Reason = "目标环境已有值（仅补缺模式跳过）"
@@ -319,6 +326,22 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 		"view":                  view,
 		"mode":                  mode,
 		"applied":               len(appliedKeys),
+		"keys":                  appliedKeys,
 	})
 	return store.Row{"applied": len(appliedKeys), "keys": appliedKeys}, nil
+}
+
+// tierRank 用于判断环境级别高低：dev < test < staging(历史) < prod。
+func tierRank(tier string) int {
+	switch tier {
+	case "dev":
+		return 1
+	case "test":
+		return 2
+	case "staging":
+		return 3
+	case "prod":
+		return 4
+	}
+	return 0
 }

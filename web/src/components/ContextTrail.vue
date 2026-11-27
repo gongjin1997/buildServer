@@ -18,8 +18,8 @@ const session = useSession();
       <RouterLink
         v-if="session.scoped('project', record.project_id, 'app.view')"
         :to="`/apps/${record.app_id}`"
-        >{{ record.app_name || `#${record.app_id}` }}</RouterLink
-      ><b v-else>{{ record.app_name || `#${record.app_id}` }}</b></span
+        >{{ record.app_name || `#${record.app_id}` }}{{ record.app_display_name ? `（${record.app_display_name}）` : '' }}</RouterLink
+      ><b v-else>{{ record.app_name || `#${record.app_id}` }}{{ record.app_display_name ? `（${record.app_display_name}）` : '' }}</b></span
     ><span v-if="record.environment_id"
       >环境
       <RouterLink

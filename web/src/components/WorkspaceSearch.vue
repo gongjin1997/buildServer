@@ -145,7 +145,7 @@ onBeforeUnmount(() => {
             role="option" :aria-selected="active === index" @pointermove="active = index"
             @mousedown.prevent @click="choose(row)">
             <el-icon><component :is="icons[row.kind]" /></el-icon>
-            <span class="result-name"><b>{{ row.name }}</b><small>{{ context(row) }}</small></span>
+            <span class="result-name"><b>{{ row.name }}<template v-if="row.display_name">（{{ row.display_name }}）</template></b><small>{{ context(row) }}</small></span>
             <span class="result-kind">{{ labels[row.kind] }}</span>
           </li>
         </ul>

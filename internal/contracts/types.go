@@ -154,9 +154,11 @@ type LiveSettingsUpdate struct {
 	Security    LiveSecuritySettingsUpdate `json:"security,omitempty"`
 }
 type ProductApp struct {
-	ID        int64  `json:"id"`
-	ProjectID int64  `json:"project_id"`
-	Name      string `json:"name"`
+	ID          int64  `json:"id"`
+	ProjectID   int64  `json:"project_id"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+	Repository  string `json:"repository,omitempty"`
 }
 type ProductProject struct {
 	ID   int64        `json:"id"`
@@ -186,6 +188,7 @@ type WorkspaceSearchItem struct {
 	EnvironmentID   int64               `json:"environment_id,omitempty"`
 	EnvironmentName string              `json:"environment_name,omitempty"`
 	NamespaceName   string              `json:"namespace_name,omitempty"`
+	DisplayName     string              `json:"display_name,omitempty"`
 }
 type WorkspaceSearchResult struct {
 	Items []WorkspaceSearchItem `json:"items"`
@@ -197,7 +200,7 @@ type CatalogPage struct {
 }
 
 func Schemas() map[string]any {
-	types := []any{RegistryWrite{}, ClusterWrite{}, Connection{}, ConnectionPage{}, BuildTarget{}, BuildTargets{}, ReleaseTarget{}, BuildSelection{}, BindingCheckWrite{}, WorkloadDefinition{}, WorkloadParameter{}, WorkloadObject{}, WorkloadTemplateCreate{}, WorkloadDraftWrite{}, WorkloadPublish{}, WorkloadDraftPreview{}, PublishedWorkloadPreview{}, WorkloadSelection{}, WorkloadTemplateInfo{}, WorkloadTemplatePage{}, WorkloadTemplateVersion{}, EnvironmentTemplateSelection{}, ManifestResource{}, WorkloadObjectCondition{}, EnvironmentUnitManifest{}, SystemFieldsBatch{}, SystemFieldsSaved{}, ResourceSlotPage{}, ConfigWorkbook{}, ConfigImportRow{}, ConfigImportPreview{}, ConfigImportResult{}, UnitBinding{}, AppBindingWrite{}, AppBindingPreview{}, UnitCertificate{}, UnitWrite{}, UnitCertificatesWrite{}, AppTemplateWrite{}, EnvironmentFieldWrite{}, CatalogBinding{}, CatalogWrite{}, TakeoverConfirmation{}, LiveSettingsUpdate{}, ProductApp{}, ProductProject{}, ProductTree{}, WorkspaceSearchItem{}, WorkspaceSearchResult{}, CatalogPage{}, Error{}, Scope{}, Session{}, Environment{}, EnvironmentCreate{}, ConfigEntry{}, ConfigWrite{}, ConfigSet{}, RequestParameter{}, EnvironmentRequestWrite{}, PreparationWrite{}, ResourceCheck{}, ConfigBatchWrite{}}
+	types := []any{RegistryWrite{}, ClusterWrite{}, Connection{}, ConnectionPage{}, BuildTarget{}, BuildTargets{}, ReleaseTarget{}, ReleaseLocation{}, BuildSelection{}, BindingCheckWrite{}, WorkloadDefinition{}, WorkloadParameter{}, WorkloadObject{}, WorkloadTemplateCreate{}, WorkloadDraftWrite{}, WorkloadPublish{}, WorkloadDraftPreview{}, PublishedWorkloadPreview{}, WorkloadSelection{}, WorkloadTemplateInfo{}, WorkloadTemplatePage{}, WorkloadTemplateVersion{}, EnvironmentTemplateSelection{}, ManifestResource{}, WorkloadObjectCondition{}, EnvironmentUnitManifest{}, SystemFieldsBatch{}, SystemFieldsSaved{}, ResourceSlotPage{}, ConfigWorkbook{}, ConfigImportRow{}, ConfigImportPreview{}, ConfigImportResult{}, UnitBinding{}, AppBindingWrite{}, AppBindingPreview{}, UnitCertificate{}, UnitWrite{}, UnitCertificatesWrite{}, AppTemplateWrite{}, EnvironmentFieldWrite{}, CatalogBinding{}, CatalogWrite{}, TakeoverConfirmation{}, LiveSettingsUpdate{}, ProductApp{}, ProductProject{}, ProductTree{}, WorkspaceSearchItem{}, WorkspaceSearchResult{}, CatalogPage{}, Error{}, Scope{}, Session{}, Environment{}, EnvironmentCreate{}, ConfigEntry{}, ConfigWrite{}, ConfigSet{}, RequestParameter{}, EnvironmentRequestWrite{}, PreparationWrite{}, ResourceCheck{}, ConfigBatchWrite{}}
 	out := map[string]any{}
 	types = append(types, RegistryTestResult{})
 	types = append(types, NamespaceCandidate{}, EnvironmentNamespaceCandidates{}, EnvironmentNamespaceRegistrationWrite{}, EnvironmentNamespaceRegistration{})

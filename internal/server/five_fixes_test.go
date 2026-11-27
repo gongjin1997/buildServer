@@ -133,7 +133,7 @@ func TestTierOrganizationsAndProjectRegistryOrgsAndCrossTierRelease(t *testing.T
 		"digest": digest,
 	}
 	svc := store.Row{"project_id": proj["id"], "app_id": app["id"], "spec": store.Row{"mode": "managed"}}
-	resolved, err := s.releaseImage(ctx, svc, nsRow, devJob)
+	resolved, err := s.releaseImage(ctx, svc, nsRow, devJob, "")
 	if err != nil {
 		t.Fatalf("cross-tier releaseImage should succeed via tier_organizations.test: %v", err)
 	}
@@ -388,10 +388,18 @@ func TestServiceLiveConfigAndClusterSnapshotRedaction(t *testing.T) {
 	}
 	serviceID := strconv.FormatInt(store.Int(store.Object(store.Array(applied["items"])[0])["service_id"]), 10)
 
-	// 验证纳管时自动回填了 app.tier_organizations.prod
+	// 纳管只给出生产级别镜像位置建议，不自动改写应用（问题清单 P0-3）。
 	status, refreshedApp, _ := call(t, s, "GET", "/api/apps/"+strconv.FormatInt(store.Int(app["id"]), 10), nil, cookie, false)
-	if status != 200 || store.Object(refreshedApp["tier_organizations"])["prod"] != "cnnc-erp-pro" {
-		t.Fatalf("import should backfill tier_organizations.prod=cnnc-erp-pro, got %v", refreshedApp)
+	if status != 200 || refreshedApp["tier_organizations"] != nil {
+		t.Fatalf("import must not write tier_organizations, got %v", refreshedApp)
+	}
+	suggested := false
+	for _, raw := range store.Array(store.Object(store.Array(applied["items"])[0])["suggestions"]) {
+		item := store.Object(raw)
+		suggested = suggested || item["type"] == "app_tier_target" && item["tier"] == "prod" && item["organization"] == "cnnc-erp-pro"
+	}
+	if !suggested {
+		t.Fatalf("import should suggest tier target prod=cnnc-erp-pro, got %v", applied)
 	}
 
 	// 1. 验证 GET /api/services/{id}/live-config

@@ -47,9 +47,9 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 			WHERE deleted_at IS NULL AND (id=$1 OR name ILIKE $2 ESCAPE '!' OR slug ILIKE $2 ESCAPE '!')
 			ORDER BY CASE WHEN id=$1 THEN 0 ELSE 1 END, LOWER(name), id LIMIT 200`,
 			func(r store.Row) bool { return q.User.In("project", store.Int(r["id"]), "project.view") }},
-		{contracts.WorkspaceSearchApp, `SELECT a.id,a.name,a.project_id,p.name AS project_name FROM apps a
+		{contracts.WorkspaceSearchApp, `SELECT a.id,a.name,a.project_id,a.data,p.name AS project_name FROM apps a
 			JOIN projects p ON p.id=a.project_id AND p.deleted_at IS NULL
-			WHERE a.deleted_at IS NULL AND (a.id=$1 OR a.name ILIKE $2 ESCAPE '!')
+			WHERE a.deleted_at IS NULL AND (a.id=$1 OR a.name ILIKE $2 ESCAPE '!' OR a.data ILIKE $2 ESCAPE '!')
 			ORDER BY CASE WHEN a.id=$1 THEN 0 ELSE 1 END, LOWER(a.name), a.id LIMIT 200`,
 			func(r store.Row) bool { return q.User.In("project", store.Int(r["project_id"]), "app.view") }},
 		{contracts.WorkspaceSearchEnvironment, environmentQuery,
@@ -89,6 +89,14 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 			if seen[rowID] {
 				continue
 			}
+			if source.kind == contracts.WorkspaceSearchApp {
+				// data 仅用于中文名称匹配，不回传其他应用配置。
+				r["display_name"] = appDisplayName(store.Object(r["data"]))
+				delete(r, "data")
+				if rowID != int64(id) && !strings.Contains(strings.ToLower(store.String(r["name"])), needle) && !strings.Contains(strings.ToLower(store.String(r["display_name"])), needle) {
+					continue
+				}
+			}
 			seen[rowID] = true
 			name, code := strings.ToLower(store.String(r["name"])), strings.ToLower(store.String(r["code"]))
 			rank := 2
@@ -122,6 +130,7 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 				EnvironmentID:   store.Int(r["environment_id"]),
 				EnvironmentName: store.String(r["environment_name"]),
 				NamespaceName:   store.String(r["namespace_name"]),
+				DisplayName:     store.String(r["display_name"]),
 			})
 		}
 	}

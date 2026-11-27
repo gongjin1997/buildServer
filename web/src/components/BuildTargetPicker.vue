@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Refresh } from '@element-plus/icons-vue'
 import type { Row } from '@/api/types'
+import { appLabel } from '@/domain/format'
 
 defineProps<{
   projects: Row[]
@@ -46,7 +47,7 @@ defineEmits<{
           aria-label="应用"
           @change="$emit('app', $event)"
         >
-          <el-option v-for="app in apps" :key="app.id" :label="app.name" :value="app.id" />
+          <el-option v-for="app in apps" :key="app.id" :label="appLabel(app)" :value="app.id" />
         </el-select>
         <el-tooltip content="刷新应用版本" placement="top">
           <el-button

@@ -125,6 +125,11 @@ func (s *Server) serviceRoutes() {
 		if !s.serviceAllowed(q, r, "view") {
 			return nil, missing()
 		}
+		if app, err := s.get(q.Context(), "apps", store.Int(r["app_id"])); err == nil {
+			if name := appDisplayName(store.Object(app["data"])); name != "" {
+				r["app_display_name"] = name
+			}
+		}
 		return s.serviceView(q, r), nil
 	})
 	s.Handle("POST", "/api/services", "service.create", false, false, func(q *Request) (any, error) {
@@ -418,8 +423,7 @@ func (s *Server) serviceRoutes() {
 		if !s.serviceAllowed(q, r, "view") {
 			return nil, missing()
 		}
-		rows, e := s.DB.Query(q.Context(), "SELECT id,image,digest,new_tag,status,created_at FROM jobs WHERE app_id=$1 AND status='success' ORDER BY id DESC", r["app_id"])
-		return page(q, rows), e
+		return s.serviceBuildCandidates(q, r)
 	})
 	s.bindingRoutes()
 	s.onboardingRoutes()
@@ -1156,3 +1160,44 @@ func regexpAlias(s string) bool {
 }
 
 var _ = fmt.Sprint
+
+// serviceBuildCandidates 列出可发布的成功构建：本环境构建在前（scope=current），其他环境构建在后（scope=other），
+// 并给出构建环境、仓库与镜像组织，供发布弹窗分组展示（DESIGN §3.3、D-05）。数据库分页，不全量加载。
+func (s *Server) serviceBuildCandidates(q *Request, svc store.Row) (any, error) {
+	ctx := q.Context()
+	limit, offset := pagination(q)
+	envID := store.Int(svc["environment_id"])
+	var envRegistry int64
+	if envID > 0 {
+		rows, err := s.DB.Query(ctx, "SELECT target_id FROM environment_selections WHERE environment_id=$1 AND requirement='swr'", envID)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) > 0 {
+			envRegistry = store.Int(rows[0]["target_id"])
+		}
+	}
+	const current = `(CASE WHEN ($2>0 AND j.environment_id=$2) OR ($2>0 AND j.environment_id IS NULL AND $3>0 AND j.registry_id=$3) THEN 0 ELSE 1 END)`
+	rows, err := s.DB.Query(ctx, `SELECT j.id,j.image,j.digest,j.new_tag,j.status,j.created_at,j.build_profile,j.platform,
+		j.environment_id,j.environment_name,j.registry_id,j.target_registry_name,`+current+` AS scope_rank
+		FROM jobs j WHERE j.app_id=$1 AND j.status='success' ORDER BY scope_rank,j.id DESC LIMIT $4 OFFSET $5`,
+		svc["app_id"], envID, envRegistry, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	count, err := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM jobs WHERE app_id=$1 AND status='success'", svc["app_id"])
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		row["scope"] = "other"
+		if store.Int(row["scope_rank"]) == 0 {
+			row["scope"] = "current"
+		}
+		delete(row, "scope_rank")
+		if _, org, repo, _ := parseContainerImage(store.String(row["image"])); org != "" {
+			row["organization"], row["repository"] = org, repo
+		}
+	}
+	return store.Row{"items": rows, "total": store.Int(count["n"]), "environment_id": envID}, nil
+}

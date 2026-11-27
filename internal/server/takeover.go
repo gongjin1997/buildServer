@@ -40,8 +40,8 @@ func imageReference(server, image string) (string, string, error) {
 // CRI runtimes may report the manifest list, platform manifest, or image configuration.
 func (s *Server) verifyTakeoverImage(ctx context.Context, image, running string, cfg liveSettings, app store.Row) (string, error) {
 	repo, ref, err := imageReference(cfg.Registry.Server, image)
-	if err != nil || repo != appRepo(store.Object(app["data"]), cfg.Registry.Organization) {
-		return "", invalid("线上镜像与产品树应用的仓库不一致")
+	if expected := appRepo(store.Object(app["data"]), cfg.Registry.Organization); err != nil || repo != expected {
+		return "", invalid("线上镜像 " + image + " 与应用在该环境级别的镜像位置 " + expected + " 不一致，请在应用中配置分环境组织或仓库路径")
 	}
 	r := s.registryClient(cfg)
 	path := "/v2/" + repo + "/manifests/"
@@ -432,6 +432,7 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 	}
 	cfg := s.current()
 	var rid any
+	envOrg := ""
 	if target, err := s.releaseRegistry(ctx, ns); err != nil {
 		return nil, err
 	} else if target != nil {
@@ -440,37 +441,11 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if org := store.String(target["target_organization"]); org != "" {
-			app = store.Clone(app)
-			data := store.Clone(store.Object(app["data"]))
-			data["organization"] = org
-			app["data"] = data
-		} else if tierOrg := appTierOnlyOrganization(store.Object(app["data"]), store.String(ns["tier"])); tierOrg != "" {
-			app = store.Clone(app)
-			data := store.Clone(store.Object(app["data"]))
-			data["organization"] = tierOrg
-			app["data"] = data
-		}
+		envOrg = store.String(target["target_organization"])
 	}
-	// 纳管应用若尚未记录镜像组织，优先使用纳管目标识别的组织或项目已授权组织。
-	if strings.TrimSpace(store.String(store.Object(app["data"])["organization"])) == "" {
-		inferredOrg := strings.TrimSpace(store.String(store.Object(old["target"])["organization"]))
-		if inferredOrg == "" {
-			if host, org, repo, _ := parseContainerImage(image); org != "" && registryOrganization.MatchString(org) &&
-				repo == store.String(store.Object(app["data"])["repository"]) && strings.EqualFold(host, registryHost(cfg.Registry.Server)) {
-				if rid == nil {
-					inferredOrg = org
-				} else if grants, grantErr := s.DB.Query(ctx, "SELECT base_prefixes_json FROM project_registry_orgs WHERE project_id=$1 AND registry_id=$2 AND namespace=$3", app["project_id"], rid, org); grantErr == nil && len(grants) > 0 && repositoryAllowed(repo, grants[0]["base_prefixes_json"]) {
-					inferredOrg = org
-				}
-			}
-		}
-		if inferredOrg != "" {
-			app = store.Clone(app)
-			data := store.Clone(store.Object(app["data"]))
-			data["organization"] = inferredOrg
-			app["data"] = data
-		}
+	app, e = s.takeoverAppTarget(ctx, app, ns, old, image, envOrg, rid, cfg)
+	if e != nil {
+		return nil, e
 	}
 	verifyCtx := buildengine.WithRegistryLog(ctx, "registry_id", rid, "registry_version", cfg.Version, "credential_purpose", "takeover_verify")
 	digest, e := s.verifyTakeoverImage(verifyCtx, image, running, cfg, app)
@@ -601,4 +576,48 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 	}
 	q.Audit("service.takeover.prepare", q.ID())
 	return report, nil
+}
+
+// takeoverAppTarget 按 DESIGN §4 的口径确定接管校验使用的组织与仓库路径：
+// 优先采用与线上镜像一致的已配置位置（应用分环境组织 > 环境默认组织 > 应用默认组织），
+// 其次在项目已授权时接受线上镜像组织；都不满足时保留配置值，由校验给出明确的不一致提示。
+func (s *Server) takeoverAppTarget(ctx context.Context, app, ns, old store.Row, image, envOrg string, rid any, cfg liveSettings) (store.Row, error) {
+	tier := store.String(ns["tier"])
+	data := appDataForTier(store.Object(app["data"]), tier)
+	repo := store.String(data["repository"])
+	host, liveOrg, liveRepo, _ := parseContainerImage(image)
+	configured := []string{appTierOnlyOrganization(data, tier), envOrg, strings.TrimSpace(store.String(data["organization"]))}
+	chosen := ""
+	if liveRepo == repo {
+		for _, org := range configured {
+			if org != "" && org == liveOrg {
+				chosen = org
+				break
+			}
+		}
+	}
+	if chosen == "" && liveRepo == repo && registryOrganization.MatchString(liveOrg) && strings.EqualFold(host, registryHost(cfg.Registry.Server)) {
+		if hinted := strings.TrimSpace(store.String(store.Object(old["target"])["organization"])); hinted == "" || hinted == liveOrg {
+			if rid == nil {
+				chosen = liveOrg
+			} else {
+				grants, err := s.DB.Query(ctx, "SELECT base_prefixes_json FROM project_registry_orgs WHERE project_id=$1 AND registry_id=$2 AND namespace=$3", app["project_id"], rid, liveOrg)
+				if err != nil {
+					return nil, err
+				}
+				if len(grants) > 0 && repositoryAllowed(repo, grants[0]["base_prefixes_json"]) {
+					chosen = liveOrg
+				}
+			}
+		}
+	}
+	if chosen == "" {
+		chosen = firstNonEmpty(configured...)
+	}
+	out := store.Clone(app)
+	if chosen != "" {
+		data["organization"] = chosen
+	}
+	out["data"] = data
+	return out, nil
 }

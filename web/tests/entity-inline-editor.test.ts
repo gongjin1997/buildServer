@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 import { createPinia } from 'pinia'
 import { api } from '../src/api/http'
 import type { Row, Session } from '../src/api/types'
@@ -45,6 +45,7 @@ function serveApps(items: Row[] = apps) {
 }
 
 afterEach(() => {
+  ElMessage.closeAll()
   vi.resetAllMocks()
   document.body.replaceChildren()
 })

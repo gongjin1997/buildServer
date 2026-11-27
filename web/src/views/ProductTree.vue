@@ -11,6 +11,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import RowMenu from '@/components/RowMenu.vue'
 import DataTable from '@/components/DataTable.vue'
+import AppDisplayNameImport from '@/components/AppDisplayNameImport.vue'
 import { recycleObject } from '@/composables/useRecycle'
 const router = useRouter(),
   route = useRoute(),
@@ -36,7 +37,7 @@ const matches = (s: string) => s.toLowerCase().includes(query.value.trim().toLow
 const visible = computed(() =>
   projects.value
     .map(
-      (p): Row => ({ ...p, filtered: matches(p.name) ? p.apps : p.apps.filter((a: Row) => matches(a.name)) }),
+      (p): Row => ({ ...p, filtered: matches(p.name) ? p.apps : p.apps.filter((a: Row) => matches(a.name) || matches(a.display_name || '')) }),
     )
     .filter((p) => matches(p.name) || p.filtered.length),
 )
@@ -48,6 +49,10 @@ const filters = computed(() => ({ project_id: selected.value?.id, app_id: app.va
 const serviceTable = ref<InstanceType<typeof DataTable>>()
 const jobTable = ref<InstanceType<typeof DataTable>>()
 const appTable = ref<InstanceType<typeof DataTable>>()
+const namingOpen = ref(false)
+async function namesApplied() {
+  await Promise.all([load(), appTable.value?.reload()])
+}
 function choose(p: Row, a?: Row) {
   void router.replace({ path: '/products', query: { ...route.query, project_id: p.id, app_id: a?.id } })
 }
@@ -115,7 +120,7 @@ onMounted(load)
           <div v-if="selected?.id === p.id || query" class="leaves">
             <div v-for="a in p.filtered" :key="a.id" class="tree-row">
               <button class="node-select" :aria-current="app?.id === a.id ? 'page' : undefined" @click="choose(p,a)">
-                <el-icon aria-hidden="true"><Grid /></el-icon><span>{{ a.name }}</span>
+                <el-icon aria-hidden="true"><Grid /></el-icon><span>{{ a.name }}</span><small v-if="a.display_name" class="app-cn">{{ a.display_name }}</small>
               </button>
               <RowMenu v-if="session.scoped('project', p.id, 'app.manage')" :label="'更多 ' + a.name + ' 操作'">
                 <el-dropdown-item @click="router.push('/apps/'+a.id+'/edit')">编辑应用</el-dropdown-item>
@@ -127,7 +132,7 @@ onMounted(load)
       </aside>
       <div v-if="selected" class="stack">
         <section class="hi-card identity">
-          <div class="identity-copy"><h2>{{ app?.name || selected.name }}</h2>
+          <div class="identity-copy"><h2>{{ app?.name || selected.name }}<small v-if="app?.display_name" class="identity-cn">{{ app.display_name }}</small></h2>
           <span class="muted"
             >{{ app ? selected.name + ' / 应用' : selected.slug || '项目' }}</span
           >
@@ -142,6 +147,11 @@ onMounted(load)
               v-if="!app && session.global('project.manage')"
               @click="router.push('/projects/' + selected.id + '?edit_orgs=1')"
               >镜像组织授权</el-button
+            >
+            <el-button
+              v-if="!app && session.scoped('project', selected.id, 'app.manage') && selected.apps.length"
+              @click="namingOpen = true"
+              >批量设置中文名称</el-button
             >
             <el-button
               v-if="!app && session.scoped('project', selected.id, 'app.manage')"
@@ -203,7 +213,7 @@ onMounted(load)
         <DataTable v-if="!app && session.scoped('project', selected.id, 'app.view')" ref="appTable"
           endpoint="/api/apps" :params="{ project_id: selected.id }" title="项目应用" empty-title="项目下暂无应用"
           :actions="session.scoped('project', selected.id, 'app.manage')" :columns="[
-            { field: 'name', title: '应用名称' }, { field: 'repository', title: '镜像仓库' },
+            { field: 'name', title: '应用名称' }, { field: 'display_name', title: '中文名称' }, { field: 'repository', title: '镜像仓库' },
             { field: 'default_mode', title: '构建方式' }, { field: 'platform', title: '目标架构' },
           ]">
           <template #cell-platform="{ value }">{{ value || '沿用基础镜像' }}</template>
@@ -217,6 +227,7 @@ onMounted(load)
         <section v-else-if="!app" class="hi-card page-fill"><EmptyState title="当前账号无权查看此项目的应用" /></section>
       </div>
     </div>
+    <AppDisplayNameImport v-if="selected" v-model="namingOpen" :project-id="selected.id" @applied="namesApplied" />
   </div>
 </template>
 <style scoped>
@@ -239,6 +250,8 @@ onMounted(load)
 }
 .identity-copy { min-width: 0; overflow-wrap: anywhere; }
 .identity h2 { margin: 0 0 3px; }
+.identity-cn { margin-inline-start: 8px; font-size: 14px; font-weight: 400; color: var(--hi-text-2); }
+.app-cn { color: var(--hi-text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-row { display: flex; align-items: center; gap: 4px; }
 .node-select {
   flex: 1;

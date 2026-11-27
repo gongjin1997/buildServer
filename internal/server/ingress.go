@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"strings"
 	"swr.local/swr-builder/internal/store"
 )
 
@@ -91,6 +92,9 @@ func (s *Server) ingressEntry(ctx context.Context, svc, ns, profile store.Row) (
 	}
 	a := attrs[0]
 	entry := store.Row{"elb_id": a["instance_id"], "elb_class": a["elb_class"], "ingress_class": a["ingress_class"], "port": a["port"], "annotations": store.Object(a["annotations"]), "url_match_mode": a["url_match_mode"]}
+	if master := strings.TrimSpace(store.String(a["listener_master_ingress"])); master != "" {
+		entry["listener_master_ingress"] = master
+	}
 	if store.String(entry["elb_class"]) == "" {
 		entry["elb_class"] = "performance"
 	}

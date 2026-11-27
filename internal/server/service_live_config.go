@@ -28,9 +28,16 @@ func isSensitiveConfigKey(key string) bool {
 	return sensitiveKeyPattern.MatchString(k)
 }
 
+// urlCredential 匹配 scheme://user:password@ 形式的内嵌口令。
+var urlCredential = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]+):[^@\s/]+@`)
+
+func maskURLCredentials(value string) string {
+	return urlCredential.ReplaceAllString(value, "${1}:〈已隐藏〉@")
+}
+
 // sanitizePropertiesOrText 按行扫描 properties / yaml / env 文本，对疑似敏感键脱敏，并规范非法 UTF-8 字节。
 func sanitizePropertiesOrText(keyName, raw string, maxBytes int) string {
-	clean := strings.ToValidUTF8(raw, "")
+	clean := maskURLCredentials(strings.ToValidUTF8(raw, ""))
 	if isSensitiveConfigKey(keyName) {
 		return "〈敏感值已隐藏〉"
 	}
@@ -147,7 +154,7 @@ func summarizeContainers(raw any) []store.Row {
 					entry["value"] = "〈敏感值已隐藏〉"
 					entry["redacted"] = true
 				} else {
-					entry["value"] = strings.ToValidUTF8(val, "")
+					entry["value"] = maskURLCredentials(strings.ToValidUTF8(val, ""))
 				}
 			}
 			envList = append(envList, entry)
@@ -395,6 +402,8 @@ func (s *Server) serviceLiveConfigRoutes() {
 		if !s.serviceAllowed(q, svc, "view") || !q.User.In("namespace", store.Int(svc["namespace_id"]), "namespace.view") {
 			return nil, missing()
 		}
+		// ConfigMap 正文可能夹带口令，仅向具备敏感配置查看权限的用户展示（问题清单 P1-3）。
+		canViewConfigData := q.User.In("namespace", store.Int(svc["namespace_id"]), "secret.view") || q.User.In("project", store.Int(svc["project_id"]), "secret.view")
 		ns, err := s.get(ctx, "namespaces", store.Int(svc["namespace_id"]))
 		if err != nil {
 			return nil, err
@@ -470,7 +479,7 @@ func (s *Server) serviceLiveConfigRoutes() {
 				mu.Lock()
 				defer mu.Unlock()
 				if refKind == "ConfigMap" {
-					configMaps = append(configMaps, summarizeConfigMap(liveObj, true, 32*1024))
+					configMaps = append(configMaps, summarizeConfigMap(liveObj, canViewConfigData, 32*1024))
 				} else if refKind == "Secret" {
 					secrets = append(secrets, summarizeSecret(liveObj))
 				}
@@ -558,33 +567,34 @@ func (s *Server) serviceLiveConfigRoutes() {
 			"cluster_name":     svc["cluster_name"],
 			"target_container": targetContainerName,
 			"workload": store.Row{
-				"kind":                     kind,
-				"name":                     meta["name"],
-				"uid":                      meta["uid"],
-				"replicas":                 workSpec["replicas"],
-				"readyReplicas":            workStatus["readyReplicas"],
-				"availableReplicas":        workStatus["availableReplicas"],
-				"strategy":                 store.Object(workSpec["strategy"]),
-				"labels":                   store.Object(meta["labels"]),
-				"annotations":              safeAnnotations(meta["annotations"]),
-				"podLabels":                podLabels,
-				"serviceAccountName":       pod["serviceAccountName"],
-				"automountServiceAccount":  pod["automountServiceAccountToken"],
-				"imagePullSecrets":         pullSecrets,
-				"securityContext":          store.Object(pod["securityContext"]),
-				"nodeSelector":             store.Object(pod["nodeSelector"]),
-				"affinity":                 store.Object(pod["affinity"]),
+				"kind":                      kind,
+				"name":                      meta["name"],
+				"uid":                       meta["uid"],
+				"replicas":                  workSpec["replicas"],
+				"readyReplicas":             workStatus["readyReplicas"],
+				"availableReplicas":         workStatus["availableReplicas"],
+				"strategy":                  store.Object(workSpec["strategy"]),
+				"labels":                    store.Object(meta["labels"]),
+				"annotations":               safeAnnotations(meta["annotations"]),
+				"podLabels":                 podLabels,
+				"serviceAccountName":        pod["serviceAccountName"],
+				"automountServiceAccount":   pod["automountServiceAccountToken"],
+				"imagePullSecrets":          pullSecrets,
+				"securityContext":           store.Object(pod["securityContext"]),
+				"nodeSelector":              store.Object(pod["nodeSelector"]),
+				"affinity":                  store.Object(pod["affinity"]),
 				"topologySpreadConstraints": store.Array(pod["topologySpreadConstraints"]),
 			},
-			"containers":      summarizeContainers(pod["containers"]),
-			"init_containers": summarizeContainers(pod["initContainers"]),
-			"volumes":         summarizeVolumes(pod["volumes"]),
-			"config_maps":     configMaps,
-			"secrets":         secrets,
-			"services":        services,
-			"ingresses":       ingresses,
-			"hpas":            hpas,
-			"warnings":        warnings,
+			"containers":            summarizeContainers(pod["containers"]),
+			"init_containers":       summarizeContainers(pod["initContainers"]),
+			"volumes":               summarizeVolumes(pod["volumes"]),
+			"config_maps":           configMaps,
+			"configmap_data_hidden": !canViewConfigData,
+			"secrets":               secrets,
+			"services":              services,
+			"ingresses":             ingresses,
+			"hpas":                  hpas,
+			"warnings":              warnings,
 		}, nil
 	})
 }

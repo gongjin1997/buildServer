@@ -49,6 +49,7 @@ func (s *Server) clusterSnapshotRoutes() {
 		if v, ok := m["include_configmap_data"]; ok {
 			includeCMData = store.Bool(v)
 		}
+		includeCMData = includeCMData && q.User.Can("secret.view")
 		requestedNS := store.Strings(m["namespaces"])
 		snapshot, err := s.collectClusterSnapshot(q.Context(), cluster, requestedNS, includeCMData)
 		if err != nil {
@@ -72,7 +73,7 @@ func (s *Server) clusterSnapshotRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		includeCMData := q.R.URL.Query().Get("include_configmap_data") != "false"
+		includeCMData := q.R.URL.Query().Get("include_configmap_data") != "false" && q.User.In("namespace", q.ID(), "secret.view")
 		snapshot, err := s.collectClusterSnapshot(q.Context(), cluster, []string{store.String(ns["name"])}, includeCMData)
 		if err != nil {
 			return nil, err
@@ -161,7 +162,7 @@ func (s *Server) collectClusterSnapshot(ctx context.Context, cluster store.Row, 
 	// 读取平台已纳管服务，用于与集群实时对象对账。
 	managedLookup := map[string]store.Row{}
 	dbServices, _ := s.DB.Query(ctx, `SELECT s.id,s.name,s.app_id,s.project_id,n.name AS namespace_name,
-		a.name AS app_name,p.name AS project_name,r.spec_json,wt.kind AS target_kind,wt.name AS target_name,wt.ownership
+		a.name AS app_name,a.data AS app_data,p.name AS project_name,r.spec_json,wt.kind AS target_kind,wt.name AS target_name,wt.ownership
 		FROM services s
 		JOIN namespaces n ON n.id=s.namespace_id AND n.deleted_at IS NULL
 		JOIN apps a ON a.id=s.app_id AND a.deleted_at IS NULL
@@ -197,6 +198,7 @@ func (s *Server) collectClusterSnapshot(ctx context.Context, cluster store.Row, 
 			"service_name":      row["name"],
 			"app_id":            row["app_id"],
 			"app_name":          row["app_name"],
+			"app_display_name":  appDisplayName(store.Object(row["app_data"])),
 			"project_id":        row["project_id"],
 			"project_name":      row["project_name"],
 		}
@@ -322,20 +324,20 @@ func (s *Server) collectClusterSnapshot(ctx context.Context, cluster store.Row, 
 				sort.Strings(refList)
 
 				entry := store.Row{
-					"kind":                      kind,
-					"name":                      wName,
-					"uid":                       meta["uid"],
-					"replicas":                  spec["replicas"],
-					"readyReplicas":             status["readyReplicas"],
-					"labels":                    store.Object(meta["labels"]),
-					"containers":                containers,
-					"volumes":                   summarizeVolumes(pod["volumes"]),
-					"imagePullSecrets":          pullSecrets,
-					"referenced_configs":        refList,
-					"nodeSelector":              store.Object(pod["nodeSelector"]),
-					"has_anti_affinity":         store.Object(store.Object(pod["affinity"])["podAntiAffinity"]) != nil && len(store.Object(store.Object(pod["affinity"])["podAntiAffinity"])) > 0,
-					"has_topology_spread":       len(store.Array(pod["topologySpreadConstraints"])) > 0,
-					"management_status":         "unmanaged",
+					"kind":                kind,
+					"name":                wName,
+					"uid":                 meta["uid"],
+					"replicas":            spec["replicas"],
+					"readyReplicas":       status["readyReplicas"],
+					"labels":              store.Object(meta["labels"]),
+					"containers":          containers,
+					"volumes":             summarizeVolumes(pod["volumes"]),
+					"imagePullSecrets":    pullSecrets,
+					"referenced_configs":  refList,
+					"nodeSelector":        store.Object(pod["nodeSelector"]),
+					"has_anti_affinity":   store.Object(store.Object(pod["affinity"])["podAntiAffinity"]) != nil && len(store.Object(store.Object(pod["affinity"])["podAntiAffinity"])) > 0,
+					"has_topology_spread": len(store.Array(pod["topologySpreadConstraints"])) > 0,
+					"management_status":   "unmanaged",
 				}
 				if matched := managedLookup[nsName+"/"+kind+"/"+wName]; matched != nil {
 					for mk, mv := range matched {
@@ -511,19 +513,25 @@ func (s *Server) collectClusterSnapshot(ctx context.Context, cluster store.Row, 
 			"namespaces":              sortedKeys(e.Namespaces),
 		})
 	}
-	sort.Slice(discoveredELBs, func(i, j int) bool { return store.String(discoveredELBs[i]["elb_id"]) < store.String(discoveredELBs[j]["elb_id"]) })
+	sort.Slice(discoveredELBs, func(i, j int) bool {
+		return store.String(discoveredELBs[i]["elb_id"]) < store.String(discoveredELBs[j]["elb_id"])
+	})
 
 	discoveredConfigFiles := []store.Row{}
 	for fname, cnt := range configPatterns {
 		discoveredConfigFiles = append(discoveredConfigFiles, store.Row{"filename": fname, "count": cnt})
 	}
-	sort.Slice(discoveredConfigFiles, func(i, j int) bool { return store.String(discoveredConfigFiles[i]["filename"]) < store.String(discoveredConfigFiles[j]["filename"]) })
+	sort.Slice(discoveredConfigFiles, func(i, j int) bool {
+		return store.String(discoveredConfigFiles[i]["filename"]) < store.String(discoveredConfigFiles[j]["filename"])
+	})
 
 	discoveredSecrets := []store.Row{}
 	for secPath, keys := range secretPatterns {
 		discoveredSecrets = append(discoveredSecrets, store.Row{"secret": secPath, "keys": keys})
 	}
-	sort.Slice(discoveredSecrets, func(i, j int) bool { return store.String(discoveredSecrets[i]["secret"]) < store.String(discoveredSecrets[j]["secret"]) })
+	sort.Slice(discoveredSecrets, func(i, j int) bool {
+		return store.String(discoveredSecrets[i]["secret"]) < store.String(discoveredSecrets[j]["secret"])
+	})
 
 	pullSecretList := sortedKeys(pullSecretSet)
 	slices.Sort(pullSecretList)
