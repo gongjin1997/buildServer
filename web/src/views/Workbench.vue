@@ -47,13 +47,14 @@ const releaseEnabled = computed(() => session.can('deploy.view') && session.user
 const showDelivery = computed(() => session.can('job.view') || releaseEnabled.value)
 const metrics = computed(() =>
   [
-    { key: 'projects', label: '项目', path: '/projects', icon: Folder, visible: session.can('project.view') },
-    { key: 'apps', label: '应用', path: '/apps', icon: Grid, visible: session.can('app.view') },
+    { key: 'projects', label: '项目', path: '/projects', icon: Folder, tone: 'blue', visible: session.can('project.view') },
+    { key: 'apps', label: '应用', path: '/apps', icon: Grid, tone: 'indigo', visible: session.can('app.view') },
     {
       key: 'services',
       label: '服务',
       path: '/services',
       icon: Monitor,
+      tone: 'teal',
       visible: session.can('app.view', 'namespace.view'),
     },
     {
@@ -61,6 +62,7 @@ const metrics = computed(() =>
       label: '待我审批',
       path: '/inbox',
       icon: MessageBox,
+      tone: 'amber',
       visible: releaseEnabled.value,
     },
   ].filter((m) => m.visible),
@@ -119,7 +121,7 @@ function go(path: string, query: Row = {}) {
       ><el-button link @click="polling.start">重试</el-button></el-alert
     >
     <div v-if="metrics.length" class="metrics">
-      <button v-for="m in metrics" :key="m.key" class="metric" @click="go(m.path)">
+      <button v-for="m in metrics" :key="m.key" class="metric" :data-tone="m.tone" @click="go(m.path)">
         <span class="metric-icon"
           ><el-icon><component :is="m.icon" /></el-icon></span
         ><span class="metric-label">{{ m.label }}</span
@@ -236,22 +238,37 @@ function go(path: string, query: Row = {}) {
   font: inherit;
 }
 .metric {
+  --metric-color: var(--el-color-primary);
+  --metric-bg: var(--el-color-primary-light-9);
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 8px 12px;
+  gap: 8px 14px;
   align-items: center;
   min-width: 0;
   text-align: left;
   padding: 20px;
   min-height: 104px;
-  background: white;
+  background: var(--hi-bg-card);
   border: 1px solid var(--hi-border);
   border-radius: var(--hi-radius);
+  box-shadow: var(--hi-shadow);
   color: var(--hi-text-2);
+  transition: border-color 0.15s, box-shadow 0.2s, transform 0.2s;
 }
-.metric:hover,
+.metric[data-tone='indigo'] { --metric-color: #5b4fe0; --metric-bg: #efedfd; }
+.metric[data-tone='teal'] { --metric-color: #0b8585; --metric-bg: #e3f4f3; }
+.metric[data-tone='amber'] { --metric-color: #d26a0b; --metric-bg: #fef1e2; }
+.metric:hover {
+  border-color: var(--el-color-primary-light-7);
+  box-shadow: var(--hi-shadow-hover);
+  transform: translateY(-1px);
+}
+.metric:hover .metric-arrow {
+  color: var(--el-color-primary);
+  transform: translateX(2px);
+}
 .pipeline button:hover {
-  border-color: var(--el-color-primary-light-5);
+  border-color: var(--el-color-primary-light-7);
   background: var(--hi-bg-hover);
 }
 .metric b {
@@ -275,6 +292,12 @@ function go(path: string, query: Row = {}) {
 }
 .metric-icon {
   grid-row: span 2;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--metric-bg);
+  color: var(--metric-color);
+  font-size: 20px;
 }
 .metric-label {
   font-size: 13px;
@@ -284,6 +307,7 @@ function go(path: string, query: Row = {}) {
   grid-row: 1/3;
   color: var(--hi-text-3);
   font-size: 13px;
+  transition: color 0.15s, transform 0.2s;
 }
 .overview-pair {
   display: grid;

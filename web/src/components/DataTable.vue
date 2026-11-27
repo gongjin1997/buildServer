@@ -230,6 +230,8 @@ defineExpose({ reload, findRowPage })
 .table-results > .empty-state { flex: 1 0 auto; }
 .table-inline-error { margin-bottom: 12px; }
 .table-head-only :deep(.el-table__empty-block) { display: none; }
+/* A header-only table cannot be scrolled, so drop the fixed-column edge shadows. */
+.el-table.table-head-only { --el-table-fixed-left-column: none; --el-table-fixed-right-column: none; }
 .mobile-record {
   padding: 13px 0;
   border-bottom: 1px solid var(--hi-border-light);

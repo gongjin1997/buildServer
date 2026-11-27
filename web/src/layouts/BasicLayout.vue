@@ -142,7 +142,7 @@ onMounted(() => {
     <a class="skip-link" href="#main">跳到主要内容</a>
     <aside id="main-menu" class="sider" aria-label="主导航">
       <RouterLink class="logo" to="/" :aria-label="session.siteName + '首页'"
-        ><el-icon class="brand-mark" :size="24"><Box /></el-icon
+        ><span class="brand-mark" aria-hidden="true"><el-icon :size="17"><Box /></el-icon></span
         ><span class="brand"><b>{{session.siteName}}</b></span></RouterLink
       >
       <nav class="menu" aria-label="工作区导航">
@@ -260,7 +260,15 @@ onMounted(() => {
   white-space: nowrap;
 }
 .brand-mark {
-  color: var(--el-color-primary);
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--hi-brand-gradient);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(29, 99, 240, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 .brand {
   line-height: 1.3;
@@ -277,8 +285,9 @@ onMounted(() => {
   padding: 6px 10px 12px;
 }
 .group-title {
-  padding: 14px 10px 6px;
+  padding: 16px 12px 6px;
   font-size: 12px;
+  letter-spacing: 0.5px;
   color: var(--hi-text-3);
 }
 .item {
@@ -293,9 +302,11 @@ onMounted(() => {
   color: var(--hi-sider-text);
   font-size: 14px;
   white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
 }
 .item:hover {
   background: var(--hi-bg-soft);
+  color: var(--hi-text-1);
 }
 .item.active {
   background: var(--hi-sider-active-bg);
@@ -305,9 +316,9 @@ onMounted(() => {
 .item.active::before {
   content: '';
   position: absolute;
-  left: -10px;
-  top: 10px;
-  bottom: 10px;
+  left: 0;
+  top: 11px;
+  bottom: 11px;
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--el-color-primary);
@@ -352,7 +363,7 @@ onMounted(() => {
   gap: 9px;
   min-width: 0;
   font-size: 14px;
-  color: var(--hi-text-2);
+  color: var(--hi-text-3);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -386,9 +397,14 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0;
+  padding: 4px 8px 4px 4px;
+  border-radius: 8px;
   cursor: pointer;
   color: var(--hi-text-2);
+  transition: background-color 0.15s;
+}
+.user:hover {
+  background: var(--hi-bg-soft);
 }
 .avatar {
   width: 30px;
@@ -396,8 +412,9 @@ onMounted(() => {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
+  background: var(--hi-brand-gradient);
+  color: #fff;
+  font-size: 13px;
   font-weight: 600;
 }
 .who {
@@ -409,6 +426,7 @@ onMounted(() => {
 }
 .who b, .who small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .who b {
+  color: var(--hi-text-1);
   font-size: 13px;
   font-weight: 500;
 }
@@ -456,9 +474,6 @@ onMounted(() => {
   }
   .sider-foot {
     padding: 0 16px;
-  }
-  .logo {
-    padding: 0 20px;
   }
 }
 .mobile-toggle {
@@ -588,9 +603,6 @@ onMounted(() => {
   }
   .mobile-open .group-title {
     padding: 8px 12px 4px;
-  }
-  .mobile-open .item.active::before {
-    left: 0;
   }
 }
 </style>

@@ -411,7 +411,7 @@ defineExpose({ reload: () => table.value?.reload() });
   </div>
 </template>
 <style scoped>
-.record-name{font-weight:600}.audit-detail{font-size:12px;overflow-wrap:anywhere}.role-permissions{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.role-permissions span{background:var(--hi-bg-soft);padding:8px 10px;border-radius:6px;font-size:13px}.admin-tag{margin-inline-start:6px}.grant-link{display:inline-block;margin-top:14px}
+.record-name{font-weight:500}.audit-detail{font-size:12px;overflow-wrap:anywhere}.role-permissions{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.role-permissions span{background:var(--hi-bg-soft);padding:8px 10px;border-radius:6px;font-size:13px}.admin-tag{margin-inline-start:6px}.grant-link{display:inline-block;margin-top:14px}
 .entity-row-editor { display: grid; gap: 12px; }
 .entity-row-editor > :is(h3, p) { margin: 0; }
 .entity-row-editor :deep(.form-section) { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 0; }

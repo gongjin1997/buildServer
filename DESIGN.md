@@ -1,6 +1,6 @@
 # SWR v4 系统设计（产品 · 领域 · 架构 · 业务契约）
 
-> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`26` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-27（第二版：D-05/D-07 已决策，P0 整改落地）
+> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`27` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-27（第二版：D-05/D-07 已决策，P0 整改落地）
 > **维护约定**：根目录 `/data/swr/DESIGN.md` 与 `/data/swr/swr-image-builder-v4/DESIGN.md` 必须逐字一致。本文与源码冲突时以源码为准并同步修订本文。未完成联调或存在已知缺陷的条目必须如实标注，不得写成已完成。
 > **状态标记**：未加标记的条目均为**已实现**，并已与源码核对。其余标记含义：**【部分】** 已实现但有边界；**【缺口】** 已确认的缺陷或缺失；**【待决策】** 需产品负责人拍板；**【规划】** 目标设计，尚未实现。
 
@@ -361,7 +361,7 @@ flowchart LR
 | `offline` | 离线全量 / 差量包、校验与宿主机巡检 |
 | `security` | PBKDF2 / Fernet / HMAC 预览令牌 |
 | `server` | 路由、中间件、4 个 Worker、静态托管与请求日志 |
-| `store` | 双库访问与 Schema 1–26 迁移 |
+| `store` | 双库访问与 Schema 1–27 迁移 |
 | `version` | 版本元信息 |
 
 - **分层现状【部分】**：
@@ -801,16 +801,28 @@ stateDiagram-v2
 
 | 类别 | CSS 变量 | 取值 | 用途 |
 | --- | --- | --- | --- |
-| 品牌主色 | `--el-color-primary` | `#1d63f0`（`dark-2 #174fc0`，`light-9 #e8effe`） | 主操作、链接、当前导航 |
-| 状态语义色 | `--el-color-success` / `warning` / `danger` / `info` | `#2e7d32` / `#f57c00` / `#d93026` / `#8c8c8c` | 状态标签与告警（配合 `--hi-p1..p4` / `--hi-ok` / `--hi-unknown` 浅底） |
-| 页面与表面 | `--hi-bg-page` / `card` / `soft` / `hover` | `#f4f6fa` / `#ffffff` / `#f7f8fa` / `#f2f6ff` | 页面底色、卡片、柔和底、行悬停（环境表底色 `#f7fbff`） |
+| 品牌主色 | `--el-color-primary`；`--hi-brand-gradient` | `#1d63f0`（`dark-2 #174fc0`，`light-9 #e8effe`，主按钮悬停 `#3a77f2`）；渐变 `#4f8cf7 → #1d63f0 → #1748c4` | 主操作、链接、当前导航；渐变用于侧栏品牌标、顶栏头像和登录页 |
+| 状态语义色 | `--el-color-success` / `warning` / `danger` / `info` | `#16834f` / `#f57c00` / `#d93026` / `#64748b`；`--el-color-error-*` 映射到 danger 色阶 | 图标、状态点与填充（配合 `--hi-p1..p4` / `--hi-ok` / `--hi-unknown` 浅底） |
+| 状态文字色 | `--el-color-*-dark-2` / `--hi-warning-text` | 进行中 `#174fc0`、成功 `#12693f`、警告 `#a84d00`、失败 `#ae261e`、中性取 `--hi-text-2` | 浅色标签与浅色告警的文字；在各自浅底上对比度均不低于 4.5:1（WCAG AA） |
+| 页面与表面 | `--hi-bg-page` / `card` / `soft` / `hover` | `#f4f6fa` / `#ffffff` / `#f6f8fb` / `#f2f6ff` | 页面底色、卡片、柔和底与表头、行悬停；条纹行用 `--el-fill-color-lighter #f9fafc` |
 | 文字层级 | `--hi-text-1` / `2` / `3` / placeholder | `#1d2129` / `#4e5969` / `#657386` / `#717d8d` | 正文、次文字、辅助说明、占位 |
-| 边框与阴影 | `--hi-border` / `border-light` / `shadow` / `shadow-hover` | `#e5e8ef` / `#eef0f4` / `0 1px 2px rgba(16,24,40,.04)` / `0 6px 18px rgba(16,24,40,.08)` | 卡片、分隔、微阴影 |
-| 壳层几何 | `--hi-sider-width` / `collapsed` / `header-height` | `220px` / `64px` / `56px` | 白底侧栏（选中项 `#eef4ff` + `3px` 主色竖线，底部显示 `version`）与顶栏 |
-| 字体族 | `--el-font-family` / `--hi-font-num` / `--hi-font-mono` | 系统 UI / 苹方 / 微软雅黑 / Noto Sans SC；数字 `DIN`（`tabular-nums`）；等宽 `JetBrains Mono` / `Consolas` / `Menlo` | 正文、指标数字、镜像地址 / 摘要 / YAML / 日志（`.mono`） |
-| 字号阶梯 | `--hi-type-title` / `body` / `label` / `caption` | `16` / `14` / `13` / `12px`；对象标题 `22px`（手机 `19px`，环境头部 `20px`） | 区块标题、正文、表单与表格、辅助说明 |
-| 间距与圆角 | `--hi-gap` / `panel-y` / `panel-x`；`--hi-radius` / `radius-sm` | `16` / `18` / `20px`（手机 `16` / `14px`）；卡片 `10px`、控件 `6px`、弹窗 `12px`、导航项 `8px` | `4px` 基准栅格 |
+| 边框、阴影与聚焦 | `--hi-border` / `border-light` / `--el-border-color`（悬停 `-hover`）；`--hi-shadow` / `shadow-hover` / `focus-ring` | `#e5e8ef` / `#eef0f4` / `#d9dee7`（`#b6bfcc`）；`0 1px 2px rgba(16,24,40,.04)` / `0 8px 24px -6px rgba(16,24,40,.14)` / `0 0 0 3px rgba(29,99,240,.14)` | 卡片、分隔与控件描边；输入框、下拉框、文本域聚焦时外加 3px 聚焦环（校验失败时为红色） |
+| 壳层几何 | `--hi-sider-width` / `collapsed` / `header-height` | `220px` / `64px` / `56px` | 白底侧栏：顶部渐变品牌标；选中项 `#eef4ff` 底，项内左侧加 `3px` 主色竖线；底部显示 `version`。顶栏头像为渐变圆标 |
+| 字体族 | `--el-font-family` / `--hi-font-num` / `--hi-font-mono` | 拉丁字符用系统 UI 字体（SF / Segoe UI），中文依次回落到苹方、微软雅黑、Noto Sans SC；数字 `DIN`（`tabular-nums`）；等宽 `JetBrains Mono` / `Consolas` / `Menlo` | 正文、指标数字、镜像地址 / 摘要 / YAML / 日志（`.mono`） |
+| 字号阶梯 | `--hi-type-title` / `body` / `label` / `caption` | `16` / `14` / `13` / `12px`；对象标题 `22px`（手机 `19px`），页内编辑器标题 `22px`（手机 `20px`），环境工作区头部 `16px` | 区块标题、正文、表单与表格、辅助说明 |
+| 间距与圆角 | `--hi-gap` / `panel-y` / `panel-x`；`--hi-radius` / `radius-sm` | `16` / `18` / `20px`（手机 `16` / `14px`）；卡片 `10px`（环境工作区与页内编辑器相同）、控件 `6px`、告警 `8px`、导航项 `8px`、弹窗 `12px`、登录卡片 `20px` | `4px` 基准栅格 |
 | `z-index` | 粘性操作列 `1`、吸顶提交栏 `2`、页内编辑器底栏 `3`、顶栏 `10`、搜索下拉 `20`、无障碍跳转 `3000` | — | 避免遮挡冲突 |
+
+组件层约定（Element Plus 覆盖集中在 `index.scss`，选择器比库多一层或加 `:root` 前缀，不依赖样式表加载顺序）：
+- **表格**：全站表头统一为柔和底 + `600` 字重次级文字，正文用一级文字；环境工作区表格保留条纹行与网格线。只有表头的空表不显示固定列阴影。
+- **标签与告警**：浅色标签不描边，浅底配深色文字；`info` 告警改为品牌蓝浅底，各类告警加对应色阶 `light-8` 描边，图标保持基础色。
+- **导航层级**：一级用下划线标签（`family-links` 第一级、`SectionNav`）；二级用分段控件（`family-links` 第二级、`SectionNav class="is-pill"`，目前用于参数设置分类）。
+- **其他控件**：分页当前页用 `light-9` 浅底；下拉菜单与下拉选项为内缩圆角项；空状态沿用 Element Plus 插画，填充改为蓝灰；带右侧按钮的数字输入框左对齐。
+- **工作台指标卡**：图标按对象区分色调（项目蓝、应用靛、服务青、待审批橙），悬停时卡片上浮。
+- **登录页**（`Login.vue`）：
+  - 宽度 `≥ 860px` 时左右分栏：左侧为品牌渐变区（平台名称、一句定位、三项能力；高度不足 `660px` 时隐藏能力说明），右侧为登录表单。更窄时改为单列，品牌区收成顶部条。
+  - 提交时同时检查用户名（去空格）和密码，错误显示在各自字段下方；顶部告警只显示服务端返回的原因。
+  - 密码框检测到大写锁定时给出提示；表单下方显示版本号；`prefers-reduced-motion` 下取消入场动画。
 
 ### 11.4 `StatusTag` 五态语义（`StatusTag.vue` + `format.ts`）
 
@@ -821,6 +833,8 @@ stateDiagram-v2
 | `warning` | `pending_approval`、`unknown` | 待审批、结果待核对 |
 | `danger` | `failed`、`rejected`、`disconnected` | 失败、已拒绝、未连接 |
 | `info`（回退） | `cancelled`、`skipped`、`unverified`、`draft` 及其他 | 已取消、已跳过、未验证、草稿（空值显示 `—`） |
+
+视觉上为浅底胶囊加前置 `6px` 状态点：状态点用基础色，文字用上表「状态文字色」。正在执行的状态（`active`、`running`、`uploading`、`applying`、`verifying`、`deploying`）的状态点带呼吸动画；`queued`、`waiting` 不动；`prefers-reduced-motion` 下全部静止。
 
 禁止在界面上裸露英文枚举。
 
@@ -1000,6 +1014,7 @@ stateDiagram-v2
 | OPS-01 | P1 | 迁移校验和只覆盖名称，已发布迁移被改动时无法发现 | §12.1 | **已整改**：`content_checksum` + `migrations.lock` |
 | OPS-02 | P1 | v2 导入写死 `public` schema，缺表时静默跳过 | §12.1 | **已整改** |
 | FE-01 | P1 | 前端统一 20 秒超时，短于集群类操作耗时 | §11.5 | **已整改** |
+| FE-02 | P2 | 错误告警与错误消息沿用 Element Plus 默认 `#f56c6c`（未覆盖 `--el-color-error`），浅底对比度约 2.9:1；警告标签橙字对比度约 2.5:1 | §11.3 | **已整改**：error 色阶映射到 danger；浅色标签和告警改用深色文字 |
 | ENV-01 | P1 | 集群连接更新后环境固定凭据不刷新 | D-03 | **已不适用**：集群更新时同一事务刷新环境固定连接（P1-4） |
 | CX-1 | P1 | CCE/XAC 铺底：括号别名混入中文名称，名称解析存在两套实现 | §10.7 | **已整改**：统一到 `internal/appnames` |
 | CX-2 | P2 | CCE/XAC 铺底：共享配置文件属性按应用重复登记 | §10.7 | **已整改（新铺底生效）**：本机已导入的存量记录未自动清理 |

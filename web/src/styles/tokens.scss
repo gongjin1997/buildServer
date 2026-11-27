@@ -6,13 +6,13 @@
   --el-color-primary-light-8: #d2e0fc;
   --el-color-primary-light-9: #e8effe;
   --el-color-primary-dark-2: #174fc0;
-  --el-color-success: #2e7d32;
-  --el-color-success-light-3: #6da470;
-  --el-color-success-light-5: #96be98;
-  --el-color-success-light-7: #c0d8c2;
-  --el-color-success-light-8: #d5e5d6;
-  --el-color-success-light-9: #eaf2ea;
-  --el-color-success-dark-2: #256428;
+  --el-color-success: #16834f;
+  --el-color-success-light-3: #5ca884;
+  --el-color-success-light-5: #8bc1a7;
+  --el-color-success-light-7: #b9daca;
+  --el-color-success-light-8: #d0e6dc;
+  --el-color-success-light-9: #e8f3ed;
+  --el-color-success-dark-2: #12693f;
   --el-color-warning: #f57c00;
   --el-color-warning-light-3: #f8a34c;
   --el-color-warning-light-5: #fabe80;
@@ -27,19 +27,34 @@
   --el-color-danger-light-8: #f7d6d4;
   --el-color-danger-light-9: #fbeae9;
   --el-color-danger-dark-2: #ae261e;
-  --el-color-info: #8c8c8c;
-  --el-color-info-light-3: #aeaeae;
-  --el-color-info-light-5: #c6c6c6;
-  --el-color-info-light-7: #dcdcdc;
-  --el-color-info-light-8: #e8e8e8;
-  --el-color-info-light-9: #f4f4f4;
-  --el-color-info-dark-2: #707070;
+  // Element Plus keeps a separate "error" palette for alerts and messages; align it with danger.
+  --el-color-error: var(--el-color-danger);
+  --el-color-error-light-3: var(--el-color-danger-light-3);
+  --el-color-error-light-5: var(--el-color-danger-light-5);
+  --el-color-error-light-7: var(--el-color-danger-light-7);
+  --el-color-error-light-8: var(--el-color-danger-light-8);
+  --el-color-error-light-9: var(--el-color-danger-light-9);
+  --el-color-error-dark-2: var(--el-color-danger-dark-2);
+  --el-color-info: #64748b;
+  --el-color-info-light-3: #939eae;
+  --el-color-info-light-5: #b2bac5;
+  --el-color-info-light-7: #d1d5dc;
+  --el-color-info-light-8: #e0e3e8;
+  --el-color-info-light-9: #f0f1f3;
+  --el-color-info-dark-2: #505d6f;
   --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-border-color: #d9dee7;
+  --el-border-color-hover: #b6bfcc;
   --el-border-color-lighter: #eef0f4;
-  --el-fill-color-light: #f5f7fa;
+  --el-fill-color-light: #f6f8fb;
+  --el-fill-color-lighter: #f9fafc;
+  --el-overlay-color-lighter: rgba(15, 23, 42, 0.45);
+  --el-box-shadow-light: 0 6px 24px -6px rgba(16, 24, 40, 0.14), 0 2px 6px -2px rgba(16, 24, 40, 0.06);
+  // Latin glyphs come from the platform UI face (SF / Segoe UI); CJK falls through to PingFang / YaHei / Noto.
   --el-font-family:
-    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'Noto Sans SC',
-    'Noto Sans CJK SC', 'Helvetica Neue', Arial, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --hi-p1: #d93026;
   --hi-p1-bg: #fdecea;
   --hi-p2: #f57c00;
@@ -48,13 +63,15 @@
   --hi-p3-bg: #fff8e1;
   --hi-p4: #1976d2;
   --hi-p4-bg: #e3f2fd;
-  --hi-ok: #2e7d32;
-  --hi-ok-bg: #e8f5e9;
-  --hi-unknown: #8c8c8c;
-  --hi-unknown-bg: #f2f3f5;
+  --hi-ok: #16834f;
+  --hi-ok-bg: #e8f3ed;
+  --hi-unknown: #64748b;
+  --hi-unknown-bg: #f0f1f3;
+  // Orange fails AA as small text; tags and alerts use this deeper tone instead.
+  --hi-warning-text: #a84d00;
   --hi-bg-page: #f4f6fa;
   --hi-bg-card: #ffffff;
-  --hi-bg-soft: #f7f8fa;
+  --hi-bg-soft: #f6f8fb;
   --hi-bg-hover: #f2f6ff;
   --hi-border: #e5e8ef;
   --hi-border-light: #eef0f4;
@@ -82,7 +99,9 @@
   --el-text-color-placeholder: #717d8d;
   --el-font-size-base: var(--hi-type-body);
   --hi-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
-  --hi-shadow-hover: 0 6px 18px rgba(16, 24, 40, 0.08);
+  --hi-shadow-hover: 0 8px 24px -6px rgba(16, 24, 40, 0.14);
+  --hi-focus-ring: 0 0 0 3px rgba(29, 99, 240, 0.14);
+  --hi-brand-gradient: linear-gradient(135deg, #4f8cf7 0%, #1d63f0 52%, #1748c4 100%);
   --hi-font-num: 'DIN Alternate', 'DIN Pro', Bahnschrift, 'Roboto', var(--el-font-family);
   --hi-font-mono: 'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'Noto Sans Mono CJK SC', 'Microsoft YaHei', monospace;
 }

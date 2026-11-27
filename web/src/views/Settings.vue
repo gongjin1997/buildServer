@@ -121,7 +121,7 @@ onMounted(load)
 <template>
   <div v-loading="loading && !saved" class="stack platform-settings">
     <PageHeader title="参数设置" :refresh="refresh" />
-    <SectionNav label="设置分类" :items="sections" :selected="selected.key" :disabled="busy" @select="select" />
+    <SectionNav class="is-pill" label="设置分类" :items="sections" :selected="selected.key" :disabled="busy" @select="select" />
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon>
       <el-button v-if="!saved" link type="primary" @click="load">重试</el-button>
     </el-alert>

@@ -8,6 +8,7 @@ body {
   color: var(--hi-text-1);
   background: var(--hi-bg-page);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 button, input, textarea, select { font-family: inherit; }
 button { cursor: pointer; }
@@ -57,7 +58,7 @@ h3 { font-size: var(--hi-type-body); }
   box-shadow: var(--hi-shadow);
 }
 .hi-card.flush { padding: 0; }
-.collection-page > .table-panel, .hi-card .hi-card.table-panel,
+.collection-page > .table-panel, .collection-page > .stack > .table-panel, .hi-card .hi-card.table-panel,
 .settings-layout > .settings-form.hi-card, .settings-form > .hi-card {
   padding: 0;
   border: 0;
@@ -165,6 +166,7 @@ h3 { font-size: var(--hi-type-body); }
     --el-button-bg-color: var(--el-bg-color); --el-button-text-color: var(--el-color-primary);
     --el-button-border-color: var(--el-color-primary-light-5); --el-button-hover-bg-color: var(--el-color-primary-light-9);
     --el-button-hover-text-color: var(--el-color-primary); --el-button-active-text-color: var(--el-color-primary);
+    box-shadow: none;
   }
 }
 .table-toolbar .table-actions :is(.el-button, a), .row-actions :is(.el-button, a) { white-space: nowrap; }
@@ -175,11 +177,17 @@ h3 { font-size: var(--hi-type-body); }
 }
 
 .table-actions:empty, .row-actions:empty { display: none; }
-.el-table {
+// `:root` lifts these above Element Plus' own `.el-table` defaults whatever order the chunks load in.
+:root .el-table {
   --el-table-header-bg-color: var(--hi-bg-soft);
   --el-table-header-text-color: var(--hi-text-2);
+  --el-table-text-color: var(--hi-text-1);
   --el-table-row-hover-bg-color: var(--hi-bg-hover);
   --el-table-border-color: var(--hi-border-light);
+  --el-table-fixed-left-column: inset 10px 0 10px -10px rgba(16, 24, 40, 0.1);
+  --el-table-fixed-right-column: inset -10px 0 10px -10px rgba(16, 24, 40, 0.1);
+}
+.el-table {
   font-size: var(--hi-type-label);
   th.el-table__cell { font-weight: 600; font-size: var(--hi-type-label); }
   .cell { line-height: 20px; }
@@ -193,8 +201,66 @@ h3 { font-size: var(--hi-type-body); }
 .el-segmented { --el-segmented-item-selected-color: #fff; }
 .el-tabs__content { min-width: 0; }
 .hi-card .el-tabs__content:empty { display: none; }
-.el-descriptions__label { width: 120px; color: var(--hi-text-2) !important; }
+.el-descriptions__label { width: 140px; color: var(--hi-text-2) !important; }
+:root .el-descriptions__label.el-descriptions__cell.is-bordered-label { font-weight: 500; }
 .el-descriptions__content { overflow-wrap: anywhere; }
+
+// Element Plus refinements. Overrides are scoped one class deeper than the library selector
+// (or prefixed with `:root`) so they hold regardless of stylesheet order.
+.el-button.el-button--primary:not(.is-link, .is-text, .is-plain) {
+  --el-button-hover-bg-color: #3a77f2;
+  --el-button-hover-border-color: #3a77f2;
+  box-shadow: 0 1px 2px rgba(29, 99, 240, 0.22);
+}
+.el-button.el-button--primary.is-disabled { box-shadow: none; }
+.el-input .el-input__wrapper.is-focus, .el-select .el-select__wrapper.is-focused, .el-textarea .el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--el-color-primary) inset, var(--hi-focus-ring);
+}
+.el-form-item.is-error :is(.el-input .el-input__wrapper.is-focus, .el-select .el-select__wrapper.is-focused, .el-textarea .el-textarea__inner:focus) {
+  box-shadow: 0 0 0 1px var(--el-color-danger) inset, 0 0 0 3px rgba(217, 48, 38, 0.12);
+}
+.el-input-number.is-controls-right .el-input__inner { text-align: left; }
+// Soft chips: no outline, and text one step darker than the fill hue so it stays AA on the tint.
+.el-tag.el-tag--light { border-color: transparent; }
+:root .el-tag--light.el-tag--primary { --el-tag-text-color: var(--el-color-primary-dark-2); }
+:root .el-tag--light.el-tag--success { --el-tag-text-color: var(--el-color-success-dark-2); }
+:root .el-tag--light.el-tag--warning { --el-tag-text-color: var(--hi-warning-text); }
+:root .el-tag--light.el-tag--danger { --el-tag-text-color: var(--el-color-danger-dark-2); }
+:root .el-tag--light.el-tag--info { --el-tag-text-color: var(--hi-text-2); }
+:root .el-alert { --el-alert-border-radius-base: 8px; }
+.el-alert.is-light { border: 1px solid transparent; }
+:root .el-alert--info.is-light { background-color: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-8); color: var(--hi-text-1); }
+:root .el-alert--success.is-light { border-color: var(--el-color-success-light-8); color: var(--el-color-success-dark-2); }
+:root .el-alert--warning.is-light { border-color: var(--el-color-warning-light-8); color: var(--hi-warning-text); }
+:root .el-alert--error.is-light { border-color: var(--el-color-danger-light-8); color: var(--el-color-danger-dark-2); }
+:root .el-alert.is-light .el-alert__description { color: inherit; }
+:root .el-alert--info.is-light .el-alert__description { color: var(--hi-text-2); }
+:root .el-alert--info.is-light .el-alert__icon { color: var(--el-color-primary); }
+:root .el-alert--success.is-light .el-alert__icon { color: var(--el-color-success); }
+:root .el-alert--warning.is-light .el-alert__icon { color: var(--el-color-warning); }
+:root .el-alert--error.is-light .el-alert__icon { color: var(--el-color-danger); }
+.el-tabs .el-tabs__nav-wrap::after { height: 1px; background-color: var(--hi-border); }
+.el-tabs .el-tabs__item { color: var(--hi-text-2); }
+.el-tabs .el-tabs__item:hover, .el-tabs .el-tabs__item.is-active { color: var(--el-color-primary); }
+.el-tabs .el-tabs__item.is-disabled { color: var(--el-disabled-text-color); }
+:root .el-pagination { --el-pagination-border-radius: 6px; }
+.el-pagination .el-pager li.is-active { background-color: var(--el-color-primary-light-9); }
+:root .el-dropdown-menu { padding: 4px; }
+:root .el-dropdown-menu__item { border-radius: var(--hi-radius-sm); }
+:root .el-select-dropdown__list { padding: 4px; }
+:root .el-select-dropdown__item { border-radius: var(--hi-radius-sm); }
+// Tint the stock empty illustration toward the blue-grey surface palette.
+:root .el-empty {
+  --el-empty-fill-color-1: #fbfcfe;
+  --el-empty-fill-color-2: #f6f8fc;
+  --el-empty-fill-color-3: #f2f5fb;
+  --el-empty-fill-color-4: #e9eef7;
+  --el-empty-fill-color-5: #e6ebf5;
+  --el-empty-fill-color-6: #e1e7f2;
+  --el-empty-fill-color-7: #dce3ef;
+  --el-empty-fill-color-8: #d5ddeb;
+  --el-empty-fill-color-9: #c8d2e3;
+}
 
 .code, .console-output {
   margin: 0;
@@ -258,8 +324,28 @@ h3 { font-size: var(--hi-type-body); }
 .section-menu button:hover, .family-links a:hover { color: var(--el-color-primary); }
 .section-menu button[aria-current=true], .section-menu button[aria-current=page], .family-links a[aria-current=page] { border-bottom-color: var(--el-color-primary); color: var(--el-color-primary); }
 .family-links { flex: none; }
+.family-links + .family-links, .section-menu.is-pill {
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 8px;
+  background: #e9edf3;
+}
+.family-links + .family-links a, .section-menu.is-pill button {
+  padding: 5px 14px;
+  border: 0;
+  border-radius: var(--hi-radius-sm);
+  font-size: var(--hi-type-label);
+}
+.family-links + .family-links a[aria-current=page], .section-menu.is-pill button[aria-current] {
+  background: var(--hi-bg-card);
+  color: var(--el-color-primary);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px rgba(16, 24, 40, 0.03);
+}
+.family-links + .family-links a:not([aria-current]):hover, .section-menu.is-pill button:not([aria-current]):hover { color: var(--hi-text-1); }
 // Let the main business surface fill the space left by the shell and any page tabs.
-.page-fill, .collection-page > .table-panel, .collection-page > .stack,
+.page-fill, .collection-page > .table-panel, .collection-page > .stack, .collection-page > .stack > .table-panel,
 .settings-layout, .settings-layout > .settings-form, .settings-form > .hi-card,
 .record-page > .hi-card:last-of-type, .application-detail > .table-panel,
 .task-page > .form-section:last-of-type, .platform-settings > .hi-card {
@@ -289,7 +375,8 @@ h3 { font-size: var(--hi-type-body); }
 }
 .form-footer > .muted { margin-right: auto; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: #c9cdd4; border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: #cdd3dc; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #b6bfcc; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 @media (max-width: 767px) {

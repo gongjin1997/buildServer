@@ -10,8 +10,6 @@
   align-items: center;
   gap: clamp(18px, 2.1vw, 38px);
   padding: 15px var(--env-surface-inset);
-  box-shadow: none;
-  border-radius: 6px;
 }
 .env-identity, .env-title, .env-back, .environment-steps, .environment-steps button, .step-index {
   display: flex;
@@ -24,7 +22,7 @@
   padding-inline-end: 20px;
   border-inline-end: 1px solid var(--env-line);
 }
-.env-back { flex: none; width: 34px; height: 34px; justify-content: center; border-radius: 5px; color: var(--hi-text-2); }
+.env-back { flex: none; width: 34px; height: 34px; justify-content: center; border-radius: var(--hi-radius-sm); color: var(--hi-text-2); }
 .env-back:hover { color: var(--el-color-primary); background: var(--hi-bg-hover); }
 .env-caption { min-width: 0; flex: 1; }
 .env-title { gap: 8px; }
@@ -54,7 +52,7 @@
   justify-content: center;
   width: 25px;
   height: 25px;
-  border: 1px solid #afb5bc;
+  border: 1px solid var(--el-border-color-hover);
   border-radius: 50%;
   font: 500 13px/1 var(--hi-font-num);
 }
@@ -68,8 +66,9 @@
   flex-direction: column;
   padding: 0 var(--env-surface-inset);
   border: 1px solid var(--hi-border);
-  border-radius: 6px;
+  border-radius: var(--hi-radius);
   background: var(--hi-bg-card);
+  box-shadow: var(--hi-shadow);
 }
 .panel-strip, .panel-nav { display: flex; align-items: center; min-width: 0; }
 .panel-strip { justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--env-line); }
@@ -116,13 +115,7 @@
 .env-row-actions { gap: 6px 14px; }
 .env-row-actions .el-button.is-link { min-height: 27px; padding: 1px 0; }
 .env-table .list-pager { justify-content: flex-end; padding-top: 13px; }
-.environment-panel .el-table, .page-editor-body .el-table {
-  --el-table-header-bg-color: #f7fbff;
-  --el-table-header-text-color: var(--hi-text-1);
-  --el-table-border-color: var(--env-line);
-  --el-table-row-hover-bg-color: #eaf2ff;
-  --el-fill-color-lighter: #f7fbff;
-}
+:root :is(.environment-panel, .page-editor-body) .el-table { --el-table-border-color: var(--env-line, var(--hi-border)); }
 .env-table .el-table td.el-table__cell, .env-table .el-table th.el-table__cell { padding-block: 6px; }
 .env-table .el-table .cell { padding-inline: 12px; }
 .env-table .el-table :is(.el-table__row, th.el-table__cell) { height: 40px; }
@@ -131,10 +124,10 @@
 .env-sheet-scroll { min-width: 0; overflow-x: auto; }
 .env-sheet { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
 .env-sheet th, .env-sheet td { padding: 10px 13px; border-bottom: 1px solid var(--env-line, var(--hi-border)); vertical-align: middle; }
-.env-sheet thead th { background: #f7fbff; color: var(--hi-text-1); font-weight: 600; white-space: nowrap; }
+.env-sheet thead th { background: var(--hi-bg-soft); color: var(--hi-text-2); font-weight: 600; white-space: nowrap; }
 .env-sheet tbody th { font-weight: 500; }
-.env-sheet tbody tr:nth-child(even) { background: #f7fbff; }
-.env-sheet tbody tr:hover { background: #eef4fd; }
+.env-sheet tbody tr:nth-child(even) { background: var(--el-fill-color-lighter); }
+.env-sheet tbody tr:hover { background: var(--hi-bg-hover); }
 .env-sheet td, .env-sheet tbody th { overflow-wrap: anywhere; }
 .page-editor {
   flex: 1;
@@ -143,7 +136,8 @@
   min-width: 0;
   background: var(--hi-bg-card);
   border: 1px solid var(--hi-border);
-  border-radius: 6px;
+  border-radius: var(--hi-radius);
+  box-shadow: var(--hi-shadow);
 }
 .page-editor-heading, .page-editor-body, .page-editor > .editor-footer { padding: 20px clamp(16px, 2vw, 32px); }
 .page-editor-heading { border-bottom: 1px solid var(--hi-border); }
@@ -188,14 +182,14 @@
 
   .env-sheet, .env-sheet tbody { display: block; }
   .env-sheet thead { display: none; }
-  .env-sheet tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 14px; padding: 14px; border: 1px solid var(--hi-border); border-radius: 5px; }
+  .env-sheet tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 14px; padding: 14px; border: 1px solid var(--hi-border); border-radius: var(--hi-radius-sm); }
   .env-sheet tbody tr + tr, .env-table .mobile-record + .mobile-record { margin-top: 10px; }
   .env-sheet td, .env-sheet th { display: block; border: 0; padding: 0; }
   .env-sheet tbody th { grid-column: 1 / -1; font-size: 14px; }
   .env-sheet td::before { display: block; content: attr(data-label); font-size: 12px; color: var(--hi-text-3); }
   .env-table .mobile-record { display: block; border: 1px solid var(--hi-border); padding: 14px; }
   .env-table .mobile-record:last-child { border: 1px solid var(--hi-border); }
-  .env-table .mobile-record:nth-child(even) { background: #f7fbff; }
+  .env-table .mobile-record:nth-child(even) { background: var(--el-fill-color-lighter); }
   .env-table .mobile-record .row-actions { border-top: 1px solid var(--hi-border-light); gap: 8px 18px; }
   .env-tool-group .el-button, .step-travel .el-button, .editor-return { min-height: 44px; }
   .page-editor-heading, .page-editor-body { padding: 14px; }
@@ -205,7 +199,7 @@
 .row-icons, .binding-links { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .row-icons { flex-wrap: nowrap; }
 .env-row-actions .row-icons :is(.el-button, a), .row-icons > a {
-  display: inline-flex; align-items: center; justify-content: center; color: var(--hi-text-2); width: 25px; height: 28px; padding: 0; border-radius: 3px;
+  display: inline-flex; align-items: center; justify-content: center; color: var(--hi-text-2); width: 25px; height: 28px; padding: 0; border-radius: 4px;
 }
 .row-icons :is(a, .el-button):hover { color: var(--el-color-primary); background: var(--hi-bg-hover); }
 .row-icons .el-icon { font-size: 16px; }
@@ -215,7 +209,7 @@
 .config-tools .config-tools-symbol { display: none; }
 .environment-panel .env-table .list-pager { justify-content: flex-end; gap: 16px; }
 .page-editor { flex: 1 0 auto; }
-.page-editor > .editor-footer { position: sticky; bottom: 0; z-index: 3; background: white; margin-block-start: auto; }
+.page-editor > .editor-footer { position: sticky; bottom: 0; z-index: 3; background: var(--hi-bg-card); border-radius: 0 0 var(--hi-radius) var(--hi-radius); margin-block-start: auto; }
 @container environment (max-width: 650px) {
   .panel-strip { flex-wrap: nowrap; }
   .panel-nav { gap: clamp(9px, 3vw, 18px); }
@@ -226,7 +220,7 @@
   .config-tools .config-tools-symbol { display: inline-flex; font-size: 17px; }
 }
 @media (max-width: 767px) {
-  .environment-panel .env-table .mobile-record { padding: 14px; border: 1px solid var(--hi-border); border-radius: 5px; }
+  .environment-panel .env-table .mobile-record { padding: 14px; border: 1px solid var(--hi-border); border-radius: var(--hi-radius-sm); }
   .environment-panel .env-table .mobile-record dt { margin-bottom: 2px; }
   .environment-panel .env-table .mobile-record .row-actions { margin-top: 10px; }
 }
@@ -238,8 +232,9 @@
 
 @media (min-width: 768px) {
   .env-sheet td[data-label="操作"], .env-sheet th.action-column { position: sticky; right: 0; z-index: 1; background-color: var(--hi-bg-card); }
-  .env-sheet th.action-column, .env-sheet tbody tr:nth-child(even) td[data-label="操作"] { background-color: #f7fbff; }
-  .env-sheet tbody tr:hover td[data-label="操作"] { background-color: #eef4fd; }
+  .env-sheet th.action-column { background-color: var(--hi-bg-soft); }
+  .env-sheet tbody tr:nth-child(even) td[data-label="操作"] { background-color: var(--el-fill-color-lighter); }
+  .env-sheet tbody tr:hover td[data-label="操作"] { background-color: var(--hi-bg-hover); }
 }
 @media (max-width: 767px) {
   .environment-steps button, .env-row-actions :is(.el-button.is-link, a), .step-travel .el-button,
