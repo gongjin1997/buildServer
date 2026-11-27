@@ -11,6 +11,7 @@ import { confirmAction } from "@/composables/workflow";
 import { errorMessage, formatValue } from "@/domain/format";
 import AppConfigArtifacts from "@/components/AppConfigArtifacts.vue";
 import AppBuildMigration from "@/components/AppBuildMigration.vue";
+import ProjectRegistryGrants from "@/components/ProjectRegistryGrants.vue";
 import DataTable from "@/components/DataTable.vue";
 import ContextTrail from "@/components/ContextTrail.vue";
 import PageHeader from "@/components/PageHeader.vue";
@@ -30,7 +31,62 @@ const record = ref<Row>(),
   loading = ref(false),
   busy = ref(false),
   namespace = ref<number>(),
-  refreshKey = ref(0);
+  refreshKey = ref(0),
+  editingOrgs = ref(false),
+  orgsBusy = ref(false),
+  orgsError = ref(""),
+  orgDraft = ref<Row[]>([]),
+  registryOptions = ref<Row[]>([]);
+async function startEditOrgs() {
+  if (!project.value || !session.global("project.manage") || orgsBusy.value) return;
+  orgsBusy.value = true;
+  orgsError.value = "";
+  try {
+    const res = await api.get<{ items: Row[] }>("/api/projects/registry-options");
+    registryOptions.value = res.items || [];
+    orgDraft.value = (record.value?.registry_orgs || []).map((row: Row) => ({
+      registry_id: row.registry_id,
+      registry_name: row.registry_name,
+      namespace: row.namespace || "",
+      base_prefixes: [...(row.base_prefixes || [])],
+    }));
+    editingOrgs.value = true;
+  } catch (e) {
+    orgsError.value = errorMessage(e, "加载可用镜像仓库失败");
+  } finally {
+    orgsBusy.value = false;
+  }
+}
+async function saveOrgs() {
+  if (!project.value || orgsBusy.value) return;
+  orgsBusy.value = true;
+  orgsError.value = "";
+  try {
+    const payload = orgDraft.value.map((row) => ({
+      registry_id: Number(row.registry_id || 0),
+      namespace: String(row.namespace || "").trim(),
+      base_prefixes: Array.isArray(row.base_prefixes) ? row.base_prefixes : [],
+    }));
+    const res = await api.put(`/api/projects/${id.value}/registry-orgs`, { registry_orgs: payload });
+    if (record.value) record.value.registry_orgs = res.registry_orgs || [];
+    editingOrgs.value = false;
+    useWorkspaceStore().invalidate();
+    ElMessage.success("项目镜像组织授权已保存");
+  } catch (e) {
+    orgsError.value = errorMessage(e, "保存镜像组织授权失败");
+  } finally {
+    orgsBusy.value = false;
+  }
+}
+watch(
+  [() => record.value?.id, () => route.query.edit_orgs],
+  async ([loadedId, flag]) => {
+    if (!loadedId || !project.value || flag !== "1" || !session.global("project.manage")) return;
+    await startEditOrgs();
+    const { edit_orgs: _, ...rest } = route.query;
+    void router.replace({ query: rest });
+  },
+);
 const tab = computed({
   get: () => String(route.query.tab || "overview"),
   set: (value: string) => {
@@ -128,7 +184,7 @@ async function unassign(row: Row) {
 }
 const appFacts = [
   { key: "repository", title: "镜像仓库" },
-  { key: "organization", title: "镜像组织" },
+  { key: "organization", title: "默认镜像组织" },
   { key: "base_image", title: "基础镜像" },
   { key: "platform", title: "目标架构" },
   { key: "default_mode", title: "默认构建方式" },
@@ -142,8 +198,16 @@ const appFacts = [
 ];
 const erp = computed(() => record.value?.build_profile === 'erp')
 const visibleAppFacts = computed(() => erp.value
-  ? appFacts.filter(field => ['repository', 'platform', 'default_mode', 'initial_tag', 'tag_template', 'max_layers'].includes(field.key))
+  ? appFacts.filter(field => ['repository', 'organization', 'platform', 'default_mode', 'initial_tag', 'tag_template', 'max_layers'].includes(field.key))
   : appFacts)
+const tierOrgEntries = computed(() => {
+  const map = record.value?.tier_organizations as Record<string, string> | undefined
+  if (!map || typeof map !== 'object') return []
+  const labels: Record<string, string> = { dev: '开发', test: '测试', prod: '生产' }
+  return (['dev', 'test', 'prod'] as const)
+    .filter((k) => Boolean(map[k]))
+    .map((k) => ({ tier: k, label: labels[k], org: map[k] }))
+})
 </script>
 <template>
   <div class="stack application-detail" :class="{ 'collection-page': !record }" v-loading="loading">
@@ -225,15 +289,29 @@ const visibleAppFacts = computed(() => erp.value
                 <el-button v-if="session.scoped('project', id, 'project.view')" @click="go('/parameters', {scope_type:'project', scope_id:id})">项目结构参数</el-button>
               </div>
             </div>
-            <h3>允许的镜像组织</h3>
+            <div id="registry-orgs" class="panel-heading">
+              <h3>允许的镜像组织</h3>
+              <div v-if="session.global('project.manage')" class="table-actions">
+                <el-button v-if="!editingOrgs" type="primary" plain :loading="orgsBusy" @click="startEditOrgs">配置仓库与组织</el-button>
+                <template v-else>
+                  <el-button :disabled="orgsBusy" @click="editingOrgs = false; orgsError = ''">取消</el-button>
+                  <el-button type="primary" :loading="orgsBusy" @click="saveOrgs">保存授权</el-button>
+                </template>
+              </div>
+            </div>
+            <el-alert v-if="orgsError" :title="orgsError" type="error" show-icon :closable="false" />
+            <div v-if="editingOrgs" class="orgs-inline-editor">
+              <ProjectRegistryGrants v-model="orgDraft" :options="registryOptions" :disabled="orgsBusy" />
+            </div>
             <el-table
+              v-else
               :data="record.registry_orgs || []"
-              empty-text="尚未配置镜像组织，构建推送前请先配置"
+              empty-text="尚未配置镜像组织，请点击右上角「配置仓库与组织」添加授权"
               ><el-table-column label="镜像仓库"><template #default="{row}">{{ row.registry_name || '原平台仓库待分配' }}</template></el-table-column>
               <el-table-column prop="namespace" label="组织" /><el-table-column
-                label="基础镜像前缀"
+                label="仓库路径前缀"
                 ><template #default="{ row }">{{
-                  (row.base_prefixes || []).join(", ") || "未限制"
+                  (row.base_prefixes || []).join(", ") || "未限制（整个组织）"
                 }}</template></el-table-column
               ></el-table
             >
@@ -300,7 +378,14 @@ const visibleAppFacts = computed(() => erp.value
                 ><span class="fact-value">{{
                   formatValue(field.key, record[field.key])
                 }}</span></el-descriptions-item
-              ></el-descriptions
+              ><el-descriptions-item label="分环境镜像组织" :span="2">
+                <div v-if="tierOrgEntries.length" class="tier-org-tags">
+                  <el-tag v-for="entry in tierOrgEntries" :key="entry.tier" size="small" effect="plain">
+                    {{ entry.label }}：{{ entry.org }}
+                  </el-tag>
+                </div>
+                <span v-else class="muted">未单独配置（沿用默认组织或环境目标组织）</span>
+              </el-descriptions-item></el-descriptions
             >
 
             <div class="table-actions">
@@ -507,6 +592,17 @@ const visibleAppFacts = computed(() => erp.value
 }
 .fact-value {
   overflow-wrap: anywhere;
+}
+.orgs-inline-editor {
+  padding: 14px;
+  border: 1px solid var(--hi-border);
+  border-radius: var(--hi-radius-sm);
+  background: var(--hi-bg-soft);
+}
+.tier-org-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .overview-intro p {
   line-height: 1.8;

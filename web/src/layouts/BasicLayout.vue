@@ -74,17 +74,7 @@ const groupTitle = computed(
 const familyPath = computed(() => family.value?.pages[0]?.path)
 const familyNavigation = computed(() => {
   const sections = family.value?.sections
-  if (!sections) {
-    const pages = family.value?.pages || []
-    if (pages.length > 1 && pages.some((page) => page.path === route.path)) {
-      return [{
-        label: family.value!.title,
-        links: pages.map((page) => ({ title: page.title, path: page.path, active: page.path === route.path })),
-      }]
-    }
-    return []
-  }
-  if (route.path !== sectionPath.value) return []
+  if (!sections || route.path !== sectionPath.value) return []
   const activeSection = sections.find((section) => section.pages.some((page) => page.path === route.path))
   const levels = [{
     label: family.value!.title,

@@ -28,7 +28,10 @@ type cceConnection struct {
 	Provider      string                  `json:"provider"`
 	Mode          string                  `json:"access_mode"`
 	Endpoint      string                  `json:"endpoint"`
+	Region        string                  `json:"region,omitempty"`
 	ProjectID     string                  `json:"project_id"`
+	DomainID      string                  `json:"domain_id,omitempty"`
+	AuthAlgorithm string                  `json:"auth_algorithm,omitempty"`
 	ClusterID     string                  `json:"cluster_id"`
 	AK            string                  `json:"ak"`
 	SK            string                  `json:"sk"`
@@ -39,7 +42,11 @@ type cceConnection struct {
 }
 
 func (c cceConnection) cloud() (*delivery.CCEClient, error) {
-	return delivery.NewCCEClient(c.Endpoint, c.ProjectID, c.AK, c.SK, c.EndpointCA, c.SkipTLSVerify)
+	return delivery.NewCCEClientWithOptions(c.Endpoint, c.ProjectID, c.AK, c.SK, c.EndpointCA, c.SkipTLSVerify, delivery.CCEClientOptions{
+		Region:        c.Region,
+		DomainID:      c.DomainID,
+		AuthAlgorithm: c.AuthAlgorithm,
+	})
 }
 
 func skipClusterTLSVerify(m store.Row) (*bool, error) {
@@ -100,8 +107,9 @@ func cceInput(m store.Row, prior cceConnection) (cceConnection, *delivery.CCECli
 	}
 	var ak, sk string
 	for key, field := range map[string]*string{
-		"cce_endpoint": &config.Endpoint, "cce_project_id": &config.ProjectID, "cce_endpoint_ca": &config.EndpointCA,
-		"cce_ak": &ak, "cce_sk": &sk,
+		"cce_endpoint": &config.Endpoint, "cce_region": &config.Region, "cce_project_id": &config.ProjectID,
+		"cce_domain_id": &config.DomainID, "cce_auth_algorithm": &config.AuthAlgorithm,
+		"cce_endpoint_ca": &config.EndpointCA, "cce_ak": &ak, "cce_sk": &sk,
 	} {
 		if value, present := m[key]; present {
 			v, ok := value.(string)
@@ -122,6 +130,12 @@ func cceInput(m store.Row, prior cceConnection) (cceConnection, *delivery.CCECli
 		return cceConnection{}, nil, invalid(err.Error())
 	}
 	config.Endpoint = cloud.Endpoint()
+	if config.Region == "" {
+		config.Region = cloud.Region()
+	}
+	if config.AuthAlgorithm == "" {
+		config.AuthAlgorithm = "auto"
+	}
 	if prior.Endpoint != "" && config.Endpoint != prior.Endpoint && ak == "" {
 		return cceConnection{}, nil, invalid("更换 CCE Endpoint 时请重新填写 AK 和 SK")
 	}

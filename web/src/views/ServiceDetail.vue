@@ -16,6 +16,7 @@ import DataTable from "@/components/DataTable.vue";
 import ServiceSpec from "@/components/ServiceSpec.vue";
 import ServiceSpecSummary from "@/components/ServiceSpecSummary.vue";
 import ServiceRuntime from "@/components/ServiceRuntime.vue";
+import ServiceLiveConfig from "@/components/ServiceLiveConfig.vue";
 import EffectiveConfig from "@/components/EffectiveConfig.vue";
 import DeploymentDialog from "@/components/DeploymentDialog.vue";
 import RollbackDialog from "@/components/RollbackDialog.vue";
@@ -459,7 +460,8 @@ function configs() {
                 }}</el-descriptions-item></el-descriptions
               >
               <div class="table-actions">
-                <el-button v-if="canReadRuntime" type="primary" plain @click="tab = 'runtime'">查看运行状态</el-button>
+                <el-button v-if="canReadRuntime" type="primary" plain @click="tab = imageOnly ? 'live-config' : 'runtime'">{{ imageOnly ? '查看线上配置' : '查看运行状态' }}</el-button>
+                <el-button v-if="imageOnly && canReadRuntime" @click="tab = 'runtime'">查看运行状态</el-button>
                 <el-button v-if="record.mode !== 'image_only' && can('service.config')" @click="configs"
                   >{{ boundUnit ? '部署单元配置' : '维护应用配置' }}</el-button
                 ><el-button
@@ -513,8 +515,15 @@ function configs() {
             </template>
             <template v-else>
               <ServiceSpecSummary :record="record" />
+              <div v-if="imageOnly && canReadRuntime" class="mt-16">
+                <h3 class="detail-section-title mb-12">线上自动获取的配置概览</h3>
+                <ServiceLiveConfig :service-id="id" compact />
+              </div>
               <details v-if="!imageOnly" class="all-spec"><summary>查看完整规格详情</summary><ServiceSpecSummary :record="record" expanded /></details>
             </template>
+          </el-tab-pane>
+          <el-tab-pane v-if="canReadRuntime" label="线上配置" name="live-config" lazy>
+            <ServiceLiveConfig :service-id="id" />
           </el-tab-pane>
           <el-tab-pane v-if="record.mode!=='image_only'" label="资源绑定" name="bindings" lazy
             ><div class="stack">

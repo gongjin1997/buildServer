@@ -157,7 +157,7 @@ func (s *Server) registerEnvironmentNamespace(q *Request) (any, error) {
 }
 
 func (s *Server) namespaceDiscoveryClient(ctx context.Context, environment, cluster int64) (*delivery.KubeClient, error) {
-	connection, err := s.DB.One(ctx, effectiveClusterConnection+" AND c.enabled=TRUE AND c.status<>'draft'", cluster, environment)
+	connection, err := s.DB.One(ctx, effectiveClusterConnection+" AND c.enabled=TRUE AND c.status<>'draft'", cluster)
 	if err != nil {
 		return nil, err
 	}

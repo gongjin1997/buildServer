@@ -10,13 +10,67 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-var erpAppFields = []string{"description", "repository", "default_mode", "platform", "initial_tag", "tag_regex", "tag_template", "version_increment", "latest_strategy", "max_layers"}
+var erpAppFields = []string{"description", "organization", "tier_organizations", "repository", "default_mode", "platform", "initial_tag", "tag_regex", "tag_template", "version_increment", "latest_strategy", "max_layers"}
+
+func normalizeTierOrganizations(raw any) (store.Row, error) {
+	if raw == nil {
+		return store.Row{}, nil
+	}
+	obj, ok := raw.(map[string]any)
+	if !ok {
+		return nil, invalid("分环境级别镜像组织格式无效")
+	}
+	out := store.Row{}
+	for k, v := range obj {
+		tier := strings.TrimSpace(k)
+		if !validTier(tier) {
+			return nil, invalid("分环境级别镜像组织仅支持 dev、test、prod")
+		}
+		org := strings.TrimSpace(store.String(v))
+		if org == "" {
+			continue
+		}
+		if !registryOrganization.MatchString(org) {
+			return nil, invalid("分环境级别镜像组织格式无效：" + tier)
+		}
+		out[tier] = org
+	}
+	return out, nil
+}
+
+func appTierOnlyOrganization(data store.Row, tier string) string {
+	tier = strings.TrimSpace(tier)
+	if tier == "" {
+		return ""
+	}
+	tierOrgs := store.Object(data["tier_organizations"])
+	return strings.TrimSpace(store.String(tierOrgs[tier]))
+}
+
+func appTierOrganization(data store.Row, tier string) string {
+	if org := appTierOnlyOrganization(data, tier); org != "" {
+		return org
+	}
+	return strings.TrimSpace(store.String(data["organization"]))
+}
 
 func normalizeERPApp(data store.Row) error {
 	for _, field := range erpAppFields {
-		if field != "max_layers" {
+		if field != "max_layers" && field != "tier_organizations" {
 			data[field] = strings.TrimSpace(store.String(data[field]))
 		}
+	}
+	if org := store.String(data["organization"]); org != "" && !registryOrganization.MatchString(org) {
+		return invalid("镜像组织格式无效")
+	}
+	tierOrgs, err := normalizeTierOrganizations(data["tier_organizations"])
+	if err != nil {
+		return err
+	}
+	if len(tierOrgs) > 0 {
+		data["tier_organizations"] = tierOrgs
+	} else {
+		delete(data, "tier_organizations")
 	}
 	if err := buildengine.ValidateAppRepository(store.String(data["repository"])); err != nil {
 		return invalid(err.Error())
@@ -143,6 +197,23 @@ func (s *Server) saveBuildApplication(q *Request, name string, project int64, ol
 				data["repository"] = repo
 				if err := buildengine.ValidateAppRepository(repo); err != nil {
 					return invalid(err.Error())
+				}
+			}
+			if org := strings.TrimSpace(store.String(data["organization"])); org != "" {
+				data["organization"] = org
+				if !registryOrganization.MatchString(org) {
+					return invalid("镜像组织格式无效")
+				}
+			}
+			if rawTiers, ok := data["tier_organizations"]; ok {
+				tierOrgs, err := normalizeTierOrganizations(rawTiers)
+				if err != nil {
+					return err
+				}
+				if len(tierOrgs) > 0 {
+					data["tier_organizations"] = tierOrgs
+				} else {
+					delete(data, "tier_organizations")
 				}
 			}
 		}

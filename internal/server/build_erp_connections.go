@@ -35,30 +35,6 @@ func (s *Server) erpPullOptions(ctx context.Context, db store.Queryer, env store
 	return out, nil
 }
 
-func (s *Server) pinERPConnection(ctx context.Context, db store.Queryer, connection store.Row, version int64) (store.Row, error) {
-	if version == 0 || version == store.Int(connection["version"]) {
-		return connection, nil
-	}
-	r, err := store.One(ctx, db, "SELECT attributes FROM resource_versions WHERE resource_id=$1 AND number=$2", connection["id"], version)
-	if err != nil {
-		return nil, err
-	}
-	out := store.Clone(connection)
-	if out["current_version"] == nil {
-		out["current_version"] = connection["version"]
-	}
-	out["version"] = version
-	out["server"] = store.Object(r["attributes"])["server"]
-	out["timeout"] = store.Object(r["attributes"])["timeout"]
-	cfg, err := s.pushConfiguration(ctx, db, connection["id"], version)
-	if err != nil {
-		return nil, err
-	}
-	cfg.Server = store.String(out["server"])
-	out["endpoint"], _ = buildengine.RegistryEndpoint(cfg)
-	return out, nil
-}
-
 func (s *Server) environmentERPFields(ctx context.Context, db store.Queryer, fields, m, old store.Row) error {
 	image := defaultERPBaseImage
 	if old != nil {
@@ -72,9 +48,9 @@ func (s *Server) environmentERPFields(ctx context.Context, db store.Queryer, fie
 		return invalid(err.Error())
 	}
 	fields["erp_base_image"] = image
-	id, version := store.Int(old["erp_base_registry_id"]), store.Int(old["erp_base_registry_version"])
+	id := store.Int(old["erp_base_registry_id"])
 	if supplied, ok := m["erp_base_registry_id"]; ok {
-		id, version = store.Int(supplied), store.Int(m["erp_base_registry_version"])
+		id = store.Int(supplied)
 	}
 	fields["erp_base_registry_id"], fields["erp_base_registry_version"] = nil, nil
 	if id == 0 {
@@ -87,13 +63,6 @@ func (s *Server) environmentERPFields(ctx context.Context, db store.Queryer, fie
 	for _, item := range options {
 		if store.Int(item["id"]) != id {
 			continue
-		}
-		if version > 0 && store.Int(item["version"]) != version && (id != store.Int(old["erp_base_registry_id"]) || version != store.Int(old["erp_base_registry_version"])) {
-			return conflict("基础镜像拉取连接已更新，请重新选择")
-		}
-		item, err = s.pinERPConnection(ctx, db, item, version)
-		if err != nil {
-			return err
 		}
 		if !strings.EqualFold(registryHost(store.String(item["server"])), host) {
 			return invalid("基础镜像和拉取连接必须属于相同的仓库域名")
@@ -113,9 +82,8 @@ func (s *Server) erpRootConnection(ctx context.Context, db store.Queryer, env st
 	if explicit > 0 {
 		for _, item := range options {
 			if store.Int(item["id"]) == explicit {
-				pin, err := s.pinERPConnection(ctx, db, item, store.Int(env["erp_base_registry_version"]))
-				if err == nil && strings.EqualFold(registryHost(store.String(pin["server"])), host) {
-					return pin, nil
+				if strings.EqualFold(registryHost(store.String(item["server"])), host) {
+					return item, nil
 				}
 				break
 			}
@@ -128,11 +96,8 @@ func (s *Server) erpRootConnection(ctx context.Context, db store.Queryer, env st
 	}
 	var matches []store.Row
 	for _, item := range options {
-		if store.Int(item["id"]) == store.Int(bound["target_id"]) {
-			pin, err := s.pinERPConnection(ctx, db, item, store.Int(bound["target_version"]))
-			if err == nil && strings.EqualFold(registryHost(store.String(pin["server"])), host) {
-				return pin, nil
-			}
+		if store.Int(item["id"]) == store.Int(bound["target_id"]) && strings.EqualFold(registryHost(store.String(item["server"])), host) {
+			return item, nil
 		}
 		if strings.EqualFold(registryHost(store.String(item["server"])), host) {
 			matches = append(matches, item)
@@ -215,18 +180,37 @@ func (s *Server) erpPushOptions(ctx context.Context, db store.Queryer, app, env 
 			preferred = append(preferred, item)
 		}
 	}
+	appOrg := appTierOrganization(store.Object(app["data"]), store.String(env["tier"]))
 	if len(preferred) == 0 {
+		if appOrg != "" {
+			var orgMatches []int
+			for i, item := range out {
+				if store.String(item["organization"]) == appOrg {
+					orgMatches = append(orgMatches, i)
+				}
+			}
+			if len(orgMatches) == 1 {
+				cloned := store.Clone(out[orgMatches[0]])
+				cloned["default"] = true
+				out[orgMatches[0]] = cloned
+			}
+		}
 		return out, nil
 	}
-	version := store.Int(bound["target_version"])
+	version := store.Int(preferred[0]["version"])
 	org := store.String(bound["target_organization"])
+	if org == "" && appOrg != "" {
+		for _, item := range preferred {
+			if store.String(item["organization"]) == appOrg {
+				org = appOrg
+				break
+			}
+		}
+	}
 	if org == "" {
 		if len(preferred) == 1 {
 			org = store.String(preferred[0]["organization"])
 		} else {
-			if version == 0 {
-				version = store.Int(preferred[0]["version"])
-			}
 			cfg, err := s.pushConfiguration(ctx, db, boundID, version)
 			if err != nil {
 				return nil, err
@@ -234,19 +218,16 @@ func (s *Server) erpPushOptions(ctx context.Context, db store.Queryer, app, env 
 			org = cfg.Organization
 		}
 	}
-	// 同一环境绑定仓库下的所有已授权组织统一固定到环境的 target_version，避免多组织下部分组织漂移到最新版。
+	// 默认始终使用仓库最新配置，仅标记环境默认组织。
 	for i, item := range out {
 		if store.Int(item["id"]) != boundID {
 			continue
 		}
-		pinned, err := s.pinERPConnection(ctx, db, item, version)
-		if err != nil {
-			return nil, err
+		if org != "" && store.String(item["organization"]) == org {
+			cloned := store.Clone(item)
+			cloned["default"] = true
+			out[i] = cloned
 		}
-		if org != "" && store.String(pinned["organization"]) == org {
-			pinned["default"] = true
-		}
-		out[i] = pinned
 	}
 	return out, nil
 }
@@ -256,9 +237,6 @@ func selectERPPushTarget(options []store.Row, selection store.Row) (store.Row, e
 	for _, option := range options {
 		matches := org != "" && store.Int(option["id"]) == store.Int(selection["registry_id"]) && option["organization"] == org
 		if matches || org == "" && store.Int(selection["registry_id"]) == 0 && store.Bool(option["default"]) {
-			if v := store.Int(selection["registry_version"]); v > 0 && v != store.Int(option["version"]) {
-				return nil, conflict("构建仓库已更新，请重新预览")
-			}
 			return option, nil
 		}
 	}

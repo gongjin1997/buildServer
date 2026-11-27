@@ -88,7 +88,10 @@ func (s *Server) appVersions(q *Request, details bool) (any, error) {
 		result, err = buildengine.VersionCatalog(versionContext, registry, data, org, reserved)
 	}
 	if err != nil {
-		source := fmt.Sprintf("应用镜像版本（仓库 %d，连接版本 %d）", store.Int(target["id"]), store.Int(target["version"]))
+		source := "应用镜像版本"
+		if name := strings.TrimSpace(store.String(target["name"])); name != "" {
+			source = fmt.Sprintf("应用镜像版本（%s）", name)
+		}
 		fallback := invalid(err.Error())
 		if details {
 			fallback = fail(502, "REGISTRY_UNAVAILABLE", err.Error())

@@ -28,6 +28,17 @@ func (s *Server) publicCluster(row store.Row) store.Row {
 		out[clusterSkipTLSVerify] = false
 	} else if credential, cce, err := s.openClusterCredential(encrypted); err == nil {
 		out[clusterSkipTLSVerify] = cce.SkipTLSVerify || store.Bool(credential[clusterSkipTLSVerify])
+		if row["provider"] == clusterCCE {
+			if cce.Region != "" {
+				out["cce_region"] = cce.Region
+			}
+			if cce.DomainID != "" {
+				out["cce_domain_id"] = cce.DomainID
+			}
+			if cce.AuthAlgorithm != "" {
+				out["cce_auth_algorithm"] = cce.AuthAlgorithm
+			}
+		}
 	}
 	return out
 }
@@ -146,7 +157,16 @@ func (s *Server) connectionRoutes() {
 						id, e = store.Insert(q.Context(), tx, "clusters", clusterWrite)
 						return e
 					}
-					return store.Update(q.Context(), tx, "clusters", id, clusterWrite)
+					if err := store.Update(q.Context(), tx, "clusters", id, clusterWrite); err != nil {
+						return err
+					}
+					latest, err := store.One(q.Context(), tx, "SELECT server,credential_encrypted,updated_at,version FROM clusters WHERE id=$1", id)
+					if err != nil {
+						return err
+					}
+					_, err = tx.ExecContext(q.Context(), "UPDATE environment_cluster_connections SET server=$1,credential=$2,pinned_at=$3,version=$4 WHERE cluster_id=$5",
+						latest["server"], latest["credential_encrypted"], latest["updated_at"], latest["version"], id)
+					return err
 				})
 				if e != nil {
 					return nil, e
@@ -163,14 +183,8 @@ func (s *Server) connectionRoutes() {
 				if err != nil {
 					return nil, err
 				}
-				if method == "PUT" {
-					if stale, staleErr := s.stalePinnedEnvironments(q.Context(), object, id, store.Int(r["version"])); staleErr == nil && len(stale) > 0 {
-						result["stale_environments"] = stale
-						result["stale_environment_count"] = len(stale)
-					}
-				}
 				changed := []string{}
-				for _, key := range []string{"name", "tiers", "enabled", "server", "organization", "ak", "sk", "project", "pull_ak", "pull_sk", "pull_project", "timeout", "username", "password", "pull_username", "pull_password", "insecure", clusterSkipTLSVerify, "ca_pem", "auth_server", "kubeconfig", "provider", "access_mode", "cce_endpoint", "cce_project_id", "cce_cluster_id", "cce_ak", "cce_sk", "cce_endpoint_ca", "cert_duration_days"} {
+				for _, key := range []string{"name", "tiers", "enabled", "server", "organization", "ak", "sk", "project", "pull_ak", "pull_sk", "pull_project", "timeout", "username", "password", "pull_username", "pull_password", "insecure", clusterSkipTLSVerify, "ca_pem", "auth_server", "kubeconfig", "provider", "access_mode", "cce_endpoint", "cce_region", "cce_project_id", "cce_domain_id", "cce_auth_algorithm", "cce_cluster_id", "cce_ak", "cce_sk", "cce_endpoint_ca", "cert_duration_days"} {
 					value, provided := m[key]
 					if !provided {
 						continue
@@ -348,30 +362,4 @@ func (s *Server) connectionUsage(q *Request, db store.Queryer, kind string) (sto
 		}
 	}
 	return store.Row{"total": len(items), "items": items}, nil
-}
-
-func (s *Server) stalePinnedEnvironments(ctx context.Context, kind string, id, latestVersion int64) ([]store.Row, error) {
-	if latestVersion <= 0 {
-		return nil, nil
-	}
-	var rows []store.Row
-	var err error
-	if kind == "cluster" {
-		rows, err = s.DB.Query(ctx, `SELECT DISTINCT e.id,e.name,p.cluster_version AS pinned_version
-			FROM environment_cluster_connections p
-			JOIN environments e ON e.id=p.environment_id AND e.deleted_at IS NULL
-			WHERE p.cluster_id=$1 AND p.cluster_version<>$2 ORDER BY e.name,e.id`, id, latestVersion)
-	} else {
-		rows, err = s.DB.Query(ctx, `SELECT id,name,MIN(pinned_version) AS pinned_version FROM (
-			SELECT e.id,e.name,s.target_version AS pinned_version
-			FROM environment_selections s
-			JOIN environments e ON e.id=s.environment_id AND e.deleted_at IS NULL
-			WHERE s.target_type='swr' AND s.target_id=$1 AND s.target_version>0 AND s.target_version<>$2
-			UNION
-			SELECT e.id,e.name,e.erp_base_registry_version AS pinned_version
-			FROM environments e
-			WHERE e.deleted_at IS NULL AND e.erp_base_registry_id=$1 AND e.erp_base_registry_version>0 AND e.erp_base_registry_version<>$2
-		) t GROUP BY id,name ORDER BY name,id`, id, latestVersion)
-	}
-	return rows, err
 }

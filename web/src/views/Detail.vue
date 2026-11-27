@@ -19,6 +19,7 @@ import { confirmAction, useDraft, usePolling } from "@/composables/workflow";
 import { entities } from "@/domain/entities";
 import Fields, { type Field } from "@/components/Fields.vue";
 import ConfigEntries from "@/components/ConfigEntries.vue";
+import ClusterSnapshotDialog from "@/components/ClusterSnapshotDialog.vue";
 import { entryPayload, editableEntries } from "@/domain/configuration";
 import { requestId } from "@/domain/request-id";
 const route = useRoute(),
@@ -340,6 +341,7 @@ const profileSchedule = computed({
   },
 });
 const approvalComment=ref('');
+const snapshotOpen=ref(false);
 const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec_json','policy_json','profile_json','error','dockerfile'].includes(k)&&typeof v!=='object'));
 </script>
 <template><div class="stack record-page" :class="{ 'collection-page': !record.id && !record.code }" v-loading="loading">
@@ -347,6 +349,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
   <section class="hi-card record-heading"><div class="panel-heading"><div class="record-title">
     <h1>{{ record.name || (String(route.meta?.title || (entity==='jobs'?'构建任务':entity==='releases'?'发布详情':'记录'))+' #'+id) }}</h1>
     <StatusTag v-if="record.status" :status="record.status"/><span v-if="record.version" class="muted">版本 {{record.version}}</span></div><div class="table-actions">
+    <el-button v-if="entity==='namespaces' && record.id && session.scoped('namespace', id, 'namespace.view')" plain @click="snapshotOpen = true">采集 CCE 现状</el-button>
     <el-button v-if="entity==='namespaces' && record.environment_id" @click="router.push({path:'/environments/'+record.environment_id,query:{tab:'resources',panel:'namespaces'}})">返回所属环境</el-button><el-button v-else @click="router.push(entity==='presets' ? '/templates?tab=presets' : '/'+entity)">返回列表</el-button>
   </div></div></section>
   <el-alert v-if="error||polling.error.value" :title="error||polling.error.value" type="error" show-icon :closable="false"><el-button link @click="initialize">重试</el-button></el-alert>
@@ -427,6 +430,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
   <section v-else class="hi-card"><el-descriptions :column="1" border><el-descriptions-item v-for="[key,value] in overview" :key="key" :label="key">{{formatValue(key,value)}}</el-descriptions-item></el-descriptions></section>
   </template>
   <el-empty v-else-if="!loading&&!error" description="记录不存在或不可访问"/>
+  <ClusterSnapshotDialog v-if="entity==='namespaces' && record.id" v-model="snapshotOpen" :namespace-id="id" :namespace-name="String(record.name || '')" />
 </div>
 </template>
 

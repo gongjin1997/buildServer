@@ -102,9 +102,6 @@ func TestEnvironmentNamespaceCandidatesAndRegistration(t *testing.T) {
 	occupied := newRegistration("other-environment", cluster, otherEnvironment)
 	newRegistration("ending-local", cluster, nil)
 	foreign := newRegistration("live-new", otherCluster, nil)
-	if err = store.Update(ctx, s.DB.SQL, "clusters", cluster, store.Row{"server": "https://127.0.0.1:1"}); err != nil {
-		t.Fatal(err)
-	}
 	states := func(output store.Row) map[string]string {
 		items := map[string]string{}
 		for _, value := range store.Array(output["items"]) {

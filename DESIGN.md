@@ -120,7 +120,7 @@ flowchart LR
 ### 2.4 信息架构、侧栏导航与全局搜索
 - **四大业务分组**（处于强制改密状态时自动清空侧栏并锁定 `/account/password`）：
   1. **工作空间**：`工作台` (`/workbench`)、`待办中心` (`/inbox`，顶栏铃铛显示待处理徽标)
-  2. **构建与发布**：`镜像构建`（顶栏二级 `family-links` 切换 `构建镜像 /build` 与 `构建记录 /jobs`）、`发布中心` (`/releases`)
+  2. **构建与发布**：`镜像构建`（默认进入 `构建镜像 /build`，页内直接跳转 `构建记录 /jobs`；无构建权限仅具查看权限时直达 `/jobs`）、`发布中心` (`/releases`)
   3. **应用与环境**：`应用管理` (`/products`，项目→应用两级产品树)、`环境配置` (`/environments`)、`服务管理` (`/services`)
   4. **平台管理**：`基础设施` (`/connections`，`SectionNav`：`镜像仓库` / `集群连接`)、`配置模板` (`/templates`，`SectionNav`：`环境预置` / `工作负载模板` / `应用配置制品模板`)、`系统设置`（一级 `family-links`：`参数设置 /settings`、`访问控制 /users`、`操作审计 /audit`、`回收站 /recycle`；访问控制二级 `family-links`：`账号 /users`、`角色 /roles`、`授权 /bindings`）
 - **标题与全局搜索**：
@@ -175,7 +175,7 @@ flowchart LR
 | **上传制品** | 仅允许**单个非空 `.jar`**（重选/拖拽自动替换）；后端校验合法 ZIP 且含常规文件 `META-INF/MANIFEST.MF` 并核对 SHA-256 | 支持多文件与 `.zip`（同名后者覆盖）；单非 ZIP 文件可指定 `target_name`；`extract_zip` 开启时自动解压（支持 GBK 非 UTF-8 文件名、保留空目录但须含至少 1 个普通文件）；后端支持表单 `extract_zip` 透传 |
 | **镜像内路径** | 固定 **`/app/cnnc-erp-app.jar`** | `app.target_dir`（默认 `/app`）+ `target_name` / 解压结构 |
 | **Dockerfile 配方** | 固定不可自定义（无 `ENTRYPOINT`）：`FROM <base@sha256:...>` / `MAINTAINER FAN` / `WORKDIR /app` / `COPY --chown=nonroot:nonroot ["<jar>","cnnc-erp-app.jar"]` / `EXPOSE 8080` / `CMD ["-jar","/app/cnnc-erp-app.jar"]` | 支持自定义 `full_template` / `incremental_template` 与 `chown`，变量白名单 `BASE_IMAGE / COPY_FILES / TARGET_DIR / NEW_TAG / TAG / PREV_TAG / IMAGE / APP_NAME` |
-| **基础镜像来源** | 环境 `environments.erp_base_image`，强制锁定 `@sha256` 摘要；基础仓与目标同资源同域名时复用目标连接快照，否则使用独立固定连接；版本落后时提示漂移并一键跳「预制资源」 | 编辑时允许 `base_image` 留空（仅当 `full_template` 非空且不含 `{{BASE_IMAGE}}`）；查架构时未带 tag 且无 `@` 的镜像自动补 `:latest` |
+| **基础镜像来源** | 环境 `environments.erp_base_image`，强制锁定 `@sha256` 摘要；基础仓与目标同资源同域名时复用目标连接，否则按环境选择的最新可用拉取连接生效（已入队构建任务仍保留历史凭据快照） | 编辑时允许 `base_image` 留空（仅当 `full_template` 非空且不含 `{{BASE_IMAGE}}`）；查架构时未带 tag 且无 `@` 的镜像自动补 `:latest` |
 | **目标架构 (`platform`)** | 必填：`linux/arm64`（默认）或 `linux/amd64`；校验根镜像、基线与产物架构 | 可选；若基线为单架构则自动推导并校验产物架构 |
 | **增量基线与层数** | 仅复用同应用、同环境、同目标仓库、同架构、同 `root_base_digest` 且当前摘要一致的成功任务；根基线变化或 `layers >= max_layers`（默认 `100`，`0–127`）自动切 `full` | 叠加仓库既有标签；`layers >= max_layers` 自动切 `full`；读取基线 `r.Info` 失败时附带告警并跳过层数检查继续累加 |
 | **预览令牌与幂等** | 预览传 `artifact` 时渲染 `dockerfile` 并签发 `preview_token`（锁定连接/摘要/基线/文件大小）；提交必传 `preview_token`，支持 `Idempotency-Key` | 预览渲染返回 `dockerfile`，前端缓存未变更参数免重复请求 `/preview`；不要求 `preview_token` |
@@ -225,7 +225,8 @@ stateDiagram-v2
 - **对象关系**：`项目` 拥有 `应用` 与获分配的 `命名空间`；`命名空间` 归属 `集群` 与 `环境`；`服务（部署单元）` 将 `应用` 绑定至具体 `命名空间`。构建归属项目/应用，同一成功构建（固定镜像摘要）可跨环境复用发布。
 - **两种持久化服务模式（`spec.mode`）**：
   - **托管服务 (`managed`)**：基于工作负载模板 + 环境配置 + 资源/证书绑定 + 服务规格完整渲染 7 类 K8s 对象（`ConfigMap`、`Secret`、`Service`、`Deployment`、`DaemonSet`、`Ingress`、`HorizontalPodAutoscaler`）。
-  - **镜像纳管 (`image_only`)**：登记已有工作负载与目标容器，发布时采用 **Strategic Merge Patch**（`Content-Type: application/strategic-merge-patch+json`）仅更新目标容器镜像（重启时同步更新 `swr-builder/deployment-id` 注解），遇 `409 Conflict` 自动重读 `resourceVersion` 并重试一次。
+  - **镜像纳管 (`image_only`)**：登记已有工作负载与目标容器，分析与纳管阶段自动解析容器镜像的仓库域名、镜像组织、仓库路径与标签，匹配平台已配置 SWR 仓库与项目应用，并在纳管落库时自动回填应用默认 `organization` 及分环境级别 `tier_organizations[tier]`、补齐 `project_registry_orgs` 授权及环境未绑定的默认集群/仓库选择；服务详情提供「线上配置」视图（`GET /api/services/{id}/live-config`）自动获取容器规格、环境变量、挂载 ConfigMap（脱敏）、Secret 键名清单、Service、Ingress（含 ELB 注解）与 HPA；发布时采用 **Strategic Merge Patch**（`Content-Type: application/strategic-merge-patch+json`）仅更新目标容器镜像（重启时同步更新 `swr-builder/deployment-id` 注解），遇 `409 Conflict` 自动重读 `resourceVersion` 并重试一次。
+  - **跨环境级别镜像组织映射与项目授权治理**：应用支持维护默认 `organization` 与按环境级别区分的 `tier_organizations`（`dev` / `test` / `prod`），发布镜像解析优先级为「环境 `swr` 槽位 `target_organization` > 应用 `tier_organizations[tier]` > 纳管服务识别的 `target.organization` > 构建产物原组织」；项目详情支持通过 `PUT /api/projects/{id}/registry-orgs` 行内配置项目允许的仓库与组织，发布遇到 `403 REGISTRY_ORGANIZATION_DENIED` 时弹窗提供一键跳转至项目授权、应用分环境组织或环境目标组织配置。
 - **整套配置接管工作流（`takeover → adopt`）**：`POST .../takeover/preview`（分析线上对象、外部依赖与差异）→ `POST .../takeover`（生成带 `plan_hash` 的待接管修订并将服务转为 `managed` + `spec.native_origin: true`）→ `POST .../adopt`（通过 `HTTP PUT ?fieldManager=swr-builder-takeover` 接管对象所有权标签）。
 
 ### 4.2 清单渲染、下发序与 Kubernetes 写入契约
@@ -302,8 +303,12 @@ stateDiagram-v2
 | CCE API 网关 | `cce` | `gateway` | `cce_ak_sk` | `https://{lowercase(cluster_id)}.{cce_endpoint}` |
 | CCE 私网证书直连 | `cce` | `direct` | `cce_cert` | `/openapi` 或 `status.endpoints[Internal]` 私网地址 |
 
-- **APIGW `SDK-HMAC-SHA256` 签名（`signCCERequest`）**：动态生成字典序 `SignedHeaders`——始终签名 `host`、`x-sdk-date`，仅当请求实际携带非空 `Content-Type` 或 `X-Project-Id` 时才纳入签名列表，完整兼容官方签名测试向量；查询参数采用保留 `+` 号的 `parseRawQueryPreservingPlus` 解析规范化。
-- **CCE 网关数据面（`Gateway()`）**：将 `clusterID` 规范为小写拼接子域名并强制注入 `X-Project-Id: {project_id}` 参与签名，满足 HCS 多项目 API Gateway 路由要求。
+- **APIGW 双算法签名与 Region 派生（`signCCERequest` / `signCCERequestV11`）**：
+  - 集群连接支持 `cce_region`（可由 `https://cce.<region>.<domain>` 自动推断，亦可手工填写）、可选 `cce_domain_id`（`X-Domain-Id`）与 `cce_auth_algorithm`（`auto` / `sdk` / `v11`）；
+  - 云管面 `CCEClient.call()` 与数据面 `Gateway()` 均强制注入 `X-Project-Id: {project_id}`（及非空 `X-Domain-Id`）并纳入字典序 `SignedHeaders`，查询参数采用保留 `+` 号的 `parseRawQueryPreservingPlus` 规范化；
+  - `sdk` 使用标准 `SDK-HMAC-SHA256`；`v11` 使用华为云 SDK v3 / HCS 派生签名 `V11-HMAC-SHA256`（HKDF-SHA256 派生 32 字节区域密钥，作用域 `<YYYYMMDD>/<region>/cce`）；`auto` 默认优先 `SDK-HMAC-SHA256`，收到 `401`/`403` 且存在有效 Region 时自动回退 `V11-HMAC-SHA256` 并记住协商结果。
+- **CCE 网关数据面（`Gateway()`）**：将 `clusterID` 规范为小写拼接子域名并强制注入 `X-Project-Id: {project_id}`（与可选 `X-Domain-Id`）参与签名，满足 HCS 多项目 API Gateway 路由要求。
+- **基础设施连接默认最新生效**：镜像仓库（`swr`）与集群连接（`cluster`）保存后默认全局生效最新配置，不再向环境或构建页面展示版本号与固定版本漂移提示；已入队的构建任务、发布任务（`deployment_cluster_snapshots`）与环境准备任务仍保持历史凭据快照不可变。
 
 ### 5.2 CCE 25.3.0-HCS API 映射总表
 
@@ -315,6 +320,7 @@ stateDiagram-v2
 | 签发客户端证书 | 云管面 | `POST /api/v3/projects/{project_id}/clusters/{cluster_id}/clustercert` | 请求 `{"duration": days}`（`1–1827` 或 `-1` 表最长 5 年，默认 `30`）；按 `internal` 上下文解析，校验 `client_cert`/CA/私网地址匹配及 `NotBefore` ±5 分钟时钟偏移 |
 | K8s 数据面操作 | 数据面 | `/version`、`/api/v1`、`/apis/...` | 经网关（AK/SK + `X-Project-Id`）或直连（mTLS）执行标准 K8s REST/SSA/SMP/Delete；CCE 预检使用 `fieldValidation=Warn`（通用集群为 `Strict`）；CCE 网关测试与环境集群槽位检测支持 `/version` 404/405/501 回退 `/api/v1` |
 | 命名空间权限预检 | 数据面 | `GET /api/v1/namespaces/{ns}` + 12× `POST .../selfsubjectaccessreviews` | 覆盖 `Deployment`/`Service`/`ConfigMap`/`Secret` × `get`/`create`/`patch` 共 **12 项 SSAR**，并发度 **4** 并行探测 |
+| 集群与命名空间现状采集 | 云管面+数据面 | `POST /api/clusters/{id}/snapshot`、`GET /api/namespaces/{id}/snapshot` | 采集 CCE 元数据与业务命名空间内 `Deployment`/`DaemonSet`/`StatefulSet`/`Service`/`Ingress`/`HPA`/`PVC`/`ConfigMap`/`Secret`，与平台纳管台账对账（`managed`/`image_only`/`unmanaged`），输出脱敏快照 JSON（`swr-cce-snapshot-v1`，严禁读取 Secret 值，ConfigMap 敏感键自动脱敏）并自动提炼镜像组织、ELB/TLS 证书、共享配置文件、根密钥 Secret 键与中间件端点洞察 |
 
 ### 5.3 证书生命周期、轮换与连接池管理
 - **内存证书缓存（`cceCertificateCache`，上限 256 项）**：剩余有效期 `<= 1h` 时通过 `singleflight`（15s 超时）自动续签；若续签失败且旧证书尚未过期，进入 **60 秒 `failUntil` 冷却**防止压垮 CCE API。
@@ -333,8 +339,9 @@ stateDiagram-v2
 | 同上 | `APIGW.0302` / `APIGW.0303` / `APIGW.0305` | IAM 认证或权限不足，请检查项目 ID 与访问密钥权限 | 同上 |
 | 同上 | `APIGW.0308` | 触发 API 网关流控，请稍后重试 | 同上 |
 | 同上 | `CCE.01400001` | 请求参数格式无效，请检查项目 ID、集群 ID 与证书有效期 | 同上 |
-| 同上 | `CCE.01400003` | 当前账号缺少 CCE 集群访问或证书签发权限 | 同上 |
-| 同上 | `CCE.01400005` | 目标 CCE 集群不存在或当前状态不可用 | 同上 |
+| 同上 | `CCE.01400003` / `CCE.01403001` | 鉴权或权限校验失败，请核对 Region、签名算法（`V11-HMAC-SHA256`/`SDK-HMAC-SHA256`）、`X-Project-Id` 及账号 CCE 权限 | `slog.Warn` 记录状态码、`error_code` 与截断摘要（不回传前端） |
+| 同上 | `CCE.01401001` | CCE 身份认证失败，请核对 AK/SK、服务器时间、Region 与签名算法 | 同上 |
+| 同上 | `CCE.01400005` / `CCE.01404001` | 目标 CCE 集群或项目不存在，请检查项目 ID 与集群 ID | 同上 |
 | **K8s 数据面** (`KubeClient.do` → `knownKubeReasons`，覆盖通用/CCE 网关/CCE 直连) | `Unauthorized` / `Forbidden` / `NotFound` / `AlreadyExists` / `Conflict` / `Invalid` / `UnprocessableEntity` / `Timeout` / `TooManyRequests` / `ServiceUnavailable`（10 项） | 对应中文原因（其余统一提示检查权限、对象状态或字段冲突）；Dry-run 另按 7 项 `knownCause` 输出结构化诊断 | 客户端仅收脱敏原因与诊断码 |
 
 ---
@@ -346,9 +353,9 @@ stateDiagram-v2
 ### 6.1 三级环境模型、四步工作区与目录 v4 铺底
 - **三级环境模型**：统一使用 **开发 (`dev`) / 测试 (`test`) / 生产 (`prod`)**（后端字典经 OpenAPI 生成前端选项）；保留历史 `staging` 审批约束并支持管理员转级；命名空间关联环境时继承级别，基础设施连接的 `tiers` 须覆盖目标环境级别。
 - **环境四步工作区（`EnvironmentDetail.vue`）**：
-  1. **资源申请**：`申请参数` → `资源管理` → `预制资源`（槽位、固定版本与连通检测）→ `命名空间分配`（集群候选发现与项目分配）。
-  2. **资源绑定**（面板：`应用与部署单元`）：项目 → 应用 → 部署单元三级导航树；维护单元元数据与资源固定版本、别名、连通状态。
-  3. **系统配置**：`全局配置` / `部署单元配置` / `敏感配置` / `证书配置`；顶部「配置工具」提供 `配置集与文件`、`完整配置目录`、`预置升级与迁移`。
+  1. **资源申请**：`申请参数`（含跨环境复制）→ `资源管理` → `预制资源`（槽位清晰展示 `swr` 目标镜像组织、支持一键采集集群现状与连通检测）→ `命名空间分配`（集群候选发现、项目分配与命名空间现状快照导出）。
+  2. **资源绑定**（面板：`应用与部署单元`）：项目 → 应用 → 部署单元三级导航树；托管单元维护 5 项元数据与带「基础设施 / 应用资源」分类标识的资源绑定，镜像纳管单元内嵌实时线上配置概览与整套接管入口。
+  3. **系统配置**：对标 XAC 五类视图提供 `全局配置` / `控制配置（锁定）` / `部署单元配置` / `敏感配置` / `证书配置`，支持跨环境复制配置（`POST /api/environments/{id}/config-copy/{preview,}`，敏感项服务端安全重加密迁移）与一键「配置生效」直达影响预览；顶部「配置工具」提供 `配置集与文件`、`完整配置目录`、`预置升级与迁移`。
   4. **应用资源**：`环境准备`（Namespace 与拉取 Secret）→ `对象预览`（真实 YAML、来源追踪、升版对比、集群预检与脱敏下载）→ `应用模板`（环境工作负载模板、应用部署模板、环境模板库）→ `发布影响`（按配置变更预览受影响服务、批量提交配置发布并实时轮询）。
 - **环境目录 v4 铺底构成（全环境共 60 项）**：
   - `environment-catalog.json`（38 项）：`request` 申请参数 **3 项**（`ENVIRONMENT`、`ENVIRONMENT_UPPER`、`REGION`，可自由增补自定义参数）+ `architecture` 应用架构 **13 项** + `structure` K8s 规格 **22 项**；
@@ -436,8 +443,8 @@ stateDiagram-v2
 | 业务域 | 全部前端路由（含详情与子编辑路由） | 关键验收标准 |
 | --- | --- | --- |
 | 认证与个人 | `/login`、`/account`、`/account/password`、`/unavailable`、`/:pathMatch(.*)*` | 品牌图标与动态站点名；首次改密锁定与安全 `next`；密码/令牌表单校验与一键复制；撤销当前会话自动登出 |
-| 工作空间 | `/`（跳首可见入口）、`/workbench`、`/inbox` | 后端全量统计数字与权限快捷栏；待办 4 标签 + 15s 静默轮询；审批资格分离、拒绝必填原因 |
-| 镜像构建 | `/build`、`/jobs`、`/jobs/:id` | 家族二级切换；6:5 双栏；ERP/传统预览与并发 tag 预留；`has_more` 增量日志；`unknown` 核对仓库；成功后一键发布 |
+| 工作空间 | `/`（跳首可见入口）、`/workbench`、`/inbox` | 后端全量统计数字、交付状态与最近交付；待办 4 标签 + 15s 静默轮询；审批资格分离、拒绝必填原因 |
+| 镜像构建 | `/build`、`/jobs`、`/jobs/:id` | 6:5 双栏（页内直达构建记录）；ERP/传统预览与并发 tag 预留；`has_more` 增量日志；`unknown` 核对仓库；成功后一键发布 |
 | 发布与服务 | `/releases`、`/releases/:id`、`/services`、`/services/:id`、`/services/:method(new\|import)`、`/services/:id(\d+)/takeover`、`/environments/:environmentId(\d+)/services/:id(\d+)` | 服务列表同时提供「详情」与「单元配置」；Dry-run 诊断真实展示；运行态含事件与退出原因；接管二步确认；当前生效禁自回滚 |
 | 应用管理 | `/products`、`/projects`、`/projects/:id`、`/apps`、`/apps/:id`、`/apps/new`、`/apps/:id(\d+)/edit` | 树搜索防抖；刷新联动右侧全部表格；中文名不误填仓库路径；校验错误精准定位分区；应用配置制品版本登记 |
 | 环境配置 | `/environments`、`/environments/new`、`/environments/:id`、`/namespaces`、`/namespaces/:id`、`/environments/:environmentId(\d+)/namespaces/:id(\d+)` | 四步流程 + 配置工具；60 项目录 v4 初始化；全局/单元/敏感/证书全视图筛选、批量暂存与 Excel 双向传输；准备与配置批次自动轮询 |

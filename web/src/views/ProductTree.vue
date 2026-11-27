@@ -108,6 +108,7 @@ onMounted(load)
             </button>
             <RowMenu v-if="session.scoped('project', p.id, 'app.manage') || session.global('project.manage')" :label="'更多 ' + p.name + ' 操作'">
               <el-dropdown-item v-if="session.scoped('project', p.id, 'app.manage')" @click="router.push({path:'/apps/new',query:{project_id:p.id}})">新增应用</el-dropdown-item>
+              <el-dropdown-item v-if="session.global('project.manage')" @click="router.push('/projects/' + p.id + '?edit_orgs=1')">镜像组织授权</el-dropdown-item>
               <el-dropdown-item v-if="session.global('project.manage')" class="danger-item" @click="remove('project', p.id)">删除项目</el-dropdown-item>
             </RowMenu>
           </div>
@@ -136,6 +137,11 @@ onMounted(load)
               v-if="app || session.scoped('project', selected.id, 'project.view')"
               @click="router.push((app ? '/apps/' : '/projects/') + (app?.id || selected.id))"
               >{{ app ? '应用详情' : '项目详情' }}</el-button
+            >
+            <el-button
+              v-if="!app && session.global('project.manage')"
+              @click="router.push('/projects/' + selected.id + '?edit_orgs=1')"
+              >镜像组织授权</el-button
             >
             <el-button
               v-if="!app && session.scoped('project', selected.id, 'app.manage')"

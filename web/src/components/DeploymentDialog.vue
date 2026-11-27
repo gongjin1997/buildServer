@@ -66,9 +66,17 @@ watch(
   },
   { immediate: true },
 );
-const target = shallowRef<Row>(), targetError = shallowRef(''), checking = shallowRef(false)
+const target = shallowRef<Row>(), targetError = shallowRef(''), targetErrorCode = shallowRef(''), checking = shallowRef(false)
 const previewRefresh = shallowRef(0)
 const validate = shallowRef(false)
+const showOrgShortcuts = computed(() =>
+  targetErrorCode.value === 'REGISTRY_ORGANIZATION_DENIED'
+  || /镜像组织|目标仓库的组织/.test(targetError.value || String(target.value?.message || '')),
+)
+function jumpToConfig(location: string | Row) {
+  emit('close')
+  void router.push(location as never)
+}
 
 function refreshPreview(dryRun = false) {
   validate.value = dryRun
@@ -81,6 +89,7 @@ watch([() => props.serviceId, () => draft.value.job_id], () => {
 watch([() => props.serviceId, () => draft.value.job_id, previewRefresh], async ([service, job], _, cleanup) => {
   target.value = undefined
   targetError.value = ''
+  targetErrorCode.value = ''
   checking.value = !!service && !!job
   if (!service || !job) return
   const controller = new AbortController()
@@ -89,7 +98,10 @@ watch([() => props.serviceId, () => draft.value.job_id, previewRefresh], async (
     const response = await api.get('/api/services/' + service + '/release-target', { job_id: job, validate: validate.value || undefined }, controller.signal)
     if (!controller.signal.aborted) target.value = response
   } catch (e) {
-    if (!controller.signal.aborted) targetError.value = errorMessage(e, '预览失败')
+    if (!controller.signal.aborted) {
+      targetError.value = errorMessage(e, '预览失败')
+      targetErrorCode.value = e instanceof ApiError ? e.code : ''
+    }
   } finally {
     if (!controller.signal.aborted) checking.value = false
   }
@@ -143,7 +155,6 @@ async function submit() {
       <template v-if="record"
         ><ContextTrail :record="record" /><FormSection
           title="选择镜像版本"
-          description="仅列出该应用最近 100 个可发布构建，镜像摘要在发布时固定。"
           ><el-form label-position="top" :disabled="busy"
             ><el-form-item label="构建版本" required
               ><el-select
@@ -181,7 +192,16 @@ async function submit() {
                   selected.digest
                 }}</span></el-descriptions-item
               ></el-descriptions
-            ><el-alert v-if="targetError || target?.message" :title="targetError || target?.message" type="warning" :closable="false"/><div v-if="selected" class="stack preview-controls">
+            ><el-alert v-if="targetError || target?.message" :title="targetError || target?.message" type="warning" :closable="false">
+              <div v-if="showOrgShortcuts" class="org-fix-links">
+                <el-button v-if="record?.project_id && session?.global('project.manage')" link type="primary"
+                  @click="jumpToConfig('/projects/' + record.project_id + '?edit_orgs=1')">去项目配置镜像组织授权</el-button>
+                <el-button v-if="record?.app_id && session?.scoped('project', record.project_id, 'app.manage')" link type="primary"
+                  @click="jumpToConfig('/apps/' + record.app_id + '/edit')">去应用配置分环境组织</el-button>
+                <el-button v-if="record?.environment_id && session?.global('environment.config')" link type="primary"
+                  @click="jumpToConfig({ path: '/environments/' + record.environment_id, query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } })">去环境配置目标组织</el-button>
+              </div>
+            </el-alert><div v-if="selected" class="stack preview-controls">
                 <div class="table-actions">
                   <el-button :disabled="checking || busy" @click="refreshPreview()">刷新发布计划</el-button>
                   <el-button :disabled="checking || busy || !target?.resources?.length" @click="refreshPreview(true)">集群预检</el-button>
@@ -202,6 +222,7 @@ async function submit() {
 
 <style scoped>
 .preview-controls { margin-block: 12px; }
+.org-fix-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
 .deployment-summary :deep(.el-descriptions__table){table-layout:fixed;width:100%}
 .deployment-summary :deep(.el-descriptions__label){width:100px;white-space:normal;word-break:normal}
 .deployment-summary :deep(.el-descriptions__content){overflow-wrap:anywhere;word-break:break-word}

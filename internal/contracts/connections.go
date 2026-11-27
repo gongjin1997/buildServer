@@ -38,7 +38,10 @@ type ClusterWrite struct {
 	Provider              string   `json:"provider,omitempty"`
 	AccessMode            string   `json:"access_mode,omitempty"`
 	CCEEndpoint           string   `json:"cce_endpoint,omitempty"`
+	CCERegion             string   `json:"cce_region,omitempty"`
 	CCEProjectID          string   `json:"cce_project_id,omitempty"`
+	CCEDomainID           string   `json:"cce_domain_id,omitempty"`
+	CCEAuthAlgorithm      string   `json:"cce_auth_algorithm,omitempty"`
 	CCEClusterID          string   `json:"cce_cluster_id,omitempty"`
 	CCEAK                 string   `json:"cce_ak,omitempty"`
 	CCESK                 string   `json:"cce_sk,omitempty"`
@@ -50,7 +53,10 @@ type CCEDiscoverWrite struct {
 	ConnectionID          *int64  `json:"connection_id,omitempty"`
 	BaseVersion           *int64  `json:"base_version,omitempty"`
 	CCEEndpoint           string  `json:"cce_endpoint,omitempty"`
+	CCERegion             string  `json:"cce_region,omitempty"`
 	CCEProjectID          string  `json:"cce_project_id,omitempty"`
+	CCEDomainID           string  `json:"cce_domain_id,omitempty"`
+	CCEAuthAlgorithm      string  `json:"cce_auth_algorithm,omitempty"`
 	CCEAK                 string  `json:"cce_ak,omitempty"`
 	CCESK                 string  `json:"cce_sk,omitempty"`
 	CCEEndpointCA         *string `json:"cce_endpoint_ca,omitempty"`
@@ -112,7 +118,10 @@ type Connection struct {
 	Provider              string   `json:"provider,omitempty"`
 	AccessMode            string   `json:"access_mode,omitempty"`
 	CCEEndpoint           *string  `json:"cce_endpoint,omitempty"`
+	CCERegion             string   `json:"cce_region,omitempty"`
 	CCEProjectID          *string  `json:"cce_project_id,omitempty"`
+	CCEDomainID           string   `json:"cce_domain_id,omitempty"`
+	CCEAuthAlgorithm      string   `json:"cce_auth_algorithm,omitempty"`
 	CCEClusterID          *string  `json:"cce_cluster_id,omitempty"`
 	CCEClusterName        *string  `json:"cce_cluster_name,omitempty"`
 	CCEEndpointCASet      bool     `json:"cce_endpoint_ca_set,omitempty"`

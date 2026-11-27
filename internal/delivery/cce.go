@@ -21,12 +21,20 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"golang.org/x/crypto/hkdf"
 	"swr.local/swr-builder/internal/store"
 )
 
-const cceDateFormat = "20060102T150405Z"
+const (
+	cceDateFormat        = "20060102T150405Z"
+	cceDerivedDateFormat = "20060102"
+	cceAuthAuto          = "auto"
+	cceAuthSDK           = "sdk"
+	cceAuthV11           = "v11"
+)
 
 var (
 	cceID        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
@@ -35,11 +43,21 @@ var (
 	cceErrorCode = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 )
 
+type CCEClientOptions struct {
+	Region        string
+	DomainID      string
+	AuthAlgorithm string
+}
+
 type CCEClient struct {
-	endpoint  *url.URL
-	projectID string
-	ak, sk    string
-	http      *http.Client
+	endpoint      *url.URL
+	projectID     string
+	region        string
+	domainID      string
+	authAlgorithm string
+	negotiatedV11 atomic.Bool
+	ak, sk        string
+	http          *http.Client
 }
 
 type CCECluster struct {
@@ -102,13 +120,54 @@ func (raw cceClusterRaw) toCluster() (CCECluster, bool) {
 	return cluster, true
 }
 
+func InferCCERegion(endpoint string) string {
+	u, err := httpsOrigin(endpoint)
+	if err != nil {
+		return ""
+	}
+	host := u.Hostname()
+	if net.ParseIP(host) != nil {
+		return ""
+	}
+	parts := strings.Split(host, ".")
+	if len(parts) >= 3 && strings.EqualFold(parts[0], "cce") && cceLabel.MatchString(parts[1]) {
+		return parts[1]
+	}
+	return ""
+}
+
 func NewCCEClient(endpoint, projectID, ak, sk, caPEM string, skipTLSVerify bool) (*CCEClient, error) {
+	return NewCCEClientWithOptions(endpoint, projectID, ak, sk, caPEM, skipTLSVerify, CCEClientOptions{})
+}
+
+func NewCCEClientWithOptions(endpoint, projectID, ak, sk, caPEM string, skipTLSVerify bool, opts CCEClientOptions) (*CCEClient, error) {
 	u, err := httpsOrigin(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("CCE Endpoint 必须是 HTTPS 主机地址，可带端口")
 	}
 	if !cceID.MatchString(projectID) {
 		return nil, fmt.Errorf("请填写有效的 CCE 项目 ID")
+	}
+	region := strings.TrimSpace(opts.Region)
+	if region == "" {
+		region = InferCCERegion(u.String())
+	}
+	if region != "" && !cceID.MatchString(region) {
+		return nil, fmt.Errorf("请填写有效的 CCE 区域 Region")
+	}
+	domainID := strings.TrimSpace(opts.DomainID)
+	if domainID != "" && !cceID.MatchString(domainID) {
+		return nil, fmt.Errorf("请填写有效的 CCE 账号 ID（Domain ID）")
+	}
+	algo := strings.ToLower(strings.TrimSpace(opts.AuthAlgorithm))
+	if algo == "" {
+		algo = cceAuthAuto
+	}
+	if algo != cceAuthAuto && algo != cceAuthSDK && algo != cceAuthV11 {
+		return nil, fmt.Errorf("CCE 签名算法无效，支持 auto、sdk 或 v11")
+	}
+	if algo == cceAuthV11 && region == "" {
+		return nil, fmt.Errorf("使用 V11 派生签名时请填写区域 Region")
 	}
 	if !cceKey.MatchString(ak) || !cceKey.MatchString(sk) {
 		return nil, fmt.Errorf("请填写有效的 CCE AK 和 SK")
@@ -122,7 +181,16 @@ func NewCCEClient(endpoint, projectID, ak, sk, caPEM string, skipTLSVerify bool)
 	}
 	client := kubeHTTPClient(t)
 	client.Timeout = 10 * time.Second
-	return &CCEClient{endpoint: u, projectID: projectID, ak: ak, sk: sk, http: client}, nil
+	return &CCEClient{
+		endpoint:      u,
+		projectID:     projectID,
+		region:        region,
+		domainID:      domainID,
+		authAlgorithm: algo,
+		ak:            ak,
+		sk:            sk,
+		http:          client,
+	}, nil
 }
 
 func httpsOrigin(raw string) (*url.URL, error) {
@@ -168,6 +236,7 @@ func validCCEDNS(host string) bool {
 }
 
 func (c *CCEClient) Endpoint() string { return c.endpoint.String() }
+func (c *CCEClient) Region() string   { return c.region }
 
 func (c *CCEClient) CloseIdleConnections() {
 	if c != nil && c.http != nil {
@@ -242,6 +311,7 @@ func (c *CCEClient) Gateway(clusterID string) (*KubeClient, error) {
 	client := *c.http
 	client.Timeout = 30 * time.Second
 	projectID := c.projectID
+	domainID := c.domainID
 	return &KubeClient{URL: u.String(), HTTP: &client, sign: func(req *http.Request, payload []byte, at time.Time) error {
 		if req.URL.Scheme != "https" || req.Host != u.Host {
 			return fmt.Errorf("CCE 网关请求与固定集群地址不匹配")
@@ -249,7 +319,11 @@ func (c *CCEClient) Gateway(clusterID string) (*KubeClient, error) {
 		if projectID != "" && req.Header.Get("X-Project-Id") == "" {
 			req.Header.Set("X-Project-Id", projectID)
 		}
-		return signCCERequest(req, payload, at, c.ak, c.sk)
+		if domainID != "" && req.Header.Get("X-Domain-Id") == "" {
+			req.Header.Set("X-Domain-Id", domainID)
+		}
+		useV11 := c.authAlgorithm == cceAuthV11 || (c.authAlgorithm == cceAuthAuto && c.negotiatedV11.Load())
+		return signCCERequestWithMode(req, payload, at, c.ak, c.sk, c.region, "cce", useV11)
 	}}, nil
 }
 
@@ -377,73 +451,128 @@ func (c *CCEClient) IssueCertificate(ctx context.Context, clusterID, privateServ
 func cceErrorHint(code string) string {
 	switch {
 	case code == "APIGW.0301":
-		return "AK/SK 签名校验失败，请核对 AK/SK、服务器时钟偏差与 Endpoint"
+		return "AK/SK 签名校验失败，请核对 AK/SK、区域 Region、签名算法、服务器时钟偏差与 Endpoint"
 	case code == "APIGW.0302" || code == "APIGW.0303" || code == "APIGW.0305":
-		return "IAM 认证或权限不足，请检查项目 ID 与访问密钥权限"
+		return "IAM 认证或权限不足，请检查项目 ID、区域 Region 与访问密钥权限"
 	case code == "APIGW.0308":
 		return "触发 API 网关流控，请稍后重试"
 	case code == "CCE.01400001":
 		return "请求参数格式无效，请检查项目 ID、集群 ID 与证书有效期"
 	case code == "CCE.01400003":
 		return "当前账号缺少 CCE 集群访问或证书签发权限"
-	case code == "CCE.01400005":
+	case code == "CCE.01400005" || code == "CCE.01404001":
 		return "目标 CCE 集群不存在或当前状态不可用"
+	case code == "CCE.01401001" || code == "CCE.02401001" || code == "CCE.03401001":
+		return "CCE 认证失败，请核对 AK/SK、区域 Region 与签名算法"
+	case code == "CCE.01403001" || code == "CCE.02403001" || code == "CCE.03403001":
+		return "CCE 拒绝访问（Forbidden），请检查区域 Region、项目 ID（须为该 Region 下的项目 ID）、签名算法与账号的 CCE 权限（如 cce:cluster:list）"
 	default:
 		return ""
 	}
 }
 
-func (c *CCEClient) call(ctx context.Context, method, path string, payload []byte, target any) error {
+func (c *CCEClient) doSignedRequest(ctx context.Context, method, path string, payload []byte, useV11 bool) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.endpoint.String()+path, bytes.NewReader(payload))
 	if err != nil {
-		return fmt.Errorf("CCE 云 API 请求无效")
+		return nil, fmt.Errorf("CCE 云 API 请求无效")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if err := signCCERequest(req, payload, time.Now(), c.ak, c.sk); err != nil {
-		return err
+	if c.projectID != "" {
+		req.Header.Set("X-Project-Id", c.projectID)
 	}
-	res, err := c.http.Do(req)
+	if c.domainID != "" {
+		req.Header.Set("X-Domain-Id", c.domainID)
+	}
+	if err := signCCERequestWithMode(req, payload, time.Now(), c.ak, c.sk, c.region, "cce", useV11); err != nil {
+		return nil, err
+	}
+	return c.http.Do(req)
+}
+
+func parseCCEErrorBody(errBody []byte) (code, message string) {
+	var meta struct {
+		ErrorCode    string `json:"errorCode"`
+		ErrorCodeAlt string `json:"error_code"`
+		ErrorMessage string `json:"errorMessage"`
+		ErrorMsgAlt  string `json:"error_msg"`
+		Message      string `json:"message"`
+	}
+	if json.Unmarshal(errBody, &meta) != nil {
+		return "", ""
+	}
+	rawCode := strings.TrimSpace(meta.ErrorCode)
+	if rawCode == "" {
+		rawCode = strings.TrimSpace(meta.ErrorCodeAlt)
+	}
+	if cceErrorCode.MatchString(rawCode) {
+		code = rawCode
+	}
+	for _, candidate := range []string{meta.ErrorMessage, meta.ErrorMsgAlt, meta.Message} {
+		candidate = strings.TrimSpace(candidate)
+		if candidate != "" {
+			if len(candidate) > 240 {
+				candidate = candidate[:240] + "…"
+			}
+			message = candidate
+			break
+		}
+	}
+	return code, message
+}
+
+func (c *CCEClient) call(ctx context.Context, method, path string, payload []byte, target any) error {
+	useV11 := c.authAlgorithm == cceAuthV11 || (c.authAlgorithm == cceAuthAuto && c.negotiatedV11.Load())
+	res, err := c.doSignedRequest(ctx, method, path, payload, useV11)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		var timed net.Error
 		if errors.As(err, &timed) && timed.Timeout() {
-			slog.Warn("CCE 云 API 请求超时", "method", method, "endpoint", c.endpoint.Host, "path", path)
+			slog.Warn("CCE 云 API 请求超时", "method", method, "endpoint", c.endpoint.Host, "region", c.region, "path", path)
 			return fmt.Errorf("CCE 云 API 请求超时: %w", context.DeadlineExceeded)
 		}
-		slog.Warn("CCE 云 API 连接失败", "method", method, "endpoint", c.endpoint.Host, "path", path, "error", err)
+		slog.Warn("CCE 云 API 连接失败", "method", method, "endpoint", c.endpoint.Host, "region", c.region, "path", path, "error", err)
 		return fmt.Errorf("CCE 云 API 连接失败，请检查 Endpoint、CA 和网络")
+	}
+	if (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) && c.authAlgorithm == cceAuthAuto && !useV11 && c.region != "" {
+		firstStatus := res.StatusCode
+		firstBody, _ := io.ReadAll(io.LimitReader(res.Body, 16<<10))
+		res.Body.Close()
+		retryRes, retryErr := c.doSignedRequest(ctx, method, path, payload, true)
+		if retryErr == nil && retryRes.StatusCode >= 200 && retryRes.StatusCode < 300 {
+			c.negotiatedV11.Store(true)
+			res = retryRes
+		} else {
+			retryCode, retryMsg := "", ""
+			retryStatus := 0
+			if retryErr == nil {
+				retryStatus = retryRes.StatusCode
+				retryBody, _ := io.ReadAll(io.LimitReader(retryRes.Body, 16<<10))
+				retryRes.Body.Close()
+				retryCode, retryMsg = parseCCEErrorBody(retryBody)
+			}
+			firstCode, firstMsg := parseCCEErrorBody(firstBody)
+			slog.Warn("CCE 云 API 自动切换 V11 派生签名仍失败", "method", method, "endpoint", c.endpoint.Host, "region", c.region, "path", path,
+				"sdk_status", firstStatus, "sdk_error_code", firstCode, "sdk_error_message", firstMsg,
+				"v11_status", retryStatus, "v11_error_code", retryCode, "v11_error_message", retryMsg)
+			status, code := firstStatus, firstCode
+			if code == "" && retryCode != "" {
+				status, code = retryStatus, retryCode
+			}
+			return cceHTTPError(status, code)
+		}
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		errBody, _ := io.ReadAll(io.LimitReader(res.Body, 16<<10))
-		var meta struct {
-			ErrorCode    string `json:"errorCode"`
-			ErrorCodeAlt string `json:"error_code"`
-			ErrorMessage string `json:"errorMessage"`
-			ErrorMsgAlt  string `json:"error_msg"`
+		code, upstreamMsg := parseCCEErrorBody(errBody)
+		algo := "SDK-HMAC-SHA256"
+		if useV11 || c.negotiatedV11.Load() {
+			algo = "V11-HMAC-SHA256"
 		}
-		code := ""
-		if json.Unmarshal(errBody, &meta) == nil {
-			rawCode := strings.TrimSpace(meta.ErrorCode)
-			if rawCode == "" {
-				rawCode = strings.TrimSpace(meta.ErrorCodeAlt)
-			}
-			if cceErrorCode.MatchString(rawCode) {
-				code = rawCode
-			}
-		}
-		slog.Warn("CCE 云 API 返回异常状态", "method", method, "endpoint", c.endpoint.Host, "path", path, "status", res.StatusCode, "error_code", code)
-		msg := fmt.Sprintf("CCE 云 API 返回 HTTP %d，请检查项目、集群及 AK/SK 权限", res.StatusCode)
-		if code != "" {
-			if hint := cceErrorHint(code); hint != "" {
-				msg = fmt.Sprintf("CCE 云 API 返回 HTTP %d（%s）：%s", res.StatusCode, code, hint)
-			} else {
-				msg = fmt.Sprintf("CCE 云 API 返回 HTTP %d（错误码 %s），请检查项目、集群及 AK/SK 权限", res.StatusCode, code)
-			}
-		}
-		return &KubeError{Status: res.StatusCode, Message: msg}
+		slog.Warn("CCE 云 API 返回异常状态", "method", method, "endpoint", c.endpoint.Host, "region", c.region, "auth_algorithm", algo, "path", path, "status", res.StatusCode, "error_code", code, "error_message", upstreamMsg)
+		return cceHTTPError(res.StatusCode, code)
 	}
 	const maxResponseSize = 8 << 20
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponseSize+1))
@@ -451,6 +580,18 @@ func (c *CCEClient) call(ctx context.Context, method, path string, payload []byt
 		return fmt.Errorf("CCE 云 API 响应格式无效或超过大小限制")
 	}
 	return nil
+}
+
+func cceHTTPError(status int, code string) error {
+	msg := fmt.Sprintf("CCE 云 API 返回 HTTP %d，请检查项目、区域、集群及 AK/SK 权限", status)
+	if code != "" {
+		if hint := cceErrorHint(code); hint != "" {
+			msg = fmt.Sprintf("CCE 云 API 返回 HTTP %d（%s）：%s", status, code, hint)
+		} else {
+			msg = fmt.Sprintf("CCE 云 API 返回 HTTP %d（错误码 %s），请检查项目、区域、集群及 AK/SK 权限", status, code)
+		}
+	}
+	return &KubeError{Status: status, Message: msg}
 }
 
 func cceEscape(value string) string { return strings.ReplaceAll(url.QueryEscape(value), "+", "%20") }
@@ -479,6 +620,14 @@ func parseRawQueryPreservingPlus(rawQuery string) (url.Values, error) {
 }
 
 func signCCERequest(req *http.Request, payload []byte, at time.Time, ak, sk string) error {
+	return signCCERequestWithMode(req, payload, at, ak, sk, "", "cce", false)
+}
+
+func signCCERequestV11(req *http.Request, payload []byte, at time.Time, ak, sk, region, service string) error {
+	return signCCERequestWithMode(req, payload, at, ak, sk, region, service, true)
+}
+
+func signCCERequestWithMode(req *http.Request, payload []byte, at time.Time, ak, sk, region, service string, v11 bool) error {
 	parts := strings.Split(req.URL.EscapedPath(), "/")
 	for i, part := range parts {
 		value, err := url.PathUnescape(part)
@@ -510,7 +659,6 @@ func signCCERequest(req *http.Request, payload []byte, at time.Time, ak, sk stri
 	}
 	date := at.UTC().Format(cceDateFormat)
 	req.Header.Set("X-Sdk-Date", date)
-	const algorithm = "SDK-HMAC-SHA256"
 	host := req.Host
 	if host == "" {
 		host = req.URL.Host
@@ -524,6 +672,9 @@ func signCCERequest(req *http.Request, payload []byte, at time.Time, ak, sk stri
 	}
 	if pid := strings.TrimSpace(req.Header.Get("X-Project-Id")); pid != "" {
 		headerVals["x-project-id"] = pid
+	}
+	if did := strings.TrimSpace(req.Header.Get("X-Domain-Id")); did != "" {
+		headerVals["x-domain-id"] = did
 	}
 	headerNames := make([]string, 0, len(headerVals))
 	for k := range headerVals {
@@ -541,8 +692,30 @@ func signCCERequest(req *http.Request, payload []byte, at time.Time, ak, sk stri
 	bodyHash := sha256.Sum256(payload)
 	canonical := strings.Join([]string{req.Method, path, strings.Join(pairs, "&"), headersBuilder.String(), signed, hex.EncodeToString(bodyHash[:])}, "\n")
 	canonicalHash := sha256.Sum256([]byte(canonical))
+	canonicalHashHex := hex.EncodeToString(canonicalHash[:])
+	if v11 {
+		if region == "" {
+			return fmt.Errorf("V11 派生签名缺少区域 Region")
+		}
+		if service == "" {
+			service = "cce"
+		}
+		const algorithm = "V11-HMAC-SHA256"
+		info := at.UTC().Format(cceDerivedDateFormat) + "/" + region + "/" + service
+		reader := hkdf.New(sha256.New, []byte(sk), []byte(ak), []byte(info))
+		var derived [32]byte
+		if _, err := io.ReadFull(reader, derived[:]); err != nil {
+			return fmt.Errorf("CCE 派生签名密钥计算失败")
+		}
+		derKeyHex := hex.EncodeToString(derived[:])
+		mac := hmac.New(sha256.New, []byte(derKeyHex))
+		mac.Write([]byte(algorithm + "\n" + date + "\n" + info + "\n" + canonicalHashHex))
+		req.Header.Set("Authorization", algorithm+" Credential="+ak+"/"+info+", SignedHeaders="+signed+", Signature="+hex.EncodeToString(mac.Sum(nil)))
+		return nil
+	}
+	const algorithm = "SDK-HMAC-SHA256"
 	mac := hmac.New(sha256.New, []byte(sk))
-	mac.Write([]byte(algorithm + "\n" + date + "\n" + hex.EncodeToString(canonicalHash[:])))
+	mac.Write([]byte(algorithm + "\n" + date + "\n" + canonicalHashHex))
 	req.Header.Set("Authorization", algorithm+" Access="+ak+", SignedHeaders="+signed+", Signature="+hex.EncodeToString(mac.Sum(nil)))
 	return nil
 }

@@ -31,8 +31,8 @@ export const entities: Record<string, Entity> = {
     fields: [
       name,
       { key: "project_id", label: "所属项目", type: "select", required: true },
-      { key: "repository", label: "镜像仓库名称", required: true, help: "填写组织内的路径，例如 orders/api。仓库域名和组织由构建目标提供，无需在这里重复填写。" },
-      { key: "organization", label: "镜像组织" },
+      { key: "repository", label: "镜像仓库名称", required: true, help: "填写组织内的仓库路径，例如 cnnc-coding-sip-ioa（不含域名和组织）。" },
+      { key: "organization", label: "默认镜像组织", help: "留空时按下方分环境级别组织、环境目标组织或构建所选组织确定。" },
       { key: "base_image", label: "基础镜像", wide: true },
       {
         key: "default_mode",

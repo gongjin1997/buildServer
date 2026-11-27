@@ -14,7 +14,7 @@ const session = useSession()
 const showRegistry = computed(() => !props.onlyKey || props.onlyKey === 'swr')
 const registryMissing = computed(() => !props.items.find(row => row.key === 'swr')?.options?.length)
 const updates = computed(() => props.items.filter(row =>
-  (!props.onlyKey || props.onlyKey === row.key) && row.version_available && selections.value[row.key] === row.target?.id,
+  (!props.onlyKey || props.onlyKey === row.key) && row.type !== 'swr' && row.type !== 'cluster' && row.version_available && selections.value[row.key] === row.target?.id,
 ))
 </script>
 

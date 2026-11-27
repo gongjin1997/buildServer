@@ -26,24 +26,21 @@ const commonFields: Field[] = [
   { key: 'enabled', label: '启用连接', type: 'boolean' },
 ]
 const registryEndpointFields = computed<Field[]>(() => [
-  { key: 'server', label: '仓库主机', placeholder: 'registry.example.com',
-    help: '填写主机名和可选端口。地址含协议时，按该协议连接。' },
+  { key: 'server', label: '仓库主机', placeholder: 'registry.example.com' },
   { key: 'organization', label: '默认组织' },
-  { key: 'timeout', label: '仓库请求超时（秒）', type: 'number', min: 1, max: 300 },
-  { key: 'insecure', label: '使用 HTTP 连接', type: 'boolean', help: '关闭后使用 HTTPS。下方显示本次实际使用的地址。' },
-  { key: 'insecure_skip_tls_verify', label: '跳过 TLS 证书校验', type: 'boolean',
-    help: '仅影响 HTTPS 证书校验，不会改用 HTTP。' },
-  { key: 'auth_server', label: '认证服务地址（可选）', placeholder: 'https://auth.example.com',
-    help: '可固定 Bearer 认证服务。使用 HTTP 或跳过证书校验时，跨源认证须填写该服务的 HTTPS 地址。' },
+  { key: 'timeout', label: '超时（秒）', type: 'number', min: 1, max: 300 },
+  { key: 'insecure', label: '使用 HTTP 连接', type: 'boolean' },
+  { key: 'insecure_skip_tls_verify', label: '跳过 TLS 证书校验', type: 'boolean' },
+  { key: 'auth_server', label: '认证服务地址（可选）', placeholder: 'https://auth.example.com' },
   { key: 'ca_pem', label: '仓库私有 CA（PEM，可选）', type: 'textarea', wide: true, disabled: draft.value.clear_ca_pem,
     placeholder: props.previous?.ca_pem_set ? '留空沿用保存的 CA' : '粘贴 PEM 格式的 CA 证书' },
   ...(props.previous?.ca_pem_set ? [{ key: 'clear_ca_pem', label: '改用系统信任的 CA', type: 'boolean' as const, wide: true }] : []),
 ])
 function keyFields(prefix: string): Field[] {
   return [
-    { key: prefix + 'project', label: '区域项目名', placeholder: '使用 AK/SK 时填写，可选' },
+    { key: prefix + 'project', label: '区域项目名', placeholder: 'AK/SK 鉴权时可选' },
     { key: prefix + 'ak', label: 'AK', type: 'password' },
-    { key: prefix + 'sk', label: 'SK', type: 'password', help: 'AK 和 SK 成对填写，平台将派生 Docker 登录密钥。' },
+    { key: prefix + 'sk', label: 'SK', type: 'password' },
   ]
 }
 const registryPushFields = computed<Field[]>(() => [

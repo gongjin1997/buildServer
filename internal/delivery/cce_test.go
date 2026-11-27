@@ -256,3 +256,107 @@ func TestCCEGatewayProjectIDFallbackErrorHintsAndCertRotation(t *testing.T) {
 		t.Fatalf("错误提示应映射已知 errorCode 且不泄露上游原文: %v", err)
 	}
 }
+
+func TestCCERegionV11SigningAndFallback(t *testing.T) {
+	if got := InferCCERegion("https://cce.ndc302-region-1.huaweicloud.cnnc.cn"); got != "ndc302-region-1" {
+		t.Fatalf("InferCCERegion failed: got %q", got)
+	}
+	if got := InferCCERegion("https://cce.cn-north-4.myhuaweicloud.com:443/"); got != "cn-north-4" {
+		t.Fatalf("InferCCERegion failed: got %q", got)
+	}
+	if got := InferCCERegion("https://10.0.0.1:5443"); got != "" {
+		t.Fatalf("InferCCERegion IP should be empty: got %q", got)
+	}
+
+	var calls []string
+	peer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		calls = append(calls, auth)
+		if r.Header.Get("X-Project-Id") != "proj-1" || r.Header.Get("X-Domain-Id") != "dom-123" {
+			t.Errorf("missing X-Project-Id or X-Domain-Id: proj=%q dom=%q", r.Header.Get("X-Project-Id"), r.Header.Get("X-Domain-Id"))
+		}
+		if strings.HasPrefix(auth, "SDK-HMAC-SHA256 ") {
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, `{"errorCode":"CCE.01403001","errorMessage":"upstream-secret-forbidden"}`)
+			return
+		}
+		if !strings.HasPrefix(auth, "V11-HMAC-SHA256 ") {
+			t.Errorf("unexpected auth header: %q", auth)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		at, err := time.Parse(cceDateFormat, r.Header.Get("X-Sdk-Date"))
+		if err != nil {
+			t.Errorf("invalid X-Sdk-Date: %v", err)
+		}
+		payload, _ := io.ReadAll(r.Body)
+		verifyReq := r.Clone(r.Context())
+		if err := signCCERequestV11(verifyReq, payload, at, "fixture-ak", "fixture-sk", "ndc302-region-1", "cce"); err != nil || verifyReq.Header.Get("Authorization") != auth {
+			t.Errorf("V11 signature mismatch: want=%q got=%q err=%v", verifyReq.Header.Get("Authorization"), auth, err)
+		}
+		if !strings.Contains(auth, "Credential=fixture-ak/") || !strings.Contains(auth, "/ndc302-region-1/cce") || !strings.Contains(auth, "x-project-id") || !strings.Contains(auth, "x-domain-id") {
+			t.Errorf("V11 auth header missing scope or headers: %q", auth)
+		}
+		io.WriteString(w, `{"items":[{"metadata":{"uid":"c-1","name":"hcs-cluster"},"spec":{"version":"v1.28"},"status":{"phase":"Available"}}]}`)
+	}))
+	defer peer.Close()
+
+	addr := peer.Listener.Addr().String()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpointURL := "https://cce.ndc302-region-1.huaweicloud.cnnc.cn:" + port
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: peer.Certificate().Raw}))
+	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+
+	// auto 模式：优先 SDK-HMAC-SHA256，收到 403 后自动回退 V11-HMAC-SHA256 并成功。
+	autoClient, err := NewCCEClientWithOptions(endpointURL, "proj-1", "fixture-ak", "fixture-sk", ca, false, CCEClientOptions{DomainID: "dom-123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if autoClient.Region() != "ndc302-region-1" {
+		t.Fatalf("expected auto-inferred region ndc302-region-1, got %q", autoClient.Region())
+	}
+	autoTransport := autoClient.http.Transport.(*http.Transport)
+	autoTransport.DialContext = dial
+	autoTransport.TLSClientConfig.ServerName = "example.com"
+	clusters, err := autoClient.Discover(t.Context())
+	if err != nil || len(clusters) != 1 || clusters[0].Name != "hcs-cluster" {
+		t.Fatalf("auto fallback to V11 failed: clusters=%v err=%v", clusters, err)
+	}
+	if len(calls) != 2 || !strings.HasPrefix(calls[0], "SDK-HMAC-SHA256") || !strings.HasPrefix(calls[1], "V11-HMAC-SHA256") {
+		t.Fatalf("expected SDK then V11 calls, got %d calls: %v", len(calls), calls)
+	}
+
+	// 显式 v11 模式：首包直接使用 V11-HMAC-SHA256。
+	calls = nil
+	v11Client, err := NewCCEClientWithOptions(endpointURL, "proj-1", "fixture-ak", "fixture-sk", ca, false, CCEClientOptions{DomainID: "dom-123", AuthAlgorithm: cceAuthV11})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v11Transport := v11Client.http.Transport.(*http.Transport)
+	v11Transport.DialContext = dial
+	v11Transport.TLSClientConfig.ServerName = "example.com"
+	if _, err := v11Client.Discover(t.Context()); err != nil {
+		t.Fatalf("explicit v11 failed: %v", err)
+	}
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "V11-HMAC-SHA256") {
+		t.Fatalf("expected single V11 call, got %v", calls)
+	}
+
+	// 显式 sdk 模式：不回退，且返回 CCE.01403001 可操作提示且不泄露上游正文。
+	sdkClient, err := NewCCEClientWithOptions(endpointURL, "proj-1", "fixture-ak", "fixture-sk", ca, false, CCEClientOptions{DomainID: "dom-123", AuthAlgorithm: cceAuthSDK})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdkTransport := sdkClient.http.Transport.(*http.Transport)
+	sdkTransport.DialContext = dial
+	sdkTransport.TLSClientConfig.ServerName = "example.com"
+	_, err = sdkClient.Discover(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "CCE.01403001") || !strings.Contains(err.Error(), "Region") || !strings.Contains(err.Error(), "签名算法") || strings.Contains(err.Error(), "upstream-secret-forbidden") {
+		t.Fatalf("expected safe actionable CCE.01403001 hint, got: %v", err)
+	}
+}

@@ -29,7 +29,7 @@ function options(row: Row) {
     <li v-for="row in visibleItems" :key="row.key">
       <div class="requirement-label">
         <b :title="row.hint">{{ row.label }}</b
-        ><small v-if="row.required">必需</small><small v-if="row.pinned_version">固定版本 {{row.pinned_version}}{{row.version_available?' · 有新版本':''}}</small>
+        ><small v-if="row.required">必需</small><small v-if="row.pinned_version && row.type !== 'swr' && row.type !== 'cluster'">固定版本 {{row.pinned_version}}{{row.version_available?' · 有新版本':''}}</small>
       </div>
       <div class="requirement-target">
         <el-select

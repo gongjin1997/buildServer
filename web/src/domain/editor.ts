@@ -1,7 +1,7 @@
 import type { Field } from './forms'
 
 export const appOwnershipFields = ['project_id', 'name', 'description']
-export const appBuildFields = ['repository', 'platform', 'default_mode', 'initial_tag', 'tag_template', 'tag_regex', 'version_increment', 'latest_strategy', 'max_layers']
+export const appBuildFields = ['repository', 'organization', 'platform', 'default_mode', 'initial_tag', 'tag_template', 'tag_regex', 'version_increment', 'latest_strategy', 'max_layers']
 
 export function appEditorFields(fields: Field[], erp: boolean) {
   return erp ? fields.filter(field => appOwnershipFields.includes(field.key) || appBuildFields.includes(field.key)) : fields

@@ -223,12 +223,12 @@ func TestGenericClusterTLSOptionsRetainCAAndPinnedVersion(t *testing.T) {
 	if status, _, _ := call(t, s, http.MethodPost, path+"/test", nil, user, true); status != 502 {
 		t.Fatal("新版本应拒绝未受信自签证书", status)
 	}
-	pinned, err := s.kubeForNamespace(t.Context(), store.Row{"cluster_id": cid, "environment_id": eid})
+	latestClient, err := s.kubeForNamespace(t.Context(), store.Row{"cluster_id": cid, "environment_id": eid})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pinned.Do(t.Context(), http.MethodGet, "/version", nil); err != nil {
-		t.Fatal("已绑定环境应使用保存的旧 TLS 策略", err)
+	if _, err := latestClient.Do(t.Context(), http.MethodGet, "/version", nil); err == nil {
+		t.Fatal("更新 TLS 校验策略后环境应默认立即生效最新配置")
 	}
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: peer.Certificate().Raw})
 	status, updated, _ := call(t, s, http.MethodPut, path, store.Row{"base_version": strict["version"], clusterSkipTLSVerify: true,

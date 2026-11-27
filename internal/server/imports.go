@@ -79,7 +79,7 @@ func (s *Server) importRoutes() {
 		if e != nil {
 			return nil, e
 		}
-		return store.Row{"items": items, "source_hash": hash, "warnings": []string{"本次导入登记已有工作负载，不修改集群对象。已有 ConfigMap、Secret、Service、Ingress 和 HPA 保持由原管理者维护。"}}, nil
+		return store.Row{"items": items, "source_hash": hash, "warnings": []string{"本次纳管仅登记已有工作负载，不修改集群对象。"}}, nil
 	})
 	s.Handle("POST", "/api/namespaces/{id}/imports/apply", "service.create", false, false, func(q *Request) (any, error) {
 		if !q.User.In("namespace", q.ID(), "service.create") {
@@ -121,11 +121,14 @@ func (s *Server) importRoutes() {
 				continue
 			}
 			container := store.String(sel["container"])
-			exists := false
+			var selectedContainer store.Row
 			for _, v := range store.Array(item["containers"]) {
-				exists = exists || store.Object(v)["name"] == container
+				if c := store.Object(v); c["name"] == container {
+					selectedContainer = c
+					break
+				}
 			}
-			if !exists {
+			if selectedContainer == nil {
 				result["status"] = "failed"
 				result["message"] = "请选择有效容器"
 				results = append(results, result)
@@ -137,6 +140,25 @@ func (s *Server) importRoutes() {
 				result["message"] = impactError(bindErr)
 				results = append(results, result)
 				continue
+			}
+			liveImage := strings.TrimSpace(store.String(target["image"]))
+			if liveImage == "" {
+				liveImage = strings.TrimSpace(store.String(selectedContainer["image"]))
+			}
+			host, org, repo, _ := parseContainerImage(liveImage)
+			validOrg := org != "" && registryOrganization.MatchString(org)
+			matchedReg, _ := s.matchImportRegistry(q.Context(), s.DB.SQL, ns, host)
+			if host != "" {
+				target["registry_host"] = host
+			}
+			if validOrg {
+				target["organization"] = org
+			}
+			if repo != "" {
+				target["repository"] = repo
+			}
+			if matchedReg != nil {
+				target["registry_id"] = matchedReg["id"]
 			}
 			app, e := s.get(q.Context(), "apps", store.Int(sel["app_id"]))
 			if e != nil || !q.User.In("project", store.Int(app["project_id"]), "app.view") {
@@ -170,7 +192,77 @@ func (s *Server) importRoutes() {
 				if e != nil {
 					return e
 				}
-				return store.Update(q.Context(), tx, "services", serviceID, store.Row{"current_revision_id": rid})
+				if e = store.Update(q.Context(), tx, "services", serviceID, store.Row{"current_revision_id": rid}); e != nil {
+					return e
+				}
+				// 自动将识别出的镜像组织回填至应用（默认组织 + 分环境级别组织）与项目仓库授权，避免纳管后手工补配。
+				if validOrg {
+					if appRow, err := store.One(q.Context(), tx, "SELECT data FROM apps WHERE id=$1", app["id"]); err == nil {
+						data := store.Object(appRow["data"])
+						changed := false
+						if strings.TrimSpace(store.String(data["organization"])) == "" {
+							data["organization"] = org
+							changed = true
+						}
+						if nsTier := strings.TrimSpace(store.String(ns["tier"])); validTier(nsTier) {
+							tierOrgs := store.Object(data["tier_organizations"])
+							if strings.TrimSpace(store.String(tierOrgs[nsTier])) == "" {
+								tierOrgs[nsTier] = org
+								data["tier_organizations"] = tierOrgs
+								changed = true
+							}
+						}
+						if changed {
+							if err := store.Update(q.Context(), tx, "apps", store.Int(app["id"]), store.Row{"data": store.JSON(data), "updated_at": now()}); err != nil {
+								return err
+							}
+						}
+					}
+					if matchedReg != nil {
+						existingOrg, err := store.Query(q.Context(), tx, "SELECT 1 FROM project_registry_orgs WHERE project_id=$1 AND registry_id=$2 AND namespace=$3", app["project_id"], matchedReg["id"], org)
+						if err != nil {
+							return err
+						}
+						if len(existingOrg) == 0 {
+							if _, err := tx.ExecContext(q.Context(), "INSERT INTO project_registry_orgs(project_id,registry_id,namespace,base_prefixes_json) VALUES($1,$2,$3,'[]')", app["project_id"], matchedReg["id"], org); err != nil {
+								return err
+							}
+						}
+					}
+				}
+				// 环境尚未绑定默认集群或目标仓库时自动补齐，避免纳管后接管/发布报缺资源冲突。
+				if envID := store.Int(ns["environment_id"]); envID > 0 {
+					if envRow, err := store.One(q.Context(), tx, "SELECT id,tier FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", envID); err == nil {
+						envTier := store.String(envRow["tier"])
+						clusterSel, err := store.Query(q.Context(), tx, "SELECT 1 FROM environment_selections WHERE environment_id=$1 AND requirement='cluster'", envID)
+						if err != nil {
+							return err
+						}
+						if len(clusterSel) == 0 {
+							if clusterRow, err := store.One(q.Context(), tx, "SELECT id,enabled,status,tiers FROM clusters WHERE id=$1 AND deleted_at IS NULL", ns["cluster_id"]); err == nil &&
+								store.Bool(clusterRow["enabled"]) && clusterRow["status"] != "draft" && usableInTier(clusterRow["tiers"], envTier) {
+								if _, err := tx.ExecContext(q.Context(), "INSERT INTO environment_selections(environment_id,requirement,target_type,target_id,target_version,target_organization) VALUES($1,'cluster','cluster',$2,0,'')", envID, ns["cluster_id"]); err != nil {
+									return err
+								}
+								if err := pinCluster(q.Context(), tx, envID, store.Int(ns["cluster_id"]), true); err != nil {
+									return err
+								}
+							}
+						}
+						if matchedReg != nil && store.Bool(matchedReg["tier_compatible"]) {
+							swrSel, err := store.Query(q.Context(), tx, "SELECT 1 FROM environment_selections WHERE environment_id=$1 AND requirement='swr'", envID)
+							if err != nil {
+								return err
+							}
+							if len(swrSel) == 0 {
+								if _, err := tx.ExecContext(q.Context(), "INSERT INTO environment_selections(environment_id,requirement,target_type,target_id,target_version,target_organization) VALUES($1,'swr','swr',$2,$3,'')", envID, matchedReg["id"], matchedReg["version"]); err != nil {
+									return err
+								}
+							}
+						}
+					}
+				}
+				return nil
 			})
 			if e != nil {
 				result["status"] = "failed"
@@ -178,6 +270,16 @@ func (s *Server) importRoutes() {
 			} else {
 				result["status"] = "created"
 				result["service_id"] = serviceID
+				if validOrg {
+					result["detected_organization"] = org
+				}
+				if repo != "" {
+					result["detected_repository"] = repo
+				}
+				if matchedReg != nil {
+					result["detected_registry_id"] = matchedReg["id"]
+					result["detected_registry_name"] = matchedReg["name"]
+				}
 				q.Audit("service.import", serviceID)
 			}
 			results = append(results, result)

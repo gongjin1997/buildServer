@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, optionsFor } from '@/api/http'
@@ -26,6 +26,8 @@ const id = Number(route.params.id),
   editing = !!id
 const draft = ref<Row>({
   project_id: Number(route.query.project_id) || undefined,
+  organization: '',
+  tier_organizations: { dev: '', test: '', prod: '' },
   default_mode: 'incremental',
   initial_tag: '1.0.0',
   max_layers: 100,
@@ -33,6 +35,47 @@ const draft = ref<Row>({
   version_increment: 'carry',
   latest_strategy: 'version',
   build_profile: 'erp',
+})
+const tierList = [
+  { key: 'dev', label: '开发（dev）', placeholder: '例如 metaerp-beta15' },
+  { key: 'test', label: '测试（test）', placeholder: '例如 metaerp_sdk' },
+  { key: 'prod', label: '生产（prod）', placeholder: '例如 cnnc-erp-pro' },
+] as const
+const projectOrgs = ref<Row[]>([])
+function ensureTierOrgs(raw?: Row) {
+  return {
+    dev: String(raw?.dev || ''),
+    test: String(raw?.test || ''),
+    prod: String(raw?.prod || ''),
+  }
+}
+function cleanTierOrgs(raw?: Row) {
+  const out: Record<string, string> = {}
+  for (const { key } of tierList) {
+    const val = String(raw?.[key] || '').trim()
+    if (val) out[key] = val
+  }
+  return out
+}
+function formatTierOrgs(raw?: Row) {
+  const cleaned = cleanTierOrgs(raw)
+  const labels: Record<string, string> = { dev: '开发', test: '测试', prod: '生产' }
+  return Object.entries(cleaned).map(([k, v]) => `${labels[k] || k}: ${v}`).join(' · ')
+}
+function applySuggestedOrg(tier: 'dev' | 'test' | 'prod' | 'default', org: string) {
+  if (tier === 'default') {
+    draft.value = { ...draft.value, organization: org }
+  } else {
+    draft.value = { ...draft.value, tier_organizations: { ...ensureTierOrgs(draft.value.tier_organizations), [tier]: org } }
+  }
+}
+watch(() => draft.value.project_id, async (pid) => {
+  projectOrgs.value = []
+  if (!pid || !session.scoped('project', Number(pid), 'project.view')) return
+  try {
+    const proj = await api.get('/api/projects/' + pid)
+    if (draft.value.project_id === pid) projectOrgs.value = proj.registry_orgs || []
+  } catch { /* 提示信息可选 */ }
 })
 const { clean } = useDraft(draft)
 let repositoryEdited = false
@@ -106,7 +149,7 @@ async function load() {
     if (app) {
       if (!session.scoped('project', app.project_id, 'app.manage'))
         throw Error('当前账号没有此应用的编辑权限')
-      draft.value = { ...app }
+      draft.value = { ...app, tier_organizations: ensureTierOrgs(app.tier_organizations) }
     } else if (!projects.value.some(project => project.value === draft.value.project_id)) {
       draft.value.project_id = undefined
     }
@@ -157,9 +200,10 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
-    const data = Object.fromEntries(
+    const data: Row = Object.fromEntries(
       fields.value.filter((f) => draft.value[f.key] !== undefined).map((f) => [f.key, draft.value[f.key]]),
     )
+    data.tier_organizations = cleanTierOrgs(draft.value.tier_organizations)
     if (!editing && submittedData !== JSON.stringify(data)) {
       submittedData = JSON.stringify(data)
       createKey = requestId()
@@ -186,20 +230,37 @@ async function save() {
       :disabled="!projects.length" @previous="previous" @submit="next" @cancel="cancel">
       <el-alert v-if="error || !projects.length" :title="error || '当前账号没有可创建应用的项目'" type="error" show-icon :closable="false" />
       <Fields v-if="step < wizardSteps.length - 1" :model-value="draft" @update:model-value="updateWizard" :fields="wizardFields[step] || []" :disabled="busy" />
+      <section v-if="step === 1" class="tier-orgs-box" aria-label="分环境级别镜像组织">
+        <div class="tier-orgs-head">
+          <strong>分环境级别镜像组织（可选）</strong>
+          <span class="muted">开发、测试、生产可使用不同镜像组织，构建和跨环境发布时按目标环境级别自动匹配。</span>
+        </div>
+        <div class="tier-orgs-grid">
+          <div v-for="t in tierList" :key="t.key" class="tier-org-item">
+            <label :for="'wizard-tier-org-' + t.key">{{ t.label }}</label>
+            <el-input :id="'wizard-tier-org-' + t.key" v-model="draft.tier_organizations[t.key]" :placeholder="t.placeholder" :disabled="busy" clearable />
+          </div>
+        </div>
+        <div v-if="projectOrgs.length" class="org-suggestions">
+          <span class="muted">项目已授权组织：</span>
+          <el-tag v-for="item in projectOrgs" :key="(item.registry_id || 0) + '/' + item.namespace" size="small" effect="plain" class="org-chip" @click="applySuggestedOrg('default', item.namespace)">
+            {{ item.registry_name ? item.registry_name + ' / ' : '' }}{{ item.namespace }}
+          </el-tag>
+        </div>
+      </section>
       <el-alert v-if="step === 1 && repoHasPrefix" type="warning" show-icon :closable="false"
-        title="检测到镜像仓库名称包含域名或协议，构建目标已提供仓库域名和组织，请仅保留仓库路径。">
+        title="检测到镜像仓库名称包含域名或协议，请仅保留仓库路径。">
         <el-button v-if="suggestedRepo" link type="primary" @click="fixRepositoryPrefix">仅保留仓库名（{{ suggestedRepo }}）</el-button>
       </el-alert>
-      <p v-if="step === 1" class="field-help">ERP 构建接收一个 JAR，基础镜像由构建环境提供。</p>
       <el-descriptions v-if="step === wizardSteps.length - 1" :column="1" border>
         <el-descriptions-item v-for="fact in wizardFacts" :key="fact.label" :label="fact.label">{{ fact.value }}</el-descriptions-item>
+        <el-descriptions-item v-if="formatTierOrgs(draft.tier_organizations)" label="分环境镜像组织">{{ formatTierOrgs(draft.tier_organizations) }}</el-descriptions-item>
         <el-descriptions-item label="构建配置">ERP Java 镜像</el-descriptions-item>
         <el-descriptions-item label="镜像内制品路径"><code>{{ erpArtifactPath }}</code></el-descriptions-item>
       </el-descriptions>
       <section v-if="step === wizardSteps.length - 1" class="dockerfile-review" aria-label="Dockerfile">
         <h3 class="section-title">Dockerfile</h3>
         <pre class="mono">{{ erpDockerfileRecipe }}</pre>
-        <p class="field-help">实际基线摘要和 JAR 文件名在构建预览时确定。</p>
       </section>
     </TaskWizard>
   </div>
@@ -214,6 +275,28 @@ async function save() {
       <div class="stack settings-form">
         <section v-if="sections[selected]" class="hi-card" :aria-label="sections[selected]!.title">
           <Fields v-model="draft" :fields="sections[selected]!.fields" :disabled="busy" />
+          <section v-if="sections[selected]!.fields.some(f => f.key === 'organization')" class="tier-orgs-box mt-16" aria-label="分环境级别镜像组织">
+            <div class="tier-orgs-head">
+              <strong>分环境级别镜像组织（开发 / 测试 / 生产）</strong>
+              <span class="muted">各环境级别使用不同镜像组织时分别填写；发布时将按目标环境级别自动映射，无需重复修改默认组织。</span>
+            </div>
+            <div class="tier-orgs-grid">
+              <div v-for="t in tierList" :key="t.key" class="tier-org-item">
+                <label :for="'edit-tier-org-' + t.key">{{ t.label }}</label>
+                <el-input :id="'edit-tier-org-' + t.key" v-model="draft.tier_organizations[t.key]" :placeholder="t.placeholder" :disabled="busy" clearable />
+              </div>
+            </div>
+            <div v-if="projectOrgs.length" class="org-suggestions">
+              <span class="muted">项目已授权组织：</span>
+              <el-tag v-for="item in projectOrgs" :key="(item.registry_id || 0) + '/' + item.namespace" size="small" effect="plain" class="org-chip" @click="applySuggestedOrg('default', item.namespace)">
+                {{ item.registry_name ? item.registry_name + ' / ' : '' }}{{ item.namespace }}
+              </el-tag>
+              <RouterLink v-if="draft.project_id && session.global('project.manage')" :to="'/projects/' + draft.project_id + '?edit_orgs=1'">管理项目组织授权</RouterLink>
+            </div>
+            <p v-else-if="draft.project_id && session.global('project.manage')" class="field-help">
+              当前项目尚未配置允许的镜像组织。<RouterLink :to="'/projects/' + draft.project_id + '?edit_orgs=1'">前往配置项目镜像组织授权</RouterLink>
+            </p>
+          </section>
           <el-alert v-if="repoHasPrefix && sections[selected]!.fields.some(f => f.key === 'repository')" type="warning" show-icon :closable="false" class="mt-16"
             title="镜像仓库名称不应包含仓库域名或协议，请仅保留组织内仓库路径。">
             <el-button v-if="suggestedRepo" link type="primary" @click="fixRepositoryPrefix">仅保留仓库名（{{ suggestedRepo }}）</el-button>
@@ -234,4 +317,20 @@ async function save() {
   border-radius: var(--hi-radius-sm);
   overflow-x: auto;
 }
+.tier-orgs-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--hi-border);
+  border-radius: var(--hi-radius-sm);
+  background: var(--hi-bg-soft);
+}
+.tier-orgs-head { display: grid; gap: 4px; }
+.tier-orgs-head span { font-size: 12px; }
+.tier-orgs-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tier-org-item { display: grid; gap: 6px; }
+.tier-org-item label { font-size: 13px; color: var(--hi-text-2); }
+.org-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.org-chip { cursor: pointer; }
+@media (max-width: 767px) { .tier-orgs-grid { grid-template-columns: 1fr; } }
 </style>

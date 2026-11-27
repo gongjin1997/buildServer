@@ -1264,6 +1264,12 @@
           "cce_ak": {
             "type": "string"
           },
+          "cce_auth_algorithm": {
+            "type": "string"
+          },
+          "cce_domain_id": {
+            "type": "string"
+          },
           "cce_endpoint": {
             "type": "string"
           },
@@ -1272,6 +1278,9 @@
             "type": "string"
           },
           "cce_project_id": {
+            "type": "string"
+          },
+          "cce_region": {
             "type": "string"
           },
           "cce_sk": {
@@ -1486,7 +1495,13 @@
           "cce_ak": {
             "type": "string"
           },
+          "cce_auth_algorithm": {
+            "type": "string"
+          },
           "cce_cluster_id": {
+            "type": "string"
+          },
+          "cce_domain_id": {
             "type": "string"
           },
           "cce_endpoint": {
@@ -1497,6 +1512,9 @@
             "type": "string"
           },
           "cce_project_id": {
+            "type": "string"
+          },
+          "cce_region": {
             "type": "string"
           },
           "cce_sk": {
@@ -1847,6 +1865,9 @@
           "ca_pem_set": {
             "type": "boolean"
           },
+          "cce_auth_algorithm": {
+            "type": "string"
+          },
           "cce_cluster_id": {
             "nullable": true,
             "type": "string"
@@ -1858,6 +1879,9 @@
           "cce_credentials_set": {
             "type": "boolean"
           },
+          "cce_domain_id": {
+            "type": "string"
+          },
           "cce_endpoint": {
             "nullable": true,
             "type": "string"
@@ -1867,6 +1891,9 @@
           },
           "cce_project_id": {
             "nullable": true,
+            "type": "string"
+          },
+          "cce_region": {
             "type": "string"
           },
           "cert_duration_days": {
@@ -6620,6 +6647,45 @@
         "x-permission": "cluster.manage"
       }
     },
+    "/api/clusters/{id}/snapshot": {
+      "post": {
+        "operationId": "POST_api_clusters_id_snapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/clusters/{id}/snapshot",
+        "x-permission": "cluster.manage"
+      }
+    },
     "/api/clusters/{id}/test": {
       "post": {
         "operationId": "POST_api_clusters_id_test",
@@ -8672,6 +8738,84 @@
           }
         ],
         "summary": "/api/environments/{id}/checks",
+        "x-permission": "environment.config"
+      }
+    },
+    "/api/environments/{id}/config-copy": {
+      "post": {
+        "operationId": "POST_api_environments_id_config-copy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/config-copy",
+        "x-permission": "environment.config"
+      }
+    },
+    "/api/environments/{id}/config-copy/preview": {
+      "post": {
+        "operationId": "POST_api_environments_id_config-copy_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/config-copy/preview",
         "x-permission": "environment.config"
       }
     },
@@ -11783,6 +11927,45 @@
         "x-permission": "environment.config"
       }
     },
+    "/api/namespaces/{id}/snapshot": {
+      "get": {
+        "operationId": "GET_api_namespaces_id_snapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/namespaces/{id}/snapshot",
+        "x-permission": "namespace.view"
+      }
+    },
     "/api/openapi.json": {
       "get": {
         "operationId": "GET_api_openapi.json",
@@ -12420,6 +12603,45 @@
           }
         ],
         "summary": "/api/projects/{id}/namespaces/{namespace_id}",
+        "x-permission": "project.manage"
+      }
+    },
+    "/api/projects/{id}/registry-orgs": {
+      "put": {
+        "operationId": "PUT_api_projects_id_registry-orgs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/projects/{id}/registry-orgs",
         "x-permission": "project.manage"
       }
     },
@@ -14217,6 +14439,45 @@
           }
         ],
         "summary": "/api/services/{id}/effective-config",
+        "x-permission": "authenticated"
+      }
+    },
+    "/api/services/{id}/live-config": {
+      "get": {
+        "operationId": "GET_api_services_id_live-config",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/services/{id}/live-config",
         "x-permission": "authenticated"
       }
     },

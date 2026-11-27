@@ -10,6 +10,8 @@ import { useDraft } from '@/composables/workflow'
 import EnvironmentRequirements from './EnvironmentRequirements.vue'
 import EnvironmentResourceSelection from './EnvironmentResourceSelection.vue'
 import EnvironmentCatalog from './EnvironmentCatalog.vue'
+import EnvironmentConfigCopyDialog from './EnvironmentConfigCopyDialog.vue'
+import ClusterSnapshotDialog from './ClusterSnapshotDialog.vue'
 
 interface RequestEntry { id: number; key: string; description: string; value: string; secret: boolean }
 const props = withDefaults(defineProps<{ environmentId: number; mode?: 'parameters' | 'resources' }>(), { mode: 'parameters' })
@@ -35,6 +37,12 @@ const ready = ref(false)
 const busy = ref(false)
 const checkingKey = ref('')
 const changingEditor = ref(false)
+const copyDialogOpen = ref(false)
+const snapshotOpen = ref(false)
+const boundClusterSlot = computed(() =>
+  slots.value.find((s) => s.key === 'cluster' && s.target?.id)
+  || (state.value.items || []).find((s: Row) => s.key === 'cluster' && s.target?.id),
+)
 let nextEntryId = 0
 let retainedEntries: Row[] = []
 let request: AbortController | undefined
@@ -49,6 +57,7 @@ onScopeDispose(() => request?.abort())
 
 const slotMetaByKey = computed(() => new Map<string, Row>((state.value.items || []).map((item: Row) => [String(item.key), item])))
 function slotVersionDrift(slot: Row): { pinned: number; current: number } | undefined {
+  if (slot.type === 'swr' || slot.type === 'cluster') return undefined
   const meta = slotMetaByKey.value.get(String(slot.key))
   const pinned = Number(meta?.target?.version ?? slot.target?.version ?? 0)
   const current = Number(meta?.target?.current_version ?? slot.target?.current_version ?? 0)
@@ -210,6 +219,7 @@ async function check(key: string) {
       <div class="panel-heading">
         <div class="flex gap-8"><h2>预制资源</h2><span v-if="ready" class="muted">待配置 {{ pendingSlots }} 项</span></div>
         <div class="table-actions">
+          <el-button v-if="boundClusterSlot && session.global('cluster.manage')" @click="snapshotOpen = true">采集集群现状</el-button>
           <RouterLink :to="{ query: { ...$route.query, tab: 'resources', panel: 'catalog' } }">查看资源台账</RouterLink>
           <el-button v-if="writable" type="primary" :disabled="!ready || busy || changingEditor || editing === 'resources' && !focused" @click="edit('resources')">选择已有资源</el-button>
         </div>
@@ -231,6 +241,9 @@ async function check(key: string) {
               <th scope="row"><span>{{ slot.label || slot.name }}</span><small v-if="slot.required">必需</small></th>
               <td data-label="关联资源">
                 <span>{{ slot.target?.name || '待选择' }}</span>
+                <small v-if="slot.key === 'swr' && slot.target?.id" class="slot-org-note">
+                  目标组织：{{ slot.target_organization || '沿用应用/构建组织' }}
+                </small>
                 <el-tag v-if="slotVersionDrift(slot)" type="warning" size="small" class="slot-drift-tag">
                   v{{ slotVersionDrift(slot)!.pinned }} → 可更新至 v{{ slotVersionDrift(slot)!.current }}
                 </el-tag>
@@ -269,6 +282,7 @@ async function check(key: string) {
       <template #operations>
         <el-button v-if="writable" type="primary" :disabled="!ready || busy || changingEditor || editing === 'parameters'" @click="edit('parameters')" aria-label="新增自定义申请参数" title="新增自定义申请参数">新增<span class="visually-hidden">自定义申请</span>参数</el-button>
         <el-button v-if="writable" :disabled="!ready || busy || changingEditor || editing === 'resources'" @click="edit('resources')">选择资源</el-button>
+        <el-button v-if="writable" :disabled="!ready || busy || changingEditor || !!editing" @click="copyDialogOpen = true">跨环境复制</el-button>
       </template>
       <template #feedback>
         <section v-if="editing" ref="editor" class="request-editor-frame" :aria-label="editing === 'parameters' ? '新增自定义申请参数' : '选择资源'">
@@ -294,11 +308,19 @@ async function check(key: string) {
         </section>
       </template>
     </EnvironmentCatalog>
+    <EnvironmentConfigCopyDialog v-model="copyDialogOpen" :environment-id="environmentId" view="request" @copied="load(true); directory?.reload()" />
+    <ClusterSnapshotDialog
+      v-if="boundClusterSlot?.target?.id"
+      v-model="snapshotOpen"
+      :cluster-id="Number(boundClusterSlot.target.id)"
+      :cluster-name="String(boundClusterSlot.target.name || '')"
+    />
   </div>
 </template>
 
 <style scoped>
 .slot-table small { margin-left: 8px; color: var(--hi-text-3); font-weight: 400; }
+.slot-org-note { display: block; margin-left: 0 !important; margin-top: 2px; font-size: 12px; }
 .slot-drift-tag { margin-left: 8px; }
 .resource-summary-link { font-size: 13px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

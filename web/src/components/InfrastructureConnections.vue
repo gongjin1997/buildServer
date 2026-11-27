@@ -7,7 +7,6 @@ import type { Row } from '@/api/types'
 import { useListLocation } from '@/composables/useListLocation'
 import { useDraft } from '@/composables/workflow'
 import { recycleObject } from "@/composables/useRecycle"
-import { formatValue } from '@/domain/format'
 import { cceCloudFields } from '@/domain/cluster-connections'
 import { tiers } from '@/domain/environment'
 import { registryEndpoint, registryUsesHTTP } from '@/domain/registry-connection'
@@ -16,6 +15,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import DataTable from './DataTable.vue'
 import InfrastructureConnectionForm from './InfrastructureConnectionForm.vue'
 import ClusterConnectionTest from './ClusterConnectionTest.vue'
+import ClusterSnapshotDialog from './ClusterSnapshotDialog.vue'
 import EditorDialog from './EditorDialog.vue'
 import ListSearch from './ListSearch.vue'
 
@@ -61,17 +61,21 @@ const columns = computed(() => [
   { field: 'tiers', title: '适用环境级别', minWidth: 115 },
   ...(!registry.value ? [{ field: 'auth_type', title: '接入方式', minWidth: 120 }] : []),
   { field: 'status', title: '验证状态', minWidth: 105 },
-  { field: 'version', title: '版本', minWidth: 85 },
   { field: 'last_test_at', title: '最近检测', minWidth: 150 },
 ])
 const editing = ref<Row>()
-const staleNotice = ref<{ name: string; version: number; environments: Row[] }>()
 const draft = ref<Row>({})
 const editorOpen = ref(false)
 const error = ref('')
 const saving = ref(false)
 const testing = ref<number>()
 const cceTestTarget = ref<Row>()
+const snapshotTarget = ref<Row>()
+const snapshotOpen = ref(false)
+function openSnapshot(row: Row) {
+  snapshotTarget.value = row
+  snapshotOpen.value = true
+}
 const usageOpen = ref(false)
 const usageLoading = ref(false)
 const usageError = ref('')
@@ -112,7 +116,10 @@ function initialize(row?: Row) {
       cert_duration_days: row?.cert_duration_days || 30,
       ...(row?.provider === 'cce' ? {
         cce_endpoint: row.cce_endpoint,
+        cce_region: row.cce_region || '',
         cce_project_id: row.cce_project_id,
+        cce_domain_id: row.cce_domain_id || '',
+        cce_auth_algorithm: row.cce_auth_algorithm || 'auto',
         cce_cluster_id: row.cce_cluster_id,
       } : {}),
     })
@@ -182,20 +189,12 @@ async function save() {
   for (const key of ['password', 'pull_password', 'kubeconfig']) if (!data[key]) delete data[key]
   saving.value = true
   try {
-    let saved: Row | undefined
-    if (row) saved = await api.put(endpoint.value + '/' + row.id, { ...data, base_version: row.version })
-    else saved = await api.post(endpoint.value, data)
+    if (row) await api.put(endpoint.value + '/' + row.id, { ...data, base_version: row.version })
+    else await api.post(endpoint.value, data)
     dismissed(false)
     useWorkspaceStore().invalidate()
     await reload()
-    const staleEnvs = Array.isArray(saved?.stale_environments) ? saved.stale_environments : []
-    if (staleEnvs.length > 0) {
-      staleNotice.value = { name: String(data.name || row?.name || ''), version: Number(saved?.version || 0), environments: staleEnvs }
-      ElMessage.warning(`连接已保存为 v${saved?.version}，${staleEnvs.length} 个环境仍固定使用旧版本，请按需在环境配置中更新`)
-    } else {
-      staleNotice.value = undefined
-      ElMessage.success('连接已保存')
-    }
+    ElMessage.success('连接已保存')
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : '连接保存失败'
   } finally {
@@ -304,16 +303,6 @@ function usageLink(row: Row) {
 </script>
 
 <template>
-  <el-alert v-if="staleNotice" type="warning" show-icon class="stale-env-notice"
-    :title="`「${staleNotice.name}」已更新至 v${staleNotice.version}，以下 ${staleNotice.environments.length} 个环境仍固定使用旧版本：`"
-    @close="staleNotice = undefined">
-    <div class="stale-env-links">
-      <RouterLink v-for="env in staleNotice.environments" :key="env.id"
-        :to="{ path: '/environments/' + env.id, query: { tab: 'resources', panel: 'slots', focus_slot: registry ? 'swr' : 'cluster' } }">
-        {{ env.name }}（当前 v{{ env.pinned_version }}）
-      </RouterLink>
-    </div>
-  </el-alert>
   <DataTable ref="table" :aria-label="noun" :endpoint="endpoint" :params="{ q: location.value('q'), status: statusFilter, tier: tierFilter }"
     :columns="columns" :editing-row-key="editorOpen ? editing?.id : undefined" :mobile-fields="['name', 'server', 'tiers', ...(registry ? [] : ['auth_type']), 'status', 'last_test_at']" :action-width="235"
     :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate">
@@ -350,7 +339,6 @@ function usageLink(row: Row) {
       </el-tag>
       <small v-if="row.last_test_message" class="muted connection-marker">{{ row.last_test_message }}</small>
     </template>
-    <template #cell-version="{ row }">{{ row.version == null ? '—' : 'v' + row.version }}</template>
     <template #cell-auth_type="{ row, value }">
       <template v-if="row.provider === 'cce'">{{ row.access_mode === 'direct' ? 'CCE 证书直连' : 'CCE API 网关' }}</template>
       <template v-else>{{ authLabels[value] || '—' }}</template>
@@ -366,6 +354,7 @@ function usageLink(row: Row) {
       <template v-else>
       <el-button :id="'connection-edit-' + row.id" link type="primary" :disabled="saving || changing" @click="edit(row)">编辑</el-button>
       <el-button link type="primary" :disabled="row.status === 'draft' || testing != null" :loading="testing === row.id" @click="test(row)">测试</el-button>
+      <el-button v-if="!registry" link type="primary" :disabled="row.status === 'draft'" @click="openSnapshot(row)">现状采集</el-button>
       <el-button link type="primary" @click="inspect(row)">使用情况</el-button>
       <el-dropdown v-if="session.global('audit.view') || row.preset_key !== 'legacy'" trigger="click">
         <el-button link aria-label="更多连接操作">更多</el-button>
@@ -405,20 +394,21 @@ function usageLink(row: Row) {
         <el-table-column label="范围" min-width="140">
           <template #default="{ row }">{{ row.scope_name || row.environment_name || row.project_name || row.namespace_name || '—' }}</template>
         </el-table-column>
-        <el-table-column label="版本" min-width="80">
-          <template #default="{ row }">{{ formatValue('version', row.version) }}</template>
-        </el-table-column>
       </el-table>
       <RouterLink v-if="usage && session.global('audit.view')" :to="audit(usage)">查看此连接的操作审计</RouterLink>
     </div>
   </EditorDialog>
   <ClusterConnectionTest v-if="cceTestTarget" :cluster="cceTestTarget" @close="cceTestTarget = undefined" @tested="reload" />
+  <ClusterSnapshotDialog
+    v-if="!registry && snapshotTarget"
+    v-model="snapshotOpen"
+    :cluster-id="Number(snapshotTarget.id)"
+    :cluster-name="String(snapshotTarget.name || '')"
+  />
 </template>
 
 <style scoped>
 .connection-inline { display: grid; min-width: 0; gap: 10px; }
 .connection-marker { display: block; margin-top: 3px; }
-.stale-env-notice { margin-bottom: 12px; }
-.stale-env-links { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 4px; font-size: 13px; }
 .expiry-badge { display: inline-block; margin-inline-start: 6px; }
 </style>

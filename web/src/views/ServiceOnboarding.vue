@@ -41,10 +41,23 @@ interface ManagedPreview {
   objects: { kind: string; metadata: { name: string } }[]
   preview_token: string
 }
+interface ImportedContainer {
+  name: string
+  image: string
+  registry_host?: string
+  registry_id?: number
+  registry_name?: string
+  organization?: string
+  repository?: string
+  tag?: string
+  matched_app_id?: number
+  matched_app_name?: string
+  matched_project_id?: number
+}
 interface ImportedWorkload {
   kind: WorkloadKind
   name: string
-  containers: { name: string; image: string }[]
+  containers: ImportedContainer[]
 }
 interface ImportPreview {
   items: ImportedWorkload[]
@@ -149,6 +162,13 @@ const bindingOverrides = computed(() => {
 const workload = computed(() =>
   importPreview.value?.items.find(item => workloadIdentity(item) === workloadKey.value),
 )
+const selectedContainer = computed(() =>
+  workload.value?.containers.find(item => item.name === container.value),
+)
+const matchedApp = computed(() => {
+  const id = selectedContainer.value?.matched_app_id
+  return id && id !== form.value.app_id ? apps.value.find(item => item.id === id) : undefined
+})
 
 const selectionReady = computed(() => !!(environmentId.value && selectedApp.value && selectedNamespace.value))
 const serviceName = computed(() => form.value.name.trim() || (importing.value ? workload.value?.name : managedPreview.value?.name || selectedApp.value?.repository?.split('/').filter(Boolean).at(-1)) || '')
@@ -192,7 +212,8 @@ function invalidate() {
   workloadKey.value = ''
   container.value = ''
 }
-watch([environmentId, () => form.value.namespace_id, () => form.value.app_id, source, yaml], invalidate, {flush: 'sync'})
+watch([environmentId, () => form.value.namespace_id, source, yaml], invalidate, {flush: 'sync'})
+watch(() => form.value.app_id, () => { managedPreview.value = undefined }, {flush: 'sync'})
 function copyDefaults() {
   bindings.value = defaults.value.map(binding => ({
     key: ++bindingKey,
@@ -381,7 +402,7 @@ async function save() {
     if (importing.value) {
       const selected = workload.value
       if (!importPreview.value || !selected || !container.value) throw new Error('请选择工作负载和目标容器')
-      const result = await api.post<{ items: { service_id?: number; message?: string }[] }>(
+      const result = await api.post<{ items: { service_id?: number; message?: string; detected_organization?: string }[] }>(
         '/api/namespaces/' + form.value.namespace_id + '/imports/apply',
         {
           ...importSource(),
@@ -397,7 +418,8 @@ async function save() {
       )
       if (!result.items[0]?.service_id) throw new Error(result.items[0]?.message || '纳管失败')
       unitId = result.items[0].service_id
-      if (active) ElMessage.success('服务已纳管')
+      const detectedOrg = result.items[0].detected_organization
+      if (active) ElMessage.success(detectedOrg ? `服务已纳管，已自动识别镜像组织 ${detectedOrg}` : '服务已纳管')
     } else {
       if (!managedPreview.value?.preview_token) throw new Error('请重新预览托管清单')
       const path = '/api/environments/' + environmentId.value + '/app-bindings'
@@ -483,7 +505,7 @@ function leave() {
             <h3>部署模板</h3>
             <ServiceTemplateSummary :summary="template" :link="templateLink" :loading="templateLoading" :error="templateError" @retry="retryTemplate" />
           </template>
-          <div v-else class="import-note"><strong>纳管范围</strong><p>支持 Deployment 和 DaemonSet，可从集群发现或导入 YAML。下一步选择工作负载来源。</p></div>
+          <p v-else class="import-note">支持纳管 Deployment / DaemonSet，自动识别容器所属镜像仓库与组织。</p>
         </template>
 
         <template v-else-if="step === 1">
@@ -529,10 +551,22 @@ function leave() {
           <div v-if="workload?.containers.length" class="container-list" role="radiogroup" aria-label="目标容器">
             <label v-for="item in workload.containers" :key="item.name" :class="{ selected: container === item.name }">
               <input v-model="container" type="radio" name="target-container" :value="item.name" />
-              <span><strong>{{ item.name }}</strong><small>当前镜像 · {{ item.image }}</small></span>
+              <span>
+                <strong>{{ item.name }}</strong>
+                <small>{{ item.image }}</small>
+                <small v-if="item.organization || item.registry_name || item.repository">
+                  <template v-if="item.registry_name">仓库 {{ item.registry_name }}</template>
+                  <template v-else-if="item.registry_host">仓库 {{ item.registry_host }}</template>
+                  <template v-if="item.organization">{{ (item.registry_name || item.registry_host) ? ' · ' : '' }}组织 {{ item.organization }}</template>
+                  <template v-if="item.repository">{{ (item.registry_name || item.registry_host || item.organization) ? ' · ' : '' }}路径 {{ item.repository }}</template>
+                </small>
+              </span>
             </label>
           </div>
           <p v-else class="muted">{{ workload ? '此工作负载没有可纳管的容器，请选择其他工作负载。' : '选择工作负载后可查看容器及当前镜像。' }}</p>
+          <el-alert v-if="matchedApp" type="info" show-icon :closable="false" :title="`检测到镜像路径匹配应用「${matchedApp.name}」`">
+            <el-button link type="primary" @click="form.app_id = matchedApp.id">切换至「{{ matchedApp.name }}」</el-button>
+          </el-alert>
         </template>
 
         <template v-else-if="step === 2">
@@ -583,9 +617,11 @@ function leave() {
             <dl class="wizard-facts">
               <div><dt>工作负载</dt><dd>{{ workload.kind }} / {{ workload.name }}</dd></div>
               <div><dt>目标容器</dt><dd>{{ container }}</dd></div>
-              <div><dt>当前镜像</dt><dd>{{ workload.containers.find(item => item.name === container)?.image }}</dd></div>
+              <div><dt>当前镜像</dt><dd>{{ selectedContainer?.image }}</dd></div>
+              <div v-if="selectedContainer?.registry_name || selectedContainer?.registry_host"><dt>镜像仓库</dt><dd>{{ selectedContainer.registry_name || selectedContainer.registry_host }}</dd></div>
+              <div v-if="selectedContainer?.organization"><dt>镜像组织</dt><dd>{{ selectedContainer.organization }}</dd></div>
             </dl>
-            <p class="import-note">确认后登记此容器的镜像发布关系。后续发布沿用现有工作负载和配套资源。</p>
+            <p class="import-note">确认后登记镜像发布关系，并自动同步识别出的镜像组织。</p>
           </template>
           <template v-else-if="managedPreview">
             <el-alert v-if="!managedPreview.ready" title="必需资源待补，暂不可发布" type="warning" show-icon :closable="false">

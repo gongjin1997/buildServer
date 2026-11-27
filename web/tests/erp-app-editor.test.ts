@@ -40,7 +40,6 @@ it('按三个步骤创建 ERP 应用，并在确认前显示项目、仓库和�
     await view.get('input[placeholder="请输入名称"]').setValue('结算应用')
     await button('下一步').trigger('click')
     expect(view.get('h2').text()).toBe('构建与版本')
-    expect(view.text()).toContain('ERP 构建接收一个 JAR')
     expect(view.text()).toContain('请填写有效的镜像仓库名称')
     await button('上一步').trigger('click')
     await view.get('input[placeholder="请输入名称"]').setValue('Demo-Orders')

@@ -445,6 +445,31 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 			data := store.Clone(store.Object(app["data"]))
 			data["organization"] = org
 			app["data"] = data
+		} else if tierOrg := appTierOnlyOrganization(store.Object(app["data"]), store.String(ns["tier"])); tierOrg != "" {
+			app = store.Clone(app)
+			data := store.Clone(store.Object(app["data"]))
+			data["organization"] = tierOrg
+			app["data"] = data
+		}
+	}
+	// 纳管应用若尚未记录镜像组织，优先使用纳管目标识别的组织或项目已授权组织。
+	if strings.TrimSpace(store.String(store.Object(app["data"])["organization"])) == "" {
+		inferredOrg := strings.TrimSpace(store.String(store.Object(old["target"])["organization"]))
+		if inferredOrg == "" {
+			if host, org, repo, _ := parseContainerImage(image); org != "" && registryOrganization.MatchString(org) &&
+				repo == store.String(store.Object(app["data"])["repository"]) && strings.EqualFold(host, registryHost(cfg.Registry.Server)) {
+				if rid == nil {
+					inferredOrg = org
+				} else if grants, grantErr := s.DB.Query(ctx, "SELECT base_prefixes_json FROM project_registry_orgs WHERE project_id=$1 AND registry_id=$2 AND namespace=$3", app["project_id"], rid, org); grantErr == nil && len(grants) > 0 && repositoryAllowed(repo, grants[0]["base_prefixes_json"]) {
+					inferredOrg = org
+				}
+			}
+		}
+		if inferredOrg != "" {
+			app = store.Clone(app)
+			data := store.Clone(store.Object(app["data"]))
+			data["organization"] = inferredOrg
+			app["data"] = data
 		}
 	}
 	verifyCtx := buildengine.WithRegistryLog(ctx, "registry_id", rid, "registry_version", cfg.Version, "credential_purpose", "takeover_verify")

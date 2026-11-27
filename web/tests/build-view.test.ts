@@ -94,15 +94,15 @@ it('首次进入构建时选择首个有可构建应用的授权项目', async (
   expect(selected('应用')).toBe(otherApp.id)
 })
 
-it('版本读取失败时仍显示实际协议和固定版本，并说明当前连接已更新', async () => {
+it('版本读取失败时显示错误信息，不展示冗余版本与连接提示', async () => {
   query.project_id = '1'
   query.app_id = '2'
   query.environment_id = '3'
   const environment = { id: 3, name: '测试环境', tier: 'test', erp_base_image: 'registry.example/sdk/base:8' }
   vi.mocked(api.get).mockImplementation(async (path, params) => {
     if (path === '/api/apps') return page([{ ...app, build_profile: 'erp' }])
-    if (path.endsWith('/build-targets')) return { environment, items: [{ id: 4, name: '开发仓库', organization: 'team', version: 4, default: true,
-      endpoint: 'http://registry.example', current_version: 5, current_endpoint: 'https://registry.example' }] }
+    if (path.endsWith('/build-targets')) return { environment, items: [{ id: 4, name: '开发仓库', organization: 'team', version: 5, default: true,
+      endpoint: 'https://registry.example', current_version: 5, current_endpoint: 'https://registry.example' }] }
     return catalog(path, params)
   })
   vi.mocked(request).mockImplementation(async path => {
@@ -110,12 +110,10 @@ it('版本读取失败时仍显示实际协议和固定版本，并说明当前�
     throw new Error('标签第 1 页 · 仓库 API在TCP 连接时超时')
   })
   await start()
-  expect(view.text()).toContain('实际仓库连接：http://registry.example · v4')
-  expect(view.text()).toContain('本环境固定使用 v4；仓库当前为 v5（https://registry.example）')
   expect(view.text()).toContain('TCP 连接时超时')
-  const update = view.findAllComponents(RouterLinkStub).find(link => link.text() === '在环境配置中更新固定版本')
-  expect(update?.props('to')).toEqual({ path: '/environments/3', query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } })
-  expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('registry_version=4'))).toBe(true)
+  expect(view.text()).not.toContain('实际仓库连接')
+  expect(view.text()).not.toContain('本环境固定使用')
+  expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('registry_version=5'))).toBe(true)
 })
 
 it('ERP 单环境首次加载 build-targets 复用随附目标，不发起二次往返', async () => {
@@ -142,7 +140,7 @@ it('ERP 单环境首次加载 build-targets 复用随附目标，不发起二次
   expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('/build-versions?') && path.includes('environment_id=3'))).toBe(true)
 })
 
-it('在预览之前显示基础镜像实际连接，独立连接缺失时保留可操作的配置入口', async () => {
+it('基础镜像连接正常时精简展示，缺失时阻止预览并保留环境配置入口', async () => {
   query.project_id = '1'
   query.app_id = '2'
   query.environment_id = '3'
@@ -158,8 +156,8 @@ it('在预览之前显示基础镜像实际连接，独立连接缺失时保留�
   })
   vi.mocked(request).mockImplementation(async path => path.endsWith('/build-targets') ? { environments: [environment] } : { ...plan, tags: ['1.0.0'] })
   await start()
-  expect(view.text()).toContain('基础镜像读取：构建仓库 · v7 · https://registry.example')
-  expect(view.text()).toContain('与本次构建目标使用同一连接版本')
+  expect(view.text()).not.toContain('基础镜像读取')
+  expect(view.text()).not.toContain('与本次构建目标使用同一连接版本')
   expect(button('预览计划').attributes('disabled')).toBeUndefined()
   sourceMissing = true
   await view.get('button[aria-label="刷新应用版本"]').trigger('click')
@@ -353,7 +351,6 @@ it('ERP 构建按环境更新目标和基线，向队列提交已预览的 JAR �
   await flushPromises()
   expect(selected('推送仓库与组织')).toBe('12/team')
   expect(selector('指定基线').findAllComponents({ name: 'ElOption' }).map(option => option.props('value'))).toEqual(['1.0.0'])
-  expect(view.text()).toContain('预览时校验基线镜像摘要')
   selector('构建环境').vm.$emit('update:modelValue', 15)
   await flushPromises()
   expect(selected('推送仓库与组织')).toBe('15/team')

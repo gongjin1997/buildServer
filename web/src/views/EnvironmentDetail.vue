@@ -74,6 +74,7 @@ const sections = computed(() =>
       label: '系统配置',
       panels: [
         { key: 'global', label: '全局配置', show: profiles.value },
+        { key: 'control', label: '控制配置（锁定）', show: profiles.value },
         { key: 'unit', label: '部署单元配置', show: profiles.value },
         { key: 'sensitive', label: '敏感配置', show: profiles.value },
         { key: 'certificates', label: '证书配置', show: session.can('certificate.view') },
@@ -103,8 +104,8 @@ const panel = computed(() => {
 })
 const sectionIndex = computed(() => sections.value.findIndex((item) => item.key === section.value?.key))
 provide(editorReturnLabel, computed(() => section.value?.panels.find((item) => item.key === panel.value)?.label || section.value?.label || '环境配置'))
-const systemView = computed(() => ['global', 'unit', 'sensitive', 'certificates'].find((view) => view === panel.value) as
-  'global' | 'unit' | 'sensitive' | 'certificates' | undefined)
+const systemView = computed(() => ['global', 'control', 'unit', 'sensitive', 'certificates'].find((view) => view === panel.value) as
+  'global' | 'control' | 'unit' | 'sensitive' | 'certificates' | undefined)
 function destination(tab: string, panel?: string) {
   const query = { ...route.query, tab, panel, mode: undefined }
   return { path: '/environments/' + id.value, query, state: { environmentList } }

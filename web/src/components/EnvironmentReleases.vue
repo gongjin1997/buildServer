@@ -79,6 +79,17 @@ function show() {
   search.value = ''
   open.value = true
 }
+watch(
+  () => router?.currentRoute?.value?.query?.open_preview,
+  (flag) => {
+    if (flag !== '1' || !session.global('environment.config')) return
+    show()
+    const currentQuery = router?.currentRoute?.value?.query || {}
+    const { open_preview: _, ...rest } = currentQuery
+    if (typeof router?.replace === 'function') void router.replace({ query: rest })
+  },
+  { immediate: true },
+)
 function toggle(r: Row, checked: boolean) {
   if (checked) {
     if (count.value >= 100) {

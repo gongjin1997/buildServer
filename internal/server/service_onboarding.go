@@ -103,9 +103,154 @@ func (s *Server) reserveSpecTarget(ctx context.Context, tx *sql.Tx, id, nid int6
 	names := delivery.ObjectNames(delivery.RenderInput{Name: name, Namespace: store.String(ns["name"]), Spec: spec, Profile: delivery.Merge(delivery.Defaults.Profile, store.Object(r["profile"]))})
 	return s.reserveTarget(ctx, tx, id, nid, delivery.WorkloadKind(spec), store.String(names["deployment"]), store.String(names["container"]), "", "managed")
 }
+func parseContainerImage(image string) (host, org, repo, tag string) {
+	raw := strings.TrimSpace(image)
+	if raw == "" {
+		return "", "", "", ""
+	}
+	ref, digest, hasDigest := strings.Cut(raw, "@")
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		tag = ref[i+1:]
+		ref = ref[:i]
+	} else if hasDigest {
+		tag = digest
+	}
+	parts := strings.Split(ref, "/")
+	if len(parts) >= 3 && (strings.ContainsAny(parts[0], ".:") || parts[0] == "localhost") {
+		return parts[0], parts[1], strings.Join(parts[2:], "/"), tag
+	}
+	if len(parts) == 2 {
+		if strings.ContainsAny(parts[0], ".:") || parts[0] == "localhost" {
+			return parts[0], "", parts[1], tag
+		}
+		return "", parts[0], parts[1], tag
+	}
+	return "", "", ref, tag
+}
+
+func (s *Server) importRegistryRows(ctx context.Context, db store.Queryer, ns store.Row) ([]store.Row, error) {
+	return store.Query(ctx, db, `SELECT r.id,r.name,r.scope_type,r.scope_id,v.number AS version,v.attributes,p.enabled,p.tiers,p.status
+		FROM resources r
+		JOIN resource_versions v ON v.id=r.current_version_id
+		JOIN registry_connections p ON p.resource_id=r.id
+		WHERE r.type='swr' AND r.deleted_at IS NULL AND p.enabled=TRUE AND p.status<>'draft'
+			AND (r.scope_type='platform' OR (r.scope_type='environment' AND r.scope_id=$1))
+		ORDER BY CASE WHEN r.scope_type='environment' THEN 0 ELSE 1 END, r.id`, store.Int(ns["environment_id"]))
+}
+
+func selectRegistryForHost(rows []store.Row, ns store.Row, host string) store.Row {
+	if host == "" {
+		return nil
+	}
+	envTier := store.String(ns["tier"])
+	var fallback store.Row
+	for _, r := range rows {
+		server := store.String(store.Object(r["attributes"])["server"])
+		if !strings.EqualFold(registryHost(server), host) {
+			continue
+		}
+		tierOK := store.Int(ns["environment_id"]) == 0 || usableInTier(r["tiers"], envTier)
+		cloned := store.Clone(r)
+		cloned["tier_compatible"] = tierOK
+		if tierOK {
+			return cloned
+		}
+		if fallback == nil {
+			fallback = cloned
+		}
+	}
+	return fallback
+}
+
+func (s *Server) matchImportRegistry(ctx context.Context, db store.Queryer, ns store.Row, host string) (store.Row, error) {
+	if host == "" {
+		return nil, nil
+	}
+	rows, err := s.importRegistryRows(ctx, db, ns)
+	if err != nil {
+		return nil, err
+	}
+	return selectRegistryForHost(rows, ns, host), nil
+}
+
+func (s *Server) enrichImportCandidates(q *Request, ns store.Row, items []store.Row) {
+	if len(items) == 0 {
+		return
+	}
+	regRows, _ := s.importRegistryRows(q.Context(), s.DB.SQL, ns)
+	appRows, _ := s.DB.Query(q.Context(), `SELECT a.id,a.name,a.project_id,a.data FROM apps a
+		JOIN project_namespaces pn ON pn.project_id=a.project_id
+		WHERE pn.namespace_id=$1 AND a.deleted_at IS NULL ORDER BY a.id`, ns["id"])
+	visibleApps := make([]store.Row, 0, len(appRows))
+	for _, a := range appRows {
+		if q.User.In("project", store.Int(a["project_id"]), "app.view") {
+			visibleApps = append(visibleApps, a)
+		}
+	}
+	matchApp := func(org, repo string) store.Row {
+		if repo == "" {
+			return nil
+		}
+		var exact, byRepo []store.Row
+		for _, a := range visibleApps {
+			data := store.Object(a["data"])
+			if store.String(data["repository"]) != repo {
+				continue
+			}
+			appOrg := strings.TrimSpace(store.String(data["organization"]))
+			if org != "" && appOrg == org {
+				exact = append(exact, a)
+			}
+			byRepo = append(byRepo, a)
+		}
+		if len(exact) == 1 {
+			return exact[0]
+		}
+		if len(byRepo) == 1 {
+			return byRepo[0]
+		}
+		return nil
+	}
+	for _, item := range items {
+		for _, raw := range store.Array(item["containers"]) {
+			c := store.Object(raw)
+			if c == nil {
+				continue
+			}
+			host, org, repo, tag := parseContainerImage(store.String(c["image"]))
+			if host != "" {
+				c["registry_host"] = host
+			}
+			if org != "" && registryOrganization.MatchString(org) {
+				c["organization"] = org
+			}
+			if repo != "" {
+				c["repository"] = repo
+			}
+			if tag != "" {
+				c["tag"] = tag
+			}
+			if reg := selectRegistryForHost(regRows, ns, host); reg != nil {
+				c["registry_id"] = reg["id"]
+				c["registry_name"] = reg["name"]
+			}
+			if matched := matchApp(org, repo); matched != nil {
+				c["matched_app_id"] = matched["id"]
+				c["matched_app_name"] = matched["name"]
+				c["matched_project_id"] = matched["project_id"]
+			}
+		}
+	}
+}
+
 func (s *Server) importCandidates(q *Request, ns, m store.Row) ([]store.Row, string, error) {
 	if m["source"] != "cluster" {
-		return parseImport(store.String(m["source"]), store.String(ns["name"]))
+		rows, hash, err := parseImport(store.String(m["source"]), store.String(ns["name"]))
+		if err != nil {
+			return nil, "", err
+		}
+		s.enrichImportCandidates(q, ns, rows)
+		return rows, hash, nil
 	}
 	k, e := s.kubeForNamespace(q.Context(), ns)
 	if e != nil {
@@ -132,7 +277,9 @@ func (s *Server) importCandidates(q *Request, ns, m store.Row) ([]store.Row, str
 	sort.Slice(rows, func(i, j int) bool {
 		return fmt.Sprint(rows[i]["kind"], rows[i]["name"]) < fmt.Sprint(rows[j]["kind"], rows[j]["name"])
 	})
-	return rows, store.Digest(rows), nil
+	hash := store.Digest(rows)
+	s.enrichImportCandidates(q, ns, rows)
+	return rows, hash, nil
 }
 func podSpec(o store.Row) store.Row {
 	return store.Object(store.Object(store.Object(o["spec"])["template"])["spec"])
@@ -206,13 +353,18 @@ func (s *Server) bindLiveTarget(ctx context.Context, ns, target store.Row) (stor
 	if uid == "" || meta["deletionTimestamp"] != nil || (store.String(target["uid"]) != "" && target["uid"] != uid) {
 		return nil, conflict("工作负载已替换或正在删除，请重新分析")
 	}
-	if targetContainer(live, store.String(target["container"])) == nil {
+	liveContainer := targetContainer(live, store.String(target["container"]))
+	if liveContainer == nil {
 		return nil, conflict("线上工作负载缺少选定容器")
 	}
 	if owner := store.String(store.Object(meta["labels"])["swr-builder/service"]); owner != "" {
 		return nil, conflict("线上对象已归其他服务管理")
 	}
-	return store.Row{"kind": target["kind"], "name": target["name"], "container": target["container"], "uid": uid}, nil
+	out := store.Row{"kind": target["kind"], "name": target["name"], "container": target["container"], "uid": uid}
+	if img := strings.TrimSpace(store.String(liveContainer["image"])); img != "" {
+		out["image"] = img
+	}
+	return out, nil
 }
 func appRepo(data store.Row, defaultOrg string) string {
 	org := store.String(data["organization"])

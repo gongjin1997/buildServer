@@ -223,3 +223,43 @@ it('无可纳管工作负载时停留在来源步骤，可修改来源重试', a
   expect(view.text()).toContain('没有找到 Deployment 或 DaemonSet')
   expect(button('确认纳管')).toBeUndefined()
 })
+
+it('纳管分析自动展示识别的镜像仓库、组织并支持一键切换匹配应用', async () => {
+  mockCatalog({
+    ...catalog,
+    apps: [
+      { id: 21, name: '订单', project_id: 11 },
+      { id: 22, name: 'cnnc-erp-order', project_id: 11 },
+    ],
+  })
+  vi.mocked(api.post).mockResolvedValueOnce({
+    items: [{
+      kind: 'Deployment',
+      name: 'cnnc-erp-order',
+      containers: [{
+        name: 'app',
+        image: 'swr.ndc302-region-1.huaweicloud.cnnc.cn/metaerp-beta15/cnnc-erp-order:1.0.2',
+        registry_host: 'swr.ndc302-region-1.huaweicloud.cnnc.cn',
+        registry_id: 1,
+        registry_name: '华为云SWR',
+        organization: 'metaerp-beta15',
+        repository: 'cnnc-erp-order',
+        matched_app_id: 22,
+        matched_app_name: 'cnnc-erp-order',
+      }],
+    }],
+    source_hash: 'h-erp',
+  })
+  await start('import'); await next()
+  await button('分析工作负载').trigger('click'); await flushPromises()
+  expect(view.text()).toContain('华为云SWR')
+  expect(view.text()).toContain('metaerp-beta15')
+  expect(view.text()).toContain('cnnc-erp-order')
+  await button('切换至「cnnc-erp-order」').trigger('click')
+  await flushPromises()
+  await button('预览纳管').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('镜像组织')
+  expect(view.text()).toContain('metaerp-beta15')
+  expect(view.text()).toContain('cnnc-erp-order')
+})

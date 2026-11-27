@@ -55,22 +55,16 @@ func TestRegistryCurrentHTTPSAndEnvironmentPinnedHTTP(t *testing.T) {
 	hit("POST", registryPath+"/test", nil)
 	appPath := "/api/apps/" + store.String(app["id"])
 	query := "?environment_id=" + store.String(env["id"])
+	// 仓库更新后默认自动生效最新配置，无需手工刷新环境固定版本。
 	options := hit("GET", appPath+"/build-targets"+query, nil)
 	target := store.Object(store.Array(options["items"])[0])
-	if store.Int(target["version"]) != 4 || store.Int(target["current_version"]) != 5 || target["endpoint"] != "http://"+host || target["current_endpoint"] != upstream.URL {
-		t.Fatal("current HTTPS must not hide the environment's old HTTP snapshot", target)
+	if store.Int(target["version"]) != 5 || store.Int(target["current_version"]) != 5 || target["endpoint"] != upstream.URL || target["current_endpoint"] != upstream.URL {
+		t.Fatal("updated HTTPS registry should take effect immediately by default", target)
 	}
+	// 已入队任务的显式历史版本快照仍保持不可变。
 	pinned, err := s.connectionAt(t.Context(), registry["id"], 4, registryBuildRead)
 	if err != nil || !pinned.Registry.Insecure {
-		t.Fatal("pinned credential/configuration changed implicitly", err)
-	}
-	requestPath := "/api/environments/" + store.String(env["id"]) + "/resource-request"
-	request := hit("GET", requestPath, nil)
-	hit("PUT", requestPath, store.Row{"base_version": request["version"], "entries": []any{}, "selections": request["selections"], "refresh_versions": store.Row{"swr": true}, "target_organization": "team"})
-	options = hit("GET", appPath+"/build-targets"+query, nil)
-	target = store.Object(store.Array(options["items"])[0])
-	if store.Int(target["version"]) != 5 || target["endpoint"] != upstream.URL {
-		t.Fatal("explicit update did not use HTTPS", target)
+		t.Fatal("historical snapshot version 4 changed implicitly", err)
 	}
 	versions := hit("GET", appPath+"/build-versions"+query, nil)
 	if versions["latest"] != "1.0.0" || versions["new_tag"] != "1.0.1" {

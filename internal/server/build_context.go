@@ -34,7 +34,10 @@ func (c buildReadConnection) context(ctx context.Context, role string) context.C
 }
 
 func (c buildReadConnection) source(role string) string {
-	return fmt.Sprintf("%s（仓库 %d，连接版本 %d）", role, store.Int(c.reference["id"]), store.Int(c.reference["version"]))
+	if name := strings.TrimSpace(store.String(c.reference["name"])); name != "" {
+		return fmt.Sprintf("%s（%s）", role, name)
+	}
+	return role
 }
 
 func (c buildReadConnection) public() store.Row {

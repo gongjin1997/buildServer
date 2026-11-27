@@ -7,9 +7,9 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-const effectiveClusterConnection = `SELECT c.id AS cluster_id,COALESCE(p.version,c.version) AS version,
-	COALESCE(p.server,c.server) AS server,COALESCE(p.credential,c.credential_encrypted) AS credential FROM clusters c
-	LEFT JOIN environment_cluster_connections p ON p.cluster_id=c.id AND p.environment_id=$2 WHERE c.id=$1 AND c.deleted_at IS NULL`
+const effectiveClusterConnection = `SELECT c.id AS cluster_id,c.version AS version,
+	c.server AS server,c.credential_encrypted AS credential FROM clusters c
+	WHERE c.id=$1 AND c.deleted_at IS NULL`
 
 func pinCluster(ctx context.Context, tx *sql.Tx, env, cluster int64, refresh bool) error {
 	if env == 0 || cluster == 0 {
@@ -41,23 +41,10 @@ func (s *Server) kubeForNamespace(ctx context.Context, ns store.Row) (*delivery.
 }
 
 func (s *Server) kubeForNamespaceCredential(ctx context.Context, ns store.Row, genericOnly bool) (*delivery.KubeClient, error) {
-	env, cid := store.Int(ns["environment_id"]), store.Int(ns["cluster_id"])
-	if env == 0 {
-		row, err := s.get(ctx, "clusters", cid)
-		if err != nil {
-			return nil, err
-		}
-		return s.kubeForClusterCredential(ctx, store.String(row["server"]), store.String(row["credential_encrypted"]), genericOnly)
-	}
-	rows, err := s.DB.Query(ctx, "SELECT c.server,c.credential FROM environment_cluster_connections c JOIN clusters k ON k.id=c.cluster_id AND k.deleted_at IS NULL WHERE c.environment_id=$1 AND c.cluster_id=$2", env, cid)
+	cid := store.Int(ns["cluster_id"])
+	row, err := s.get(ctx, "clusters", cid)
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
-		if err = s.DB.Tx(ctx, func(tx *sql.Tx) error { return pinCluster(ctx, tx, env, cid, false) }); err != nil {
-			return nil, err
-		}
-		return s.kubeForNamespaceCredential(ctx, ns, genericOnly)
-	}
-	return s.kubeForClusterCredential(ctx, store.String(rows[0]["server"]), store.String(rows[0]["credential"]), genericOnly)
+	return s.kubeForClusterCredential(ctx, store.String(row["server"]), store.String(row["credential_encrypted"]), genericOnly)
 }

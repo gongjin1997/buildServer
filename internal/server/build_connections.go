@@ -149,9 +149,6 @@ func (s *Server) resolveBuildConnection(ctx context.Context, app, m store.Row) (
 	if selected == nil {
 		return current, nil, invalid("该项目尚未授权所选仓库和组织，请在项目详情中配置")
 	}
-	if v := store.Int(m["registry_version"]); v > 0 && v != store.Int(selected["version"]) {
-		return current, nil, conflict("构建仓库已更新，请重新预览")
-	}
 	cfg, err := s.connectionAt(ctx, selected["id"], selected["version"], registryBuildRead)
 	if err == nil {
 		cfg.Registry.Organization = store.String(selected["organization"])
@@ -239,14 +236,6 @@ func (s *Server) projectRegistryRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		if i := slices.IndexFunc(rows, func(row store.Row) bool {
-			return store.Int(row["id"]) == store.Int(env["erp_base_registry_id"])
-		}); i >= 0 && store.Int(rows[i]["version"]) != store.Int(env["erp_base_registry_version"]) {
-			pinned, err := s.pinERPConnection(ctx, s.DB.SQL, rows[i], store.Int(env["erp_base_registry_version"]))
-			if err == nil {
-				rows = append(rows, pinned)
-			}
-		}
 		return store.Row{"items": rows}, nil
 	})
 	s.Handle("GET", "/api/projects/registry-options", "project.manage", false, false, func(q *Request) (any, error) {
@@ -262,6 +251,41 @@ func (s *Server) projectRegistryRoutes() {
 			out = append(out, store.Row{"id": r["id"], "name": r["name"], "server": store.Object(r["attributes"])["server"], "tiers": store.Strings(r["tiers"])})
 		}
 		return store.Row{"items": out}, nil
+	})
+	s.Handle("PUT", "/api/projects/{id}/registry-orgs", "project.manage", false, false, func(q *Request) (any, error) {
+		if !q.User.Can("project.manage") {
+			return nil, forbidden()
+		}
+		if _, err := s.get(q.Context(), "projects", q.ID()); err != nil {
+			return nil, err
+		}
+		m, err := q.Body()
+		if err != nil {
+			return nil, err
+		}
+		rawOrgs, ok := m["registry_orgs"]
+		if !ok {
+			return nil, invalid("请提供 registry_orgs 授权列表")
+		}
+		if _, isArr := rawOrgs.([]any); !isArr {
+			return nil, invalid("registry_orgs 必须为数组")
+		}
+		err = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
+			return s.saveProjectOrgsTx(q.Context(), tx, q.ID(), store.Array(rawOrgs))
+		})
+		if err != nil {
+			return nil, err
+		}
+		q.Audit("project.registry_orgs.save", q.ID())
+		orgs, err := s.DB.Query(q.Context(), "SELECT g.namespace,g.base_prefixes_json,g.registry_id,r.name AS registry_name FROM project_registry_orgs g LEFT JOIN resources r ON r.id=g.registry_id WHERE g.project_id=$1 ORDER BY r.name,g.namespace", q.ID())
+		if err != nil {
+			return nil, err
+		}
+		for _, org := range orgs {
+			org["base_prefixes"] = store.Array(org["base_prefixes_json"])
+			delete(org, "base_prefixes_json")
+		}
+		return store.Row{"registry_orgs": orgs}, nil
 	})
 }
 

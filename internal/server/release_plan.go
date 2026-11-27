@@ -95,7 +95,7 @@ type imageReleasePlan struct {
 }
 
 func (s *Server) currentReleaseCluster(ctx context.Context, ns store.Row) (store.Row, error) {
-	r, err := s.DB.One(ctx, effectiveClusterConnection+" AND c.enabled=TRUE AND c.status<>'draft'", ns["cluster_id"], ns["environment_id"])
+	r, err := s.DB.One(ctx, effectiveClusterConnection+" AND c.enabled=TRUE AND c.status<>'draft'", ns["cluster_id"])
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, conflict("目标集群连接不可用")
 	}

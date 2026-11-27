@@ -84,9 +84,16 @@ func TestDockerRunnerCancelsChildProcessGroup(t *testing.T) {
 	if err != nil || pid <= 0 {
 		t.Fatal("child process did not start", err)
 	}
-	stat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
-	if err == nil && strings.Fields(string(stat))[2] != "Z" {
-		t.Fatal("cancelled Docker descendant is still alive")
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for {
+		stat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+		if err != nil || strings.Fields(string(stat))[2] == "Z" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cancelled Docker descendant is still alive")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

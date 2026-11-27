@@ -12,9 +12,10 @@ import type { Row } from '@/api/types'
 import { useWorkspaceContext } from '@/composables/useWorkspace'
 import { useSession } from '@/stores/session'
 import DataTable from './DataTable.vue'
-import { EditPen, Connection, Document } from '@element-plus/icons-vue'
+import { EditPen, Connection, Document, Camera } from '@element-plus/icons-vue'
 import { useListLocation } from '@/composables/useListLocation'
 import EditorDialog from './EditorDialog.vue'
+import ClusterSnapshotDialog from './ClusterSnapshotDialog.vue'
 const props = defineProps<{ environment: Row }>(),
   emit = defineEmits<{ updated: [] }>()
 const base = computed(() => '/api/environments/' + props.environment.id),
@@ -28,6 +29,11 @@ const query = computed(() => location.value('q'))
 watch(query, (value) => { search.value = value }, { immediate: true })
 const allocation = ref<Row>(), selectedProject = ref<number>()
 const allocationError = ref(''), allocationBusy = ref(false)
+const snapshotNS = ref<Row>(), snapshotOpen = ref(false)
+function openSnapshot(row: Row) {
+  snapshotNS.value = row
+  snapshotOpen.value = true
+}
 const allocatedProjects = computed(() => workspace.data.value.projects.filter((project) =>
   workspace.data.value.project_namespaces.some((link) =>
     link.project_id === project.id && link.namespace_id === allocation.value?.id,
@@ -271,6 +277,7 @@ async function removeRegistration(id = ns.value.id) {
         </template>
         <div v-else class="row-icons">
           <el-button v-if="session.global('project.manage')" link type="primary" :icon="Connection" title="分配项目" :aria-label="'分配项目 ' + row.name" :disabled="busy || allocationBusy || rowId === row.id" @click="openAllocation(row)" />
+          <el-button v-if="session.scoped('namespace', row.id, 'namespace.view')" link type="primary" :icon="Camera" title="采集现状快照" :aria-label="'采集现状快照 ' + row.name" :disabled="busy || allocationBusy" @click="openSnapshot(row)" />
           <el-button v-if="session.global('cluster.manage')" link :icon="EditPen" title="编辑登记" :aria-label="'编辑登记 ' + row.name" :disabled="busy || allocationBusy" @click="editRegistration(row)" />
           <RouterLink v-if="session.scoped('namespace', row.id, 'namespace.view')" :to="'/environments/' + environment.id + '/namespaces/' + row.id" title="部署档案" :aria-label="'部署档案 ' + row.name"><el-icon><Document /></el-icon></RouterLink>
           <el-dropdown v-if="session.global('cluster.manage')" trigger="click">
@@ -361,6 +368,12 @@ async function removeRegistration(id = ns.value.id) {
         </el-form-item>
       </el-form>
     </EditorDialog>
+    <ClusterSnapshotDialog
+      v-if="snapshotNS"
+      v-model="snapshotOpen"
+      :namespace-id="Number(snapshotNS.id)"
+      :namespace-name="String(snapshotNS.name || '')"
+    />
   </div>
 </template>
 

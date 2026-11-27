@@ -2,7 +2,7 @@
 import { computed, onScopeDispose, shallowRef } from 'vue'
 import { request } from '@/api/http'
 import type { Row } from '@/api/types'
-import { cceCloudFields } from '@/domain/cluster-connections'
+import { cceCloudFields, inferCCERegion } from '@/domain/cluster-connections'
 import type { Field } from '@/domain/forms'
 import Fields from './Fields.vue'
 import FormSection from './FormSection.vue'
@@ -20,7 +20,6 @@ onScopeDispose(() => discoveryRequest?.abort())
 const isCCE = computed(() => props.modelValue.provider === 'cce')
 const tlsField = computed<Field>(() => ({
   key: 'insecure_skip_tls_verify', label: '跳过 TLS 证书校验', type: 'boolean', wide: true,
-  help: isCCE.value ? '关闭本连接的 CCE Endpoint 和 Kubernetes API 服务端证书校验。' : '关闭本连接的 Kubernetes API 服务端证书校验。',
 }))
 const typeFields = computed<Field[]>(() => [
   { key: 'provider', label: '集群提供方', type: 'select', required: true, options: [
@@ -31,12 +30,19 @@ const typeFields = computed<Field[]>(() => [
   ] }] : []),
 ])
 const cloudFields = computed<Field[]>(() => [
-  { key: 'cce_endpoint', label: 'CCE Endpoint', placeholder: 'https://cce.example.com', required: true },
-  { key: 'cce_project_id', label: 'CCE 项目 ID', required: true },
+  { key: 'cce_endpoint', label: 'CCE Endpoint', placeholder: 'https://cce.<region>.example.com', required: true },
+  { key: 'cce_region', label: '区域 Region', placeholder: '如 ndc302-region-1（按 Endpoint 自动识别）' },
+  { key: 'cce_project_id', label: 'CCE 项目 ID', placeholder: '当前 Region 下的 Project ID', required: true },
+  { key: 'cce_auth_algorithm', label: '签名算法', type: 'select', options: [
+    { value: 'auto', label: '自动兼容（SDK / V11）' },
+    { value: 'sdk', label: 'SDK-HMAC-SHA256' },
+    { value: 'v11', label: 'V11-HMAC-SHA256（HCS 派生）' },
+  ] },
   { key: 'cce_ak', label: '访问密钥 AK', type: 'password', required: !props.previous?.cce_credentials_set,
     placeholder: props.previous?.cce_credentials_set ? '留空保留原 AK' : '请输入 AK' },
   { key: 'cce_sk', label: '私有访问密钥 SK', type: 'password', required: !props.previous?.cce_credentials_set,
     placeholder: props.previous?.cce_credentials_set ? '留空保留原 SK' : '请输入 SK' },
+  { key: 'cce_domain_id', label: '账号 ID（可选）', placeholder: 'Domain ID，多租户场景填写' },
   { key: 'cce_endpoint_ca', label: 'Endpoint 私有 CA（可选）', type: 'textarea', wide: true,
     disabled: props.modelValue.clear_endpoint_ca, placeholder: props.previous?.cce_endpoint_ca_set ? '留空保留保存的 CA' : '粘贴 PEM 格式证书' },
   ...(props.previous?.cce_endpoint_ca_set ? [{ key: 'clear_endpoint_ca', label: '改用系统信任的 CA', type: 'boolean' as const, wide: true }] : []),
@@ -58,12 +64,12 @@ const targetFields = computed<Field[]>(() => [
     disabled: !options.value.length, placeholder: options.value.length ? '请选择 CCE 集群' : '请先发现 CCE 集群' },
   ...(props.modelValue.access_mode === 'direct' ? [
     { key: 'cert_duration_days', label: '证书有效期（天）', type: 'number' as const, min: -1, max: 1827, required: true,
-      help: '支持 1–1827 天，或填写 -1 使用 CCE 最长有效期（5 年）。' },
+      placeholder: '1–1827，或 -1（最长 5 年）' },
   ] : []),
 ])
 const kubeconfig = computed<Field[]>(() => [
   { key: 'kubeconfig', label: 'Kubeconfig', type: 'textarea', wide: true,
-    help: props.previous?.provider !== 'cce' && props.previous?.server ? '留空保留保存的 kubeconfig。' : undefined },
+    placeholder: props.previous?.provider !== 'cce' && props.previous?.server ? '留空保留原 kubeconfig' : undefined },
   tlsField.value,
 ])
 
@@ -72,10 +78,18 @@ function update(values: Row) {
   if (values.provider !== old.provider) {
     values.access_mode = values.provider === 'cce' ? 'gateway' : 'kubeconfig'
     values.insecure_skip_tls_verify = undefined
+    if (values.provider === 'cce' && !values.cce_auth_algorithm) values.cce_auth_algorithm = 'auto'
   }
-  const scopeChanged = values.cce_endpoint !== old.cce_endpoint || values.cce_project_id !== old.cce_project_id
+  if (values.cce_endpoint !== old.cce_endpoint) {
+    const inferred = inferCCERegion(values.cce_endpoint)
+    const oldInferred = inferCCERegion(old.cce_endpoint)
+    if (inferred && (!old.cce_region || old.cce_region === oldInferred)) {
+      values.cce_region = inferred
+    }
+  }
+  const scopeChanged = values.cce_endpoint !== old.cce_endpoint || values.cce_project_id !== old.cce_project_id || values.cce_region !== old.cce_region
   if (scopeChanged) delete values.cce_cluster_id
-  if (scopeChanged || ['cce_ak', 'cce_sk', 'cce_endpoint_ca', 'clear_endpoint_ca', 'insecure_skip_tls_verify', 'provider'].some(key => values[key] !== old[key])) {
+  if (scopeChanged || ['cce_ak', 'cce_sk', 'cce_domain_id', 'cce_auth_algorithm', 'cce_endpoint_ca', 'clear_endpoint_ca', 'insecure_skip_tls_verify', 'provider'].some(key => values[key] !== old[key])) {
     discoveryRequest?.abort()
     clusters.value = []
     found.value = false
@@ -135,10 +149,8 @@ async function discover() {
         <el-button :loading="discovering" :disabled="disabled" @click="discover">发现集群</el-button>
       </template>
       <el-alert v-if="discoveryError" :title="discoveryError" type="error" :closable="false" show-icon />
-      <p v-else-if="found && !clusters.length" class="muted" role="status">此项目暂无可选择的 CCE 集群。</p>
+      <p v-else-if="found && !clusters.length" class="muted" role="status">此项目暂无可选集群。</p>
       <Fields :model-value="modelValue" :fields="targetFields" :disabled="disabled || discovering" @update:model-value="update" />
-      <p v-if="modelValue.access_mode === 'direct'" class="field-help">平台从所选集群获取和续期内网客户端证书。运行环境需要能访问集群的 API Server。</p>
-      <p v-else class="field-help">运行环境需要解析并访问所选集群的 Endpoint 子域名。</p>
     </FormSection>
   </template>
 </template>

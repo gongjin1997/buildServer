@@ -131,12 +131,13 @@ func (s *Server) systemFields(q *Request) (any, error) {
 	if view == "" {
 		view = "global"
 	}
-	if view != "global" && view != "unit" && view != "sensitive" {
+	if view != "global" && view != "control" && view != "unit" && view != "sensitive" {
 		return nil, invalid("配置视图无效")
 	}
 	if view == "unit" && sid == 0 {
 		return store.Row{"items": []any{}, "total": 0}, nil
 	}
+	controlOnly := view == "control"
 	t, err := s.fieldTarget(q.Context(), q.ID(), sid)
 	if err != nil {
 		return nil, err
@@ -187,6 +188,9 @@ func (s *Server) systemFields(q *Request) (any, error) {
 	}
 	filtered := out[:0]
 	for _, r := range out {
+		if controlOnly && !store.Bool(r["locked"]) {
+			continue
+		}
 		if workspaceFilters(q, r) {
 			filtered = append(filtered, r)
 		}

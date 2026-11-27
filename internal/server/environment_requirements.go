@@ -162,14 +162,6 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 	for _, r := range pins {
 		versions[store.String(r["requirement"])] = r
 	}
-	clusters, err := s.DB.Query(q.Context(), "SELECT cluster_id,version FROM environment_cluster_connections WHERE environment_id=$1", env)
-	if err != nil {
-		return nil, err
-	}
-	clusterPins := map[int64]string{}
-	for _, r := range clusters {
-		clusterPins[store.Int(r["cluster_id"])] = store.String(r["version"])
-	}
 	checks, e := s.DB.Query(q.Context(), "SELECT requirement,target_id,target_version,status,message,checked_at FROM environment_checks WHERE environment_id=$1 ORDER BY id DESC", env)
 	if e != nil {
 		return nil, e
@@ -269,11 +261,8 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 						continue
 					}
 					effectiveSWRVersion := store.Int(inferredRegistry["version"])
-					if pin := versions["swr"]; pin != nil && store.Int(pin["target_id"]) == store.Int(inferredRegistry["id"]) && store.Int(pin["target_version"]) > 0 {
-						effectiveSWRVersion = store.Int(pin["target_version"])
-					}
 					if r["secret_mode"] == "manage" && inferredRegistry != nil && (store.Int(r["registry_id"]) != store.Int(inferredRegistry["id"]) || store.Int(r["registry_version"]) != effectiveSWRVersion) {
-						reason = "拉取仓库或固定版本已变化，需要重新准备"
+						reason = "拉取仓库配置已变更，需要重新准备"
 						break
 					}
 					delete(r, "effective_profile")
@@ -297,16 +286,10 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 		if req.Key == "swr" && versions[req.Key] != nil {
 			item["target_organization"] = versions[req.Key]["target_organization"]
 		}
-		if chosen != nil {
+		if chosen != nil && req.Type != "swr" && req.Type != "cluster" {
 			if pin := versions[req.Key]; pin != nil && store.Int(pin["target_id"]) == store.Int(chosen["id"]) && store.Int(pin["target_version"]) > 0 {
 				item["pinned_version"] = pin["target_version"]
 				item["version_available"] = store.Int(pin["target_version"]) != store.Int(chosen["version"])
-			}
-			if req.Type == "cluster" {
-				if v := clusterPins[store.Int(chosen["id"])]; v != "" {
-					item["pinned_version"] = v
-					item["version_available"] = v != store.String(chosen["version"])
-				}
 			}
 		}
 		effectiveVersion := ""
@@ -503,14 +486,14 @@ func (s *Server) saveEnvironmentRequest(q *Request, tx *sql.Tx, env int64, m, pl
 			}
 		}
 		if typ == "cluster" {
-			if err := pinCluster(ctx, tx, env, id, store.Int(pinned[key]["target_id"]) != id || store.Bool(refresh[key])); err != nil {
+			if err := pinCluster(ctx, tx, env, id, true); err != nil {
 				return err
 			}
 		}
 		v := int64(0)
 		if typ != "cluster" && typ != "namespace" {
 			v = store.Int(target["version"])
-			if store.Int(pinned[key]["target_id"]) == id && store.Int(pinned[key]["target_version"]) > 0 && !store.Bool(refresh[key]) {
+			if typ != "swr" && store.Int(pinned[key]["target_id"]) == id && store.Int(pinned[key]["target_version"]) > 0 && !store.Bool(refresh[key]) {
 				v = store.Int(pinned[key]["target_version"])
 			}
 		}
@@ -671,7 +654,7 @@ func (s *Server) requestRoutes() {
 					cid = store.Int(ns["cluster_id"])
 					path = "/api/v1/namespaces/" + url.PathEscape(store.String(ns["name"])) + "/secrets/" + url.PathEscape(store.String(target["name"]))
 				}
-				connection, err := s.DB.One(q.Context(), effectiveClusterConnection+" AND c.enabled=TRUE AND c.status<>'draft'", cid, q.ID())
+				connection, err := s.DB.One(q.Context(), effectiveClusterConnection+" AND c.enabled=TRUE AND c.status<>'draft'", cid)
 				var client *delivery.KubeClient
 				if err == nil {
 					client, err = s.kubeForClusterCredential(q.Context(), store.String(connection["server"]), store.String(connection["credential"]), false)
@@ -703,7 +686,7 @@ func (s *Server) requestRoutes() {
 				}
 				cfg, cfgErr := s.connectionAt(q.Context(), target["id"], ver, registryBuildRead)
 				if cfgErr != nil {
-					status, msg = "failed", "无法读取固定的仓库连接版本"
+					status, msg = "failed", "无法读取仓库连接配置"
 				} else {
 					purpose := "拉取"
 					if cfg.Registry.Username == "" || cfg.Registry.Password == "" {

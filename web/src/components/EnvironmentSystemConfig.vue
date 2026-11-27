@@ -14,6 +14,7 @@ import DataTable from './DataTable.vue'
 import EditorDialog from './EditorDialog.vue'
 import EmptyState from './EmptyState.vue'
 import EnvironmentCertificateReferences from './EnvironmentCertificateReferences.vue'
+import EnvironmentConfigCopyDialog from './EnvironmentConfigCopyDialog.vue'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
 import EnvironmentConfigValueField from './EnvironmentConfigValueField.vue'
 import EnvironmentUnitPicker from './EnvironmentUnitPicker.vue'
@@ -21,7 +22,7 @@ import Certificates from '@/views/Certificates.vue'
 
 const props = defineProps<{
   environmentId: number
-  view: 'global' | 'unit' | 'sensitive' | 'certificates'
+  view: 'global' | 'control' | 'unit' | 'sensitive' | 'certificates'
 }>()
 const session = useSession()
 const route = useRoute()
@@ -47,7 +48,7 @@ const stateChoices = [
   { value: 'pending', label: '待配置' }, { value: 'required', label: '必需项' },
   { value: 'overridden', label: '已覆盖' },
 ]
-const unitId = computed(() => props.view === 'global' ? undefined : Number(route.query.unit_id) || undefined)
+const unitId = computed(() => props.view === 'global' || props.view === 'control' ? undefined : Number(route.query.unit_id) || undefined)
 const unitDraft = ref<number>()
 const appDraft = ref<number>()
 
@@ -79,7 +80,7 @@ watch([() => props.view, unitId, ...filterKeys.map((key) => () => list.value(key
 watch(choice, (row) => {
   if (unitDraft.value === unitId.value && row?.app_id) appDraft.value = row.app_id
 })
-const unitFetchKey = computed(() => props.view !== 'global' ? props.environmentId : 0)
+const unitFetchKey = computed(() => props.view !== 'global' && props.view !== 'control' ? props.environmentId : 0)
 const unitReload = shallowRef(0)
 watch([unitFetchKey, unitReload], async ([id], _, onCleanup) => {
   if (!id) return
@@ -110,7 +111,7 @@ async function applyFilters(reset = false) {
     const enabled = !(props.view === 'sensitive' && key === 'value')
     next[prefix + key] = enabled && !reset ? filters.value[key]?.trim() || undefined : undefined
   }
-  if (props.view !== 'global') {
+  if (props.view !== 'global' && props.view !== 'control') {
     if (reset) {
       if (props.view === 'sensitive') next.unit_id = undefined
     } else {
@@ -149,7 +150,7 @@ async function reload() {
     if (!await confirmEditorChange()) return
     closeEditor()
   }
-  if (props.view !== 'global') unitReload.value++
+  if (props.view !== 'global' && props.view !== 'control') unitReload.value++
   await Promise.all([table.value?.reload(), certificateTable.value?.reload(), certificateRefs.value?.reload()])
 }
 defineExpose({ reload })
@@ -180,17 +181,29 @@ const params = computed(() => ({
 }))
 const label = computed(() => ({
   global: '全局配置',
+  control: '控制配置（锁定）',
   unit: '部署单元配置',
   sensitive: '敏感配置',
   certificates: '环境证书',
 })[props.view])
 const detailedKeys = computed<FilterKey[]>(() => [
-  ...visibleTextFilters.value.map(field => field.key), ...(props.view === 'global' ? ['kind' as const] : props.view === 'unit' ? ['kind' as const, 'category' as const] : ['category' as const]),
+  ...visibleTextFilters.value.map(field => field.key), ...(props.view === 'global' || props.view === 'control' ? ['kind' as const] : props.view === 'unit' ? ['kind' as const, 'category' as const] : ['category' as const]),
   ...(props.view === 'unit' || props.view === 'sensitive' ? ['state' as const] : []),
 ])
 const activeAdvanced = computed(() => detailedKeys.value.filter(key => list.value(key)).length)
 const filledAdvanced = computed(() => detailedKeys.value.filter(key => filters.value[key]?.trim()).length)
-const transferView = computed(() => props.view === 'certificates' ? undefined : props.view)
+const transferView = computed<'global' | 'unit' | 'sensitive' | undefined>(() =>
+  props.view === 'certificates' ? undefined : props.view === 'control' ? 'global' : props.view,
+)
+const copyView = computed<'global' | 'control' | 'sensitive' | undefined>(() =>
+  props.view === 'global' || props.view === 'control' || (props.view === 'sensitive' && !unitId.value) ? props.view : undefined,
+)
+const copyDialogOpen = shallowRef(false)
+const canCopyFromEnv = computed(() => !!copyView.value && globalWrite.value && (props.view !== 'sensitive' || session.global('secret.manage')))
+const canEffectConfig = computed(() => !!session.user?.deploy_enabled && session.global('environment.config'))
+function openConfigEffect() {
+  void router.push({ query: { ...route.query, tab: 'application-resources', panel: 'releases', open_preview: '1' } })
+}
 const selectedUnitLabel = computed(() => unitOptions.value.find((item) => item.value === unitId.value)?.label)
 const transferTarget = computed(() => {
   return selectedUnitLabel.value ? label.value + ' · ' + selectedUnitLabel.value : label.value
@@ -243,7 +256,7 @@ const { clean, allowed } = useDraft(draft, {
   canNavigate: () => !busy.value && !changingEditor.value && !batchBusy.value,
 })
 const batchDraft = useDraft(batchChanges)
-const canBatch = computed(() => canWriteConfig.value && (props.view === 'global' || props.view === 'unit'))
+const canBatch = computed(() => canWriteConfig.value && (props.view === 'global' || props.view === 'control' || props.view === 'unit'))
 const copying = shallowRef(false)
 const isReference = computed(() => props.view === 'sensitive' && !!unitId.value)
 const isSecret = computed(() => props.view === 'sensitive' || !!selected.value && secretRow(selected.value))
@@ -337,7 +350,7 @@ async function open(row?: Row) {
         valueMode: 'keep', value: initialRowValue(row), enabled: !!row.enabled, locked: !!row.locked, referenced: !!row.referenced,
         description: row.description || '', groupsText: (row.groups || []).join('、'), flowsText: (row.flows || []).join('、'),
       }
-    : { key: String(route.query.artifact_key === list.value('key') ? (route.query.artifact_key || '') : ''), kind: kindChoices.value[0]?.value, description: '', groupsText: '', flowsText: '', valueMode: 'replace', value: '', enabled: true, locked: false, filename: '', mount_path: '' }
+    : { key: String(route.query.artifact_key === list.value('key') ? (route.query.artifact_key || '') : ''), kind: kindChoices.value[0]?.value, description: '', groupsText: '', flowsText: '', valueMode: 'replace', value: '', enabled: true, locked: props.view === 'control', filename: '', mount_path: '' }
   const pending = batchMode.value && row ? batchChanges.value.find((item) => item.key === 'id/' + row.id)?.body : undefined
   if (pending && !pending.inherit) {
     if ('value' in pending) Object.assign(draft.value, { valueMode: 'replace', value: pending.value })
@@ -641,14 +654,16 @@ async function recycleField(row: Row) {
             <el-button :disabled="!batchChanges.length || visible || !!selected" :loading="batchBusy" @click="saveBatch">保存 {{ batchChanges.length }} 项</el-button>
           </template>
         </div>
-        <div v-if="transferView" class="env-tool-group" role="group" aria-label="配置 Excel">
+        <div v-if="transferView" class="env-tool-group" role="group" aria-label="配置工具与生效">
+          <el-button v-if="canCopyFromEnv" :disabled="batchMode || !!selected" @click="copyDialogOpen = true">跨环境复制</el-button>
           <EnvironmentConfigTransfer :environment-id="environmentId" :view="transferView"
             :target="transferTarget" :unit-id="unitId" :category="category" :query="query"
             :flow="list.value('flow')" :group="list.value('group')" :config-key="list.value('key')"
-            :description="list.value('description')" :state="list.value('state')"
+            :description="list.value('description')" :state="view === 'control' ? 'locked' : list.value('state')"
             :kind="view === 'sensitive' ? list.value('kind') : undefined"
             :config-value="view !== 'sensitive' ? list.value('value') : undefined"
             :writable="canWriteConfig && !batchMode && !selected" @applied="reload" />
+          <el-button v-if="canEffectConfig" type="success" plain :disabled="batchMode || !!selected" @click="openConfigEffect">配置生效</el-button>
         </div>
       </template>
       <template #feedback>
@@ -810,6 +825,13 @@ async function recycleField(row: Row) {
         </el-form-item>
       </el-form>
     </EditorDialog>
+    <EnvironmentConfigCopyDialog
+      v-if="copyView"
+      v-model="copyDialogOpen"
+      :environment-id="environmentId"
+      :view="copyView"
+      @copied="reload"
+    />
   </div>
 </template>
 

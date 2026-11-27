@@ -73,9 +73,6 @@ const registryOptions=shallowRef<Row[]>([])
 const targetKey=shallowRef('')
 const optionKey=(row:Row)=>String(row.id)+'/'+String(row.organization)
 const registryTarget=computed(()=>registryOptions.value.find(r=>optionKey(r)===targetKey.value))
-const registryVersionChanged = computed(() => Number(registryTarget.value?.current_version) > Number(registryTarget.value?.version))
-const rootConnection = computed(() => versionPlan.value?.root_connection || registryTarget.value?.root_connection)
-const rootConnectionChanged = computed(() => Number(rootConnection.value?.current_version) > Number(rootConnection.value?.version))
 const rootError = computed(() => versionPlan.value?.root_error || registryTarget.value?.root_error)
 const expectedBase = computed(() => erp.value ? environment.value?.erp_base_image : app.value?.base_image)
 function chooseRegistry(value:string){
@@ -388,8 +385,10 @@ async function loadVersions(refreshEnvironments = true) {
     }
     registryOptions.value = options.items
     if(!registryTarget.value){
-      const matches=options.items.filter((r:Row)=>r.organization===selected.organization)
-      const only = erp.value ? options.items.find(row => row.default) : (options.items.length===1?options.items[0]:matches.length===1?matches[0]:undefined)
+      const preferredOrg = (erp.value && environment.value?.tier && selected.tier_organizations?.[environment.value.tier]) || selected.organization
+      const matches=options.items.filter((r:Row)=>preferredOrg && r.organization===preferredOrg)
+      const only = (erp.value ? options.items.find((row:Row) => row.default) : undefined)
+        ?? (options.items.length===1?options.items[0]:matches.length===1?matches[0]:undefined)
       targetKey.value=only?optionKey(only):''
     }
 
@@ -563,24 +562,15 @@ function buildFinished(job: Row) {
                   <el-option v-for="row in environments" :key="row.id" :value="row.id" :label="`${row.name} · ${formatValue('tier', row.tier)}`" />
                 </el-select>
               </el-form-item>
-              <el-form-item v-if="app && registryOptions.length" label="推送仓库与组织"><el-select :model-value="targetKey || undefined" aria-label="推送仓库与组织" placeholder="选择本次构建的目标" @update:model-value="chooseRegistry">
-                <el-option v-for="o in registryOptions" :key="optionKey(o)" :value="optionKey(o)" :label="`${o.name} / ${o.organization} · v${o.version}${o.default ? '（环境默认）' : ''}`"/>
+              <el-form-item v-if="app && registryOptions.length" label="推送仓库与组织"><el-select :model-value="targetKey || undefined" aria-label="推送仓库与组织" placeholder="选择推送仓库与组织" @update:model-value="chooseRegistry">
+                <el-option v-for="o in registryOptions" :key="optionKey(o)" :value="optionKey(o)" :label="`${o.name} / ${o.organization}${o.default ? '（默认）' : ''}`"/>
               </el-select></el-form-item>
               <p v-else-if="app && (!erp || environment) && !versionsLoading && !versionsError" class="field-help">项目尚未分配可用的仓库和组织。<RouterLink v-if="session.scoped('project',app.project_id,'project.view')" :to="'/projects/'+app.project_id">查看项目仓库授权</RouterLink></p>
               <div v-if="app" class="version-summary">
-                <p v-if="registryTarget?.endpoint" class="field-help">实际仓库连接：<code>{{ registryTarget.endpoint }}</code> · v{{ registryTarget.version }}</p>
-                <el-alert v-if="registryVersionChanged" type="warning" show-icon :closable="false" class="stale-pin-alert"
-                  :title="`本环境固定使用 v${registryTarget?.version}；仓库当前为 v${registryTarget?.current_version}${registryTarget?.current_endpoint ? `（${registryTarget.current_endpoint}）` : ''}`">
-                  <p>
-                    当前生效连接：<code>{{ registryTarget?.endpoint }}</code>（v{{ registryTarget?.version }}）。
-                    <RouterLink v-if="environmentId && session.can('environment.config')"
-                      :to="{ path: '/environments/' + environmentId, query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } }">在环境配置中更新固定版本</RouterLink>
-                  </p>
-                </el-alert>
                 <p v-if="repository" class="repository mono">{{ repository }}</p>
                 <dl class="version-facts">
-                  <div><dt>{{ erp ? '仓库上一版本' : '上一版本' }}</dt><dd>{{ versionsLoading ? '读取中…' : (versionPlan?.preview_required ? '预览时按创建时间确定' : versionPlan?.latest || (versionPlan ? '暂无历史版本' : '尚未读取')) }}</dd></div>
-                  <div><dt>下一版本</dt><dd>{{ draft.tag.trim() || versionPlan?.new_tag || '预览时生成' }}</dd></div>
+                  <div><dt>{{ erp ? '仓库上一版本' : '上一版本' }}</dt><dd>{{ versionsLoading ? '读取中…' : (versionPlan?.preview_required ? '预览时确定' : versionPlan?.latest || (versionPlan ? '暂无历史版本' : '尚未读取')) }}</dd></div>
+                  <div><dt>下一版本</dt><dd>{{ draft.tag.trim() || versionPlan?.new_tag || '自动生成' }}</dd></div>
                   <div><dt>目标架构</dt><dd>{{ app.platform || '沿用基础镜像' }}</dd></div>
                 </dl>
               </div>
@@ -598,11 +588,9 @@ function buildFinished(job: Row) {
                     <el-radio-button value="incremental">累加构建</el-radio-button>
                     <el-radio-button value="full">全量构建</el-radio-button>
                   </el-radio-group>
-                  <p class="field-help">{{ mode === 'full' ? '从基础镜像重新构建。' : (erp ? '使用同一环境和推送目标下的兼容成功镜像。' : '在历史版本上叠加本次文件。无历史版本时采用全量构建。') }}</p>
                 </el-form-item>
                 <el-form-item label="目标版本" :error="tagError">
-                  <el-input v-model="draft.tag" :disabled="!canBuild" :placeholder="versionPlan?.new_tag || '自动生成'" aria-label="目标版本" />
-                  <p class="field-help">留空时按应用的版本规则生成。</p>
+                  <el-input v-model="draft.tag" :disabled="!canBuild" :placeholder="versionPlan?.new_tag || '留空自动生成'" aria-label="目标版本" />
                 </el-form-item>
                 <el-form-item v-if="mode === 'incremental'" label="指定基线" class="wide">
                   <el-select
@@ -610,13 +598,12 @@ function buildFinished(job: Row) {
                     :disabled="!canBuild"
                     :loading="versionsLoading"
                     filterable :allow-create="!erp" clearable default-first-option
-                    :placeholder="erp ? '自动选择兼容基线' : (versionPlan?.latest ? `最新版本（${versionPlan.latest}）` : '默认使用上一版本')"
+                    :placeholder="erp ? '自动选择兼容基线' : (versionPlan?.latest ? `默认 ${versionPlan.latest}` : '默认使用上一版本')"
                     aria-label="指定基线"
                   >
                     <el-option v-for="tag in baselineTags" :key="tag" :label="tag" :value="tag" />
                   </el-select>
-                  <p v-if="!erp" class="field-help">可选择仓库中已有的镜像标签。</p>
-                  <p v-if="erp && versionPlan" class="field-help">{{ baselineTags.length ? '预览时校验基线镜像摘要、架构和层数。' : (versionPlan.warning ? '预览时重新核对可用基线。' : '当前环境没有兼容的成功基线，预览将使用环境基础镜像。') }}</p>
+                  <p v-if="erp && versionPlan && !baselineTags.length && !versionPlan.warning" class="field-help">暂无兼容基线，将使用基础镜像全量构建。</p>
                 </el-form-item>
                 <el-form-item v-if="erp || mode === 'full'" :label="erp ? '环境基础镜像' : '基础镜像'" class="wide">
                   <el-input
@@ -627,25 +614,8 @@ function buildFinished(job: Row) {
                     aria-label="基础镜像"
                     readonly
                   />
-                  <p v-if="!erp" class="field-help">取自应用的构建配置，预览可核对实际使用的镜像。</p>
-                  <p v-else-if="rootConnection" class="field-help">
-                    基础镜像读取：{{ rootConnection.name }} · v{{ rootConnection.version }} · <code>{{ rootConnection.endpoint }}</code>。
-                    {{ rootConnection.selection === 'build_target' ? '与本次构建目标使用同一连接版本。' : '使用环境指定的独立拉取连接。' }}
-                  </p>
-                  <el-alert v-if="erp && rootConnectionChanged" type="warning" show-icon :closable="false" class="stale-pin-alert"
-                    :title="`环境基础镜像拉取连接固定使用 v${rootConnection?.version}，仓库已更新至 v${rootConnection?.current_version}`">
-                    <p>
-                      当前生效：<code>{{ rootConnection?.endpoint }}</code>（v{{ rootConnection?.version }}）。
-                      <RouterLink v-if="environmentId && session.can('environment.config')"
-                        :to="rootConnection?.selection === 'build_target'
-                          ? { path: '/environments/' + environmentId, query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } }
-                          : { path: '/environments/' + environmentId, query: { edit_env: '1' } }">
-                        更新固定版本
-                      </RouterLink>
-                    </p>
-                  </el-alert>
                   <p v-if="erp && rootError" class="field-help" role="alert">{{ rootError }}</p>
-                  <RouterLink v-if="erp && environmentId && session.can('environment.config') && (rootError || rootConnection?.selection === 'environment')"
+                  <RouterLink v-if="erp && environmentId && session.can('environment.config') && rootError"
                     :to="{ path: '/environments/' + environmentId, query: { edit_env: '1' } }">调整环境基础镜像连接</RouterLink>
                 </el-form-item>
               </div>
@@ -704,9 +674,8 @@ function buildFinished(job: Row) {
           <el-descriptions-item label="上一版本">{{ plan.latest || '首次构建' }}</el-descriptions-item>
           <el-descriptions-item :label="plan.build_profile === 'erp' ? '实际基线' : '基础镜像'"><code class="mono">{{ plan.base_image }}</code></el-descriptions-item>
           <el-descriptions-item v-if="plan.root_base_digest" label="环境基础镜像"><code>{{ plan.root_base_image }}</code><br /><code>{{ plan.root_base_digest }}</code></el-descriptions-item>
-          <el-descriptions-item v-if="plan.root_connection" label="基础镜像连接">{{ plan.root_connection.name }} · v{{ plan.root_connection.version }}<br /><code>{{ plan.root_connection.endpoint }}</code></el-descriptions-item>
-          <el-descriptions-item v-if="plan.base_registry_name" label="拉取连接">{{ plan.base_registry_name }} · v{{ plan.base_registry_version }}</el-descriptions-item>
-          <el-descriptions-item v-if="plan.registry_name" label="推送连接">{{ plan.registry_name }} · v{{ plan.registry_version }}</el-descriptions-item>
+          <el-descriptions-item v-if="plan.registry_name" label="推送仓库">{{ plan.registry_name }}</el-descriptions-item>
+          <el-descriptions-item v-if="plan.root_connection && plan.root_connection.id !== plan.registry_id" label="基础镜像仓库">{{ plan.root_connection.name }}</el-descriptions-item>
           <el-descriptions-item label="目标镜像"><code class="mono">{{ plan.image }}</code></el-descriptions-item>
           <el-descriptions-item label="目标架构">{{ plan.platform || '沿用基础镜像' }}</el-descriptions-item>
         </el-descriptions>
@@ -716,13 +685,12 @@ function buildFinished(job: Row) {
           <ul v-if="files.length" class="preview-files">
             <li v-for="file in files" :key="file.name"><b>{{ file.name }}</b><code>{{ destination(file.name) }}</code></li>
           </ul>
-          <p v-else class="section-hint">尚未选择文件，可以先检查镜像版本与构建方式。</p>
+          <p v-else class="section-hint">尚未选择文件。</p>
         </section>
         <section v-if="plan.dockerfile">
           <h3 class="section-title">Dockerfile</h3>
           <pre class="mono" tabindex="0" aria-label="Dockerfile">{{ plan.dockerfile }}</pre>
         </section>
-        <p v-else-if="!erp" class="section-hint">任务开始后，可在构建日志面板查看实际生成的 Dockerfile。</p>
       </div>
     </EditorDialog>
   </div>

@@ -36,9 +36,14 @@ func TestERPBuildPreviewAndWorker(t *testing.T) {
 		return row
 	}
 	var rootGeneration atomic.Int64
+	var rootRotated atomic.Bool
 	root := erpTestRegistry(t, func(r *http.Request) bool {
 		user, password, _ := r.BasicAuth()
-		return user == "source-reader" && password == "root-password"
+		expected := "root-password"
+		if rootRotated.Load() {
+			expected = "rotated-after-queue"
+		}
+		return user == "source-reader" && password == expected
 	}, func(*http.Request) (int64, int) { return rootGeneration.Load(), 2 }, func() []string { return []string{"8"} })
 
 	stamp := filepath.Join(t.TempDir(), "pushed-tag")
@@ -174,6 +179,8 @@ esac
 		log, _ := os.ReadFile(filepath.Join(s.Config.DataDir, "jobs", store.String(result["id"]), "build.log"))
 		t.Fatalf("%v\n%s", done, log)
 	}
+	// 已入队任务保留历史凭据后，新预览自动使用轮换后的最新凭据。
+	rootRotated.Store(true)
 	catalog = hit("GET", catalogPath, nil, 200)
 	candidates := store.Array(catalog["base_candidates"])
 	if len(candidates) != 1 || store.Object(candidates[0])["tag"] != "1.0.0" {

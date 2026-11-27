@@ -130,7 +130,14 @@ async function create() {
       <Fields v-model="draft" :disabled="busy" :fields="basicFields" />
       <ERPBaseImageFields v-model="draft" :disabled="busy" />
     </template>
-    <EnvironmentRequirements v-else-if="step === 1" :items="plan?.readiness?.items || []" v-model:selections="draft.selections" editable />
+    <template v-else-if="step === 1">
+      <EnvironmentRequirements :items="plan?.readiness?.items || []" v-model:selections="draft.selections" editable />
+      <el-form v-if="draft.selections?.swr" label-position="top" class="mt-16">
+        <el-form-item label="目标镜像组织（可选）">
+          <el-input v-model="draft.target_organization" aria-label="目标镜像组织" placeholder="例如 metaerp_sdk；留空沿用应用分环境组织或构建产物组织" clearable />
+        </el-form-item>
+      </el-form>
+    </template>
     <template v-else-if="step === 2">
       <el-descriptions v-if="plan?.catalog" title="环境基础目录" :column="2" border>
         <el-descriptions-item label="全部字段">{{ plan.catalog.total }}</el-descriptions-item>
@@ -152,6 +159,7 @@ async function create() {
         <el-descriptions-item label="默认基础镜像"><span class="mono">{{ draft.erp_base_image }}</span></el-descriptions-item>
         <el-descriptions-item label="平台">{{ platformName(draft.platform) }}</el-descriptions-item>
         <el-descriptions-item label="级别">{{ formatValue('tier', draft.tier) }}</el-descriptions-item>
+        <el-descriptions-item v-if="draft.target_organization" label="目标镜像组织">{{ draft.target_organization }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.region" label="区域">{{ draft.region }}</el-descriptions-item>
         <el-descriptions-item v-if="selectedPresetLabel" label="环境预置">{{ selectedPresetLabel }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.description" label="说明">{{ draft.description }}</el-descriptions-item>

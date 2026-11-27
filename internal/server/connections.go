@@ -253,7 +253,17 @@ func (s *Server) saveRegistry(ctx context.Context, tx *sql.Tx, id int64, m store
 	if err != nil {
 		return 0, err
 	}
-	return id, store.Update(ctx, tx, "resources", id, store.Row{"name": name, "current_version_id": vid, "updated_at": now()})
+	if err = store.Update(ctx, tx, "resources", id, store.Row{"name": name, "current_version_id": vid, "updated_at": now()}); err != nil {
+		return 0, err
+	}
+	// 镜像仓库默认始终使用最新版本，保存后同步更新环境关联版本。
+	if _, err = tx.ExecContext(ctx, "UPDATE environment_selections SET target_version=$1 WHERE target_type='swr' AND target_id=$2", number, id); err != nil {
+		return 0, err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE environments SET erp_base_registry_version=$1 WHERE erp_base_registry_id=$2", number, id); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 // registryFields 同时用于保存和草稿探测。原始 AK/SK 只参与内存中的口令派生。
@@ -388,7 +398,7 @@ func (s *Server) probeRegistryDraft(q *Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if store.Int(m["base_version"]) != store.Int(row["version"]) {
+		if v, ok := m["base_version"]; ok && store.Int(v) != store.Int(row["version"]) {
 			return nil, conflict("仓库已变更，请刷新后重试")
 		}
 		cfg, err = s.pushConfiguration(q.Context(), s.DB.Reader(q.Context()), row["id"], row["version"])
@@ -454,7 +464,13 @@ func (s *Server) connectionAt(ctx context.Context, id, version any, purpose regi
 		return s.registryAt(ctx, version)
 	}
 	c := s.current()
-	r, err := s.DB.One(ctx, `SELECT v.number,v.attributes FROM resource_versions v WHERE v.resource_id=$1 AND v.number=$2`, id, version)
+	var r store.Row
+	var err error
+	if store.Int(version) <= 0 {
+		r, err = s.DB.One(ctx, `SELECT v.number,v.attributes FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=$1 AND r.deleted_at IS NULL`, id)
+	} else {
+		r, err = s.DB.One(ctx, `SELECT v.number,v.attributes FROM resource_versions v WHERE v.resource_id=$1 AND v.number=$2`, id, version)
+	}
 	if err != nil {
 		return c, err
 	}

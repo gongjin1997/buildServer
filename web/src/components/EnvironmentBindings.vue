@@ -11,6 +11,7 @@ import { errorMessage } from '@/domain/format'
 import EmptyState from './EmptyState.vue'
 import BindingCheckStatus from './BindingCheckStatus.vue'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
+import ServiceLiveConfig from './ServiceLiveConfig.vue'
 import Fields, { type Field } from './Fields.vue'
 
 interface BindingCatalog {
@@ -45,6 +46,11 @@ const resourceTypeNames: Record<string, string> = {
 }
 function resourceTypeLabel(type?: string) {
   return type ? resourceTypeNames[type] || type : '—'
+}
+const appResourceTypes = new Set(['gauss_db', 'gauss_user', 'gauss_schema', 'image_secret', 'namespace', 'kafka_app'])
+function resourceCategoryLabel(type?: string) {
+  if (!type) return ''
+  return appResourceTypes.has(type) ? '应用资源' : '基础设施'
 }
 let controller: AbortController | undefined
 let detail: AbortController | undefined
@@ -400,7 +406,15 @@ async function save() {
         </el-alert>
         <EmptyState v-if="!selectedUnit" :title="selectedApp ? '此应用尚未绑定到当前环境' : selectedProject ? '此项目尚无应用' : '当前环境暂无可见部署单元'" />
         <template v-else-if="editor">
-          <el-alert v-if="editor.mode === 'image_only'" type="info" title="此单元沿用线上配置，仅更新选定容器的镜像。" :closable="false" />
+          <template v-if="editor.mode === 'image_only'">
+            <el-alert type="info" title="此部署单元当前为镜像纳管模式（直接沿用集群线上配置），下方自动读取该工作负载的实际运行配置。" :closable="false">
+              <div class="table-actions mt-8">
+                <el-button link type="primary" @click="router.push('/services/' + editor.id + '?tab=live-config')">查看完整线上配置</el-button>
+                <el-button v-if="session.scoped('namespace', editor.namespace_id, 'service.create')" link type="primary" @click="router.push('/services/' + editor.id + '/takeover')">发起整套配置接管</el-button>
+              </div>
+            </el-alert>
+            <ServiceLiveConfig v-if="session.scoped('namespace', editor.namespace_id, 'namespace.view')" :service-id="editor.id" compact />
+          </template>
           <template v-else>
             <el-alert v-if="editor.ready === false && editor.missing?.length" type="warning" :title="[...new Set(editor.missing)].join('、')" :closable="false" show-icon />
             <section class="unit-properties">
@@ -424,7 +438,12 @@ async function save() {
                       <span v-else>{{ binding.resource_id ? resourceName(binding) : '待选择资源' }}</span>
                       <small v-if="binding.architecture" class="binding-origin">继承应用部署架构</small>
                     </th>
-                    <td data-label="资源类型">{{ resourceTypeLabel(lookup(candidates, binding.resource_id)?.type || binding.type) }}</td>
+                    <td data-label="资源类型">
+                      <span>{{ resourceTypeLabel(lookup(candidates, binding.resource_id)?.type || binding.type) }}</span>
+                      <el-tag v-if="lookup(candidates, binding.resource_id)?.type || binding.type" size="small" effect="plain" class="ml-6">
+                        {{ resourceCategoryLabel(lookup(candidates, binding.resource_id)?.type || binding.type) }}
+                      </el-tag>
+                    </td>
                     <td data-label="用途 / 别名"><el-input v-if="editingIndex === index && !binding.architecture" v-model="binding.alias" placeholder="用途或别名"
                       aria-label="资源用途或别名" maxlength="63" :disabled="busy || !writable" /><span v-else>{{ binding.alias || '—' }}</span></td>
                     <td data-label="固定版本"><span class="version">{{ binding.version ? 'v' + binding.version : '—' }}</span>
@@ -494,6 +513,8 @@ async function save() {
 .binding-sheet :is(.el-input, .el-select) { min-width: 112px; }
 .binding-sheet .version { margin-right: 6px; }
 .empty-binding { margin: 0; padding: 24px 12px; text-align: center; color: var(--hi-text-3); }
+.mt-8 { margin-top: 8px; }
+.ml-6 { margin-left: 6px; }
 .binding-save { border-top: 1px solid var(--hi-border-light); padding-top: 14px; }
 @media (min-width: 1120px) { .unit-properties :deep(.form-grid) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 767px) {

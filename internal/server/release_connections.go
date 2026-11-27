@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -13,8 +12,9 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-const targetRegistryQuery = `SELECT e.target_id,e.target_version,e.target_organization,r.scope_type,r.scope_id,r.name,p.enabled,p.tiers,p.status
+const targetRegistryQuery = `SELECT e.target_id,v.number AS target_version,e.target_organization,r.scope_type,r.scope_id,r.name,p.enabled,p.tiers,p.status
 	FROM environment_selections e JOIN resources r ON r.id=e.target_id AND r.type='swr' AND r.deleted_at IS NULL
+	JOIN resource_versions v ON v.id=r.current_version_id
 	LEFT JOIN registry_connections p ON p.resource_id=r.id WHERE e.environment_id=$1 AND e.requirement='swr'`
 
 func (s *Server) releaseRegistry(ctx context.Context, ns store.Row) (store.Row, error) {
@@ -79,6 +79,22 @@ func (s *Server) releaseImage(ctx context.Context, svc, ns, job store.Row) (stor
 	}
 	if override := store.String(target["target_organization"]); override != "" {
 		org = override
+	} else {
+		// 优先使用应用按环境级别配置的镜像组织，其次回退至纳管服务识别的目标组织，最后沿用构建产物原组织。
+		resolved := ""
+		if appID := store.Int(svc["app_id"]); appID > 0 {
+			if appRow, appErr := s.get(ctx, "apps", appID); appErr == nil {
+				resolved = appTierOnlyOrganization(store.Object(appRow["data"]), store.String(ns["tier"]))
+			}
+		}
+		if resolved == "" {
+			if svcTargetOrg := strings.TrimSpace(store.String(store.Object(store.Object(svc["spec"])["target"])["organization"])); svcTargetOrg != "" && registryOrganization.MatchString(svcTargetOrg) {
+				resolved = svcTargetOrg
+			}
+		}
+		if resolved != "" {
+			org = resolved
+		}
 	}
 	if target["scope_type"] == "platform" && target["enabled"] != nil {
 		rows, err := s.DB.Query(ctx, "SELECT base_prefixes_json FROM project_registry_orgs WHERE project_id=$1 AND namespace=$2 AND registry_id=$3", svc["project_id"], org, target["target_id"])
@@ -99,7 +115,7 @@ func (s *Server) releaseImage(ctx context.Context, svc, ns, job store.Row) (stor
 	return out, nil
 }
 func forbiddenOrg(org string) error {
-	return fail(403, "REGISTRY_ORGANIZATION_DENIED", "项目尚未获准使用目标仓库的组织 "+org)
+	return fail(403, "REGISTRY_ORGANIZATION_DENIED", "项目尚未获准使用目标仓库的组织 "+org+"，请在项目详情「允许的镜像组织」中授权，或配置应用分环境组织/环境目标组织")
 }
 func (s *Server) artifactDigest(ctx context.Context, image string, id, version any) (string, error) {
 	cfg, err := s.connectionAt(ctx, id, version, registryPull)
@@ -116,8 +132,7 @@ func (s *Server) artifactDigest(ctx context.Context, image string, id, version a
 		return "", conflict("目标镜像摘要不符")
 	}
 	if err != nil {
-		source := fmt.Sprintf("目标仓库镜像清单（仓库 %d，连接版本 %d）", store.Int(id), store.Int(version))
-		return "", buildReadError(source, err, fail(502, "REGISTRY_UNAVAILABLE", "目标仓库无法校验镜像 "+image+"，请检查连接及拉取权限"))
+		return "", buildReadError("目标仓库镜像清单", err, fail(502, "REGISTRY_UNAVAILABLE", "目标仓库无法校验镜像 "+image+"，请检查连接及拉取权限"))
 	}
 	if digest == "" {
 		return "", conflict("目标仓库缺少镜像 " + image + "，请先同步该摘要")
@@ -145,7 +160,7 @@ func (s *Server) chooseDeploymentCluster(ctx context.Context, db store.Queryer, 
 		if lock {
 			query += " FOR UPDATE OF c"
 		}
-		r, err = store.One(ctx, db, query, ns["cluster_id"], ns["environment_id"])
+		r, err = store.One(ctx, db, query, ns["cluster_id"])
 		if err != nil {
 			return nil, conflict("目标集群连接不可用")
 		}
