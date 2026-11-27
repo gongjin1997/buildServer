@@ -25,6 +25,7 @@ const EnvironmentPreparations = defineAsyncComponent(() => import('@/components/
 const EnvironmentApplicationResources = defineAsyncComponent(() => import('@/components/EnvironmentApplicationResources.vue'))
 const EnvironmentBindings = defineAsyncComponent(() => import('@/components/EnvironmentBindings.vue'))
 const EnvironmentSystemConfig = defineAsyncComponent(() => import('@/components/EnvironmentSystemConfig.vue'))
+const CCEBaselinePanel = defineAsyncComponent(() => import('@/components/CCEBaselinePanel.vue'))
 const Configurations = defineAsyncComponent(() => import('./Configurations.vue'))
 const Resources = defineAsyncComponent(() => import('./Resources.vue'))
 
@@ -92,12 +93,13 @@ const sections = computed(() =>
     },
   ]
     .map((s) => ({ ...s, panels: s.panels.filter((p) => p.show) }))
-    .filter((s) => s.panels.length),
+    .filter((s) => s.panels.length || s.key === 'system' && session.global('platform.admin')),
 )
 const section = computed(() => sections.value.find((s) => s.key === route.query.tab) || sections.value[0])
 const panel = computed(() => {
   const value = route.query.panel
   if (section.value?.key === 'system') {
+    if (session.global('platform.admin') && (value === 'cce-baseline' || !section.value.panels.length)) return 'cce-baseline'
     if (['sets', 'directory', 'sources'].includes(String(value)) && profiles.value) return String(value)
   }
   return section.value?.panels.find((p) => p.key === value)?.key || section.value?.panels[0]?.key
@@ -331,17 +333,18 @@ function namespacesUpdated() {
       </div>
       <el-alert v-if="env.config_policy === 'review-required'" title="发布前需要核对旧环境的配置覆盖规则。" type="warning" :closable="false" />
       <section v-if="section" class="env-work-surface">
-        <div v-if="section.panels.length > 1 || section.key === 'system' && profiles" class="panel-strip">
+        <div v-if="section.panels.length > 1 || section.key === 'system' && (profiles || session.global('platform.admin'))" class="panel-strip">
           <nav class="panel-nav" :aria-label="section.label + '内容'">
             <RouterLink v-for="p in section.panels" :key="p.key" :to="destination(section.key, p.key)"
               :aria-current="p.key === panel ? 'page' : undefined">{{ p.label }}</RouterLink>
           </nav>
-          <el-dropdown v-if="section.key === 'system' && profiles" trigger="click" @command="router.push(destination('system', $event))">
-            <el-button text :type="['sets', 'directory', 'sources'].includes(panel || '') ? 'primary' : undefined" class="config-tools" aria-label="配置工具" title="配置工具"><el-icon class="config-tools-symbol"><SetUp /></el-icon><span>配置工具</span><el-icon class="config-tools-arrow"><ArrowDown /></el-icon></el-button>
+          <el-dropdown v-if="section.key === 'system' && (profiles || session.global('platform.admin'))" trigger="click" @command="router.push(destination('system', $event))">
+            <el-button text :type="['sets', 'directory', 'sources', 'cce-baseline'].includes(panel || '') ? 'primary' : undefined" class="config-tools" aria-label="配置工具" title="配置工具"><el-icon class="config-tools-symbol"><SetUp /></el-icon><span>配置工具</span><el-icon class="config-tools-arrow"><ArrowDown /></el-icon></el-button>
             <template #dropdown><el-dropdown-menu>
-              <el-dropdown-item command="sets">配置集与文件</el-dropdown-item>
-              <el-dropdown-item command="directory">完整配置目录</el-dropdown-item>
+              <el-dropdown-item v-if="profiles" command="sets">配置集与文件</el-dropdown-item>
+              <el-dropdown-item v-if="profiles" command="directory">完整配置目录</el-dropdown-item>
               <el-dropdown-item v-if="session.global('environment.config')" command="sources">预置升级与迁移</el-dropdown-item>
+              <el-dropdown-item v-if="session.global('platform.admin')" command="cce-baseline">CCE / XAC 铺底</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
         </div>
@@ -356,6 +359,7 @@ function namespacesUpdated() {
           @updated="namespacesUpdated"
         />
         <EnvironmentSystemConfig v-else-if="systemView" :key="id" ref="system" :environment-id="id" :view="systemView" />
+        <CCEBaselinePanel v-else-if="panel === 'cce-baseline' && session.global('platform.admin')" :key="id" :environment-id="id" @applied="workspace.invalidate(); refreshWorkspace()" />
         <EnvironmentPreparations v-else-if="panel === 'preparations'" :key="id" :environment="env" @updated="load" />
         <EnvironmentApplicationResources v-else-if="panel === 'manifests' || panel === 'templates'" :key="id" ref="applicationResources"
           :environment-id="id" :view="panel" />

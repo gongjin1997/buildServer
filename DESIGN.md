@@ -288,6 +288,7 @@ flowchart LR
 | D-12 | 交付物必须可追溯到 git 提交 | 已采纳并落实 | 二进制注入提交号（`/healthz` 返回 `commit`），制包要求工作区干净并在包内写入 `COMMIT`（§13.3） |
 | D-13 | 内置「ERP标准工作负载」与 XAC 现网结构对齐 | **待联调** | 快照显示现网统一为：探针 9080、Service 8003/8443、共享 `production-deploy-config`（含 `application-iac.properties`）、hostPath 日志。改模板会影响已托管服务，因此先以环境与服务配置表达（见 `docs/CCE现状快照分析-20261127.md` §5），在真实 CCE 联调后再升级模板 v4 |
 | D-14 | 应用中文名称存于 `apps.data.display_name` | 已采纳 | 只用于显示与搜索，不参与镜像位置解析；支持按“名称 中文名称”逐行批量导入（`POST /api/apps/display-names`，先预览再确认） |
+| D-15 | CCE / XAC 离线快照铺底 | 已采纳（2026-11-27） | 管理员预览后原子合并项目、应用、命名空间、资源和可证明的配置；保护已有值，保留文件/namespace/DU 来源。离线观察与线上纳管分离，敏感值不从快照恢复 |
 
 ---
 
@@ -748,6 +749,14 @@ stateDiagram-v2
 
 ---
 
+### 10.7 CCE / XAC 快照铺底（Schema 27）
+- 入口：系统配置 → 配置工具 → CCE / XAC 铺底，仅 `platform.admin` 可用。`GET /api/environments/{id}/cce-baseline` 查看最近基线，`POST .../preview` 和 `POST .../apply` 采用绑定用户、输入和目标状态的预览令牌。
+- `internal/ccebaseline` 是不访问数据库和网络的确定性转换器；按实际 envFrom、卷和 subPath 读取源，保留 Java properties 文件边界、空值与引用，检查敏感值、截断、命名和作用域冲突。
+- 只有可证明同值才提升为环境基础值或应用预置。单元差异保存在观察清单；文件属性保存为未启用的查找定义，等待配置制品引用，不能当作 env 自动生效。Secret 和证书只铺引用，不生成伪造的值或版本。
+- 原有名称、归属、配置值、空串、锁定、密文与资源属性均保留；只补缺或替换未编辑、未启用的系统初始结构值。跨项目、跨 namespace 或资源绑定歧义明确拒绝/保留待处理。
+- `environment_baselines` 保存来源摘要、计划及回执；写入与审计同事务，相同输入可重试。应用模板保存 `snapshot_observations`，普通编辑保留此来源。基线不占用工作负载、不创建发布、不标记纳管成功。
+- 现场数据包由 `scripts/cce-xac-baseline.py` 生成并通过正常 API 导入，不随通用安装包自动写入客户数据。当前真实快照映射、操作和验收见 `docs/CCE-XAC铺底与验收-20261127.md`。
+
 ## 11. 前端信息架构、交互与视觉规范
 
 ### 11.1 设计原则与文案规范
@@ -872,15 +881,16 @@ stateDiagram-v2
 | 24 | `erp-workload-exec-pre-stop` | 「ERP标准工作负载」v3：`pre_stop_action: "exec"` 与 `java_opts_refs: true` |
 | 25 | `application-config-artifact-template-and-drafts` | `config_artifact_template` 与 `app_config_artifact_drafts` |
 | 26 | `performance-and-worker-indexes` | 21 项覆盖队列租约、外键、审计、会话与制品查询的 B-tree 及部分索引 |
+| 27 | `cce_xac_baseline_provenance` | `environment_baselines` 保存离线基线来源、观察计划及幂等导入回执 |
 
-### 12.2 表分类（共 73 张，按 2026-11-27 源码引用统计）
+### 12.2 表分类（业务表共 74 张，另有 schema_migrations 元表；按 2026-11-27 源码与隔离库核对）
 
 | 分类 | 表 | 规则 |
 | --- | --- | --- |
 | 核心 · 身份与治理 | `users`、`sessions`、`api_tokens`、`custom_roles`、`role_bindings`、`user_imports`、`audit_logs`、`settings`、`settings_revision`、`recycle_batches`、`recycle_items`、`recycle_restorations` | 正常演进 |
 | 核心 · 项目 / 应用 / 构建 | `projects`、`project_namespaces`、`project_registry_orgs`、`apps`、`jobs`、`app_config_artifacts`、`app_config_artifact_drafts`、`config_artifact_template` | 正常演进。`apps.data` 承载组织等治理字段，规划改为独立表（§4.6） |
 | 核心 · 连接与资源 | `resources`、`resource_versions`、`resource_dependencies`、`registry_connections`、`registry_push_versions`、`clusters`、`certificates`、`certificate_versions` | 版本列语义见 D-03 |
-| 核心 · 环境与配置 | `environments`、`environment_selections`、`environment_resource_slots`、`environment_requests`、`environment_checks`、`environment_preparations`、`environment_catalog`、`environment_app_templates`、`environment_cluster_connections`、`environment_inherited`、`unit_config_values`、`unit_certificates`、`config_releases`、`config_release_items`、`config_certificate_refs` | 正常演进 |
+| 核心 · 环境与配置 | `environments`、`environment_selections`、`environment_resource_slots`、`environment_requests`、`environment_checks`、`environment_preparations`、`environment_catalog`、`environment_app_templates`、`environment_baselines`、`environment_cluster_connections`、`environment_inherited`、`unit_config_values`、`unit_certificates`、`config_releases`、`config_release_items`、`config_certificate_refs` | 正常演进 |
 | 核心 · 服务与发布 | `namespaces`、`services`、`service_revisions`、`service_resource_bindings`、`service_takeovers`、`workload_targets`、`workload_templates`、`workload_template_versions`、`application_binding_requests`、`app_template_certificates`、`deployments`、`approvals`、`deployment_manifests`、`deployment_cluster_snapshots`、`deployment_active_targets`、`deployment_execution_steps`、`deployment_object_receipts` | 正常演进 |
 | 兼容（v2/v3 路径仍在引用） | `config_sets`、`config_set_versions`、`environment_profiles`、`ingress_profiles`、`environment_presets`、`preset_versions`、`parameter_sets`、`parameter_versions`、`registry_history`、`patch_scripts`、`service_secrets`、`migration_reviews` | 冻结新增功能，去留见 D-07 |
 | 废弃候选 | `deploy_targets` | 业务代码已无引用，只保留在 v2 导入表序（`internal/migration/copy.go`）中。删除前须再次核对，并通过 Schema 迁移处理 |

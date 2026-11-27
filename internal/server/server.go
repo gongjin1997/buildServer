@@ -167,6 +167,7 @@ func New(db *store.DB, box *security.Box, c config.Config) *Server {
 	s.serviceRoutes()
 	s.serviceLiveConfigRoutes()
 	s.clusterSnapshotRoutes()
+	s.cceBaselineRoutes()
 	s.importRoutes()
 	s.buildRoutes()
 	s.deploymentRoutes()

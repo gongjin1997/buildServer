@@ -103,7 +103,7 @@ deploy/offline/sql/20261201_001_dictionary/ddl/001_create_dictionary.sql
 deploy/offline/sql/20261201_001_dictionary/dml/001_seed_dictionary.sql
 ```
 
-组名为八位日期、三位顺序号和小写名称。新增组排在所有历史组之后。已经发布的目录、文件名及原文随每个代码包保留，修正另建新组。使用可在事务内执行的 PostgreSQL SQL，避免在文件里自行提交事务。业务 SQL 的执行记录在 `patch_scripts`，内置 schema 在 `schema_migrations`。当前版本通过内置迁移初始化至 schema 26（包含构建/发布/审计高频查询索引）。
+组名为八位日期、三位顺序号和小写名称。新增组排在所有历史组之后。已经发布的目录、文件名及原文随每个代码包保留，修正另建新组。使用可在事务内执行的 PostgreSQL SQL，避免在文件里自行提交事务。业务 SQL 的执行记录在 `patch_scripts`，内置 schema 在 `schema_migrations`。当前版本通过内置迁移初始化至 schema 27（包含构建/发布/审计高频查询索引及 CCE/XAC 离线基线回执）。
 
 版本比较已切换为 SemVer 语义比较（`swrctl version-compare`），确保从预发布版本（如 `4.0.0-dev.1-*`）升级到正式版（`4.0.0`）顺畅通过。更新完成后会自动同步升级宿主机 `/opt/swr-v4/tools/swrctl` 及维护脚本；容器日志默认启用 `json-file` 轮转（`max-size=50m, max-file=5`），如需调整日志级别（如 `BUILDER_LOG_LEVEL=debug`），可写入 `/opt/swr-v4/config/runtime.env` 后重启容器。现场排查 Docker 与私有仓库证书问题可运行：
 

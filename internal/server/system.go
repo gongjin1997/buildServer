@@ -292,6 +292,12 @@ func (s *Server) OpenAPI() store.Row {
 			responseType = "AppBindingPreview"
 		}
 		switch r.Path {
+		case "/api/environments/{id}/cce-baseline":
+			responseType = "CCEBaselineView"
+		case "/api/environments/{id}/cce-baseline/preview":
+			responseType = "CCEBaselinePreview"
+		case "/api/environments/{id}/cce-baseline/apply":
+			responseType = "CCEBaselineResult"
 		case "/api/environments/{id}/config-copy/preview":
 			responseType = "ConfigCopyPreview"
 		case "/api/environments/{id}/config-copy":
@@ -422,6 +428,10 @@ func (s *Server) OpenAPI() store.Row {
 		}
 		requestType := ""
 		switch r.Path {
+		case "/api/environments/{id}/cce-baseline/preview":
+			requestType = "CCEBaselineInput"
+		case "/api/environments/{id}/cce-baseline/apply":
+			requestType = "CCEBaselineConfirmation"
 		case "/api/environments/{id}/config-copy/preview":
 			requestType = "ConfigCopyRequest"
 		case "/api/environments/{id}/config-copy":

@@ -138,6 +138,10 @@ func (s *Server) applicationTemplate(q *Request) (any, error) {
 				return err
 			}
 			version := store.Int(current["version"])
+			if observations := current["snapshot_observations"]; observations != nil {
+				// 观察来源由快照铺底维护，普通模板编辑保留，不接受请求伪造。
+				spec["snapshot_observations"] = observations
+			}
 			if raw, ok := m["config_artifact_version_id"]; ok {
 				id := store.Int(raw)
 				if err := checkArtifactID(ctx, tx, aid, id); err != nil {

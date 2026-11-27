@@ -478,5 +478,13 @@
       "CREATE INDEX idx_app_cfg_artifacts_app ON app_config_artifacts(app_id,id)",
       "CREATE INDEX idx_migration_reviews_env ON migration_reviews(environment_id)"
     ]
+  },
+  {
+    "version": 27,
+    "name": "cce_xac_baseline_provenance",
+    "sql": [
+      "CREATE TABLE environment_baselines (id BIGSERIAL PRIMARY KEY, environment_id BIGINT NOT NULL, source_digest TEXT NOT NULL, plan_json TEXT NOT NULL, result_json TEXT NOT NULL, created_by BIGINT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(environment_id,source_digest))",
+      "CREATE INDEX environment_baselines_latest ON environment_baselines(environment_id,id DESC)"
+    ]
   }
 ]

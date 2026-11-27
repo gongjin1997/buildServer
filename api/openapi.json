@@ -1233,6 +1233,203 @@
         ],
         "type": "object"
       },
+      "CCEBaselineAction": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "key",
+          "name",
+          "action",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "CCEBaselineConfirmation": {
+        "properties": {
+          "cluster_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "display_names": {
+            "type": "string"
+          },
+          "preview_token": {
+            "type": "string"
+          },
+          "project_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "repository_aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "snapshot": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "snapshot",
+          "preview_token"
+        ],
+        "type": "object"
+      },
+      "CCEBaselineInput": {
+        "properties": {
+          "cluster_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "display_names": {
+            "type": "string"
+          },
+          "project_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "repository_aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "snapshot": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "snapshot"
+        ],
+        "type": "object"
+      },
+      "CCEBaselinePreview": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/CCEBaselineAction"
+            },
+            "type": "array"
+          },
+          "already_applied": {
+            "type": "boolean"
+          },
+          "counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "plan": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "preview_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan",
+          "actions",
+          "counts",
+          "preview_token",
+          "already_applied"
+        ],
+        "type": "object"
+      },
+      "CCEBaselineRecord": {
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "plan": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CCEBaselineResult"
+          },
+          "source_digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source_digest",
+          "created_at",
+          "plan",
+          "result"
+        ],
+        "type": "object"
+      },
+      "CCEBaselineResult": {
+        "properties": {
+          "already_applied": {
+            "type": "boolean"
+          },
+          "counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ids": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "counts",
+          "already_applied"
+        ],
+        "type": "object"
+      },
+      "CCEBaselineView": {
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/CCEBaselineRecord",
+            "nullable": true
+          }
+        },
+        "required": [
+          "baseline"
+        ],
+        "type": "object"
+      },
       "CCECluster": {
         "properties": {
           "id": {
@@ -9013,6 +9210,164 @@
         ],
         "summary": "/api/environments/{id}/catalog/{item}",
         "x-permission": "environment.config"
+      }
+    },
+    "/api/environments/{id}/cce-baseline": {
+      "get": {
+        "operationId": "GET_api_environments_id_cce-baseline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CCEBaselineView"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/cce-baseline",
+        "x-permission": "platform.admin"
+      }
+    },
+    "/api/environments/{id}/cce-baseline/apply": {
+      "post": {
+        "operationId": "POST_api_environments_id_cce-baseline_apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CCEBaselineConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CCEBaselineResult"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/cce-baseline/apply",
+        "x-permission": "platform.admin"
+      }
+    },
+    "/api/environments/{id}/cce-baseline/preview": {
+      "post": {
+        "operationId": "POST_api_environments_id_cce-baseline_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CCEBaselineInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CCEBaselinePreview"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/cce-baseline/preview",
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/checks": {
