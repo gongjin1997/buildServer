@@ -126,6 +126,18 @@
       ],
       "grantable": true
     },
+    "build.template.manage": {
+      "code": "build.template.manage",
+      "label": "维护非 ERP 构建模板中的执行指令（RUN、ADD 等）",
+      "group": "build",
+      "scopes": [
+        "global"
+      ],
+      "implies": [
+        "app.view"
+      ],
+      "grantable": true
+    },
     "job.view": {
       "code": "job.view",
       "label": "查看构建记录和日志",

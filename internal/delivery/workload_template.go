@@ -400,7 +400,13 @@ func (t *WorkloadTemplate) Apply(i RenderInput, generated []store.Row, overrides
 			}
 			m["namespace"] = i.Namespace
 			labels := store.Object(m["labels"])
-			labels["swr-builder/service"] = fmt.Sprint(i.ServiceID)
+			// 环境级及以上的共享文件对象不归属单个服务（与 Render 一致），否则第二个服务发布时会被判为他人对象。
+			if store.String(store.Object(store.Object(base["metadata"])["labels"])["swr-builder/shared"]) == "true" {
+				delete(labels, "swr-builder/service")
+				labels["swr-builder/shared"] = "true"
+			} else {
+				labels["swr-builder/service"] = fmt.Sprint(i.ServiceID)
+			}
 			labels["app.kubernetes.io/managed-by"] = "swr-builder"
 			m["labels"] = labels
 			o["metadata"] = m

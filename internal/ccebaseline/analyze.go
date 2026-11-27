@@ -342,6 +342,24 @@ func (a *analyzer) promote() {
 			a.plan.Fields = append(a.plan.Fields, promoteFields(fs, ScopeEnvironment))
 			continue
 		}
+		// 共享配置文件（global/iac）的属性：挂载该文件且采集完整的 DU 全部同值时按环境级登记一次（XAC 全局配置），
+		// 不在每个应用下重复登记。采集不完整的 DU 可能被 custom 覆盖，仍按 DU 保留待确认。
+		if family := id[strings.LastIndex(id, "\x00")+1:]; len(families[semanticKey]) == 1 && sharedFileFamily(family) {
+			confirmed, pending := []Field{}, []Field{}
+			for _, f := range fs {
+				if f.Pending && !f.Secret && f.Scope == ScopeUnit {
+					pending = append(pending, f)
+				} else {
+					confirmed = append(confirmed, f)
+				}
+			}
+			if uniform(confirmed, len(confirmed)) && distinctApps(confirmed) > 1 {
+				f := promoteFields(confirmed, ScopeEnvironment)
+				f.Reason = "挂载共享配置文件的 DU 均为同值"
+				a.plan.Fields = append(append(a.plan.Fields, f), pending...)
+				continue
+			}
+		}
 		byApp := map[string][]Field{}
 		for _, f := range fs {
 			byApp[f.AppKey] = append(byApp[f.AppKey], f)
@@ -368,6 +386,19 @@ func (a *analyzer) promote() {
 		bk := []string{b.Category, b.Key, b.Scope, b.ProjectKey, b.AppKey, b.Namespace, b.Unit, b.Source, b.Kind, value(b)}
 		return strings.Join(ak, "\x00") < strings.Join(bk, "\x00")
 	})
+}
+
+func sharedFileFamily(family string) bool {
+	nature, ok := strings.CutPrefix(family, "file:")
+	return ok && nature != "" && !strings.Contains(nature, "custom")
+}
+
+func distinctApps(fs []Field) int {
+	apps := map[string]bool{}
+	for _, f := range fs {
+		apps[f.AppKey] = true
+	}
+	return len(apps)
 }
 
 func fileNature(src string) string {

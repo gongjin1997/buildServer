@@ -545,3 +545,40 @@ func TestRealSnapshotsCounts(t *testing.T) {
 		t.Log(string(b))
 	}
 }
+
+// 共享配置文件中各应用同值的属性按环境级登记一次；采集不完整的 DU 仍逐个待确认，custom 文件不提升。
+func TestSharedFilePropertiesPromotedOnce(t *testing.T) {
+	ns := exampleNS("zone-a", "alpha", 1)
+	for _, repo := range []string{"beta", "gamma"} {
+		other := exampleNS("zone-a", repo, 1)
+		ns.ConfigMaps = append(ns.ConfigMaps, other.ConfigMaps...)
+		ns.Workloads = append(ns.Workloads, other.Workloads...)
+	}
+	mountedPackage(&ns, map[string]string{"application-global.properties": "SHARED=one\n"})
+	for i, repo := range []string{"alpha", "beta", "gamma"} {
+		mountFile(&ns, i, repo+"-properties", "application-custom.properties", "CUSTOM_SAME=x\nAPP_ONLY="+repo+"\n")
+	}
+	// gamma 引用了快照中缺失的 ConfigMap，采集不完整。
+	ns.Workloads[2].Containers[0].EnvFrom = append(ns.Workloads[2].Containers[0].EnvFrom, reference{Kind: "ConfigMap", Name: "missing-config"})
+	p := analyzeFixture(t, fixture(ns))
+	shared := fields(p, "SHARED")
+	envLevel, pending := 0, 0
+	for _, f := range shared {
+		switch {
+		case f.Scope == ScopeEnvironment && f.Value != nil && *f.Value == "one" && f.AppKey == "":
+			envLevel++
+		case f.Scope == ScopeUnit && f.Pending && strings.Contains(f.Unit, "gamma"):
+			pending++
+		default:
+			t.Fatalf("unexpected SHARED field: %+v", f)
+		}
+	}
+	if envLevel != 1 || pending != 1 {
+		t.Fatalf("shared file property must be registered once at environment level: %+v", shared)
+	}
+	for _, f := range fields(p, "CUSTOM_SAME") {
+		if f.Scope == ScopeEnvironment {
+			t.Fatalf("per-application custom files must not be promoted: %+v", f)
+		}
+	}
+}

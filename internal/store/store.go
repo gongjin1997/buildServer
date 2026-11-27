@@ -286,6 +286,26 @@ func ID(ctx context.Context, q Queryer, s string, args ...any) (int64, error) {
 	}
 	return Int(r["id"]), nil
 }
+
+// ContentChecksum 覆盖迁移名称与全部 SQL。旧的 checksum 列只对名称做哈希（v2 导入要逐行比对第 1–9 版，算法不能改），
+// 已发布迁移的语句被改动时无法发现，新装与已升级的实例会悄悄分叉（OPS-01）。
+func ContentChecksum(m Migration) string {
+	h := sha256.New()
+	h.Write([]byte(m.Name))
+	for _, statement := range m.SQL {
+		h.Write([]byte{0})
+		h.Write([]byte(statement))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Migrations 返回内置迁移定义。
+func Migrations() ([]Migration, error) {
+	var migrations []Migration
+	err := json.Unmarshal(migrationData, &migrations)
+	return migrations, err
+}
+
 func (d *DB) Migrate(ctx context.Context) error {
 	return d.Tx(ctx, func(tx *sql.Tx) error { return MigrateSchema(ctx, tx, SchemaVersion) })
 }
@@ -303,7 +323,16 @@ func MigrateSchema(ctx context.Context, tx *sql.Tx, target int) error {
 	if _, err = tx.ExecContext(ctx, "LOCK TABLE schema_migrations IN EXCLUSIVE MODE"); err != nil {
 		return err
 	}
-	existing, err := Query(ctx, tx, "SELECT version,name,checksum FROM schema_migrations ORDER BY version")
+	query, skip, err := compatibleDDL(ctx, tx, "ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS content_checksum TEXT")
+	if err != nil {
+		return err
+	}
+	if !skip {
+		if _, err = tx.ExecContext(ctx, query); err != nil {
+			return err
+		}
+	}
+	existing, err := Query(ctx, tx, "SELECT version,name,checksum,content_checksum FROM schema_migrations ORDER BY version")
 	if err != nil {
 		return err
 	}
@@ -320,8 +349,8 @@ func MigrateSchema(ctx context.Context, tx *sql.Tx, target int) error {
 			return errors.New("请先使用 v2 完成第 9 版迁移，再迁入 SWR")
 		}
 	}
-	var migrations []Migration
-	if err = json.Unmarshal(migrationData, &migrations); err != nil {
+	migrations, err := Migrations()
+	if err != nil {
 		return err
 	}
 	for _, m := range migrations {
@@ -330,9 +359,20 @@ func MigrateSchema(ctx context.Context, tx *sql.Tx, target int) error {
 		}
 		sum := sha256.Sum256([]byte(m.Name))
 		checksum := hex.EncodeToString(sum[:])
+		content := ContentChecksum(m)
 		if row, ok := done[m.Version]; ok {
 			if String(row["name"]) != m.Name || String(row["checksum"]) != checksum {
 				return fmt.Errorf("迁移 %d 校验失败", m.Version)
+			}
+			switch String(row["content_checksum"]) {
+			case content:
+			case "":
+				// 升级前执行的迁移没有内容哈希，首次按当前定义登记，之后严格比对。
+				if _, err = tx.ExecContext(ctx, "UPDATE schema_migrations SET content_checksum=$1 WHERE version=$2", content, m.Version); err != nil {
+					return err
+				}
+			default:
+				return fmt.Errorf("迁移 %d 的内容与已执行记录不一致：已发布的迁移不得修改，请新增迁移版本", m.Version)
 			}
 			continue
 		}
@@ -353,7 +393,7 @@ func MigrateSchema(ctx context.Context, tx *sql.Tx, target int) error {
 				return err
 			}
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations(version,name,checksum,applied_at) VALUES($1,$2,$3,CURRENT_TIMESTAMP)", m.Version, m.Name, checksum); err != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations(version,name,checksum,content_checksum,applied_at) VALUES($1,$2,$3,$4,CURRENT_TIMESTAMP)", m.Version, m.Name, checksum, content); err != nil {
 			return err
 		}
 	}

@@ -2,10 +2,10 @@ package server
 
 import (
 	"database/sql"
-	"regexp"
 	"sort"
 	"strings"
 
+	"swr.local/swr-builder/internal/appnames"
 	buildengine "swr.local/swr-builder/internal/build"
 	"swr.local/swr-builder/internal/store"
 )
@@ -120,51 +120,7 @@ func (s *Server) grantProjectRegistryOrg(q *Request) (any, error) {
 	return store.Row{"granted": true, "created": created, "registry_id": rid, "organization": org}, nil
 }
 
-// 每行一个映射：应用名 [（别名）] 中文名称；名称与中文名称之间可用空白、=、: 或逗号分隔。
-var displayNameLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._/-]*)\s*(?:[(（]([^)）]*)[)）])?\s*(?:[=:：,，]\s*|\s+)(\S.*)$`)
-
 const displayNameImportMaxLines = 500
-
-type displayNameEntry struct {
-	line        int
-	key         string
-	aliases     []string
-	displayName string
-	err         string
-}
-
-func parseDisplayNameLines(text string) []displayNameEntry {
-	entries := []displayNameEntry{}
-	for i, raw := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line := strings.TrimSpace(strings.ReplaceAll(raw, "　", " "))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		entry := displayNameEntry{line: i + 1}
-		match := displayNameLine.FindStringSubmatch(line)
-		if match == nil {
-			entry.err = "无法识别，格式应为「应用名 中文名称」"
-			entries = append(entries, entry)
-			continue
-		}
-		entry.key = match[1]
-		for _, alias := range strings.FieldsFunc(match[2], func(r rune) bool { return r == ',' || r == '，' || r == ' ' || r == '/' }) {
-			if alias = strings.TrimSpace(alias); alias != "" {
-				entry.aliases = append(entry.aliases, alias)
-			}
-		}
-		name, err := normalizeAppDisplayName(match[3])
-		switch {
-		case err != nil:
-			entry.err = err.(*APIError).Detail
-		case name == "":
-			entry.err = "中文名称为空"
-		}
-		entry.displayName = name
-		entries = append(entries, entry)
-	}
-	return entries
-}
 
 func (s *Server) importAppDisplayNames(q *Request) (any, error) {
 	ctx := q.Context()
@@ -179,7 +135,7 @@ func (s *Server) importAppDisplayNames(q *Request) (any, error) {
 	if strings.TrimSpace(text) == "" || len(text) > 64<<10 {
 		return nil, invalid("请粘贴应用名称与中文名称对照，单次不超过 64 KiB")
 	}
-	entries := parseDisplayNameLines(text)
+	entries := appnames.Parse(text)
 	if len(entries) > displayNameImportMaxLines {
 		return nil, invalid("单次最多导入 500 行")
 	}
@@ -201,16 +157,16 @@ func (s *Server) importAppDisplayNames(q *Request) (any, error) {
 	counts := store.Row{"update": 0, "unchanged": 0, "unmatched": 0, "forbidden": 0, "invalid": 0}
 	updates := map[int64]string{}
 	for _, entry := range entries {
-		base := store.Row{"line": entry.line, "key": entry.key, "aliases": entry.aliases, "display_name": entry.displayName}
-		if entry.err != "" {
-			base["action"], base["message"] = "invalid", entry.err
+		base := store.Row{"line": entry.Line, "key": entry.Name, "aliases": entry.Aliases, "display_name": entry.DisplayName}
+		if entry.Err != "" {
+			base["action"], base["message"] = "invalid", entry.Err
 			counts["invalid"] = store.Int(counts["invalid"]) + 1
 			items = append(items, base)
 			continue
 		}
 		var matched []store.Row
 		seen := map[int64]bool{}
-		for _, name := range append([]string{entry.key}, entry.aliases...) {
+		for _, name := range append([]string{entry.Name}, entry.Aliases...) {
 			for _, a := range byName[strings.ToLower(name)] {
 				if !seen[store.Int(a["id"])] {
 					seen[store.Int(a["id"])] = true
@@ -230,13 +186,13 @@ func (s *Server) importAppDisplayNames(q *Request) (any, error) {
 			current := appDisplayName(store.Object(a["data"]))
 			item["current"] = current
 			switch {
-			case current == entry.displayName:
+			case current == entry.DisplayName:
 				item["action"] = "unchanged"
 			case !q.User.In("project", store.Int(a["project_id"]), "app.manage"):
 				item["action"], item["message"] = "forbidden", "没有此应用的编辑权限"
 			default:
 				item["action"] = "update"
-				updates[store.Int(a["id"])] = entry.displayName
+				updates[store.Int(a["id"])] = entry.DisplayName
 			}
 			counts[store.String(item["action"])] = store.Int(counts[store.String(item["action"])]) + 1
 			items = append(items, item)

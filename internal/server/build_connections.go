@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"database/sql"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	buildengine "swr.local/swr-builder/internal/build"
@@ -35,10 +37,18 @@ func validateLegacySources(ctx context.Context, db store.Queryer, project, regis
 	}
 	for _, field := range []string{"full_template", "incremental_template"} {
 		stages := map[string]bool{}
-		template := strings.ReplaceAll(strings.ReplaceAll(store.String(data[field]), "\r\n", "\n"), "\\\n", " ")
-		for _, line := range strings.Split(template, "\n") {
+		for _, line := range legacyTemplateLines(store.String(data[field])) {
 			parts := strings.Fields(line)
-			if len(parts) == 0 || !strings.EqualFold(parts[0], "FROM") {
+			if len(parts) == 0 {
+				continue
+			}
+			// COPY --from=<镜像> 与 RUN --mount=...,from=<镜像> 同样会拉取镜像，必须与 FROM 一样校验项目授权（BLD-02）。
+			for _, ref := range legacyStageReferences(parts) {
+				if _, numeric := strconv.Atoi(ref); numeric != nil && !stages[strings.ToLower(ref)] && ref != "{{BASE_IMAGE}}" {
+					refs = append(refs, ref)
+				}
+			}
+			if !strings.EqualFold(parts[0], "FROM") {
 				continue
 			}
 			i := 1
@@ -71,6 +81,57 @@ func validateLegacySources(ctx context.Context, db store.Queryer, project, regis
 			return r["namespace"] == org && repositoryAllowed(path, r["base_prefixes_json"])
 		}) {
 			return fail(403, "REGISTRY_SOURCE_DENIED", "项目未授权该基础镜像的仓库、组织或路径")
+		}
+	}
+	return nil
+}
+
+// legacyTemplateLines 把 Dockerfile 模板按指令拆行（续行合并）。
+func legacyTemplateLines(template string) []string {
+	return strings.Split(strings.ReplaceAll(strings.ReplaceAll(template, "\r\n", "\n"), "\\\n", " "), "\n")
+}
+
+// legacyStageReferences 返回指令参数中通过 --from= 或 --mount=...,from= 引用的镜像或构建阶段。
+func legacyStageReferences(parts []string) []string {
+	refs := []string{}
+	for _, part := range parts[1:] {
+		if !strings.HasPrefix(part, "--") {
+			break
+		}
+		lower := strings.ToLower(part)
+		switch {
+		case strings.HasPrefix(lower, "--from="):
+			refs = append(refs, part[len("--from="):])
+		case strings.HasPrefix(lower, "--mount="):
+			for _, kv := range strings.Split(part[len("--mount="):], ",") {
+				if k, v, ok := strings.Cut(kv, "="); ok && strings.EqualFold(strings.TrimSpace(k), "from") && v != "" {
+					refs = append(refs, v)
+				}
+			}
+		}
+	}
+	return refs
+}
+
+// legacyTemplateInstructions 是不具备 build.template.manage 的用户可在非 ERP 模板中使用的指令；
+// RUN/ADD/SHELL/ONBUILD 会在构建机上执行命令或下载外部内容（BLD-02）。
+var legacyTemplateInstructions = map[string]bool{"FROM": true, "ARG": true, "WORKDIR": true, "COPY": true, "ENV": true, "LABEL": true, "EXPOSE": true, "USER": true, "CMD": true, "ENTRYPOINT": true, "VOLUME": true, "STOPSIGNAL": true, "HEALTHCHECK": true, "MAINTAINER": true}
+
+var dockerfileDirective = regexp.MustCompile(`(?i)^#\s*(syntax|escape|check)\s*=`)
+
+func validateLegacyTemplate(template string) error {
+	for _, line := range legacyTemplateLines(template) {
+		trimmed := strings.TrimSpace(line)
+		if dockerfileDirective.MatchString(trimmed) {
+			return fail(403, "BUILD_TEMPLATE_DENIED", "非 ERP 构建模板不允许解析器指令，请由具备模板管理权限的管理员维护")
+		}
+		parts := strings.Fields(trimmed)
+		if len(parts) == 0 || strings.HasPrefix(parts[0], "#") || strings.EqualFold(parts[0], "{{COPY_FILES}}") {
+			continue
+		}
+		instruction := strings.ToUpper(parts[0])
+		if !legacyTemplateInstructions[instruction] {
+			return fail(403, "BUILD_TEMPLATE_DENIED", "非 ERP 构建模板不允许 "+parts[0]+" 指令，请由具备模板管理权限的管理员维护")
 		}
 	}
 	return nil

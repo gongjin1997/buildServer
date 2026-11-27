@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { CopyDocument, Download, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { api, request } from '@/api/http'
+import { api, request, timeouts } from '@/api/http'
 import type { Row } from '@/api/types'
 import { requestErrorText } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
@@ -65,7 +65,7 @@ watch(
     if (props.clusterId) {
       loadingNS.value = true
       try {
-        const res = await api.get<{ items: Row[] }>(`/api/clusters/${props.clusterId}/discovery`)
+        const res = await api.get<{ items: Row[] }>(`/api/clusters/${props.clusterId}/discovery`, {}, undefined, timeouts.cluster)
         availableNamespaces.value = (res.items || [])
           .map((item) => String(item.metadata?.name || ''))
           .filter(Boolean)

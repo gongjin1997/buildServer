@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"swr.local/swr-builder/internal/appnames"
 	"swr.local/swr-builder/internal/store"
 )
 
@@ -66,18 +67,18 @@ func TestReleaseLocationCandidatesOrderAndPick(t *testing.T) {
 }
 
 func TestDisplayNameParsingAndNormalization(t *testing.T) {
-	entries := parseDisplayNameLines(appNameSample + "\n# 注释行\norphan-key\n")
+	entries := appnames.Parse(appNameSample + "\n# 注释行\norphan-key\n")
 	if len(entries) != 13 {
 		t.Fatalf("expected 13 entries, got %d: %+v", len(entries), entries)
 	}
 	first := entries[0]
-	if first.key != "sip" || len(first.aliases) != 1 || first.aliases[0] != "sip-itax" || first.displayName != "财务模块集成服务" || first.err != "" {
+	if first.Name != "sip" || len(first.Aliases) != 1 || first.Aliases[0] != "sip-itax" || first.DisplayName != "财务模块集成服务" || first.Err != "" {
 		t.Fatalf("alias line parsed wrong: %+v", first)
 	}
-	if entries[3].key != "sip-mdm" || entries[3].displayName != "MDM系统集成服务" {
+	if entries[3].Name != "sip-mdm" || entries[3].DisplayName != "MDM系统集成服务" {
 		t.Fatalf("double-space line parsed wrong: %+v", entries[3])
 	}
-	if last := entries[12]; last.err == "" {
+	if last := entries[12]; last.Err == "" {
 		t.Fatalf("line without display name must be flagged: %+v", last)
 	}
 	if _, err := normalizeAppDisplayName("名称\n换行"); err == nil {

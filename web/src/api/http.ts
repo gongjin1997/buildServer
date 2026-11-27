@@ -10,6 +10,8 @@ export class ApiError extends Error {
     super(message);
   }
 }
+// 读取默认 20 秒；写操作与集群类读取常需逐个访问集群或仓库，放宽到 90 秒；表单上传 120 秒。
+export const timeouts = { default: 20_000, cluster: 90_000, upload: 120_000 } as const;
 const active = new Set<AbortController>();
 export function cancelRequests() {
   for (const c of active) c.abort();
@@ -33,10 +35,12 @@ export async function request<T = Row>(
   const cancel = () => controller.abort();
   options.signal?.addEventListener("abort", cancel, { once: true });
   if (options.signal?.aborted) cancel();
-  const timer = setTimeout(() => { timedOut = true; cancel(); }, options.timeoutMs ?? 20000);
+  const method = options.method || "GET";
+  const timeout = options.timeoutMs ?? (multipart ? timeouts.upload : method === "GET" ? timeouts.default : timeouts.cluster);
+  const timer = setTimeout(() => { timedOut = true; cancel(); }, timeout);
   try {
     const response = await fetch(path, {
-      method: options.method || "GET",
+      method,
       credentials: "same-origin",
       signal: controller.signal,
       headers: {
@@ -67,9 +71,11 @@ export async function request<T = Row>(
   } catch (e) {
     if (e instanceof ApiError) throw e;
     if (controller.signal.aborted && !timedOut) throw new DOMException("请求已取消", "AbortError");
+    // 写操作超时时服务端可能仍在执行，提示结果未知，避免用户盲目重复提交。
+    const timeoutMessage = method === "GET" ? "请求超时，请重试" : "请求等待超时，结果未知，请刷新核对后再操作";
     throw new ApiError(
       0,
-      timedOut ? "请求超时，请重试" : "无法连接平台，请检查网络",
+      timedOut ? timeoutMessage : "无法连接平台，请检查网络",
       timedOut ? "CLIENT_TIMEOUT" : "NETWORK_ERROR", trace,
     );
   } finally {
@@ -85,10 +91,10 @@ function withQuery(path: string, params: Row) {
   return query.size ? `${path}?${query}` : path;
 }
 export const api = {
-  get: <T = Row>(path: string, params: Row = {}, signal?: AbortSignal) =>
-    request<T>(withQuery(path, params), { signal }),
+  get: <T = Row>(path: string, params: Row = {}, signal?: AbortSignal, timeoutMs?: number) =>
+    request<T>(withQuery(path, params), { signal, timeoutMs }),
   postForm: <T = Row>(path: string, data: FormData, params: Row = {}, signal?: AbortSignal) =>
-    request<T>(withQuery(path, params), { method: "POST", data, signal, timeoutMs: 120000 }),
+    request<T>(withQuery(path, params), { method: "POST", data, signal, timeoutMs: timeouts.upload }),
   post: <T = Row>(path: string, data: unknown = {}, headers?: Record<string, string>, signal?: AbortSignal) =>
     request<T>(path, { method: "POST", data, headers, signal }),
   put: <T = Row>(path: string, data: unknown, signal?: AbortSignal) =>

@@ -112,6 +112,7 @@ async function initialize() {
   record.value = {};
   draft.value = { profile: {}, ingress: {}, policy: {} };
   approvalComment.value = "";
+  resolveComment.value = "";
   error.value = "";
   log.value = "";
   logTrimmed.value = false;
@@ -154,13 +155,16 @@ const operationKeys = new Map<string, string>();
 async function action(path: string, data: Row = {}) {
   if (busy.value) return;
   if(path.endsWith('/reject')&&!String(data.comment||'').trim()){error.value='请填写拒绝原因';return}
+  if(path.endsWith('/resolve')&&!String(data.comment||'').trim()){error.value='请填写核对结论';return}
   const current = detailController;
   const cancellingRelease = entity.value === "releases" && path.endsWith("/cancel");
   busy.value = true;
   try {
     const confirmed = cancellingRelease
       ? await confirmAction(`取消发布 #${id.value}？`, "集群开始写入之前可以取消。取消后可重新提交发布。")
-      : await confirmAction("确认此操作？", "操作将记录到审计日志。");
+      : path.endsWith("/resolve")
+        ? await confirmAction(`将发布 #${id.value} 标记为失败？`, "请确认已在集群中核对过已写入的对象。标记后当前生效发布保持不变，可直接回滚或重新发布。")
+        : await confirmAction("确认此操作？", "操作将记录到审计日志。");
     if (!confirmed || current?.signal.aborted) return;
     error.value = "";
     const operation = path + JSON.stringify(data);
@@ -341,6 +345,7 @@ const profileSchedule = computed({
   },
 });
 const approvalComment=ref('');
+const resolveComment=ref('');
 const snapshotOpen=ref(false);
 const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec_json','policy_json','profile_json','error','dockerfile'].includes(k)&&typeof v!=='object'));
 </script>
@@ -402,6 +407,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
       <el-button v-if="canReconcileJob" type="primary" :loading="busy" @click="action(`/api/jobs/${id}/reconcile`)">核对仓库结果</el-button>
       <template v-if="entity==='releases'&&record.status==='pending_approval'&&(record.can_approve||record.can_reject)"><el-input v-model="approvalComment" class="approval-comment-input" placeholder="审批意见（拒绝时必填）" aria-label="审批意见" maxlength="2000"/><el-button v-if="record.can_approve" type="primary" :loading="busy" @click="action(`/api/deployments/${id}/approve`,{comment:approvalComment})">批准</el-button><el-button v-if="record.can_reject" type="danger" :loading="busy" @click="action(`/api/deployments/${id}/reject`,{comment:approvalComment})">拒绝</el-button></template>
       <el-button v-if="entity === 'releases' && record.can_resume" type="primary" :loading="busy" @click="action(`/api/deployments/${id}/resume`)">核对并继续下发</el-button>
+      <template v-if="entity === 'releases' && record.can_resolve"><el-input v-model="resolveComment" class="approval-comment-input" placeholder="核对结论（必填，例如：集群中仍为旧版本）" aria-label="核对结论" maxlength="2000"/><el-button type="danger" plain :loading="busy" @click="action(`/api/deployments/${id}/resolve`,{comment:resolveComment})">标记为失败（已人工核对）</el-button></template>
       <el-button v-if="entity==='releases'&&record.service_id" @click="router.push(`/services/${record.service_id}?tab=release`)">服务发布与回滚</el-button>
     </div>
     <div class="table-actions"><el-button v-if="entity==='jobs'&&record.status==='success'&&record.digest&&session.user?.deploy_enabled&&session.can('deploy.view')" type="primary" @click="router.push({path:'/releases',query:{project_id:record.project_id,app_id:record.app_id,job_id:id}})">发布此构建</el-button><el-button v-if="entity==='jobs'&&session.scoped('project',record.project_id,'build.run')" @click="router.push({path:'/build',query:{project_id:record.project_id,app_id:record.app_id,environment_id:record.environment_id||undefined}})">再次构建</el-button><el-button v-if="entity==='releases'&&record.can_cancel" :disabled="busy" @click="action(`/api/deployments/${id}/cancel`)">撤销发布申请</el-button><el-button v-if="entity==='releases'" @click="router.push({path:'/inbox',query:{attention:record.can_approve||record.can_reject?'approvals':'mine'}})">返回待办中心</el-button></div><el-alert v-if="entity==='releases'&&record.status==='pending_approval'" :title="`审批进度 ${record.approval_count||0} / ${record.required_approvals||1} 人。${record.review_reason||'等待独立审批'}`" type="info" :closable="false"/>

@@ -209,7 +209,7 @@ func Schemas() map[string]any {
 	types = append(types, ArtifactManifest{}, ConfigArtifactInfo{}, ConfigArtifactPage{}, ArtifactSelectionWrite{}, ArtifactSelection{}, SubmitImageDeployment{})
 	types = append(types, CCEDiscoverWrite{}, CCECluster{}, CCEDiscovery{}, ClusterTestWrite{}, ClusterCapability{}, ClusterCheck{}, ClusterTestResult{})
 	types = append(types, erpBuildContracts()...)
-	types = append(types, ReleasePlan{}, ManifestDependency{}, ManifestDiagnostic{}, ReleaseStep{}, RollbackPreview{}, RollbackDeployment{}, ReleaseDetail{}, RenderManifestRequest{}, RenderManifestResult{}, DeploymentResume{})
+	types = append(types, ReleasePlan{}, ManifestDependency{}, ManifestDiagnostic{}, ReleaseStep{}, RollbackPreview{}, RollbackDeployment{}, ReleaseDetail{}, RenderManifestRequest{}, RenderManifestResult{}, DeploymentResume{}, DeploymentResolve{})
 	types = append(types, AccountPasswordStatus{}, AccountImportRow{}, AccountImportPreview{}, ImportedAccount{}, AccountImportResult{}, AccountCreate{}, AccountRecord{}, LiveSettingsView{}, LiveSecuritySettingsView{}, LiveSecuritySettingsUpdate{})
 	types = append(types, RecycleTarget{}, RecycleRequest{}, RecycleObject{}, RecycleCandidate{}, RecycleBlocker{}, RecyclePreview{}, RecycleRecord{}, RecyclePage{}, RecycleResult{}, RestoreRequest{}, RestorePreview{}, RestoreTargetCheck{})
 	for _, v := range types {

@@ -248,38 +248,63 @@ func nativeDelta(original, before, after any) any {
 		prev := map[string]any{}
 		next := map[string]any{}
 		for _, v := range ba {
-			n := store.String(store.Object(v)["name"])
-			if n == "" {
+			n := listMemberKey(v)
+			if _, dup := prev[n]; n == "" || dup {
 				return after
 			}
 			prev[n] = v
 		}
 		for _, v := range aa {
-			n := store.String(store.Object(v)["name"])
-			if n == "" {
+			n := listMemberKey(v)
+			if _, dup := next[n]; n == "" || dup {
 				return after
 			}
 			next[n] = v
 		}
 		out := []any{}
+		consumed := map[string]bool{}
 		for _, v := range store.Array(original) {
-			n := store.String(store.Object(v)["name"])
-			if a, ok := next[n]; ok {
+			n := listMemberKey(v)
+			if a, ok := next[n]; ok && !consumed[n] {
 				out = append(out, nativeDelta(v, prev[n], a))
-				delete(next, n)
-			} else if _, known := prev[n]; !known {
+				consumed[n] = true
+			} else if _, known := prev[n]; !known || consumed[n] {
+				// 平台模型之外的成员（以及原对象中同键的重复成员）原样保留。
 				out = append(out, v)
 			}
 		}
 		for _, v := range aa {
-			n := store.String(store.Object(v)["name"])
-			if _, ok := next[n]; ok {
+			if n := listMemberKey(v); !consumed[n] {
 				out = append(out, v)
 			}
 		}
 		return out
 	}
 	return after
+}
+
+// listMemberKey 返回 Kubernetes 列表成员的合并主键：同一卷按 subPath 挂多个文件时
+// volumeMounts 只有 name 相同，必须连同挂载路径区分（SVC-02）；无名端口按端口号与协议区分。
+func listMemberKey(v any) string {
+	m := store.Object(v)
+	name := store.String(m["name"])
+	protocol := store.String(m["protocol"])
+	if protocol == "" {
+		protocol = "TCP"
+	}
+	switch {
+	case m["mountPath"] != nil:
+		return "mount|" + name + "|" + store.String(m["mountPath"])
+	case m["devicePath"] != nil:
+		return "device|" + name + "|" + store.String(m["devicePath"])
+	case name != "":
+		return name
+	case m["containerPort"] != nil:
+		return fmt.Sprintf("containerPort|%d/%s", store.Int(m["containerPort"]), protocol)
+	case m["port"] != nil:
+		return fmt.Sprintf("port|%d/%s", store.Int(m["port"]), protocol)
+	}
+	return ""
 }
 func (s *Server) nativeObjects(ctx context.Context, svc store.Row, generated []store.Row, image string) ([]store.Row, error) {
 	r, e := s.DB.One(ctx, "SELECT objects FROM service_takeovers WHERE service_id=$1", svc["id"])

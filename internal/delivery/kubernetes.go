@@ -545,7 +545,8 @@ func ValidateApplyTarget(live, obj store.Row, adopt bool) error {
 		return nil
 	}
 	if store.String(wanted["swr-builder/shared"]) == "true" {
-		if owner != "" {
+		// 旧版模板曾给共享对象误写 service 标签；线上同为平台共享对象时允许纠正。
+		if owner != "" && (store.String(labels["swr-builder/shared"]) != "true" || labels["app.kubernetes.io/managed-by"] != "swr-builder") {
 			return fmt.Errorf("对象已归其他服务管理，不能接管")
 		}
 		if meta["deletionTimestamp"] != nil || len(store.Array(meta["ownerReferences"])) != 0 {

@@ -3,9 +3,8 @@ package server
 import (
 	"context"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	"swr.local/swr-builder/internal/appnames"
 	buildengine "swr.local/swr-builder/internal/build"
 	"swr.local/swr-builder/internal/store"
 )
@@ -13,17 +12,10 @@ import (
 // 应用中文名称与“应用 × 环境级别”镜像位置的唯一口径（DESIGN §4）。
 // 构建、发布、接管与纳管建议都通过本文件的函数解析组织与仓库路径。
 
-const appDisplayNameMaxRunes = 64
-
 func normalizeAppDisplayName(raw any) (string, error) {
-	name := strings.TrimSpace(store.String(raw))
-	if utf8.RuneCountInString(name) > appDisplayNameMaxRunes {
-		return "", invalid("中文名称不能超过 64 个字符")
-	}
-	for _, r := range name {
-		if unicode.IsControl(r) {
-			return "", invalid("中文名称不能包含换行或控制字符")
-		}
+	name, err := appnames.Normalize(store.String(raw))
+	if err != nil {
+		return "", invalid(err.Error())
 	}
 	return name, nil
 }

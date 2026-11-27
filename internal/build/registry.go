@@ -263,7 +263,7 @@ func (r *Registry) Info(ctx context.Context, repo, tag, platform string) (store.
 			return nil, err
 		}
 		if manifest == nil {
-			return nil, fmt.Errorf("镜像清单中没有匹配的目标平台")
+			return nil, ErrPlatformNotFound
 		}
 		info["multi_arch"], info["platform_digest"] = true, child
 	}
@@ -317,6 +317,7 @@ var tagPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 var numberPattern = regexp.MustCompile(`\d+`)
 var ErrImageTagTaken = errors.New("镜像版本已存在或被构建任务占用")
 var ErrImageNotFound = errors.New("镜像版本不存在")
+var ErrPlatformNotFound = errors.New("镜像清单中没有匹配的目标平台")
 
 func VersionLess(a, b string) bool {
 	aa, bb := numberPattern.FindAllString(a, -1), numberPattern.FindAllString(b, -1)

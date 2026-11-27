@@ -364,6 +364,16 @@ func (s *Server) checkTakeoverPins(ctx context.Context, k *delivery.KubeClient, 
 
 type adoptionContext struct{}
 
+// takeoverCandidate 返回接管基线的渲染对象。接管完成后环境内服务会转为环境绑定（见 executeDeployment 的 adopt 分支），
+// 基线必须在同一上下文中渲染，否则首次常规发布会把预览之外的环境配置差异整体写入原生对象（SVC-01）。
+func takeoverCandidate(svc, ns, spec store.Row) (store.Row, bool) {
+	candidate := store.Clone(svc)
+	candidate["spec"] = spec
+	bound := store.Bool(svc["environment_bound"]) || store.Int(ns["environment_id"]) > 0
+	candidate["environment_bound"] = bound
+	return candidate, bound
+}
+
 func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 	ctx := q.Context()
 	svc, e := s.service(ctx, q.ID())
@@ -497,13 +507,12 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	candidate := store.Clone(svc)
-	candidate["spec"] = spec
+	candidate, bound := takeoverCandidate(svc, ns, spec)
 	base, _, e := s.render(context.WithValue(ctx, adoptionContext{}, true), candidate, image, 0)
 	if e != nil {
 		return nil, e
 	}
-	hash := store.Digest([]any{pins, svc["current_revision_id"], digest, image, spec, base})
+	hash := store.Digest([]any{pins, svc["current_revision_id"], digest, image, spec, base, bound, svc["workload_template_version_id"]})
 	dependencies := []store.Row{}
 	for _, raw := range store.Array(podSpec(work)["imagePullSecrets"]) {
 		if n := store.String(store.Object(raw)["name"]); n != "" {
@@ -518,7 +527,7 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 	sort.Slice(dependencies, func(i, j int) bool {
 		return store.String(dependencies[i]["object"]) < store.String(dependencies[j]["object"])
 	})
-	report := store.Row{"external_dependencies": dependencies, "plan_hash": hash, "objects": details, "workload": work["kind"], "container": container, "image": image, "digest": running, "manifest_digest": digest, "base_revision": svc["current_revision_id"]}
+	report := store.Row{"external_dependencies": dependencies, "plan_hash": hash, "objects": details, "workload": work["kind"], "container": container, "image": image, "digest": running, "manifest_digest": digest, "base_revision": svc["current_revision_id"], "environment_bound": bound}
 	if !stage {
 		return report, nil
 	}
@@ -538,7 +547,7 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 		if store.Int(lock["current_revision_id"]) != store.Int(svc["current_revision_id"]) {
 			return conflict("服务修订已变化")
 		}
-		pending, e := store.One(ctx, tx, "SELECT COUNT(*) AS n FROM deployments WHERE service_id=$1 AND status IN ('pending_approval','queued','applying','verifying')", q.ID())
+		pending, e := store.One(ctx, tx, "SELECT COUNT(*) AS n FROM deployments WHERE service_id=$1 AND status IN ('pending_approval','queued','applying','verifying','unknown')", q.ID())
 		if e != nil {
 			return e
 		}

@@ -151,6 +151,13 @@ func (b *Box) ReleasePlanToken(plan string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// BuildMarker 为构建产物生成本平台私有的标记，外部推送无法伪造，用于“结果待核对”时确认仓库中的镜像出自本任务。
+func (b *Box) BuildMarker(input string) string {
+	h := hmac.New(sha256.New, derive(b.macKey, "swr-builder/build-marker"))
+	h.Write([]byte(input))
+	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
 func (b *Box) Decrypt(s string) (string, error) {
 	if strings.HasPrefix(s, "enc:v2:") {
 		v := fernet.VerifyAndDecrypt([]byte(strings.TrimPrefix(s, "enc:v2:")), 0, []*fernet.Key{b.key})

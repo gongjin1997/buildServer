@@ -420,7 +420,7 @@ func (s *Server) OpenAPI() store.Row {
 			responseType = "RenderManifestResult"
 		case "/api/deployments/{id}":
 			responseType = "ReleaseDetail"
-		case "/api/deployments/{id}/resume":
+		case "/api/deployments/{id}/resume", "/api/deployments/{id}/resolve":
 			responseType = "DeploymentResume"
 		}
 		if responseType != "" {
@@ -440,6 +440,8 @@ func (s *Server) OpenAPI() store.Row {
 			requestType = "RecycleRequest"
 		case "/api/recycle/restore", "/api/recycle/restore/preview":
 			requestType = "RestoreRequest"
+		case "/api/deployments/{id}/resolve":
+			requestType = "DeploymentResolve"
 		}
 		if r.Path == "/api/environments" && r.Method == "POST" {
 			requestType = "EnvironmentCreate"

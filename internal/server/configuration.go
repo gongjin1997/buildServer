@@ -179,7 +179,7 @@ func (s *Server) saveConfigTx(ctx context.Context, tx *sql.Tx, id, base, actor i
 	for _, v := range entries {
 		e := store.Object(v)
 		if cert := store.Int(e["certificate_id"]); cert > 0 {
-			r, err := store.One(ctx, tx, "SELECT v.id,v.size FROM certificate_versions v JOIN certificates c ON c.id=v.certificate_id WHERE c.id=$1 AND v.number=$2 AND c.deleted_at IS NULL AND (c.environment_id IS NULL OR (c.environment_id=$3 AND $4='environment') OR ($4='namespace' AND c.environment_id IN(SELECT environment_id FROM namespaces WHERE id=$3)) OR ($4='service' AND c.environment_id IN(SELECT n.environment_id FROM services s JOIN namespaces n ON n.id=s.namespace_id WHERE s.id=$3))) FOR UPDATE OF c", cert,e["certificate_version"],store.Int(fields["scope_id"]),store.String(fields["scope_type"]))
+			r, err := store.One(ctx, tx, "SELECT v.id,v.size FROM certificate_versions v JOIN certificates c ON c.id=v.certificate_id WHERE c.id=$1 AND v.number=$2 AND c.deleted_at IS NULL AND (c.environment_id IS NULL OR (c.environment_id=$3 AND $4='environment') OR ($4='namespace' AND c.environment_id IN(SELECT environment_id FROM namespaces WHERE id=$3)) OR ($4='service' AND c.environment_id IN(SELECT n.environment_id FROM services s JOIN namespaces n ON n.id=s.namespace_id WHERE s.id=$3))) FOR UPDATE OF c", cert, e["certificate_version"], store.Int(fields["scope_id"]), store.String(fields["scope_type"]))
 			if err != nil {
 				return 0, invalid("引用的证书版本不存在")
 			}
@@ -411,7 +411,9 @@ func (s *Server) secretAllowed(q *Request, scope string, id int64) bool {
 	return false
 }
 func (s *Server) secretValue(ctx context.Context, e store.Row) (string, error) {
- if recipe:=store.Object(e["artifact_recipe"]);len(recipe)>0{return s.materializeArtifact(ctx,recipe,store.String(e["property"]))}
+	if recipe := store.Object(e["artifact_recipe"]); len(recipe) > 0 {
+		return s.materializeArtifact(ctx, recipe, store.String(e["property"]))
+	}
 	if ref := store.Object(e["binding_ref"]); len(ref) > 0 {
 		value, err := s.Box.Decrypt(store.String(ref["ciphertext"]))
 		if err != nil {
@@ -448,7 +450,7 @@ func (s *Server) effective(ctx context.Context, nid, pid, sid int64, legacy bool
 	if e != nil {
 		return nil, e
 	}
-	if sid > 0 || ctx.Value(unitTargetKey{})!=nil {
+	if sid > 0 || ctx.Value(unitTargetKey{}) != nil {
 		layers, err := s.resourceLayers(ctx, sid, nil)
 		if err != nil {
 			return nil, err
@@ -459,7 +461,7 @@ func (s *Server) effective(ctx context.Context, nid, pid, sid int64, legacy bool
 	if e != nil {
 		return nil, invalid(e.Error())
 	}
-	if sid > 0 || ctx.Value(unitTargetKey{})!=nil {
+	if sid > 0 || ctx.Value(unitTargetKey{}) != nil {
 		if e = s.resolveReferences(ctx, sid, nil, r); e != nil {
 			return nil, e
 		}

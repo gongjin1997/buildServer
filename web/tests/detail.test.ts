@@ -93,3 +93,17 @@ it('取消请求响应丢失时重新读取发布，已取消的记录不再显�
   expect(wrapper.text()).not.toContain('撤销发布申请')
   expect(wrapper.text()).not.toContain('请求超时')
 })
+it('待核对发布可在填写核对结论后标记为失败（REL-02）', async () => {
+  await setup({id:7,status:'unknown',can_resume:true,can_resolve:true,error:'发布租约过期，请核对集群实际状态'})
+  expect(wrapper.findAll('button').some(b => b.text()==='核对并继续下发')).toBe(true)
+  await click('标记为失败（已人工核对）')
+  expect(api.post).not.toHaveBeenCalled()
+  expect(wrapper.text()).toContain('请填写核对结论')
+  await wrapper.get('input[aria-label="核对结论"]').setValue('集群中仍为旧版本')
+  await click('标记为失败（已人工核对）')
+  expect(api.post).toHaveBeenCalledWith('/api/deployments/7/resolve', {comment:'集群中仍为旧版本'}, {'Idempotency-Key':expect.any(String)})
+})
+it('没有核对权限时不显示标记失败入口', async () => {
+  await setup({id:7,status:'unknown',can_resume:false,can_resolve:false})
+  expect(wrapper.findAll('button').some(b => b.text()==='标记为失败（已人工核对）')).toBe(false)
+})

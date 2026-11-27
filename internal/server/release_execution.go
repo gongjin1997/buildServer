@@ -41,6 +41,51 @@ func (s *Server) canResumeDeployment(q *Request, d store.Row) bool {
 		(store.Int(d["created_by"]) == q.User.ID() || q.User.Can("platform.admin"))
 }
 
+// canResolveDeployment：待核对发布的另一个出口（REL-02）。人工核对集群后确认失败，
+// 发布转为 failed，不推进当前生效发布，回滚与新发布即可继续。
+func (s *Server) canResolveDeployment(q *Request, d store.Row) bool {
+	return s.canResumeDeployment(q, d) && d["lease_owner"] == nil
+}
+
+func (s *Server) resolveDeployment(q *Request) (any, error) {
+	m, err := q.Body()
+	if err != nil {
+		return nil, err
+	}
+	comment := strings.TrimSpace(store.String(m["comment"]))
+	if comment == "" || len([]rune(comment)) > 2000 {
+		return nil, invalid("请填写 1–2000 字的核对结论")
+	}
+	ctx := q.Context()
+	err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		d, err := store.One(ctx, tx, "SELECT * FROM deployments WHERE id=$1 FOR UPDATE", q.ID())
+		if err != nil {
+			return err
+		}
+		if !q.User.In("namespace", store.Int(d["namespace_id"]), "deploy.view") {
+			return forbidden()
+		}
+		if d["status"] != "unknown" {
+			return conflict("发布不处于待核对状态")
+		}
+		if d["lease_owner"] != nil {
+			return conflict("发布仍持有执行租约，请稍后再核对")
+		}
+		if !s.canResolveDeployment(q, d) {
+			return forbidden()
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE deployments SET status='failed',release_phase='reconciled',error=$2,finished_at=CURRENT_TIMESTAMP WHERE id=$1 AND status='unknown' AND lease_owner IS NULL", q.ID(), "人工核对："+comment); err != nil {
+			return err
+		}
+		fields := store.Row{"object_name": d["target_name"], "scope_type": "namespace", "scope_id": d["namespace_id"], "deployment_id": q.ID(), "result": "failed"}
+		return insertAudit(ctx, tx, q.User, "deployment.resolve", store.String(q.ID()), q.R.RemoteAddr, auditContext(fields))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return store.Row{"id": q.ID(), "status": "failed"}, nil
+}
+
 func (s *Server) resumeDeployment(q *Request) (any, error) {
 	ctx := q.Context()
 	batch, err := s.DB.One(ctx, "SELECT release_id FROM config_release_items WHERE deployment_id=$1", q.ID())
@@ -75,6 +120,11 @@ func (s *Server) resumeDeployment(q *Request) (any, error) {
 		}
 		if !s.current().General.DeployEnabled {
 			return conflict("发布已关闭")
+		}
+		if _, err := store.One(ctx, tx, "SELECT id FROM services WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", d["service_id"]); errors.Is(err, sql.ErrNoRows) {
+			return conflict("服务已移入回收站，请先恢复服务，或将此发布标记为失败")
+		} else if err != nil {
+			return err
 		}
 		if _, err = tx.ExecContext(ctx, "UPDATE deployments SET status='queued',release_phase='recovering',error='',finished_at=NULL WHERE id=$1", q.ID()); err != nil || batch == nil {
 			return err

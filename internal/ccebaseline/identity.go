@@ -5,22 +5,25 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"swr.local/swr-builder/internal/appnames"
 )
 
-var displayLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:[=:：,，]\s*|\s+)(\S.*)$`)
 var imageTag = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 var imageDigest = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+.-]*:[a-fA-F0-9]{32,128}$`)
 
 type naming struct {
 	aliases, projects, displays map[string]string
-	suffixes                    []string
+	// canonical 把名称对照中的括号别名映射回应用名，例如“sip (sip-itax) 财务模块集成服务”中的 sip-itax → sip。
+	canonical map[string]string
+	suffixes  []string
 }
 
 func names(text string, options Options) (*naming, error) {
 	if len(text) > 64<<10 || len(options.RepositoryAliases) > 10000 || len(options.ProjectNames) > 10000 {
 		return nil, fmt.Errorf("名称映射超过限制")
 	}
-	n := &naming{aliases: map[string]string{}, projects: map[string]string{}, displays: map[string]string{}}
+	n := &naming{aliases: map[string]string{}, projects: map[string]string{}, displays: map[string]string{}, canonical: map[string]string{}}
 	for _, k := range keys(options.RepositoryAliases) {
 		v := strings.TrimSpace(options.RepositoryAliases[k])
 		normal := strings.TrimSuffix(strings.TrimSpace(k), "-pro")
@@ -39,19 +42,18 @@ func names(text string, options Options) (*naming, error) {
 		}
 		n.projects[k] = v
 	}
-	for i, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line = strings.TrimSpace(strings.ReplaceAll(line, "　", " "))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+	// 与应用编辑、批量导入共用 appnames 的解析规则，括号别名不会混进显示名。
+	for _, entry := range appnames.Parse(text) {
+		if entry.Err != "" || strings.Contains(entry.Name, "/") || !safeLabel(entry.DisplayName) {
+			return nil, fmt.Errorf("displayNames 第 %d 行格式无效，应为应用名和显示名", entry.Line)
 		}
-		m := displayLine.FindStringSubmatch(line)
-		if m == nil || !safeLabel(m[2]) {
-			return nil, fmt.Errorf("displayNames 第 %d 行格式无效，应为应用名和显示名", i+1)
+		for _, key := range append([]string{entry.Name}, entry.Aliases...) {
+			if old, ok := n.displays[key]; ok && (old != entry.DisplayName || n.canonical[key] != entry.Name) {
+				return nil, fmt.Errorf("displayNames 第 %d 行映射冲突", entry.Line)
+			}
+			n.displays[key] = entry.DisplayName
+			n.canonical[key] = entry.Name
 		}
-		if old, ok := n.displays[m[1]]; ok && old != m[2] {
-			return nil, fmt.Errorf("displayNames 第 %d 行映射冲突", i+1)
-		}
-		n.displays[m[1]] = m[2]
 	}
 	n.suffixes = keys(n.displays)
 	sort.Slice(n.suffixes, func(i, j int) bool {
@@ -149,6 +151,9 @@ func (n *naming) app(c container, project string) (Application, string, error) {
 	}
 	if chosen == "" {
 		chosen = c.Name
+	}
+	if name := n.canonical[chosen]; name != "" {
+		chosen = name
 	}
 	display := n.displays[chosen]
 	if display == "" {

@@ -219,10 +219,25 @@ func (s *Server) authRoutes() {
 		recentUser := pruneBucket(userKey)
 		// 对单账号+IP 维持原阈值；跨 IP 对同一账号的暴力尝试额外以 2 倍阈值限制。
 		locked := maxFailures > 0 && (len(recentKey) >= maxFailures || len(recentUser) >= maxFailures*2)
+		if !locked && maxFailures > 0 {
+			// 先占位再校验：口令校验耗时较长，并发请求必须在检查时就计入窗口，否则并发数可以突破阈值（SEC-03）。
+			// 登录成功后清除两个桶，失败时不再重复记录。
+			s.recordLoginAttempt(key, userKey, time.Now(), lockWindow, maxFailures)
+		}
 		s.mu.Unlock()
 		if locked {
 			s.writeAudit(q.Context(), nil, "auth.login_denied", "", ip, store.Row{"result": "denied"})
 			return nil, fail(429, "ACCOUNT_LOCKED", "登录失败次数过多，请稍后再试")
+		}
+		// 口令校验是刻意放慢的计算，限制同时进行的校验数，避免大量随机用户名的并发登录占满 CPU。
+		select {
+		case s.loginSlots <- struct{}{}:
+			defer func() { <-s.loginSlots }()
+		case <-time.After(2 * time.Second):
+			s.writeAudit(q.Context(), nil, "auth.login_denied", "", ip, store.Row{"result": "denied"})
+			return nil, fail(429, "RATE_LIMITED", "登录请求过多，请稍后再试")
+		case <-q.Context().Done():
+			return nil, q.Context().Err()
 		}
 		user, e := s.DB.One(q.Context(), "SELECT * FROM users WHERE lower(username)=lower($1) AND deleted_at IS NULL", name)
 		hash := dummyHash
@@ -234,45 +249,6 @@ func (s *Server) authRoutes() {
 			return nil, e
 		}
 		if !valid || user == nil {
-			nowAt := time.Now()
-			s.mu.Lock()
-			if len(s.failed) > 4096 {
-				// 仅清理已过期条目，不清空仍在锁定窗口内的记录，防止通过大量无效用户名重置锁定表。
-				for k, times := range s.failed {
-					var keep []time.Time
-					for _, t := range times {
-						if nowAt.Sub(t) < lockWindow {
-							keep = append(keep, t)
-						}
-					}
-					if len(keep) == 0 {
-						delete(s.failed, k)
-					} else {
-						s.failed[k] = keep
-					}
-				}
-				// 若仍超过上限，只淘汰最早的未锁定记录，保留已达锁定阈值的条目。
-				for len(s.failed) > 4096 {
-					var oldestKey string
-					var oldestTime time.Time
-					for k, times := range s.failed {
-						if maxFailures > 0 && len(times) >= maxFailures {
-							continue
-						}
-						last := times[len(times)-1]
-						if oldestKey == "" || last.Before(oldestTime) {
-							oldestKey, oldestTime = k, last
-						}
-					}
-					if oldestKey == "" {
-						break
-					}
-					delete(s.failed, oldestKey)
-				}
-			}
-			s.failed[key] = append(s.failed[key], nowAt)
-			s.failed[userKey] = append(s.failed[userKey], nowAt)
-			s.mu.Unlock()
 			var account *access.Principal
 			if user != nil {
 				account = &access.Principal{User: user}
@@ -482,4 +458,44 @@ func (s *Server) sessionCookie() string {
 		return s.Config.Server.SessionCookie
 	}
 	return "swr_v4_session"
+}
+
+// recordLoginAttempt 在锁定窗口中记录一次登录尝试，调用方须持有 s.mu。
+func (s *Server) recordLoginAttempt(key, userKey string, at time.Time, lockWindow time.Duration, maxFailures int) {
+	if len(s.failed) > 4096 {
+		// 仅清理已过期条目，不清空仍在锁定窗口内的记录，防止通过大量无效用户名重置锁定表。
+		for k, times := range s.failed {
+			var keep []time.Time
+			for _, t := range times {
+				if at.Sub(t) < lockWindow {
+					keep = append(keep, t)
+				}
+			}
+			if len(keep) == 0 {
+				delete(s.failed, k)
+			} else {
+				s.failed[k] = keep
+			}
+		}
+		// 若仍超过上限，只淘汰最早的未锁定记录，保留已达锁定阈值的条目。
+		for len(s.failed) > 4096 {
+			var oldestKey string
+			var oldestTime time.Time
+			for k, times := range s.failed {
+				if maxFailures > 0 && len(times) >= maxFailures {
+					continue
+				}
+				last := times[len(times)-1]
+				if oldestKey == "" || last.Before(oldestTime) {
+					oldestKey, oldestTime = k, last
+				}
+			}
+			if oldestKey == "" {
+				break
+			}
+			delete(s.failed, oldestKey)
+		}
+	}
+	s.failed[key] = append(s.failed[key], at)
+	s.failed[userKey] = append(s.failed[userKey], at)
 }

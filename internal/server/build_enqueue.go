@@ -157,7 +157,7 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 			id, alreadyExists = existing, true
 			return nil
 		}
-		taken, err := store.Query(ctx, tx, "SELECT id FROM jobs WHERE image=$1 AND status IN ('uploading','queued','running') LIMIT 1", plan["image"])
+		taken, err := store.Query(ctx, tx, "SELECT id FROM jobs WHERE image=$1 AND status IN ('uploading','queued','running','unknown') LIMIT 1", plan["image"])
 		if err != nil {
 			return err
 		}
@@ -174,6 +174,8 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 		if arch := store.String(plan["expected_arch"]); arch != "" {
 			snapshot["expected_arch"] = arch
 		}
+		// 本版本起构建产物都带 swr-builder.job-marker，核对时据此要求标记必须存在。
+		snapshot["build_marker"] = true
 		fields := store.Row{
 			"project_id": app["project_id"], "app_id": aid, "app_name": app["name"],
 			"repository": plan["repo_path"], "destination_repo": plan["image_repo"], "platform": plan["platform"],

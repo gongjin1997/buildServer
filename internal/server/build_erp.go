@@ -42,7 +42,7 @@ func verifiedERPImage(ctx context.Context, registry *buildengine.Registry, repo,
 }
 
 func (s *Server) reservedBuildTags(ctx context.Context, destination string) ([]string, error) {
-	active, err := s.DB.Query(ctx, `SELECT new_tag FROM jobs WHERE status IN ('uploading','queued','running')
+	active, err := s.DB.Query(ctx, `SELECT new_tag FROM jobs WHERE status IN ('uploading','queued','running','unknown')
 		AND (destination_repo=$1 OR (destination_repo IS NULL AND image LIKE $2 ESCAPE '!'))`, destination, strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(destination)+":%")
 	if err != nil {
 		return nil, err

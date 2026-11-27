@@ -55,6 +55,7 @@ type ReleaseDetail struct {
 	Status      string      `json:"status"`
 	Phase       string      `json:"release_phase"`
 	CanResume   bool        `json:"can_resume"`
+	CanResolve  bool        `json:"can_resolve"`
 	CanCancel   bool        `json:"can_cancel"`
 	ReleasePlan ReleasePlan `json:"release_plan"`
 }
@@ -72,4 +73,9 @@ type RenderManifestResult struct {
 type DeploymentResume struct {
 	ID     int64  `json:"id"`
 	Status string `json:"status"`
+}
+
+// DeploymentResolve 记录待核对发布的人工核对结论（REL-02）。
+type DeploymentResolve struct {
+	Comment string `json:"comment"`
 }

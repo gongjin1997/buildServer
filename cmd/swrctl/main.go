@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"swr.local/swr-builder/internal/offline"
 	"swr.local/swr-builder/internal/version"
+	"syscall"
 )
 
 func main() {

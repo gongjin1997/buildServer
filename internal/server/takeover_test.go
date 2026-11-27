@@ -80,3 +80,54 @@ func TestTakeoverChangesOnlyObjectOwnership(t *testing.T) {
 		t.Fatalf("expected no changes for the same owner, got %v", unchanged)
 	}
 }
+
+func TestTakeoverBaselineUsesPostAdoptionBinding(t *testing.T) {
+	spec := store.Row{"container": store.Row{"name": "app"}}
+	svc := store.Row{"id": 7, "environment_bound": false, "spec": store.Row{}}
+	candidate, bound := takeoverCandidate(svc, store.Row{"environment_id": 3}, spec)
+	if !bound || !store.Bool(candidate["environment_bound"]) || !reflect.DeepEqual(candidate["spec"], spec) {
+		t.Fatal("namespace in an environment must render the baseline as environment-bound", candidate)
+	}
+	if store.Bool(svc["environment_bound"]) || len(store.Object(svc["spec"])) != 0 {
+		t.Fatal("source service row must not be mutated", svc)
+	}
+	if _, bound = takeoverCandidate(svc, store.Row{}, spec); bound {
+		t.Fatal("namespace outside environments keeps the service setting")
+	}
+	if _, bound = takeoverCandidate(store.Row{"environment_bound": true}, store.Row{}, spec); !bound {
+		t.Fatal("already bound service stays bound")
+	}
+}
+
+func TestNativeDeltaKeepsSameVolumeSubPathMounts(t *testing.T) {
+	mount := func(name, path string, extra ...any) any {
+		m := map[string]any{"name": name, "mountPath": path}
+		for i := 0; i+1 < len(extra); i += 2 {
+			m[extra[i].(string)] = extra[i+1]
+		}
+		return m
+	}
+	original := []any{mount("cfg", "/app/application.properties", "subPath", "application.properties"), mount("cfg", "/app/logback.xml", "subPath", "logback.xml"), mount("data", "/data")}
+	before := []any{mount("cfg", "/app/application.properties", "subPath", "application.properties")}
+	after := []any{mount("cfg", "/app/application.properties", "subPath", "application.properties", "readOnly", true), mount("logs", "/logs")}
+	got := nativeDelta(original, before, after)
+	want := []any{mount("cfg", "/app/application.properties", "subPath", "application.properties", "readOnly", true), mount("cfg", "/app/logback.xml", "subPath", "logback.xml"), mount("data", "/data"), mount("logs", "/logs")}
+	if store.JSON(got) != store.JSON(want) {
+		t.Fatalf("subPath mounts of the same volume must survive: %v", got)
+	}
+	// 无名 Service 端口按端口号与协议合并，原对象中的 nodePort 与平台未建模的端口保留。
+	ports := nativeDelta(
+		[]any{map[string]any{"port": 80, "targetPort": 8080, "nodePort": 30080}, map[string]any{"port": 443, "targetPort": 8443}},
+		[]any{map[string]any{"port": 80, "targetPort": 8080}},
+		[]any{map[string]any{"port": 80, "targetPort": 9090}},
+	)
+	wantPorts := []any{map[string]any{"port": 80, "targetPort": 9090, "nodePort": 30080}, map[string]any{"port": 443, "targetPort": 8443}}
+	if store.JSON(ports) != store.JSON(wantPorts) {
+		t.Fatalf("unnamed ports must merge by number: %v", ports)
+	}
+	// 平台模型内部出现重复主键时无法安全合并，退回整表替换。
+	dup := []any{mount("cfg", "/a"), mount("cfg", "/a", "readOnly", true)}
+	if got := nativeDelta(original, before, dup); store.JSON(got) != store.JSON(dup) {
+		t.Fatalf("duplicate keys must fall back to the generated list: %v", got)
+	}
+}

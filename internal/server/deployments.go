@@ -85,6 +85,7 @@ func (s *Server) deploymentRoutes() {
 			return nil, err
 		}
 		r["can_resume"] = s.canResumeDeployment(q, r)
+		r["can_resolve"] = s.canResolveDeployment(q, r)
 		return s.deploymentView(q, r), nil
 	})
 	s.Handle("GET", "/api/deployments/{id}/log", "deploy.view", false, true, func(q *Request) (any, error) {
@@ -134,7 +135,7 @@ func (s *Server) deploymentRoutes() {
 				if !q.User.In("namespace", nid, "deploy.approve") {
 					return forbidden()
 				}
-				ns, e := store.One(q.Context(), tx, "SELECT tier,policy_json FROM namespaces WHERE id=$1 AND deleted_at IS NULL", nid)
+				ns, e := store.One(q.Context(), tx, "SELECT id,tier,policy_json FROM namespaces WHERE id=$1 AND deleted_at IS NULL", nid)
 				if e != nil {
 					return e
 				}
@@ -176,6 +177,7 @@ func (s *Server) deploymentRoutes() {
 		})
 	}
 	s.Handle("POST", "/api/deployments/{id}/resume", "deploy.view", false, true, s.resumeDeployment)
+	s.Handle("POST", "/api/deployments/{id}/resolve", "deploy.view", false, true, s.resolveDeployment)
 	s.Handle("POST", "/api/deployments/{id}/cancel", "deploy.view", false, true, s.cancelDeployment)
 }
 func (s *Server) submitDeployment(q *Request, svc store.Row, kind string, m store.Row) (any, error) {
@@ -584,6 +586,9 @@ func (s *Server) validApprovals(ctx context.Context, d, ns store.Row) (bool, err
 	return s.validApprovalsWith(ctx, s.DB.Reader(ctx), d, ns)
 }
 func (s *Server) validApprovalsWith(ctx context.Context, db store.Queryer, d, ns store.Row) (bool, error) {
+	if store.Int(ns["id"]) == 0 || store.Int(ns["id"]) != store.Int(d["namespace_id"]) {
+		return false, fmt.Errorf("审批复核缺少发布命名空间")
+	}
 	policy := delivery.Policy(store.Object(ns["policy_json"]))
 	snapshot := store.Object(d["policy_snapshot"])
 	required := delivery.RequiredApprovals(policy, store.String(ns["tier"]))

@@ -99,6 +99,9 @@ func (s *Server) revealSystemField(q *Request) (any, error) {
 	if !store.Bool(d["secret"]) {
 		return nil, invalid("仅支持查看敏感配置项明文")
 	}
+	if !q.User.Can("secret.view") && !unitConsumesField(r, t, sid) {
+		return nil, forbidden()
+	}
 	rawCipher := store.String(r["ciphertext"])
 	if sid > 0 && store.String(r["unit_cipher"]) != "" && !(store.Bool(r["locked"]) && store.Bool(r["enabled"])) {
 		rawCipher = store.String(r["unit_cipher"])
@@ -112,6 +115,21 @@ func (s *Server) revealSystemField(q *Request) (any, error) {
 	}
 	q.AuditContext("environment.system_config.reveal", fieldID, store.Row{"object_name": r["key_name"], "environment_id": q.ID(), "service_id": sid})
 	return store.Row{"value": clear, "has_value": true}, nil
+}
+
+// unitConsumesField 判断敏感项是否为本单元实际使用的值：本单元自有覆盖值，或按单元投影后仍启用的环境值。
+// 命名空间级 secret.view 只能查看这些值，不能借任意单元读取同环境其他应用专用的口令（CFG-01）。
+func unitConsumesField(r store.Row, t unitTarget, sid int64) bool {
+	d := store.Object(r["definition"])
+	if owner := store.Int(d["owner_unit"]); sid == 0 || owner > 0 && owner != sid {
+		return false
+	}
+	locked := store.Bool(r["locked"]) && store.Bool(r["enabled"])
+	if r["override_id"] != nil && !locked && store.String(r["unit_cipher"]) != "" {
+		return true
+	}
+	projected := projectField(store.Clone(r), t)
+	return store.Bool(projected["enabled"]) && d["support"] != "inventory"
 }
 
 func (s *Server) systemFields(q *Request) (any, error) {

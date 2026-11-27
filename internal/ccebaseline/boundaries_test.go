@@ -293,3 +293,24 @@ func TestSecretClassificationSurvivesCustomOverride(t *testing.T) {
 		t.Fatal("custom 覆盖使已知敏感键重新暴露")
 	}
 }
+
+// 名称对照中的括号别名不能混进显示名，按别名识别到的容器仍归入应用名。
+func TestDisplayNameAliasesMapToCanonicalApplication(t *testing.T) {
+	n, err := names("sip (sip-itax)  财务模块集成服务\nsip-btp 商旅系统集成服务\n", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []string{"cnnc-sip", "cnnc-sip-itax", "sip-itax-pro"} {
+		app, _, err := n.app(container{Image: "registry.example.org/team/" + repo + ":1", Organization: "team", Repository: repo}, "project")
+		if err != nil || app.Name != "sip" || app.DisplayName != "财务模块集成服务" {
+			t.Fatal(repo, app, err)
+		}
+	}
+	app, _, err := n.app(container{Image: "registry.example.org/team/cnnc-sip-btp:1", Organization: "team", Repository: "cnnc-sip-btp"}, "project")
+	if err != nil || app.Name != "sip-btp" || app.DisplayName != "商旅系统集成服务" {
+		t.Fatal(app, err)
+	}
+	if _, err := names("sip 财务\nsip 另一个名称\n", Options{}); err == nil {
+		t.Fatal("conflicting display names must be rejected")
+	}
+}

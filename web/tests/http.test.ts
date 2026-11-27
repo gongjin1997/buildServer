@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { api, request, ApiError } from "../src/api/http";
+import { api, request, ApiError, timeouts } from "../src/api/http";
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -76,4 +76,23 @@ it('请求查询保留零值和 false，忽略缺省值', async () => {
   vi.stubGlobal('fetch', fetcher)
   await api.get('/api/jobs', {offset: 0, enabled: false, q: '', absent: undefined})
   expect(fetcher.mock.calls[0]?.[0]).toBe('/api/jobs?offset=0&enabled=false')
+})
+it('读取 20 秒超时；写操作放宽并提示结果未知（FE-01）', async () => {
+  vi.useFakeTimers()
+  const hanging = vi.fn().mockImplementation((_url: string, options: RequestInit) => new Promise((_resolve, reject) => {
+    options.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+  }))
+  vi.stubGlobal('fetch', hanging)
+  const read = api.get('/api/jobs').catch((e) => e)
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(await read).toMatchObject({ code: 'CLIENT_TIMEOUT', message: '请求超时，请重试' })
+  let settled = false
+  const write = api.post('/api/namespaces/1/imports/apply', {}).catch((e) => { settled = true; return e })
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(settled).toBe(false)
+  await vi.advanceTimersByTimeAsync(timeouts.cluster - 20_000)
+  expect(await write).toMatchObject({ code: 'CLIENT_TIMEOUT', message: '请求等待超时，结果未知，请刷新核对后再操作' })
+  const validate = api.get('/api/services/1/release-target', { validate: true }, undefined, timeouts.cluster).catch((e) => e)
+  await vi.advanceTimersByTimeAsync(timeouts.cluster)
+  expect(await validate).toMatchObject({ code: 'CLIENT_TIMEOUT' })
 })

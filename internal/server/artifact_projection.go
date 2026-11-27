@@ -132,6 +132,64 @@ func (s *Server) recipeLookup(ctx context.Context, values store.Row, clear bool)
 		return v, true, nil
 	}
 }
+
+// expandSecretInputs 补齐敏感值内部 ${...} 引用的物化输入（CFG-02）。敏感值的表达式只有解密后才能看到：
+// 这里只在服务端内存中解密用于发现引用键，不回传、不写日志；引用的环境值补入 selected，
+// 找不到的键作为待补充敏感项返回，让对象预览和 Dry-run 就能发现，而不是审批后物化时才失败。
+func (s *Server) expandSecretInputs(ctx context.Context, pack *configartifact.Package, vals, selected store.Row) ([]store.Row, error) {
+	lookup := s.recipeLookup(ctx, vals, true)
+	missing := map[string]bool{}
+	queue := slices.Sorted(maps.Keys(selected))
+	for len(queue) > 0 {
+		k := queue[0]
+		queue = queue[1:]
+		e := store.Object(selected[k])
+		if !store.Bool(e["secret"]) {
+			continue
+		}
+		if store.Bool(store.Object(e["entry"])["placeholder"]) {
+			missing[k] = true
+			continue
+		}
+		v, ok, err := lookup(k)
+		if err != nil {
+			return nil, err
+		}
+		if !ok || !strings.Contains(v.Text, "${") {
+			continue
+		}
+		var visit func(string) error
+		visit = func(text string) error {
+			_, err := configartifact.Walk(text, func(r configartifact.Reference) (string, bool, error) {
+				_, done := selected[r.Key]
+				_, global := pack.Global[r.Key]
+				_, private := pack.Secret[r.Key]
+				x, found := vals[r.Key]
+				switch {
+				case done || global || private:
+				case found:
+					selected[r.Key] = x
+					queue = append(queue, r.Key)
+				case r.HasDefault:
+					return "", false, visit(r.Default)
+				default:
+					missing[r.Key] = true
+				}
+				return "", false, nil
+			})
+			return err
+		}
+		if err := visit(v.Text); err != nil {
+			return nil, invalid("敏感配置 " + k + " 的值无法按 ${...} 表达式解析：" + err.Error())
+		}
+	}
+	out := []store.Row{}
+	for _, k := range slices.Sorted(maps.Keys(missing)) {
+		out = append(out, store.Row{"key": k, "secret": true})
+	}
+	return out, nil
+}
+
 func (s *Server) materializeArtifact(ctx context.Context, recipe store.Row, property string) (string, error) {
 	if sealed := store.String(recipe["sealed"]); sealed != "" {
 		clear, err := s.Box.Decrypt(sealed)
@@ -273,6 +331,13 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 		if v, ok := vals[k]; ok {
 			selected[k] = v
 		}
+	}
+	nested, err := s.expandSecretInputs(ctx, pack, vals, selected)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if len(nested) > 0 {
+		return config, spec, nil, nested, nil
 	}
 	recipe := store.Row{"app_id": svc["app_id"], "version_id": id, "keys": plan.Private, "inputs": selected}
 	// Resolve with masked values to catch local cycles without decrypting any credentials in the preview.

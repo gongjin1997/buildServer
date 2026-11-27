@@ -210,3 +210,55 @@ func TestPreStopActionUsesConfiguredSeconds(t *testing.T) {
 		})
 	}
 }
+
+// REL-03：模板基于 files 生成的环境级共享文件对象不能带服务归属标签，第二个服务才能继续下发。
+func TestTemplateKeepsSharedFileObjectsUnowned(t *testing.T) {
+	def := store.Row{"objects": []any{store.Row{"key": "workload", "base": "workload"}, store.Row{"key": "files", "base": "files"}}}
+	tpl, err := DecodeWorkloadTemplate(def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := store.Row{"files": []any{
+		store.Row{"name": "global-config", "kind": "files", "origin": store.Row{"scope_type": "environment"}, "entries": []any{store.Row{"key": "global.properties", "value": "a=1"}}},
+		store.Row{"name": "own-config", "kind": "files", "origin": store.Row{"scope_type": "service"}, "entries": []any{store.Row{"key": "own.properties", "value": "b=2"}}},
+	}}
+	labelsFor := func(service int64) map[string]store.Row {
+		input := RenderInput{ServiceID: service, Name: "app" + store.String(service), Namespace: "test", Image: "registry.invalid/app:1", Spec: Defaults.Spec, Profile: Defaults.Profile, Config: config}
+		base, err := Render(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		objects, _, err := tpl.Apply(input, base, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]store.Row{}
+		for _, o := range objects {
+			m := store.Object(o["metadata"])
+			out[store.String(o["kind"])+"/"+store.String(m["name"])] = store.Object(m["labels"])
+		}
+		return out
+	}
+	first, second := labelsFor(11), labelsFor(12)
+	shared := first["ConfigMap/global-config"]
+	if shared == nil || shared["swr-builder/shared"] != "true" || shared["swr-builder/service"] != nil || shared["app.kubernetes.io/managed-by"] != "swr-builder" {
+		t.Fatal("shared file object must stay unowned", shared)
+	}
+	if own := first["ConfigMap/own-config"]; own == nil || own["swr-builder/service"] != "11" || own["swr-builder/shared"] != nil {
+		t.Fatal("service file object must keep its owner", own)
+	}
+	desired := store.Row{"metadata": store.Row{"labels": second["ConfigMap/global-config"]}}
+	live := store.Row{"metadata": store.Row{"labels": first["ConfigMap/global-config"]}}
+	if err := ValidateApplyTarget(live, desired, false); err != nil {
+		t.Fatal("second service must be able to update the shared object", err)
+	}
+	// 旧版本误写过 service 标签的共享对象允许纠正，普通服务对象仍然拒绝。
+	legacy := store.Row{"metadata": store.Row{"labels": store.Row{"app.kubernetes.io/managed-by": "swr-builder", "swr-builder/shared": "true", "swr-builder/service": "11"}}}
+	if err := ValidateApplyTarget(legacy, desired, false); err != nil {
+		t.Fatal("mislabelled shared object must be repairable", err)
+	}
+	owned := store.Row{"metadata": store.Row{"labels": store.Row{"app.kubernetes.io/managed-by": "swr-builder", "swr-builder/service": "11"}}}
+	if err := ValidateApplyTarget(owned, desired, false); err == nil {
+		t.Fatal("object owned by another service must not be adopted as shared")
+	}
+}

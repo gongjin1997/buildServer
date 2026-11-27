@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from "vue";
 import { getActivePinia } from "pinia";
 import { useRouter } from "vue-router";
-import { ApiError, api } from "@/api/http";
+import { ApiError, api, timeouts } from "@/api/http";
 import type { Row, PageResult } from "@/api/types";
 import { operationKeys, useDraft } from "@/composables/workflow";
 import { errorMessage } from "@/domain/format";
@@ -131,7 +131,7 @@ watch([() => props.serviceId, () => draft.value.job_id, previewRefresh], async (
   const controller = new AbortController()
   cleanup(() => controller.abort())
   try {
-    const response = await api.get('/api/services/' + service + '/release-target', { job_id: job, validate: validate.value || undefined, location: location.value || undefined }, controller.signal)
+    const response = await api.get('/api/services/' + service + '/release-target', { job_id: job, validate: validate.value || undefined, location: location.value || undefined }, controller.signal, validate.value ? timeouts.cluster : undefined)
     if (!controller.signal.aborted) target.value = response
   } catch (e) {
     if (!controller.signal.aborted) {

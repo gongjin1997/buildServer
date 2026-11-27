@@ -174,20 +174,36 @@ func (s *Server) reconcileBuildJob(q *Request) (any, error) {
 	}
 	reader := s.registryClient(readSettings)
 	readCtx := buildengine.WithRegistryLog(ctx, "job_id", job["id"], "registry_id", job["registry_id"], "registry_version", job["registry_version"], "build_role", "reconcile")
-	info, err := reader.Info(readCtx, store.String(job["repository"]), store.String(job["new_tag"]), store.String(job["platform"]))
+	platform := buildJobPlatform(job)
+	info, err := reader.Info(readCtx, store.String(job["repository"]), store.String(job["new_tag"]), platform)
+	reason := ""
 	if err != nil {
-		if errors.Is(err, buildengine.ErrImageNotFound) {
+		switch {
+		case errors.Is(err, buildengine.ErrImageNotFound):
 			info = nil
-		} else {
+		case errors.Is(err, buildengine.ErrPlatformNotFound):
+			reason = "镜像平台与任务目标平台不一致"
+		default:
 			return nil, buildReadError("核对仓库镜像", err, fail(502, "REGISTRY_READ_FAILED", err.Error()))
 		}
 	}
-	if info == nil || !imageSHA256.MatchString(store.String(info["digest"])) {
+	if reason == "" && (info == nil || !imageSHA256.MatchString(store.String(info["digest"]))) {
 		if _, err := s.DB.Exec(ctx, "UPDATE jobs SET status='failed',error='核对确认目标标签未成功推送至仓库',finished_at=COALESCE(finished_at,CURRENT_TIMESTAMP) WHERE id=$1 AND status='unknown'", q.ID()); err != nil {
 			return nil, err
 		}
 		q.Audit("build.reconcile", q.ID())
 		return store.Row{"status": "failed", "found": false}, nil
+	}
+	if reason == "" {
+		reason = s.reconcileMismatch(job, info, platform)
+	}
+	if reason != "" {
+		// 标签存在但不是本任务的产物（外部同名推送、回执不符或平台不符），不能确认为成功，否则发布与累加构建会以它为基线（BLD-01）。
+		if _, err := s.DB.Exec(ctx, "UPDATE jobs SET status='failed',error=$2,finished_at=COALESCE(finished_at,CURRENT_TIMESTAMP) WHERE id=$1 AND status='unknown'", q.ID(), "核对未通过："+reason); err != nil {
+			return nil, err
+		}
+		q.Audit("build.reconcile", q.ID())
+		return store.Row{"status": "failed", "found": true, "reason": reason}, nil
 	}
 	digest := store.String(info["digest"])
 	if _, err := s.DB.Exec(ctx, "UPDATE jobs SET status='success',step='done',digest=$2,error='',finished_at=COALESCE(finished_at,CURRENT_TIMESTAMP) WHERE id=$1 AND status='unknown'", q.ID(), digest); err != nil {
@@ -195,6 +211,39 @@ func (s *Server) reconcileBuildJob(q *Request) (any, error) {
 	}
 	q.Audit("build.reconcile", q.ID())
 	return store.Row{"status": "success", "found": true, "digest": digest}, nil
+}
+
+// buildJobPlatform 返回任务构建时的目标平台：ERP 固定在任务上，其余取入队时的应用快照。
+func buildJobPlatform(job store.Row) string {
+	if platform := store.String(job["platform"]); platform != "" {
+		return platform
+	}
+	return store.String(store.Object(job["app_snapshot"])["platform"])
+}
+
+// buildJobMarker 是写入镜像标签 swr-builder.job-marker 的本平台私有标记。
+func (s *Server) buildJobMarker(job store.Row) string {
+	return s.Box.BuildMarker(fmt.Sprintf("%d|%s|%s", store.Int(job["id"]), store.String(job["image"]), store.String(job["new_tag"])))
+}
+
+// reconcileMismatch 返回仓库镜像不能确认为本任务产物的原因；为空表示核对通过。
+func (s *Server) reconcileMismatch(job, info store.Row, platform string) string {
+	digest := store.String(info["digest"])
+	if recorded := store.String(job["digest"]); recorded != "" && recorded != digest {
+		return "目标标签当前摘要与任务已记录的摘要不一致"
+	}
+	labels := store.Object(info["labels"])
+	if store.String(labels["swr-builder.job"]) != fmt.Sprint(store.Int(job["id"])) {
+		return "镜像缺少本任务的 swr-builder.job 标记，可能为外部推送"
+	}
+	marker := store.String(labels["swr-builder.job-marker"])
+	if (marker != "" || store.Bool(store.Object(job["app_snapshot"])["build_marker"])) && marker != s.buildJobMarker(job) {
+		return "镜像构建标记与本平台任务不符"
+	}
+	if platform != "" && !buildengine.PlatformMatches(platform, store.String(info["os"]), store.String(info["architecture"]), store.String(info["variant"])) {
+		return "镜像平台与任务目标平台不一致"
+	}
+	return ""
 }
 
 func hideBuildInputs(r store.Row) {
@@ -464,7 +513,7 @@ func (s *Server) executeBuild(parent context.Context, job store.Row) {
 	if platform := store.String(app["platform"]); platform != "" {
 		args = append(args, "--platform", platform)
 	}
-	for key, value := range map[string]string{"org.opencontainers.image.created": time.Now().UTC().Format(time.RFC3339), "swr-builder.base-image": store.String(job["base_image"]), "swr-builder.operator": store.String(job["operator"]), "org.opencontainers.image.version": store.String(job["new_tag"]), "swr-builder.job": fmt.Sprint(id), "swr-builder.mode": store.String(job["mode"])} {
+	for key, value := range map[string]string{"org.opencontainers.image.created": time.Now().UTC().Format(time.RFC3339), "swr-builder.base-image": store.String(job["base_image"]), "swr-builder.operator": store.String(job["operator"]), "org.opencontainers.image.version": store.String(job["new_tag"]), "swr-builder.job": fmt.Sprint(id), "swr-builder.job-marker": s.buildJobMarker(job), "swr-builder.mode": store.String(job["mode"])} {
 		args = append(args, "--label", key+"="+value)
 	}
 	args = append(args, settings.Build.ExtraBuildArgs...)

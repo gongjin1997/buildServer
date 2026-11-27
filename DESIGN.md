@@ -57,7 +57,7 @@ SWR v4 是面向华为云 Stack（HCS）的 **ERP 应用镜像构建与发布平
 
 v4 独立替代 v2（Python）与 v3，使用独立数据库与数据目录，**禁止写入 v3 数据库**。
 
-### 1.2 用户角色（`internal/access/catalog.json`，3 种作用域、36 项权限、11 个内置角色）
+### 1.2 用户角色（`internal/access/catalog.json`，3 种作用域、37 项权限、11 个内置角色）
 
 | 作用域 | 内置角色 | 典型职责 |
 | --- | --- | --- |
@@ -195,6 +195,8 @@ flowchart LR
    - 确认接口各自鉴权并独立审计（`app.tier_target.save`、`project.registry_orgs.grant`）。
 2. **线上配置**：调用 `GET /api/services/{id}/live-config` 只读获取工作负载规格、环境变量、挂载的 ConfigMap（脱敏）、Secret 键名、Service、Ingress（含 ELB 注解）与 HPA。
 3. **整套接管**：依次调用 `POST .../takeover/preview`（分析线上对象与差异）→ `POST .../takeover`（生成带 `plan_hash` 的待接管修订，服务转为 `managed` 并标记 `native_origin`）→ `POST .../adopt`（以 `fieldManager=swr-builder-takeover` 接管对象所有权）。
+   - 接管完成后，环境内命名空间的服务会转为环境绑定。接管基线因此按“环境绑定”渲染，绑定状态与模板版本计入 `plan_hash` 并在预览中返回 `environment_bound`。这样环境配置缺项在预览阶段就会暴露，首次常规发布只包含用户真实的修改。
+   - 之后每次发布按“原线上对象 + （新生成 − 接管基线）”计算增量。列表成员按复合主键合并：`volumeMounts` 用名称加挂载路径，`volumeDevices` 用名称加设备路径，无名端口用端口号加协议。同一卷按 `subPath` 挂载多个文件时，平台模型之外的挂载原样保留；平台模型内主键重复时整表采用新生成的列表。
 
 ---
 
@@ -376,6 +378,7 @@ flowchart LR
 - **CSRF**：所有浏览器 Cookie 写接口强制校验 `X-Requested-With: XMLHttpRequest`（包括 XHR 上传）；携带 Bearer 令牌的请求豁免。
 - **口令与静态加密**：
   - 密码使用 `PBKDF2-SHA256`（`200,000` 次迭代），普通密码最短 10 位；`bootstrap_password_compat` 仅用于空库首次引导，并强制改密。
+  - 登录限速“先占位、再校验”：检查锁定窗口时就记入本次尝试，并发请求同样计数（账号 + IP 达 `max_login_failures`、同账号跨 IP 达 2 倍即返回 `429 ACCOUNT_LOCKED`）；同时校验口令的请求数上限为 `max(2, CPU/2)`，2 秒内拿不到名额返回 `429 RATE_LIMITED`，避免随机用户名并发耗尽 CPU。
   - 仓库、集群、敏感配置与证书凭据用 **Fernet（`enc:v2:`，AES-128-CBC + HMAC-SHA256）** 加密落库，并兼容解密 `enc:v1:`。
   - 主密钥取自 `BUILDER_SECRET_KEY`（SHA-256 派生）或 `<data_dir>/secret.key`（32 字节 URL-safe Base64，权限 `0600`）。
 - **作用域 RBAC**：`Can` 只判断全局权限；`In(scope,id,…)` 判断全局或指定项目 / 命名空间权限。路由层先用 `Any` 预检，处理函数内再按对象作用域鉴权。
@@ -423,7 +426,7 @@ flowchart LR
 | **构建环境** | 必选 `environment_id`（`/build-targets` 预取单环境目标） | 不绑定环境，按项目授权的仓库组织构建 |
 | **上传制品** | 仅**单个非空 `.jar`**（重选或拖拽自动替换）；后端校验其为合法 ZIP、含常规文件 `META-INF/MANIFEST.MF`，并核对 SHA-256 | 多文件与 `.zip`（同名文件后者覆盖）；单个非 ZIP 文件可指定 `target_name`；`extract_zip` 开启时自动解压（支持 GBK 文件名，保留空目录，但须至少含 1 个普通文件） |
 | **镜像内路径** | 固定 **`/app/cnnc-erp-app.jar`** | `app.target_dir`（默认 `/app`）+ `target_name` / 解压结构 |
-| **Dockerfile** | 固定不可定制（无 `ENTRYPOINT`）：`FROM <base@sha256:...>` / `MAINTAINER FAN` / `WORKDIR /app` / `COPY --chown=nonroot:nonroot ["<jar>","cnnc-erp-app.jar"]` / `EXPOSE 8080` / `CMD ["-jar","/app/cnnc-erp-app.jar"]` | 支持自定义 `full_template` / `incremental_template` 与 `chown`；变量白名单为 `BASE_IMAGE / COPY_FILES / TARGET_DIR / NEW_TAG / TAG / PREV_TAG / IMAGE / APP_NAME` |
+| **Dockerfile** | 固定不可定制（无 `ENTRYPOINT`）：`FROM <base@sha256:...>` / `MAINTAINER FAN` / `WORKDIR /app` / `COPY --chown=nonroot:nonroot ["<jar>","cnnc-erp-app.jar"]` / `EXPOSE 8080` / `CMD ["-jar","/app/cnnc-erp-app.jar"]` | 支持自定义 `full_template` / `incremental_template` 与 `chown`；变量白名单为 `BASE_IMAGE / COPY_FILES / TARGET_DIR / NEW_TAG / TAG / PREV_TAG / IMAGE / APP_NAME`。**执行边界**：修改模板时，只有全局权限 `build.template.manage` 可以写入 `RUN` / `ADD` / `SHELL` / `ONBUILD` 与 `# syntax=` 等解析器指令，其他用户只能使用 `FROM / ARG / WORKDIR / COPY / ENV / LABEL / EXPOSE / USER / CMD / ENTRYPOINT / VOLUME / STOPSIGNAL / HEALTHCHECK / MAINTAINER` 与独立一行的 `{{COPY_FILES}}`（未改动的存量模板不影响其他字段保存）。`COPY --from=<镜像>`、`RUN --mount=…,from=<镜像>` 与 `FROM` 一样校验项目仓库授权（阶段名与数字阶段除外） |
 | **基础镜像** | 环境的 `environments.erp_base_image`，强制锁定 `@sha256`。基础仓与目标仓是同一资源、同一域名时复用目标连接，否则使用环境选择的最新可用拉取连接（已入队的任务保留凭据快照） | 编辑时允许 `base_image` 留空（仅当 `full_template` 非空且不含 `{{BASE_IMAGE}}`）；查架构时，未带 tag 且无 `@` 的镜像自动补 `:latest` |
 | **目标架构** | 必填：`linux/arm64`（默认）或 `linux/amd64`；校验根镜像、基线与产物的架构 | 可选；基线为单架构时自动推导并校验 |
 | **增量基线** | 只复用同应用、同环境、同目标仓库、同架构、同 `root_base_digest` 且当前摘要一致的成功任务；根基线变化或 `layers >= max_layers`（默认 `100`，取值 `0–127`）时自动切换为 `full` | 叠加仓库既有标签；`layers >= max_layers` 时自动切换为 `full`；读取基线 `r.Info` 失败时附带告警，跳过层数检查继续累加 |
@@ -452,12 +455,13 @@ stateDiagram-v2
   running --> cancelled: 非push阶段且 cancel_requested=TRUE
   running --> failed: 非push阶段失败 (含push_latest失败, 保留主digest)
 
-  unknown --> success: POST /api/jobs/{id}/reconcile 查得有效sha256
-  unknown --> failed: reconcile 确认仓库 404 不存在或摘要无效
+  unknown --> success: POST /api/jobs/{id}/reconcile 确认为本任务产物
+  unknown --> failed: reconcile 确认仓库 404 / 摘要无效 / 非本任务产物 / 平台不符
 ```
 
+- **结果核对（`reconcile`）**：构建时给镜像写入 `swr-builder.job=<任务号>` 与 `swr-builder.job-marker`（以平台主密钥派生的 HMAC，外部推送无法伪造）。核对时要求：摘要有效、与任务已记录的摘要一致、两个标签都属于本任务（升级前入队的任务没有 `job-marker`，只核对任务号）、平台与任务目标平台一致（ERP 取任务平台，其余取入队时的应用快照）。任一不满足即置为 `failed`，`error` 写明“核对未通过：原因”，接口返回 `reason`。待核对任务的标签继续占用，新任务不能复用同一镜像标签。
 - **`jobs.step` 阶段序列**：`upload` → `queued` → `build` → `login` → `build` → `push` →（可选 `push_latest`，进入时即落库主标签 `digest`）→ `done`。
-- **活跃状态集合**：构建任务为 `uploading` / `queued` / `running`，发布单为 `queued` / `applying` / `verifying`。列表筛选 `status=active` 与工作台计数共用同一集合（`activeJobStatuses` / `activeDeploymentStatuses`）。
+- **活跃状态集合**：构建任务为 `uploading` / `queued` / `running`，发布单为 `queued` / `applying` / `verifying`。列表筛选 `status=active` 与工作台计数共用同一集合（`activeJobStatuses` / `activeDeploymentStatuses`）。回收对象与删除连接时的在途判定另外包含 `unknown`（待核对的构建或发布，回收后就无法再核对），`pending_approval` 也计入发布在途。
 - **取消（`POST /api/jobs/{id}/cancel`）**：
   - `uploading` / `queued`：立即置为 `cancelled`，返回 `200`；
   - `running`：置 `cancel_requested=TRUE`，触发内存取消与进程组 `SIGKILL`，返回 `200`；
@@ -511,7 +515,7 @@ stateDiagram-v2
   - Rank 2：`Deployment` / `DaemonSet`；
   - Rank 3：`Ingress` / `HPA`。
   - 新工作负载显式设置 `spec.replicas` 且需要移除旧 HPA 时，先删除旧 HPA 再下发工作负载。其余废弃的受管对象等工作负载就绪后，按 `UID` + `resourceVersion` 前置条件删除。
-- **共享文件对象防碰撞**：作用域高于服务的 `ConfigMap` / `Secret`（服务独享的 `properties` 除外）省略 `swr-builder/service` 标签，写入 `swr-builder/shared: "true"`。`ValidateApplyTarget` 校验该对象不被其他服务独占、且没有外部 `ownerReferences` 后才放行更新。
+- **共享文件对象防碰撞**：作用域高于服务的 `ConfigMap` / `Secret`（服务独享的 `properties` 除外）省略 `swr-builder/service` 标签，写入 `swr-builder/shared: "true"`；工作负载模板（含 ERP 模板 v2/v3 的 `base: files`）沿用同一标签规则。`ValidateApplyTarget` 校验该对象不被其他服务独占、且没有外部 `ownerReferences` 后才放行更新；旧版本曾给共享对象误写服务标签，线上同为平台共享对象时允许纠正。
 - **渲染规则**：
   - `LoadBalancer` Service 不论 `ingress.enabled` 是否开启，都装填环境或服务绑定的 `profile["ingress_entry"]`；规格未手写时，由 `delivery.Render()` 自动附加 `kubernetes.io/elb.class` / `kubernetes.io/elb.id` 注解。
   - `DaemonSet`：在 `NormalizeSpec` 阶段拒绝显式 `replicas` 或 `hpa.enabled`；渲染时剔除 `podAntiAffinity`、`topologySpreadConstraints` 与继承的默认副本数，改为 `updateStrategy: RollingUpdate`。
@@ -550,6 +554,7 @@ stateDiagram-v2
   verifying --> unknown: 就绪超时 / RolloutFailure / UID或deployment-id漂移 / 租约过期
 
   unknown --> queued: POST /api/deployments/{id}/resume (phase=recovering)
+  unknown --> failed: POST /api/deployments/{id}/resolve 人工核对结论 (phase=reconciled)
 ```
 
 - **发布类型（`kind`）**：
@@ -568,6 +573,7 @@ stateDiagram-v2
   - `pending_approval` 超过 24 小时自动取消。
 - **Skip Write 与恢复对账**：
   - **Skip Write（`no_change`）**：`observeImageRelease` / `projectReleaseObject` 执行服务端 Dry-run，把 `live` 与 `admitted` 剥离易变字段（`status` / `resourceVersion` / `generation` / `managedFields` / `creationTimestamp`）后比对归一化 SHA-256。所有对象都一致才跳过写入，并记录只读核对回执。
+  - **核对结论（`unknown` → `resolve`）**：发起人（具备对应发布权限）或平台管理员在集群中核对后，填写 1–2000 字结论，把发布标记为 `failed`（`error` 为“人工核对：结论”，审计 `deployment.resolve`）。仍持有执行租约时返回 `409`。不推进当前生效发布与目标基线，服务随即可以回滚或重新发布；配置批次按失败明细继续。服务已移入回收站时只能核对，不能恢复执行。
   - **恢复对账（`unknown` → `resume`）**：`releaseStepJournal.reconcileApply` 调用 `includesReleaseFields`，避免重放已经落地的步骤。比对支持资源量语义等值（`1000m == 1`、`1024Mi == 1Gi`），并可按 `name` / `mountPath` / `containerPort` / `port` 主键乱序比对。
 - **发布窗口与不可逆保护**：
   - 冻结期与发布窗口（`freeze` / `deploy_windows`）在 Dry-run、HPA 预删、每个对象 `Apply` 以及旧对象清理前都要检查。
@@ -719,7 +725,7 @@ stateDiagram-v2
   - `manage` 模式由平台创建或更新，只管理标准的 `dockerconfigjson`。
 - **敏感闭环**：
   - 锁定的敏感项在部署单元侧不能用空值或“幽灵禁用”绕过。
-  - 具备 `secret.view` 的用户可以调用 `POST /api/environments/{id}/system-config/{field}/reveal` 按需查看明文，审计动作为 `environment.system_config.reveal`。
+  - 具备 `secret.view` 的用户可以调用 `POST /api/environments/{id}/system-config/{field}/reveal` 按需查看明文，审计动作为 `environment.system_config.reveal`。全局 `secret.view` 可查看环境内全部敏感项；命名空间级 `secret.view` 必须指定本命名空间的单元，并且只能查看该单元实际使用的值（单元自有覆盖值，或按单元投影后仍启用的环境值），其他应用专用的口令返回 `403`。
   - 切换环境、单元或视图时，前端立即清空内存中的明文。
 - **结构参数与配置制品**：
   - `PUT /api/parameters` 校验 `constraints.choices` 与 `max_length`；前端按 `choices` 渲染下拉。
@@ -752,7 +758,8 @@ stateDiagram-v2
 ### 10.7 CCE / XAC 快照铺底（Schema 27）
 - 入口：系统配置 → 配置工具 → CCE / XAC 铺底，仅 `platform.admin` 可用。`GET /api/environments/{id}/cce-baseline` 查看最近基线，`POST .../preview` 和 `POST .../apply` 采用绑定用户、输入和目标状态的预览令牌。
 - `internal/ccebaseline` 是不访问数据库和网络的确定性转换器；按实际 envFrom、卷和 subPath 读取源，保留 Java properties 文件边界、空值与引用，检查敏感值、截断、命名和作用域冲突。
-- 只有可证明同值才提升为环境基础值或应用预置。单元差异保存在观察清单；文件属性保存为未启用的查找定义，等待配置制品引用，不能当作 env 自动生效。Secret 和证书只铺引用，不生成伪造的值或版本。
+- 只有可证明同值才提升为环境基础值或应用预置。共享配置文件（如 `production-deploy-config` 中的 `application-global.properties` / `application-iac.properties`）的属性：挂载该文件且采集完整的 DU 全部同值时，按环境级登记一次，不再在每个应用下重复；采集不完整（例如 custom 文件被截断）的 DU 仍逐个待确认，应用自己的 custom 文件不提升。单元差异保存在观察清单；文件属性保存为未启用的查找定义，等待配置制品引用，不能当作 env 自动生效。Secret 和证书只铺引用，不生成伪造的值或版本。
+- 中文名称对照与应用编辑、批量导入共用 `internal/appnames` 的解析规则：每行“应用名 [（别名）] 中文名称”，括号别名映射回应用名，不会混入显示名。
 - 原有名称、归属、配置值、空串、锁定、密文与资源属性均保留；只补缺或替换未编辑、未启用的系统初始结构值。跨项目、跨 namespace 或资源绑定歧义明确拒绝/保留待处理。
 - `environment_baselines` 保存来源摘要、计划及回执；写入与审计同事务，相同输入可重试。应用模板保存 `snapshot_observations`，普通编辑保留此来源。基线不占用工作负载、不创建发布、不标记纳管成功。
 - 现场数据包由 `scripts/cce-xac-baseline.py` 生成并通过正常 API 导入，不随通用安装包自动写入客户数据。当前真实快照映射、操作和验收见 `docs/CCE-XAC铺底与验收-20261127.md`。
@@ -835,6 +842,7 @@ stateDiagram-v2
   - 列表统一使用 `DataTable` + `SearchForm` / `ListSearch` + `ListPager`，以 URL 查询参数作为筛选的事实源，筛选变化时回到第 1 页。
   - 后台定时轮询的页面（`Inbox` 15s、`Delivery`、`EnvironmentPreparations`、`EnvironmentReleases`）静默刷新，不闪烁遮罩；网络瞬断时只显示告警条。
   - 对象增删改与恢复后调用 `invalidateWorkspace()`，刷新 `30s` TTL 的 `/api/workspace/context` 缓存。
+- **请求超时（`web/src/api/http.ts` 的 `timeouts`）**：读取默认 `20s`；写操作默认 `90s`（集群预检、纳管分析与登记、接管预览等需要逐个访问集群）；集群类读取（发布预检 `release-target?validate=true`、集群命名空间发现）显式使用 `90s`；表单上传 `120s`，构建上传 `30m`。写操作超时提示“请求等待超时，结果未知，请刷新核对后再操作”，避免盲目重复提交。
   - 构建记录（`/api/jobs`）、发布记录（`/api/deployments`）和发布候选（`/api/services/{id}/builds`）均使用数据库 `COUNT` 与 `LIMIT/OFFSET`；权限、关联对象、关键字、状态和审批条件先于分页。工作台汇总及其余低频列表仍保留既有读取方式，后续按数据量优化。
 - **表单与脏状态（`useDraft`）**：
   - 业务表单使用顶置标签；`Settings` / `Account` 使用 `148px` 左侧标签。
@@ -859,7 +867,7 @@ stateDiagram-v2
 
 ## 12. 数据架构
 
-### 12.1 Schema 1–26 演进（`internal/store/migrations.json`）
+### 12.1 Schema 1–27 演进（`internal/store/migrations.json`）
 
 | Schema | 迁移标识 | 核心演进 |
 | --- | --- | --- |
@@ -883,6 +891,9 @@ stateDiagram-v2
 | 26 | `performance-and-worker-indexes` | 21 项覆盖队列租约、外键、审计、会话与制品查询的 B-tree 及部分索引 |
 | 27 | `cce_xac_baseline_provenance` | `environment_baselines` 保存离线基线来源、观察计划及幂等导入回执 |
 
+- **迁移防篡改**：`schema_migrations.checksum` 只对迁移名称做哈希（v2 导入要逐行比对第 1–9 版，算法保持不变）。另有 `content_checksum` 覆盖名称与全部 SQL：升级前执行过的版本首次按当前定义登记，之后严格比对，不一致时拒绝启动并提示“已发布的迁移不得修改，请新增迁移版本”。`internal/store/migrations.lock` 登记每个已发布版本的内容哈希，单测 `TestReleasedMigrationsImmutable` 在 CI 阶段拦截对已发布迁移的修改；新增版本时在末尾追加一行。
+- **v2 导入**：源库按连接用户的 `current_schema()` 读取表结构（openGauss 业务用户的表通常在同名 schema 中），第 9 版的任一表缺失即拒绝导入；每张表复制后与源库只读快照的行数核对。
+
 ### 12.2 表分类（业务表共 74 张，另有 schema_migrations 元表；按 2026-11-27 源码与隔离库核对）
 
 | 分类 | 表 | 规则 |
@@ -901,7 +912,7 @@ stateDiagram-v2
 - **按批次恢复**：
   - 按 `batch_id` 批量预览与恢复，不同批次之间互斥；
   - 恢复前复核父对象、名称冲突、权限，以及线上工作负载的 UID 与所有者；
-  - 账号移入时自动停用，并撤销会话、令牌与角色绑定；恢复后仍保持停用，需要重新启用与授权。
+  - 账号移入时自动停用，并撤销会话、令牌与角色绑定；恢复后仍保持停用，需要重新启用与授权。旧墓碑（`batch_id=0`，v2 导入或早期软删除）恢复时同样强制停用，并删除该账号的会话与 API 令牌。
 
 ---
 
@@ -951,7 +962,7 @@ stateDiagram-v2
 ### 14.1 实现边界（既有，仍然有效）
 1. **外部联调边界**：代码级测试使用隔离的模拟 OCI 仓库、K8s 与 CCE 桩服务。真实环境中的 Docker 构建、SWR 推送与 CCE 发布须单独留证。
 2. **常驻与回滚**：detached 方式只用于本地验证，长期运行使用 `deploy/swr-builder-v4.service` 或离线安装脚本。`swrctl rollback` 只恢复程序文件；数据库迁移或回滚前须先执行 `db backup` 并评估兼容性。
-3. **配置制品投影**：只读的 `Project()` 阶段不解密敏感属性，嵌套的 `${...}` 只在 `ResolvePrivate()` 阶段展开。`runtime_sources` 只能绑定公开的 `config_global` 键。
+3. **配置制品投影**：只读的 `Project()` 阶段不解密敏感属性。渲染时在服务端内存中解密敏感输入（不回传、不写日志），只用于发现其中嵌套的 `${...}`：引用的环境值补入物化输入，找不到的键作为待补充敏感项在对象预览与 Dry-run 中报出。真正的展开仍在发布物化（`ResolvePrivate()`）时进行。敏感值中的字面量 `${` 会被当作表达式，含此字符的口令须改写。`runtime_sources` 只能绑定公开的 `config_global` 键。
 4. **导出兼容标识**：环境 JSON 导出保留 `swr-environment-v3` 格式标识，只为兼容迁移协议，并不连接或写入 v3 数据库。
 
 ### 14.2 整改状态（2026-11-27 复核清单，详见 `docs/v4问题诊断与整改清单-20261127.md`）
@@ -970,6 +981,31 @@ stateDiagram-v2
 | P1-6 | P1 | 列表接口在内存中分页 | §11.5 | **已整改**：构建、发布、发布候选三类接口均在 SQL 内完成权限筛选和分页 |
 | P2-1…6 | P2 | 单包巨石与动态 Map、双配置体系、遗留表、测试反馈慢、页面层级过深、文案 | §6.2、§10.3、§12.2、§11 | 持续收敛（D-07 已冻结环境内新增配置集） |
 
+**旧审查报告的 P0/P1（`SWRV$多维度代码审查与修改建议.md`，2026-11-27 逐项复核，`.8` 起整改）**。每项都补了先失败、修复后通过的回归测试。
+
+| 编号 | 级别 | 问题 | 关联章节 | 状态 |
+| --- | --- | --- | --- | --- |
+| REL-01 | P0 | 审批事务没有取命名空间 ID，命名空间级审批员的审批永远不计入人数 | §8.3 | **已整改**：复核缺少命名空间时拒绝执行 |
+| REL-02 | P0 | `unknown` 只有“恢复”一个出口，坏版本发布后服务被永久锁死，无法回滚 | §8.3 | **已整改**：新增 `resolve` 核对结论出口与详情页入口 |
+| REL-03 | P1 | 模板路径给共享文件对象补写服务标签，第二个服务发布被拒绝 | §8.2 | **已整改** |
+| SVC-01 | P1 | 接管基线按非环境绑定渲染，首次发布写入未预览的环境配置差异 | §3.5 | **已整改** |
+| SVC-02 | P1 | 原生增量只按 `name` 合并列表，同卷多 `subPath` 挂载被删除 | §3.5 | **已整改** |
+| BLD-01 | P1 | 构建核对把外部同名推送、回执或平台不符的镜像确认为成功 | §7.3 | **已整改**：任务私有标记，以及摘要与平台核对 |
+| BLD-02 | P1 | 存量模板可写任意 `RUN`；`COPY --from` / `--mount from=` 绕过来源授权 | §7.2 | **已整改**：新增 `build.template.manage` 与来源授权 |
+| CFG-01 | P1 | 命名空间级 `secret.view` 可借任意单元查看环境内其他应用的敏感值 | §10.5 | **已整改** |
+| CFG-02 | P1 | 敏感值内嵌 `${...}` 在预览阶段不可见，审批后物化才失败 | §14.1 | **已整改**：预览阶段补齐或报缺。字面量 `${` 的转义约定待定 |
+| SEC-01 | P1 | 回收与删除连接的在途判定漏掉 `unknown` | §7.3、§12.3 | **已整改**：服务已回收时只能核对、不能恢复执行 |
+| SEC-02 | P1 | 旧墓碑账号恢复时不停用，也不清理会话与令牌 | §12.3 | **已整改** |
+| SEC-03 | P1 | 登录限速先检查后记录，并发可突破阈值；PBKDF2 无并发上限 | §6.3 | **已整改** |
+| OPS-01 | P1 | 迁移校验和只覆盖名称，已发布迁移被改动时无法发现 | §12.1 | **已整改**：`content_checksum` + `migrations.lock` |
+| OPS-02 | P1 | v2 导入写死 `public` schema，缺表时静默跳过 | §12.1 | **已整改** |
+| FE-01 | P1 | 前端统一 20 秒超时，短于集群类操作耗时 | §11.5 | **已整改** |
+| ENV-01 | P1 | 集群连接更新后环境固定凭据不刷新 | D-03 | **已不适用**：集群更新时同一事务刷新环境固定连接（P1-4） |
+| CX-1 | P1 | CCE/XAC 铺底：括号别名混入中文名称，名称解析存在两套实现 | §10.7 | **已整改**：统一到 `internal/appnames` |
+| CX-2 | P2 | CCE/XAC 铺底：共享配置文件属性按应用重复登记 | §10.7 | **已整改（新铺底生效）**：本机已导入的存量记录未自动清理 |
+
+报告中的 P2/P3 项（共 120 余项）按模块排入第三阶段，路线可参考报告的“阶段 0–3”。
+
 ### 14.3 演进路线
 1. **第一阶段（止血）【已完成 2026-11-27】**：
    - 提交现状并做到制品可追溯；
@@ -977,7 +1013,7 @@ stateDiagram-v2
    - 发布候选按环境分组，缺镜像时使用专用错误码；
    - 修正命名空间策略的报错与“进行中”筛选。
 2. **第二阶段（统一口径）**：
-   - 已完成：统一镜像目标解析与界面来源展示、分环境仓库路径、D-05 / D-07 决策与落地、ELB 共享监听；
+   - 已完成：统一镜像目标解析与界面来源展示、分环境仓库路径、D-05 / D-07 决策与落地、ELB 共享监听；旧审查报告的 P0/P1 异常路径闭环（§14.2）；
    - 待完成：组织映射独立成表；补齐 XAC 管控密钥（随机生成、不可修改）；按 D-13 联调后升级 ERP 工作负载模板 v4。
 3. **第三阶段（结构收敛）**：
    - 新功能落在领域包，核心实体强类型化；

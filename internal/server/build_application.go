@@ -175,6 +175,7 @@ func (s *Server) saveBuildApplication(q *Request, name string, project int64, ol
 				return err
 			}
 		} else {
+			before := store.Clone(data)
 			for _, row := range []store.Row{nested, input} {
 				for field, value := range row {
 					switch field {
@@ -182,6 +183,16 @@ func (s *Server) saveBuildApplication(q *Request, name string, project int64, ol
 						continue
 					}
 					data[field] = value
+				}
+			}
+			// 修改非 ERP 模板时，RUN/ADD 等执行类指令只允许模板管理员维护；未改动的存量模板不影响其他字段保存（BLD-02）。
+			if !q.User.Can("build.template.manage") {
+				for _, field := range []string{"full_template", "incremental_template"} {
+					if store.String(data[field]) != store.String(before[field]) {
+						if err := validateLegacyTemplate(store.String(data[field])); err != nil {
+							return err
+						}
+					}
 				}
 			}
 			if repo := strings.TrimSpace(store.String(data["repository"])); repo != "" {

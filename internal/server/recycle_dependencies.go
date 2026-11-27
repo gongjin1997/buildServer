@@ -15,15 +15,16 @@ type recycleReference struct {
 	kind, message, statement string
 }
 
-const activeBuilds = "('uploading','queued','running')"
-const activeDeployments = "('pending_approval','queued','applying','verifying')"
+// unknown 表示结果待核对：回收或删除连接后就无法再核对，必须与进行中的任务一样阻止（SEC-01）。
+const activeBuilds = "('uploading','queued','running','unknown')"
+const activeDeployments = "('pending_approval','queued','applying','verifying','unknown')"
 
 func recycleReferences(ctx context.Context, tx *sql.Tx, object recycleObject, selected map[contracts.RecycleTarget]bool) ([]string, error) {
 	var refs []recycleReference
 	add := func(kind, message, sql string) {
 		refs = append(refs, recycleReference{kind, message, sql})
 	}
-	build, release, prepare := "仍有未完成的镜像构建", "仍有未完成的发布", "仍有进行中的资源准备"
+	build, release, prepare := "仍有未完成或待核对的镜像构建，请先完成或在构建详情核对", "仍有未完成或待核对的发布，请先在发布详情核对", "仍有进行中的资源准备"
 	switch object.Type {
 	case "project", "app", "environment", "user":
 		column := map[string]string{"project": "project_id", "app": "app_id", "environment": "environment_id", "user": "created_by"}[object.Type]

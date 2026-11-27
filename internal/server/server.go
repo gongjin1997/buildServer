@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"swr.local/swr-builder/internal/access"
@@ -141,6 +142,7 @@ type Server struct {
 	Routes          []Route
 	mu              sync.Mutex
 	failed          map[string][]time.Time
+	loginSlots      chan struct{}
 	cancelBuild     map[int64]context.CancelFunc
 	cancelDeploy    map[int64]context.CancelFunc
 	WorkerID        string
@@ -148,7 +150,7 @@ type Server struct {
 
 func New(db *store.DB, box *security.Box, c config.Config) *Server {
 	webRoot, _ := filepath.Abs(c.WebDir)
-	s := &Server{DB: db, Box: box, Config: c, webRoot: webRoot, Mux: http.NewServeMux(), failed: map[string][]time.Time{}, cancelBuild: map[int64]context.CancelFunc{}, cancelDeploy: map[int64]context.CancelFunc{}, WorkerID: security.Random(16)}
+	s := &Server{DB: db, Box: box, Config: c, webRoot: webRoot, Mux: http.NewServeMux(), failed: map[string][]time.Time{}, loginSlots: make(chan struct{}, max(2, runtime.NumCPU()/2)), cancelBuild: map[int64]context.CancelFunc{}, cancelDeploy: map[int64]context.CancelFunc{}, WorkerID: security.Random(16)}
 	s.authRoutes()
 	s.catalogRoutes()
 	s.recycleRoutes()

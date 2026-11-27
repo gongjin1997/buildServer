@@ -528,12 +528,23 @@ func restoreRecycleObject(ctx context.Context, tx *sql.Tx, actor int64, object r
 	if _, ok := object.row["updated_at"]; ok {
 		changes += ",updated_at=CURRENT_TIMESTAMP"
 	}
+	if object.Type == "user" {
+		// 恢复的账号一律保持停用，须重新启用并授权（DESIGN 7.2）。旧墓碑没有经过移入时的停用与会话清理（SEC-02）。
+		changes += ",enabled=FALSE"
+	}
 	result, err := tx.ExecContext(ctx, "UPDATE "+recycleTypes[object.Type].table+" SET "+changes+" WHERE id=$1 AND deleted_at IS NOT NULL", object.ID)
 	if err != nil {
 		return err
 	}
 	if count, err := result.RowsAffected(); err != nil || count != 1 {
 		return conflict("恢复对象状态已变化")
+	}
+	if object.Type == "user" {
+		for _, statement := range []string{"DELETE FROM sessions WHERE user_id=$1", "DELETE FROM api_tokens WHERE user_id=$1"} {
+			if _, err = tx.ExecContext(ctx, statement, object.ID); err != nil {
+				return err
+			}
+		}
 	}
 	if object.Type == "config_field" && object.row["category"] == "request" && store.Int(object.row["app_id"]) == 0 {
 		if err = updateRequestFromCatalog(ctx, tx, object.ScopeID, actor, object.row, ""); err != nil {
