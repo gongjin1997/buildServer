@@ -28,7 +28,7 @@ func (s *Server) reserveTarget(ctx context.Context, tx *sql.Tx, id, nid int64, k
 			}
 			return conflict("工作负载或目标容器已登记")
 		}
-		inFlight, err := store.Query(ctx, tx, "SELECT id FROM deployments WHERE service_id=$1 AND kind='adopt' AND status IN ('pending_approval','queued','applying','verifying')", r["service_id"])
+		inFlight, err := store.Query(ctx, tx, "SELECT id FROM deployments WHERE service_id=$1 AND kind='adopt' AND status IN ('pending_approval','queued','applying','verifying','unknown')", r["service_id"])
 		if err != nil {
 			return err
 		}

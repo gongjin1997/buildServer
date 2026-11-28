@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/fernet/fernet-go"
 	"golang.org/x/crypto/pbkdf2"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -87,13 +88,26 @@ func NewBox(key []byte) *Box {
 	copy(f[:], derive(key, "swr-builder/fernet"))
 	return &Box{f, derive(key, "swr-builder/enc"), derive(key, "swr-builder/mac")}
 }
+
+// Fingerprint identifies the master key without revealing it, so a deployment can detect that it
+// started with a different BUILDER_SECRET_KEY or secret.key than the one its database was written with.
+func (b *Box) Fingerprint() string {
+	return hex.EncodeToString(derive(b.macKey, "swr-builder/key-check"))[:16]
+}
+
 func LoadBox(path, env string) (*Box, error) {
 	if env != "" {
+		if _, err := os.Stat(path); err == nil {
+			slog.Warn("同时存在 BUILDER_SECRET_KEY 与 secret.key，以环境变量为准", "path", path)
+		}
 		k := sha256.Sum256([]byte(env))
 		return NewBox(k[:]), nil
 	}
 	b, e := os.ReadFile(path)
 	if e == nil {
+		if st, err := os.Stat(path); err == nil && st.Mode().Perm()&0o077 != 0 {
+			slog.Warn("secret.key 的权限过宽，应为 0600", "path", path, "mode", st.Mode().Perm().String())
+		}
 		k, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(strings.TrimSpace(string(b)), "="))
 		if err != nil || len(k) != 32 {
 			return nil, errors.New("secret.key 格式错误，请恢复正确备份")

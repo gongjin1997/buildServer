@@ -1072,8 +1072,19 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	receipts := map[string]string{}
 	wrote := journal.progress()
 	uid := ""
-	remove := func(obj store.Row) error {
-		return mutate(!wrote, func() error {
+	remove := func(obj store.Row, finalizing bool) error {
+		run := mutate
+		if finalizing {
+			// The workload is already healthy: deleting retired objects finishes an approved release, so a
+			// deploy window that closed meanwhile must not turn it into a result awaiting reconciliation.
+			run = func(_ bool, apply func() error) error {
+				if err := leaseGuard(); err != nil {
+					return err
+				}
+				return apply()
+			}
+		}
+		return run(!wrote, func() error {
 			done, err := journal.reconcileDelete(ctx, k, obj)
 			if err != nil {
 				return err
@@ -1102,7 +1113,7 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	// Release fixed replica ownership before applying the new Deployment.
 	for _, obj := range obsolete {
 		if obj["kind"] == "HorizontalPodAutoscaler" && store.Object(workload["spec"])["replicas"] != nil {
-			if e = remove(obj); e != nil {
+			if e = remove(obj, false); e != nil {
 				finish("failed", objectKey(obj)+" 缩放控制权切换未完成："+e.Error())
 				return
 			}
@@ -1229,7 +1240,7 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 					}
 				}
 				for _, obj := range obsolete {
-					if e = remove(obj); e != nil {
+					if e = remove(obj, true); e != nil {
 						finish("unknown", objectKey(obj)+" 清理未完成："+e.Error())
 						return
 					}
@@ -1258,6 +1269,11 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 						current, err := store.One(ctx, tx, "SELECT current_revision_id FROM services WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", d["service_id"])
 						if err != nil || store.Int(current["current_revision_id"]) != store.Int(inputs["base_revision"]) {
 							return conflict("服务修订已变化")
+						}
+						// The staged plan must still be the one this adopt was submitted with.
+						stage, err := store.One(ctx, tx, "SELECT candidate_revision,plan_hash FROM service_takeovers WHERE service_id=$1 FOR UPDATE", d["service_id"])
+						if err != nil || store.Int(stage["candidate_revision"]) != store.Int(d["revision_id"]) || store.String(stage["plan_hash"]) != store.String(inputs["takeover_hash"]) {
+							return conflict("接管计划已被重新生成，请核对后重新提交")
 						}
 						fields["current_revision_id"] = d["revision_id"]
 						if store.Int(ns["environment_id"]) > 0 {

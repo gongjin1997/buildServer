@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -535,6 +536,34 @@ func (s *Server) current() liveSettings {
 	}
 	return liveSettings{Config: s.Config}
 }
+
+// Kept outside the general/build/security sections so the settings page does not report it as an edit.
+const keyFingerprintSetting = "system.key_fingerprint"
+
+// VerifyKeyFingerprint stops a start with the wrong master key before any credential is decrypted
+// halfway through a build or release. The first start records the fingerprint; it is never returned
+// by the settings API.
+func (s *Server) VerifyKeyFingerprint(ctx context.Context) error {
+	want := s.Box.Fingerprint()
+	return s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "LOCK TABLE settings IN EXCLUSIVE MODE"); err != nil {
+			return err
+		}
+		rows, err := store.Query(ctx, tx, "SELECT value FROM settings WHERE key=$1", keyFingerprintSetting)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			_, err = tx.ExecContext(ctx, "INSERT INTO settings(key,value,updated_at,updated_by) VALUES($1,$2,CURRENT_TIMESTAMP,'system')", keyFingerprintSetting, want)
+			return err
+		}
+		if got := store.String(rows[0]["value"]); got != want {
+			return fmt.Errorf("主密钥与数据库不匹配（指纹 %s，库中记录 %s），请核对 BUILDER_SECRET_KEY 或 secret.key 备份", want, got)
+		}
+		return nil
+	})
+}
+
 func (s *Server) LoadSettings(ctx context.Context) error {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()

@@ -669,7 +669,18 @@ func (s *Server) executeBuild(parent context.Context, job store.Row) {
 	succeeded = true
 	resultCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
 	defer done()
-	if e = lease.update(resultCtx, "status='success',step='done',digest=$4,finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL", "", info["digest"]); e != nil {
+	e = lease.update(resultCtx, "status='success',step='done',digest=$4,finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL", "", info["digest"])
+	if errors.Is(e, errBuildLeaseLost) {
+		// The lease expired after the push was verified and recovery marked the job for reconciliation;
+		// this executor holds the same fencing token and has already checked the digest.
+		var res sql.Result
+		if res, e = s.DB.Exec(resultCtx, "UPDATE jobs SET status='success',step='done',digest=$3,error='',finished_at=CURRENT_TIMESTAMP WHERE id=$1 AND fencing_token=$2 AND status='unknown'", id, lease.token, info["digest"]); e == nil {
+			if n, _ := res.RowsAffected(); n != 1 {
+				e = errBuildLeaseLost
+			}
+		}
+	}
+	if e != nil {
 		slog.Error("记录构建推送结果失败", "job_id", id, "error", e)
 	} else {
 		logger.Info("构建任务完成", "stage", "done", "elapsed_ms", time.Since(start).Milliseconds())

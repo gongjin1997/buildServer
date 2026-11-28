@@ -407,6 +407,17 @@ type adoptionContext struct{}
 
 // takeoverCandidate 返回接管基线的渲染对象。接管完成后环境内服务会转为环境绑定（见 executeDeployment 的 adopt 分支），
 // 基线必须在同一上下文中渲染，否则首次常规发布会把预览之外的环境配置差异整体写入原生对象（SVC-01）。
+// takeoverRevision builds the candidate revision. The baseline was rendered with the service's current
+// template version and parameters, so the candidate keeps them instead of falling back to the v1 default.
+func takeoverRevision(svc store.Row, serviceID, number int64, spec store.Row, actor int64) store.Row {
+	revision := store.Row{"service_id": serviceID, "number": number, "spec_json": store.JSON(spec), "created_by": actor, "created_at": now()}
+	if v := store.Int(svc["workload_template_version_id"]); v > 0 {
+		revision["workload_template_version_id"] = v
+		revision["workload_parameters"] = store.JSON(store.Object(svc["workload_parameters"]))
+	}
+	return revision
+}
+
 func takeoverCandidate(svc, ns, spec store.Row) (store.Row, bool) {
 	candidate := store.Clone(svc)
 	candidate["spec"] = spec
@@ -611,7 +622,7 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 		if e != nil {
 			return e
 		}
-		rid, e := store.Insert(ctx, tx, "service_revisions", store.Row{"service_id": q.ID(), "number": store.Int(last["n"]) + 1, "spec_json": store.JSON(spec), "created_by": q.User.ID(), "created_at": now()})
+		rid, e := store.Insert(ctx, tx, "service_revisions", takeoverRevision(svc, q.ID(), store.Int(last["n"])+1, spec, q.User.ID()))
 		if e != nil {
 			return e
 		}

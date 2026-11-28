@@ -19,6 +19,9 @@ const buildLeasePredicate = "id=$1 AND lease_owner=$2 AND fencing_token=$3 AND s
 const buildLeaseLive = buildLeasePredicate + " AND lease_until>CURRENT_TIMESTAMP"
 const buildLeaseDurationSQL = "CURRENT_TIMESTAMP + INTERVAL '90 seconds'"
 
+// errBuildLeaseLost means another path ended or took over the job; any other update error is transient.
+var errBuildLeaseLost = errors.New("构建执行权已变化")
+
 type buildLease struct {
 	server    *Server
 	id, token int64
@@ -34,7 +37,7 @@ func (l buildLease) update(ctx context.Context, set, condition string, extra ...
 	}
 	n, err := result.RowsAffected()
 	if err == nil && n != 1 {
-		return fmt.Errorf("构建执行权已变化")
+		return errBuildLeaseLost
 	}
 	return err
 }
@@ -46,6 +49,7 @@ func (l buildLease) watch(ctx context.Context, cancel context.CancelFunc) func()
 		defer close(done)
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
+		renewed := time.Now()
 		for {
 			select {
 			case <-stop:
@@ -56,9 +60,15 @@ func (l buildLease) watch(ctx context.Context, cancel context.CancelFunc) func()
 				check, end := context.WithTimeout(ctx, 4*time.Second)
 				err := l.update(check, "lease_until="+buildLeaseDurationSQL, " AND cancel_requested=FALSE")
 				end()
-				if err != nil {
+				switch {
+				case err == nil:
+					renewed = time.Now()
+				// Stop on a lost lease, or 20 s before the 90 s lease would expire; a database blip is retried.
+				case errors.Is(err, errBuildLeaseLost) || time.Since(renewed) > 70*time.Second:
 					cancel()
 					return
+				default:
+					slog.Warn("构建租约续期暂时失败，将在下个周期重试", "job_id", l.id, "error", err)
 				}
 			}
 		}
@@ -72,9 +82,9 @@ func (s *Server) recoverExpiredBuilds(ctx context.Context) error {
 	if err != nil || len(expired) == 0 {
 		return err
 	}
-	_, err = s.DB.Exec(ctx, `UPDATE jobs SET status=CASE WHEN step='push' THEN 'unknown'
+	_, err = s.DB.Exec(ctx, `UPDATE jobs SET status=CASE WHEN step IN ('push','push_latest') THEN 'unknown'
 		 WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
-		error=CASE WHEN step='push' THEN '构建执行者离线，请核对仓库中的版本与摘要'
+		error=CASE WHEN step IN ('push','push_latest') THEN '构建执行者离线，请核对仓库中的版本与摘要'
 		 WHEN cancel_requested THEN NULL ELSE '构建执行者离线，任务已结束，可重新提交' END,
 		finished_at=CURRENT_TIMESTAMP, lease_owner=NULL, lease_until=NULL
 		WHERE status IN ('running','uploading') AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)`)
@@ -96,7 +106,8 @@ func (s *Server) recoverExpiredBuilds(ctx context.Context) error {
 func (l buildLease) failed(message string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := l.update(ctx, `status=CASE WHEN step='push' THEN 'unknown' WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
+	// Once the version image is pushed, only reconciliation against the registry can decide the result.
+	err := l.update(ctx, `status=CASE WHEN step IN ('push','push_latest') THEN 'unknown' WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
 		error=$4,finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL`, "", message)
 	if err == nil {
 		return

@@ -1,6 +1,6 @@
 # SWR v4 系统设计（产品 · 领域 · 架构 · 业务契约）
 
-> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`28` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-28（第三版：`.12`/`.13` 合入 XAC 主线收敛改动并逐项复核，涉及配置交付模式、部署单元标识、XAC 派生键、配置治理与 CAE 台账，见 §10.8、§14.2 XAC-R*；`.14` 收口旧审查报告阶段 0 的剩余 P2/P3，见 §14.2 OLD-*；`.10`/`.11` 系统设置业务与页面重排见 §6.5）
+> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`28` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-28（第三版：`.12`/`.13` 合入 XAC 主线收敛改动并逐项复核，涉及配置交付模式、部署单元标识、XAC 派生键、配置治理与 CAE 台账，见 §10.8、§14.2 XAC-R*；`.14`/`.15` 收口旧审查报告阶段 0 的剩余项与阶段 1 的 6 项 P2，见 §14.2 OLD-*；`.10`/`.11` 系统设置业务与页面重排见 §6.5）
 > **维护约定**：根目录 `/data/swr/DESIGN.md` 与 `/data/swr/swr-image-builder-v4/DESIGN.md` 必须逐字一致。本文与源码冲突时以源码为准并同步修订本文。未完成联调或存在已知缺陷的条目必须如实标注，不得写成已完成。
 > **状态标记**：未加标记的条目均为**已实现**，并已与源码核对。其余标记含义：**【部分】** 已实现但有边界；**【缺口】** 已确认的缺陷或缺失；**【待决策】** 需产品负责人拍板；**【规划】** 目标设计，尚未实现。
 
@@ -197,6 +197,7 @@ flowchart LR
    - 确认接口各自鉴权并独立审计（`app.tier_target.save`、`project.registry_orgs.grant`）。
 2. **线上配置**：调用 `GET /api/services/{id}/live-config` 只读获取工作负载规格、环境变量、挂载的 ConfigMap（脱敏）、Secret 键名、Service、Ingress（含 ELB 注解）与 HPA。
 3. **整套接管**：依次调用 `POST .../takeover/preview`（分析线上对象与差异）→ `POST .../takeover`（生成带 `plan_hash` 的待接管修订，服务转为 `managed` 并标记 `native_origin`）→ `POST .../adopt`（以 `fieldManager=swr-builder-takeover` 接管对象所有权）。
+   - 待接管修订沿用服务当前的工作负载模板版本与模板参数（基线正是按它们渲染的），不会回退到内置 v1。`adopt` 完成时再次核对 `service_takeovers` 的候选修订与 `plan_hash` 仍是提交时的那一份，否则收敛为 `unknown`。接管、规格编辑、模板切换与部署单元登记判断“在途接管”时都把 `unknown` 计入。
    - 接管完成后，环境内命名空间的服务会转为环境绑定。接管基线因此按“环境绑定”渲染，绑定状态与模板版本计入 `plan_hash` 并在预览中返回 `environment_bound`。这样环境配置缺项在预览阶段就会暴露，首次常规发布只包含用户真实的修改。
    - 之后每次发布按“原线上对象 + （新生成 − 接管基线）”计算增量。列表成员按复合主键合并：`volumeMounts` 用名称加挂载路径，`volumeDevices` 用名称加设备路径，无名端口用端口号加协议。同一卷按 `subPath` 挂载多个文件时，平台模型之外的挂载原样保留；平台模型内主键重复时整表采用新生成的列表。
    - **外部共享引用**：多服务共用的 Ingress、同时被其他工作负载引用的 ConfigMap / Secret、环境共享配置包 `ConfigMap/production-deploy-config`，以及 `certificate-secret`、`*-configcenter`、`*-key`、`*-certs-secret` 等站点密钥，不再整体拒绝接管。预览把它们列在 `external_shared_refs`（同时并入 `external_dependencies`）：工作负载继续引用原对象，平台不接管其所有权，不改写也不清理。Service 选择器同时匹配其他工作负载时仍然拒绝。
@@ -384,7 +385,8 @@ flowchart LR
   - 配置文件里会悄悄关闭防护的取值，启动时回退为默认值并写告警日志：`lock_minutes`、`max_login_failures` 为 0 或超出范围（1–1440 分钟、1–100 次），`session_hours` 超出 1–720，`session_cookie` 不以 `swr_v4_` 开头（避免与同主机 v3 共用 Cookie）。`BUILDER_SECURE_COOKIE` 不是有效布尔值时忽略并告警。
   - 登录限速“先占位、再校验”：检查锁定窗口时就记入本次尝试，并发请求同样计数（账号 + IP 达 `max_login_failures`、同账号跨 IP 达 2 倍即返回 `429 ACCOUNT_LOCKED`）；同时校验口令的请求数上限为 `max(2, CPU/2)`，2 秒内拿不到名额返回 `429 RATE_LIMITED`，避免随机用户名并发耗尽 CPU。失败次数（3–20）与锁定时长（1–1440 分钟）可在参数设置中在线修改，保存后立即生效。
   - 仓库、集群、敏感配置与证书凭据用 **Fernet（`enc:v2:`，AES-128-CBC + HMAC-SHA256）** 加密落库，并兼容解密 `enc:v1:`。
-  - 主密钥取自 `BUILDER_SECRET_KEY`（SHA-256 派生）或 `<data_dir>/secret.key`（32 字节 URL-safe Base64，权限 `0600`）。
+  - 主密钥取自 `BUILDER_SECRET_KEY`（SHA-256 派生）或 `<data_dir>/secret.key`（32 字节 URL-safe Base64，权限 `0600`）。两者同时存在时以环境变量为准并告警；`secret.key` 权限宽于 `0600` 时告警。
+  - 主密钥指纹（HMAC 派生的 16 位十六进制，不可反推密钥）在首次启动时写入 `settings` 的 `system.key_fingerprint`，之后每次启动先比对，不一致即拒绝启动并提示核对 `BUILDER_SECRET_KEY` 或 `secret.key` 备份，避免凭据在构建或发布中途才解密失败。该键不经设置接口返回。
 - **作用域 RBAC**：`Can` 只判断全局权限；`In(scope,id,…)` 判断全局或指定项目 / 命名空间权限。路由层先用 `Any` 预检，处理函数内再按对象作用域鉴权。
 - **写操作幂等**（`Idempotency-Key`，8–128 字符）：
   - **必传**：服务发布、回滚、重启、接管（`deployments` / `rollback` / `restart` / `adopt`），环境准备（`preparations`），应用绑定登记（`app-bindings`），回收站移入与恢复。
@@ -399,7 +401,7 @@ flowchart LR
 
 | Worker | 调度周期 | 并发度 | 协调与防脑裂机制 |
 | --- | --- | --- | --- |
-| `buildWorker` | `1s` | `build.max_concurrent`（默认 `2`），同一目标仓库串行 | `LOCK TABLE jobs IN EXCLUSIVE MODE` + `lease_owner` / `lease_until`（`90s`，每 `5s` 续期，`4s` 超时）+ `fencing_token` |
+| `buildWorker` | `1s` | `build.max_concurrent`（默认 `2`），同一目标仓库串行 | `LOCK TABLE jobs IN EXCLUSIVE MODE` + `lease_owner` / `lease_until`（`90s`，每 `5s` 续期，`4s` 超时）+ `fencing_token`；续期遇到数据库瞬时错误只告警并在下个周期重试，只有执行权确已丢失或连续 `70s` 未续期成功才终止构建 |
 | `deploymentWorker` | `1s` | `maxConcurrentDeployments = 6`，同一服务 / 目标串行；兼每 10 分钟清理过期会话与超过 24 小时的审批 | 领取事务先取咨询锁 `pg_advisory_xact_lock(deploy:claim)`，候选查询加 `FOR UPDATE OF d SKIP LOCKED`；提交事务按服务、目标键分别取咨询锁（`deploy:svc` / `deploy:target`），不再锁整张 `deployments` 表 + `lease_owner` / `lease_until`（`90s`，每 `20s` 续期）+ `fencing_token` |
 | `preparationWorker` | `1s` | 逐项串行（受 `deploy_enabled` 门控）；同一命名空间已有排队或执行中的准备时拒绝再次提交 | `FOR UPDATE SKIP LOCKED` 领取 `queued` 或租约已过期的 `running` 任务，置为 `running` 并写入 `lease_owner` / `lease_until`（`90s`）；集群 I/O 放在事务外，回写前核对租约仍属本副本 |
 | `configReleaseWorker` | `2s` | 按批次 `seq` 逐服务串行 | `FOR UPDATE` 行锁 + 确定性幂等键 `config-release-{batch}-{service}` |
@@ -484,16 +486,16 @@ stateDiagram-v2
   queued --> cancelled: 用户取消 (200 OK)
 
   running --> success: 主标签验证 (+可选push_latest) 成功 (step=done)
-  running --> unknown: step=push 期间任意失败/超时/取消/租约过期
-  running --> cancelled: 非push阶段且 cancel_requested=TRUE
-  running --> failed: 非push阶段失败 (含push_latest失败, 保留主digest)
+  running --> unknown: step=push / push_latest 期间任意失败/超时/取消/租约过期
+  running --> cancelled: 非推送阶段且 cancel_requested=TRUE
+  running --> failed: 非推送阶段失败
 
   unknown --> success: POST /api/jobs/{id}/reconcile 确认为本任务产物
   unknown --> failed: reconcile 确认仓库 404 / 摘要无效 / 非本任务产物 / 平台不符
 ```
 
 - **结果核对（`reconcile`）**：构建时给镜像写入 `swr-builder.job=<任务号>` 与 `swr-builder.job-marker`（以平台主密钥派生的 HMAC，外部推送无法伪造）。核对时要求：摘要有效、与任务已记录的摘要一致、两个标签都属于本任务（升级前入队的任务没有 `job-marker`，只核对任务号）、平台与任务目标平台一致（ERP 取任务平台，其余取入队时的应用快照）。任一不满足即置为 `failed`，`error` 写明“核对未通过：原因”，接口返回 `reason`。待核对任务的标签继续占用，新任务不能复用同一镜像标签。
-- **`jobs.step` 阶段序列**：`upload` → `queued` → `build` → `login` → `build` → `push` →（可选 `push_latest`，进入时即落库主标签 `digest`）→ `done`。
+- **`jobs.step` 阶段序列**：`upload` → `queued` → `build` → `login` → `build` → `push` →（可选 `push_latest`，进入时即落库主标签 `digest`）→ `done`。版本镜像推送并核对后，`push_latest` 阶段的失败或执行者离线都置为 `unknown`，由核对确认结果；写成功结果时若租约刚过期、任务已被回收为 `unknown`，持有同一 `fencing_token` 的执行者直接补记成功。
 - **活跃状态集合**：构建任务为 `uploading` / `queued` / `running`，发布单为 `queued` / `applying` / `verifying`。列表筛选 `status=active` 与工作台计数共用同一集合（`activeJobStatuses` / `activeDeploymentStatuses`）。回收对象与删除连接时的在途判定另外包含 `unknown`（待核对的构建或发布，回收后就无法再核对），`pending_approval` 也计入发布在途。
 - **取消（`POST /api/jobs/{id}/cancel`）**：
   - `uploading` / `queued`：立即置为 `cancelled`，返回 `200`；
@@ -613,7 +615,7 @@ stateDiagram-v2
   - **滚动诊断**：`verifying` 期间每 12 秒汇总一次 Pod 的等待原因（`ContainerCreating` / `PodInitializing` 除外）、非零退出与调度失败，最多 4 条，消息按字符截断到 160 字；内容变化时写入发布日志。就绪失败与超时的错误信息附带最近一次诊断。
   - **恢复对账（`unknown` → `resume`）**：`releaseStepJournal.reconcileApply` 调用 `includesReleaseFields`，避免重放已经落地的步骤。比对支持资源量语义等值（`1000m == 1`、`1024Mi == 1Gi`），并可按 `name` / `mountPath` / `containerPort` / `port` 主键乱序比对。
 - **发布窗口与不可逆保护**：
-  - 冻结期与发布窗口（`freeze` / `deploy_windows`）在 Dry-run、HPA 预删、每个对象 `Apply` 以及旧对象清理前都要检查。开始与结束时间相同的窗口表示所列日期全天可发布；结束早于开始的窗口跨越午夜。
+  - 冻结期与发布窗口（`freeze` / `deploy_windows`）在 Dry-run、HPA 预删与每个对象 `Apply` 前都要检查。开始与结束时间相同的窗口表示所列日期全天可发布；结束早于开始的窗口跨越午夜。工作负载就绪后清理废弃对象属于已批准发布的收尾，只校验租约与 fencing，窗口在此期间关闭不会把健康的发布变成 `unknown`。
   - `allowed_registry_orgs` 与固定的镜像摘要在写入前复核（`restart` 跳过组织复核）。
   - 进入 3 秒一次的就绪轮询（`verifying`）后改用 `leaseGuard()`，只校验租约、fencing 与活跃状态，避免因跨越发布窗口而中断已下发的 rollout。
   - 轮询中发现工作负载 `UID` 变更、`deployment-id` 被覆盖、就绪失败或超时：只要已经写入过集群，一律收敛为 **`unknown`**，不置为 `failed`。
@@ -1102,7 +1104,7 @@ stateDiagram-v2
 | CX-1 | P1 | CCE/XAC 铺底：括号别名混入中文名称，名称解析存在两套实现 | §10.7 | **已整改**：统一到 `internal/appnames` |
 | CX-2 | P2 | CCE/XAC 铺底：共享配置文件属性按应用重复登记 | §10.7 | **已整改（新铺底生效）**：本机已导入的存量记录未自动清理 |
 
-报告中的 P2/P3 项（共 120 余项）按模块排入第三阶段，路线可参考报告的“阶段 0–3”。阶段 0 已全部收口：SEC-10 随 `.10` 的 SYS-03 整改，其余 9 项在 `.14` 整改，均补了回归测试（`internal/server/phase0_fixes_test.go`、`internal/config/security_normalize_test.go`、`internal/store/migration_manifest_test.go`）：
+报告中的 P2/P3 项（共 120 余项）按模块排入第三阶段，路线可参考报告的“阶段 0–3”。阶段 0 已全部收口：SEC-10 随 `.10` 的 SYS-03 整改，其余 9 项在 `.14` 整改；`.15` 又处理了阶段 1 中 6 项工作量小的 P2。均补了回归测试（`internal/server/phase0_fixes_test.go`、`internal/server/phase1_fixes_test.go`、`internal/config/security_normalize_test.go`、`internal/store/migration_manifest_test.go`）：
 
 | 编号 | 级别 | 问题 | 关联章节 | 状态 |
 | --- | --- | --- | --- | --- |
@@ -1116,6 +1118,12 @@ stateDiagram-v2
 | OLD-BLD-10 | P3 | 取消上传后后台记 ERROR，接口返回未分类的 `context canceled` | §7.3 | **已整改**：返回 `409`，日志降为 INFO |
 | OLD-SEC-13 | P2 | `lock_minutes`、`max_login_failures` 为 0 时静默关闭登录锁定；`session_cookie` 可改名；`BUILDER_SECURE_COOKIE` 写错被静默忽略 | §6.3 | **已整改**：回退默认值并告警 |
 | OLD-OPS-08 | P2 | 迁移清单的版本连续性与 `SchemaVersion` 一致性都不校验，可能静默漏执行 | §12.1 | **已整改** |
+| OLD-SVC-05 | P2 | 规格编辑、模板切换、单元登记判断在途接管时漏掉 `unknown`；`adopt` 完成时不复核接管计划 | §3.5 | **已整改（`.15`）** |
+| OLD-SVC-03 | P2 | 待接管修订不继承模板版本与参数，托管服务接管后模板静默回退到内置 v1 | §3.5 | **已整改（`.15`）** |
+| OLD-BLD-03 | P2 | 构建租约续期失败一次就终止构建，数据库抖动会让推送中的任务落入 `unknown` | §6.4 | **已整改（`.15`）** |
+| OLD-BLD-06 | P2 | `push_latest` 阶段执行者离线被回收为 `failed`，已推送并核对的版本镜像无法核对 | §7.3 | **已整改（`.15`）** |
+| OLD-REL-06 | P2 | 就绪后的旧对象清理仍受发布窗口约束，窗口关闭时健康的发布被收敛为 `unknown` | §8.3 | **已整改（`.15`）** |
+| OLD-SEC-14 | P2 | 主密钥来源切换没有指纹校验，`secret.key` 权限不检查 | §6.3 | **已整改（`.15`）** |
 
 **系统设置专项复核（`.10`，2026-11-27）**：对参数设置、账号、角色、授权、审计、回收站六个页面及其接口逐项核对后整改，均有回归测试（`internal/server/system_settings_test.go`、`web/tests/system-settings.test.ts`、`web/tests/access-audit-recycle.test.ts`）。
 

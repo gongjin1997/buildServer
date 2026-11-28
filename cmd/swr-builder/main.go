@@ -157,6 +157,9 @@ func run() error {
 		return e
 	}
 	app := server.New(db, box, c)
+	if e = app.VerifyKeyFingerprint(ctx); e != nil {
+		return e
+	}
 	if e = app.LoadSettings(ctx); e != nil {
 		return e
 	}

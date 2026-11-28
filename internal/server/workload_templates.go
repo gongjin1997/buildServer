@@ -380,7 +380,7 @@ func (s *Server) unitWorkloadTemplate(q *Request) (any, error) {
 		if m["preview_token"] != token {
 			return conflict("模板升级预览已变化")
 		}
-		active, err := store.One(ctx, tx, "SELECT COUNT(*) AS n FROM deployments WHERE service_id=$1 AND kind='adopt' AND status IN ('pending_approval','queued','applying','verifying')", id)
+		active, err := store.One(ctx, tx, "SELECT COUNT(*) AS n FROM deployments WHERE service_id=$1 AND kind='adopt' AND status IN ('pending_approval','queued','applying','verifying','unknown')", id)
 		if err != nil {
 			return err
 		}

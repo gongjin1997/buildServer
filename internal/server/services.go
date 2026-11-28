@@ -265,7 +265,7 @@ func (s *Server) serviceRoutes() {
 			if store.Int(current["current_revision_id"]) != store.Int(m["base_revision"]) {
 				return conflict("服务规格已更新，请重新加载")
 			}
-			active, e := store.One(q.Context(), tx, "SELECT COUNT(*) AS n FROM deployments WHERE service_id=$1 AND kind='adopt' AND status IN ('pending_approval','queued','applying','verifying')", q.ID())
+			active, e := store.One(q.Context(), tx, "SELECT COUNT(*) AS n FROM deployments WHERE service_id=$1 AND kind='adopt' AND status IN ('pending_approval','queued','applying','verifying','unknown')", q.ID())
 			if e != nil {
 				return e
 			}
