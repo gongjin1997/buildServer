@@ -310,7 +310,7 @@ async function save(remove = false) {
       </template>
       <template #cell-key="{ row }">
         <el-input v-if="isEditing(row) && customRequest" v-model="parameterKey" aria-label="申请参数名称" :disabled="controlsDisabled" />
-        <span v-else>{{ row.key }}</span>
+        <span v-else class="catalog-key">{{ row.key }}</span>
       </template>
       <template #cell-category="{ row }">{{ tables[row.category as keyof typeof tables] }}</template>
       <template #cell-groups="{ row }">
@@ -389,6 +389,7 @@ async function save(remove = false) {
 </template>
 
 <style scoped>
+.catalog-key { font-family: var(--hi-font-mono); overflow-wrap: anywhere; }
 .catalog-feedback { margin-bottom: 12px; }
 .catalog-controls { display: flex; align-items: center; gap: 8px; }
 .catalog-controls > .el-select { flex: 1 1 0; min-width: 0; }

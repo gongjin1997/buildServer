@@ -1,6 +1,6 @@
 # SWR v4 系统设计（产品 · 领域 · 架构 · 业务契约）
 
-> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`27` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-27（第二版：D-05/D-07 已决策，P0 整改落地；`.10` 系统设置业务与页面重排，见 §6.5）
+> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`28` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-28（第三版：`.12` 合入 XAC 主线收敛改动并逐项复核，涉及配置交付模式、部署单元标识、XAC 派生键、配置治理与 CAE 台账，见 §10.8、§14.2 XAC-R*；`.10`/`.11` 系统设置业务与页面重排见 §6.5）
 > **维护约定**：根目录 `/data/swr/DESIGN.md` 与 `/data/swr/swr-image-builder-v4/DESIGN.md` 必须逐字一致。本文与源码冲突时以源码为准并同步修订本文。未完成联调或存在已知缺陷的条目必须如实标注，不得写成已完成。
 > **状态标记**：未加标记的条目均为**已实现**，并已与源码核对。其余标记含义：**【部分】** 已实现但有边界；**【缺口】** 已确认的缺陷或缺失；**【待决策】** 需产品负责人拍板；**【规划】** 目标设计，尚未实现。
 
@@ -100,9 +100,11 @@ v4 独立替代 v2（Python）与 v3，使用独立数据库与数据目录，**
 | 集群连接 | 通用 Kubeconfig 或 CCE 集群访问档案 | `clusters` |
 | 命名空间 | 集群内的 K8s namespace：归属一个集群，最多关联一个环境并继承其级别，可分配给多个项目 | `namespaces`、`project_namespaces` |
 | 服务 / 部署单元 | 应用在某命名空间中的部署实例。`environment_bound=TRUE` 的服务即 XAC 的「部署单元」 | `services`、`service_revisions` |
-| 服务模式 | `managed`：平台渲染完整对象；`image_only`：纳管已有工作负载，只改镜像 | 服务修订 `spec.mode` |
+| 部署单元标识 | 对应 XAC 的 originDuName / realDuName。`origin_du` 依次取单元、应用的设置，都为空时取单元名；`real_du_name` 未设置时按 XAC `standardDuToRealDuMap`（74 项）由 origin 推导，未命中则与 origin 相同（如 `hprod-item` → `S_ITEM`）。渲染为 `ORIGIN_DU_NAME` 与 `pcloud_subapp_name` | `services`、`apps` 的 `origin_du` / `real_du_name` |
+| 配置交付模式 | 配置制品的投递形态：`swr-spring-secret`（默认）或 `cce-cnnc-shared`（中核 CCE 共享配置包），服务级设置优先于环境级（§10.8） | `services.config_delivery_profile`、`environments.config_delivery_profile` |
+| 服务模式 | `managed`：平台渲染完整对象；`image_only`：纳管已有工作负载，只改镜像；`inventory`：CAE 部署单元只登记台账，平台不向 Kubernetes 发布（§8.1） | 服务修订 `spec.mode`；`inventory` 单独记在 `services.lifecycle_mode` |
 | 发布单 | 对服务的一次变更执行，`kind` 取值为 `deploy` / `rollback` / `restart` / `adopt` / `config` | `deployments` 及 `deployment_*` 子表、`approvals` |
-| 资源 | 外部基础设施登记（16 类，§10.4），可绑定到部署单元 | `resources`、`resource_versions`、`resource_dependencies`、`service_resource_bindings` |
+| 资源 | 外部基础设施登记（20 类，§10.4），可绑定到部署单元 | `resources`、`resource_versions`、`resource_dependencies`、`service_resource_bindings` |
 | 配置项 | 环境目录中的配置定义与值，涵盖申请参数、全局、管控（锁定）、敏感等 | `environment_catalog`、`unit_config_values` |
 | 工作负载模板 | 渲染 K8s 对象的版本化模板，内置「ERP标准工作负载」v3 | `workload_templates`、`workload_template_versions` |
 | 配置制品 | ERP properties 制品（`config_global` / `config_secret`） | `app_config_artifacts`、`app_config_artifact_drafts` |
@@ -197,6 +199,7 @@ flowchart LR
 3. **整套接管**：依次调用 `POST .../takeover/preview`（分析线上对象与差异）→ `POST .../takeover`（生成带 `plan_hash` 的待接管修订，服务转为 `managed` 并标记 `native_origin`）→ `POST .../adopt`（以 `fieldManager=swr-builder-takeover` 接管对象所有权）。
    - 接管完成后，环境内命名空间的服务会转为环境绑定。接管基线因此按“环境绑定”渲染，绑定状态与模板版本计入 `plan_hash` 并在预览中返回 `environment_bound`。这样环境配置缺项在预览阶段就会暴露，首次常规发布只包含用户真实的修改。
    - 之后每次发布按“原线上对象 + （新生成 − 接管基线）”计算增量。列表成员按复合主键合并：`volumeMounts` 用名称加挂载路径，`volumeDevices` 用名称加设备路径，无名端口用端口号加协议。同一卷按 `subPath` 挂载多个文件时，平台模型之外的挂载原样保留；平台模型内主键重复时整表采用新生成的列表。
+   - **外部共享引用**：多服务共用的 Ingress、同时被其他工作负载引用的 ConfigMap / Secret、环境共享配置包 `ConfigMap/production-deploy-config`，以及 `certificate-secret`、`*-configcenter`、`*-key`、`*-certs-secret` 等站点密钥，不再整体拒绝接管。预览把它们列在 `external_shared_refs`（同时并入 `external_dependencies`）：工作负载继续引用原对象，平台不接管其所有权，不改写也不清理。Service 选择器同时匹配其他工作负载时仍然拒绝。
 
 ---
 
@@ -361,7 +364,7 @@ flowchart LR
 | `offline` | 离线全量 / 差量包、校验与宿主机巡检 |
 | `security` | PBKDF2 / Fernet / HMAC 预览令牌 |
 | `server` | 路由、中间件、4 个 Worker、静态托管与请求日志 |
-| `store` | 双库访问与 Schema 1–27 迁移 |
+| `store` | 双库访问与 Schema 1–28 迁移 |
 | `version` | 版本元信息 |
 
 - **分层现状【部分】**：
@@ -396,10 +399,12 @@ flowchart LR
 | Worker | 调度周期 | 并发度 | 协调与防脑裂机制 |
 | --- | --- | --- | --- |
 | `buildWorker` | `1s` | `build.max_concurrent`（默认 `2`），同一目标仓库串行 | `LOCK TABLE jobs IN EXCLUSIVE MODE` + `lease_owner` / `lease_until`（`90s`，每 `5s` 续期，`4s` 超时）+ `fencing_token` |
-| `deploymentWorker` | `1s` | `maxConcurrentDeployments = 6`，同一服务 / 目标串行；兼每 10 分钟清理过期会话与超过 24 小时的审批 | `LOCK TABLE deployments IN EXCLUSIVE MODE` + `lease_owner` / `lease_until`（`90s`，每 `20s` 续期）+ `fencing_token` |
-| `preparationWorker` | `1s` | 逐项串行（受 `deploy_enabled` 门控） | 短事务 `SELECT ... FOR UPDATE`，集群 I/O 放在事务外 |
+| `deploymentWorker` | `1s` | `maxConcurrentDeployments = 6`，同一服务 / 目标串行；兼每 10 分钟清理过期会话与超过 24 小时的审批 | 领取事务先取咨询锁 `pg_advisory_xact_lock(deploy:claim)`，候选查询加 `FOR UPDATE OF d SKIP LOCKED`；提交事务按服务、目标键分别取咨询锁（`deploy:svc` / `deploy:target`），不再锁整张 `deployments` 表 + `lease_owner` / `lease_until`（`90s`，每 `20s` 续期）+ `fencing_token` |
+| `preparationWorker` | `1s` | 逐项串行（受 `deploy_enabled` 门控）；同一命名空间已有排队或执行中的准备时拒绝再次提交 | `FOR UPDATE SKIP LOCKED` 领取 `queued` 或租约已过期的 `running` 任务，置为 `running` 并写入 `lease_owner` / `lease_until`（`90s`）；集群 I/O 放在事务外，回写前核对租约仍属本副本 |
 | `configReleaseWorker` | `2s` | 按批次 `seq` 逐服务串行 | `FOR UPDATE` 行锁 + 确定性幂等键 `config-release-{batch}-{service}` |
 | `settingsWorker` | `10s` | — | 只读比较 `settings_revision.version`，发现其他副本保存了更新的设置即重载；保存的副本在事务提交后直接替换本机设置 |
+
+> **升级注意**：`.12` 起发布的提交与领取改用咨询锁，与旧版本的整表锁互不排斥。多副本部署升级时，须先停掉全部旧版本实例，再启动新版本。
 
 ### 6.5 平台治理（系统设置）业务契约
 - **参数设置**（`GET` / `PUT /api/system/settings`，`settings.go`）：
@@ -527,20 +532,21 @@ stateDiagram-v2
 ## 8. 服务发布、回滚、接管与运行时观测
 
 ### 8.1 服务模式
-- **托管服务（`managed`）**：由工作负载模板、环境配置、资源与证书绑定、服务规格共同渲染 7 类 K8s 对象：`ConfigMap`、`Secret`、`Service`、`Deployment`、`DaemonSet`、`Ingress`、`HorizontalPodAutoscaler`。
+- **托管服务（`managed`）**：由工作负载模板、环境配置、资源与证书绑定、服务规格共同渲染 7 类 K8s 对象：`ConfigMap`、`Secret`、`Service`、`Deployment`、`DaemonSet`、`Ingress`、`HorizontalPodAutoscaler`。工作负载模板还可以声明 `ServiceAccount`、`NetworkPolicy`、`PodDisruptionBudget`，共 10 类；`workloadAPIs` 与 `ObjectPath` 必须一一对应（`TestEveryTemplateKindHasAnAPIPath`）。模板节点可用 `$when`（布尔值、`参数名` 或 `!参数名`）按参数省略，`x-swr-role` 可显式指定对象角色。
 - **镜像纳管（`image_only`）**：
   - 登记已有工作负载与目标容器；
   - 发布时以 **Strategic Merge Patch**（`application/strategic-merge-patch+json`）只更新目标容器的镜像；重启时同步更新 `swr-builder/deployment-id` 注解；
   - 遇到 `409 Conflict` 时重读 `resourceVersion` 并重试一次；
   - 识别结果的使用方式见 §3.5 与 D-09。
 - **整套接管**：流程见 §3.5。接管后服务转为 `managed` 并标记 `spec.native_origin: true`。
+- **CAE 台账（`inventory`）**：CAE 部署单元只登记台账。`submitPinnedDeployment` 在幂等检查之后直接返回 `409`，服务详情隐藏发布入口并给出说明。`services.lifecycle_mode` 只在取值为 `inventory` 时起作用，其余情况的显示值由修订 `spec.mode` 推导（`managed` / `image_only`），不会与规格不一致。
 
 ### 8.2 清单渲染、下发顺序与 Kubernetes 写入契约
 - **下发顺序（`orderReleaseObjects`）**：
-  - Rank 0：`ConfigMap` / `Secret`；
+  - Rank 0：`ConfigMap` / `Secret` / `ServiceAccount`（Pod 引用的服务账号须先存在）；
   - Rank 1：`Service`；
   - Rank 2：`Deployment` / `DaemonSet`；
-  - Rank 3：`Ingress` / `HPA`。
+  - Rank 3：`Ingress` / `HPA` / `NetworkPolicy` / `PodDisruptionBudget`。
   - 新工作负载显式设置 `spec.replicas` 且需要移除旧 HPA 时，先删除旧 HPA 再下发工作负载。其余废弃的受管对象等工作负载就绪后，按 `UID` + `resourceVersion` 前置条件删除。
 - **共享文件对象防碰撞**：作用域高于服务的 `ConfigMap` / `Secret`（服务独享的 `properties` 除外）省略 `swr-builder/service` 标签，写入 `swr-builder/shared: "true"`；工作负载模板（含 ERP 模板 v2/v3 的 `base: files`）沿用同一标签规则。`ValidateApplyTarget` 校验该对象不被其他服务独占、且没有外部 `ownerReferences` 后才放行更新；旧版本曾给共享对象误写服务标签，线上同为平台共享对象时允许纠正。
 - **渲染规则**：
@@ -549,7 +555,7 @@ stateDiagram-v2
   - `node_pool_label` 默认为 `cce.cloud.com/cce-nodepool`；`node_pool` 与键名都非空时才写入 `nodeSelector`。
   - Ingress 域名模板支持展开 `{base}` 与 `{namespace}`，并在规格校验前执行 `host_suffixes` 白名单校验；空白 `host` 与空值注解省略。
 - **SSA 与 HPA 副本权移交**：
-  - 托管对象使用 `PATCH ?fieldManager=swr-builder&force=true`（`application/apply-patch+yaml`）。
+  - 托管对象使用 `PATCH ?fieldManager=swr-builder&force=true`（`application/apply-patch+yaml`），并带上线上 `resourceVersion` 作为前置条件。返回 `409` 时重读线上对象、重新执行 `ValidateApplyTarget` 后重试，最多 3 次；Dry-run 不重试。
   - 启用 HPA 时，期望的 Deployment 省略 `spec.replicas`。若线上 `managedFields` 显示 `swr-builder` 持有 `f:spec.f:replicas`，先以 `fieldManager=swr-builder-handover` 保持当前副本数完成移交，重读 `resourceVersion` 后再执行主 SSA，避免意外缩容。
 - **服务端 Dry-run**：
   - `POST /api/services/{id}/render`（`dry_run: true`）返回 `validated: false` 时，前端以错误告警展示 `message` 与逐项 `diagnostics`。
@@ -579,6 +585,7 @@ stateDiagram-v2
   verifying --> success: RolloutReady + 清理旧对象 + 事务提交 (phase=complete)
   verifying --> failed: no_change 二次核对失败
   verifying --> unknown: 就绪超时 / RolloutFailure / UID或deployment-id漂移 / 租约过期
+  verifying --> failed: POST /abort-rollout 人工中止 (phase=aborted)
 
   unknown --> queued: POST /api/deployments/{id}/resume (phase=recovering)
   unknown --> failed: POST /api/deployments/{id}/resolve 人工核对结论 (phase=reconciled)
@@ -601,6 +608,8 @@ stateDiagram-v2
 - **Skip Write 与恢复对账**：
   - **Skip Write（`no_change`）**：`observeImageRelease` / `projectReleaseObject` 执行服务端 Dry-run，把 `live` 与 `admitted` 剥离易变字段（`status` / `resourceVersion` / `generation` / `managedFields` / `creationTimestamp`）后比对归一化 SHA-256。所有对象都一致才跳过写入，并记录只读核对回执。
   - **核对结论（`unknown` → `resolve`）**：发起人（具备对应发布权限）或平台管理员在集群中核对后，填写 1–2000 字结论，把发布标记为 `failed`（`error` 为“人工核对：结论”，审计 `deployment.resolve`）。仍持有执行租约时返回 `409`。不推进当前生效发布与目标基线，服务随即可以回滚或重新发布；配置批次按失败明细继续。服务已移入回收站时只能核对，不能恢复执行。
+  - **中止滚动验证（`verifying` → `abort-rollout`）**：遇到镜像拉取失败、反复崩溃等情况，不必等待 `rollout_timeout`（默认 600s）。平台管理员或命名空间 `service.operate` 可调用 `POST /api/deployments/{id}/abort-rollout`（原因不超过 500 字）：发布单置为 `failed`、`release_phase='aborted'`，清除租约并立即取消本机执行上下文；在其他副本上的执行会在下一次租约校验时退出。当前生效发布不变，服务随即可以回滚或重新发布。审计动作为 `deployment.abort_rollout`，详情接口返回 `can_abort_rollout`。
+  - **滚动诊断**：`verifying` 期间每 12 秒汇总一次 Pod 的等待原因（`ContainerCreating` / `PodInitializing` 除外）、非零退出与调度失败，最多 4 条，消息按字符截断到 160 字；内容变化时写入发布日志。就绪失败与超时的错误信息附带最近一次诊断。
   - **恢复对账（`unknown` → `resume`）**：`releaseStepJournal.reconcileApply` 调用 `includesReleaseFields`，避免重放已经落地的步骤。比对支持资源量语义等值（`1000m == 1`、`1024Mi == 1Gi`），并可按 `name` / `mountPath` / `containerPort` / `port` 主键乱序比对。
 - **发布窗口与不可逆保护**：
   - 冻结期与发布窗口（`freeze` / `deploy_windows`）在 Dry-run、HPA 预删、每个对象 `Apply` 以及旧对象清理前都要检查。
@@ -608,6 +617,7 @@ stateDiagram-v2
   - 进入 3 秒一次的就绪轮询（`verifying`）后改用 `leaseGuard()`，只校验租约、fencing 与活跃状态，避免因跨越发布窗口而中断已下发的 rollout。
   - 轮询中发现工作负载 `UID` 变更、`deployment-id` 被覆盖、就绪失败或超时：只要已经写入过集群，一律收敛为 **`unknown`**，不置为 `failed`。
   - 在途撤销由 `Server.cancelDeploy` 立即取消上下文并追加日志。
+- **配置废弃门禁**：渲染时按环境的废弃规则检查有效配置中的键（§10.8）。已过截止时间的键阻断发布（`409`）；未到期的规则按键名排序写入发布计划的 `config_warnings`（参与预览令牌），并在发布预览中提示。
 
 ### 8.4 运行时观测
 - **运行态接口**：`GET /api/services/{id}/runtime` 返回 `deployment`、`namespace`、`pods`、`events`（工作负载事件与 Pod 事件合并在同一数组）、`services`、`ingresses`、`access_points`，以及可选的 `*_error` 分项错误。
@@ -617,6 +627,7 @@ stateDiagram-v2
   - Secret 只返回键名。
   - ConfigMap 正文只对该命名空间或项目具备 `secret.view` 的用户返回，其他用户只看键名，响应中 `configmap_data_hidden=true`。
   - 返回的正文按键名规则脱敏，并统一遮蔽 `scheme://user:pass@` 形式的内嵌口令。
+- **线上漂移**：`GET /api/services/{id}/live-drift`（服务查看权限）用当前修订与最近镜像重新渲染期望对象，再与集群逐项比对：对象缺失、副本数、容器缺失与镜像、资源配额（只比较声明的 limits / requests，按数量语义等值，`0.5` 与 `500m`、K8s 由 limits 补全的 requests 都不算漂移）、ConfigMap 键（缺失 / 已被修改 / 集群多出）、Secret 键（只比较是否存在，不读取值）、HPA 副本范围。仅镜像纳管的服务直接返回提示，不做比对。
 
 ---
 
@@ -636,7 +647,7 @@ stateDiagram-v2
   - 集群连接支持 `cce_region`（可从 `https://cce.<region>.<domain>` 自动推断，也可手工填写）、可选的 `cce_domain_id`（`X-Domain-Id`）与 `cce_auth_algorithm`（`auto` / `sdk` / `v11`）。
   - 云管面 `CCEClient.call()` 与数据面 `Gateway()` 都强制注入 `X-Project-Id`（以及非空的 `X-Domain-Id`），并把它们纳入字典序 `SignedHeaders`；查询参数用保留 `+` 号的 `parseRawQueryPreservingPlus` 规范化。
   - `sdk` 为标准 `SDK-HMAC-SHA256`。`v11` 为 `V11-HMAC-SHA256`：用 HKDF-SHA256 派生 32 字节区域密钥，作用域为 `<YYYYMMDD>/<region>/cce`。
-  - `auto` 先尝试 `SDK-HMAC-SHA256`；收到 `401` / `403` 且 Region 有效时回退到 `V11`，并记住协商结果。
+  - `auto` 先尝试 `SDK-HMAC-SHA256`；收到 `401` / `403` 且 Region 有效时回退到 `V11`，并记住协商结果。网关数据面同样在 `401` / `403` 时以 `V11` 重新签名并重试一次。连接测试把协商结果写入 `clusters.cce_negotiated_auth`，之后新建的客户端直接使用 `V11`。
 - **网关数据面**：`clusterID` 转为小写后拼接成子域名，`X-Project-Id` 参与签名，满足 HCS 多项目 API Gateway 的路由要求。
 - **连接默认最新生效**（D-03）：仓库与集群连接保存后立即全局生效，页面不展示版本号与漂移提示。已入队的构建、已创建的发布（`deployment_cluster_snapshots`）与环境准备任务保留凭据快照。
 
@@ -644,7 +655,7 @@ stateDiagram-v2
 
 | 能力 | 平面 | 方法与路径 | 关键规则 |
 | --- | --- | --- | --- |
-| 集群发现 | 云管面 | `GET /api/v3/projects/{project_id}/clusters` | 解析 `uid` / `name` / `alias` / `version` / `phase` / `reason` / `status.endpoints[]`（区分 `Internal` / `External` / `ExternalOTC`）。保存集群时阻断 `Deleting` / `Error` / `Unavailable`；连接测试还会阻断 `Hibernation` |
+| 集群发现 | 云管面 | `GET /api/v3/projects/{project_id}/clusters` | 解析 `uid` / `name` / `alias` / `version` / `phase` / `reason` / `status.endpoints[]`（区分 `Internal` / `External` / `ExternalOTC`）。保存集群与连接测试都阻断 `Deleting` / `Error` / `Unavailable` / `Hibernation` |
 | 单集群详情 | 云管面 | `GET /api/v3/projects/{project_id}/clusters/{cluster_id}` | `PrivateServer` 回退读取 `status.endpoints[Internal].url` |
 | 私网接入地址 | 云管面 | `GET /api/v3/projects/{project_id}/clusters/{cluster_id}/openapi` | 优先读 `status.privateEndpoint`；为空或返回 `404` / `405` 时回退到单集群详情 |
 | 签发客户端证书 | 云管面 | `POST /api/v3/projects/{project_id}/clusters/{cluster_id}/clustercert` | `{"duration": days}`（`1–1827`，或 `-1` 表示最长 5 年，默认 `30`）；校验 `client_cert`、CA、私网地址匹配，以及 `NotBefore` ±5 分钟的时钟偏移 |
@@ -655,6 +666,8 @@ stateDiagram-v2
 ### 9.3 证书生命周期、轮换与连接池
 - **证书缓存（`cceCertificateCache`，上限 256 项）**：剩余有效期 `<= 1h` 时经 `singleflight`（15s 超时）续签；续签失败而旧证书尚未过期时，进入 60 秒 `failUntil` 冷却。
 - **双 CA 零停机轮换（`SameTrustAs`）**：服务器地址必须一致；CA 池相等，或 PEM 证书 SHA-256 指纹有交集，即可放行。新旧 CA 并存的包可以通过，与原 CA 无关的替换会被拒绝。
+- **续签证书回写**：直连模式续签得到的新客户端证书加密后回写集群凭据（同一集群取咨询锁 `cce:cert`，按旧密文比较后更新），实例重启后不必重新签发。
+- **数据面证书校验**：`k8s_skip_tls_verify` 单独控制直连数据面是否跳过证书校验；未设置时沿用云管面的 `insecure_skip_tls_verify`。
 - **临期预警**：`publicCluster` 透出续签后的 `credential_expires_at`。剩余 `<= 7 天` 时前端提示「凭据即将到期」，过期后标红。
 - **连接池与草稿**：
   - `kubeClientCache`（24 项 LRU）只在淘汰时调用 `CloseIdleConnections()`；临时 `CCEClient` 用完后 `defer` 关闭空闲连接。
@@ -699,6 +712,7 @@ stateDiagram-v2
 
 ### 10.2 环境模型与四步工作区
 - **三级环境**：统一使用开发（`dev`）、测试（`test`）、生产（`prod`），字典由后端经 OpenAPI 生成前端选项。保留历史 `staging` 的审批约束，管理员可以转换级别。命名空间关联环境时继承其级别。
+- **交付身份字段（Schema 28）**：环境新增 `arch`（`arm64` / `amd64`，默认 `arm64`）、`slice`（XAC 切片号，默认 `000`，`^[A-Za-z0-9_-]{1,32}$`）、`docker_env`（如 `cnnc_sit1501`、`cnnc_ua02`，可空，`^[A-Za-z0-9_.-]{0,64}$`）与 `config_delivery_profile`（§10.8）。更新时未提交的字段保持原值，`arch` / `slice` 提交空值也保持原值，`docker_env` 与交付模式提交空值即清除。`docker_env` 渲染为同名运行时键（为空时取命名空间级别）；`slice` 只在 CNNC 模式下渲染为 `SLICE_ID` / `slice_id`。
 - **四步工作区（`EnvironmentDetail.vue`）**：
   1. **资源申请**：
      - `申请参数`（含跨环境复制）；
@@ -727,24 +741,25 @@ stateDiagram-v2
 - **环境目录（XAC 主体系，`environment_catalog` + `unit_config_values`）**：`环境锁定 (rank +200)` > `部署单元覆盖 / 应用级预置 (+100)` > `环境基础值 (+0)`。托管预览与发布共用同一个解析器。
 - **版本化配置集（旧体系，`config_sets`）**：`global 强制 (+200)` > `service (+100)` > `default (+0)`。非环境绑定的命名空间仍使用 `environment_profiles` 档案。
 - **注入与继承**：部署单元属性注入有效配置时，附带 `source_label: "部署单元属性"`。结构参数继承是独立机制，“恢复继承”不等于写入空字符串。
+- **同级排序（`delivery.Resolve`）**：rank 相同时，环境目录层（`source_priority=100`）排在旧体系配置集之后，冲突时目录值生效；目录层之间按目录 ID 升序叠加，后登记的覆盖先登记的。项目级目录覆盖（`level='project'`，Schema 28 新增 `environment_catalog.project_id`）以 `project_override` 作用域参与排序，介于环境基础值与应用预置之间。
 - **D-07（已决策）**：两套体系同时生效，是“部署配置与 XAC 差距大”的主要来源之一。环境「配置工具 → 配置集与文件」已不再提供新增入口，只保留存量编辑；环境绑定服务统一在「系统配置」维护。平台级配置集保留给非环境命名空间，待确认生产无存量依赖后迁移清理（P2-2）。
 
 ### 10.4 资源台账与依赖图谱
-- **16 类注册资源**（`internal/delivery/resource-types.json`）：
+- **20 类注册资源**（`internal/delivery/resource-types.json`；Schema 28 为资源增加 `category`、`source`、`check_status`）：
 
 | 分类 | 资源类型 | 父级 / 依赖 | TCP 探测字段 / 默认端口 |
 | --- | --- | --- | --- |
-| 数据库（GaussDB） | `gauss_cluster`（`user` / `password` 可选）、`gauss_db`、`gauss_schema`、`gauss_user` | `gauss_db → gauss_cluster`；`gauss_schema` 父级与依赖为 `gauss_db`，并依赖 `gauss_user`；`gauss_user` 父级为 `gauss_schema`，依赖 `gauss_db` | `gauss_cluster: servers/5432`；`gauss_db: host/5432`；下级沿链路穿透 |
-| 缓存与消息 | `redis`、`kafka`、`kafka_app`、`mqs` | `kafka_app` 的父级为 `kafka` | `redis: host/6379`、`kafka: brokers/9092`、`mqs: nameserver/9876` |
-| 入口与网关 | `elb`（可选「共享监听主 Ingress」`listener_master_ingress`，渲染为 `kubernetes.io/elb.listener-master-ingress`，用于与 XAC 管理的主 Ingress 共用同一监听）、`elb_certificate`、`iam_endpoint`、`endpoint` | 无 | `iam_endpoint: endpoint/443`、`endpoint: url/443`（ELB 不做直连探测） |
-| 存储、配置与平台 | `obs`、`config_center`、`swr`、`etcd` | 无 | `obs: endpoint/443`、`config_center: url/443`、`swr: server/443`、`etcd: endpoints/2379` |
+| 数据库（GaussDB） | `gauss_cluster`（`user` / `password`、`dba_user` / `dba_password` 可选）、`gauss_db`（可填多节点 `servers`）、`gauss_schema`、`gauss_user` | `gauss_db → gauss_cluster`；`gauss_schema` 父级与依赖为 `gauss_db`，并依赖 `gauss_user`；`gauss_user` 父级为 `gauss_schema`，依赖 `gauss_db` | `gauss_cluster: servers/5432`；`gauss_db: host/5432`（为空时用 `servers`）；下级沿链路穿透 |
+| 缓存与消息 | `redis`、`kafka`、`kafka_app`、`mqs`（可填 `destination_dc` / `destination_zone`） | `kafka_app` 的父级为 `kafka` | `redis: host/6379`、`kafka: brokers/9092`、`mqs: nameserver/9876`（主字段为空时都改用 `servers`） |
+| 入口与网关 | `elb`（可选「共享监听主 Ingress」`listener_master_ingress`，渲染为 `kubernetes.io/elb.listener-master-ingress`，用于与 XAC 管理的主 Ingress 共用同一监听）、`frontend_elb` / `backend_elb`（实例 ID、监听端口、域名列表）、`elb_certificate`、`iam_endpoint`（可填 `enterprise`、`project`、`op_account` 与敏感的 `secret`）、`endpoint` | 无 | `iam_endpoint: endpoint/443`、`endpoint: url/443`（各类 ELB 不做直连探测） |
+| 存储、配置与平台 | `obs`、`config_center`、`swr`、`etcd`、`nginx`、`log_manager` | 无 | `obs: endpoint/443`、`config_center: url/443`、`swr: server/443`、`etcd: endpoints/2379`（为空时用 `urls`）、`nginx: servers/80`、`log_manager: endpoint/443` |
 
 - **图谱与探测**：
   - 目录别名：`cce_cluster → cluster`、`ingress_elb → elb`、`redis_cluster → redis`、`iam → iam_endpoint`。
   - `resourceLayers` 与 `bindingIndex` 用带环检测的 BFS 联合遍历 `parent_id` 与 `resource_dependencies`。
   - 占位符 `${...}` 的绑定校验忽略 17 个运行时前缀：`SPRING / JAVA / JVM / APP / ENV / SERVER / POD / K8S / KUBERNETES / META / HOST / SYSTEM / LOGGING / MANAGEMENT / NACOS / CONFIG / SERVICE`。
-  - TCP 探测（`CheckEndpoint`）按 `,`、`;`、空格、换行拆分端点，最多 8 个，每个 `3s` 超时。阻断回环地址（除非设置 `SWR_ALLOW_LOOPBACK_CHECK=true`）、链路本地、组播与未指定 IP。
-  - 单资源探测（`POST /api/resources/{id}/check`）与单元绑定检测都支持沿依赖链多跳穿透。
+  - TCP 探测（`CheckEndpoint`）按 `,`、`;`、空格、换行拆分端点，最多 8 个，每个 `3s` 超时。阻断回环地址（除非设置 `SWR_ALLOW_LOOPBACK_CHECK=true`）、链路本地、组播、未指定 IP 与华为云内部服务网段 `100.125.0.0/16`。
+  - 单资源探测（`POST /api/resources/{id}/check`）与单元绑定检测都支持沿依赖链多跳穿透。探测结果只写入 `check_status`，不改动 `updated_at`（探测不算编辑）。
 
 ### 10.5 敏感治理、环境准备、结构参数与配置制品
 - **拉取凭据**：
@@ -790,6 +805,33 @@ stateDiagram-v2
 - 原有名称、归属、配置值、空串、锁定、密文与资源属性均保留；只补缺或替换未编辑、未启用的系统初始结构值。跨项目、跨 namespace 或资源绑定歧义明确拒绝/保留待处理。
 - `environment_baselines` 保存来源摘要、计划及回执；写入与审计同事务，相同输入可重试。应用模板保存 `snapshot_observations`，普通编辑保留此来源。基线不占用工作负载、不创建发布、不标记纳管成功。
 - 现场数据包由 `scripts/cce-xac-baseline.py` 生成并通过正常 API 导入，不随通用安装包自动写入客户数据。当前真实快照映射、操作和验收见 `docs/CCE-XAC铺底与验收-20261127.md`。
+
+### 10.8 配置交付模式、部署单元标识与 XAC 派生（Schema 28）
+- **交付模式**（`delivery.EffectiveConfigDeliveryProfile`）：服务级 `config_delivery_profile` 优先，其次取环境级，都为空或不合法时取 `swr-spring-secret`。接口只接受空值、`swr-spring-secret` 与 `cce-cnnc-shared`。
+  - `swr-spring-secret`（默认）：`application.properties` 声明 `spring.profiles.include=iac,global,custom`（有敏感属性时追加 `secret`）；`application-global.properties` 与 `log4j2-std.xml` 放在 `<单元>-production-config`，敏感属性物化为 `<单元>-secret-properties` 中的 `application-secret.properties`，证书文件放在 `<单元>-env-secret`；`JAVA_OPTS` 以 `-Dlog4j.configurationFile=/app/config/log4j2-std.xml` 开头。
+  - `cce-cnnc-shared`：对齐中核现网 30 个工作负载的快照。文件名仍为 `application-global.properties`；运行时键补 `ADS_GRAY=pro`、`hae.config.enabled=false`，并渲染 `SLICE_ID` / `slice_id`；没有显式配置 `log4j2-std.xml` 时不挂载该文件，`JAVA_OPTS` 也不带 log4j 参数。
+  - 不提供 J2C 模式：XAC 的 J2C 信封（`J2cVO`：`j2c_name`、`work_key_cipher`、`config_parts` 等）由华为 codec `AccClient` 生成，平台没有实现，也不自造信封格式。
+- **部署单元标识**（定义见 §2.1）：`ResolveOriginDU` / `ResolveRealDU` 按服务、应用的设置与 XAC `SecretExportConstants` 映射表推导，渲染 `DU_NAME`（单元名）、`ORIGIN_DU_NAME` 与 `pcloud_subapp_name`（realDuName）。输入须符合 `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`；只保存显式填写的值，留空即按规则推导，应用详情直接展示推导规则。
+- **XAC 派生**（`delivery.DeriveXACConfig`）：与 XAC `ConfigHandlers` 一致，只为配置制品实际引用、且环境中没有显式值的键派生。键表依据 XAC `HistoryConfigAdapter`：
+
+| 来源 | 派生键 |
+| --- | --- |
+| GaussDB 绑定（按绑定顺序，第 N 个加后缀 `_N`） | `GAUSS_IP_PORT`、`GAUSS_URL`（仅第一个，`jdbc:opengauss://servers/db`，不带 schema）、`DATASOURCE_URL[_N]`（带 `?currentSchema=`）、`GAUSS_USERNAME[_N]`、`DATASOURCE_USERNAME`（仅第一个）、`GAUSS_PASSWORD[_N]` 与 `DATASOURCE_PASSWORD`（密文） |
+| Redis | `REDIS_URL`、`REDIS_PASSWORD`（密文） |
+| Kafka | `KAFKA_SERVER` |
+| etcd | `ETCD_URL`、`META_COMP_UIDGENERATOR_SERVERADDRESS`、`META_COMP_LITELOCK_ETCD_SERVERADDRESS` |
+| MQS | `MQS_SERVER`、`ERP_MQ_DESTINATIONDC`、`ERPMQ_MQS_DESTINATIONZONE` |
+| OBS | `OBS_ENDPOINT`、`OBS_AK`、`OBS_SK` |
+| IAM | `IAM_OP_SECRET` |
+| 部署单元属性 | `APP_ID` / `PROJECT_ID`（取 `appId`）、`IAM_OP_ACCOUNT`（取 `opAccount`） |
+| 其他 | `SERVER_PORT`：`TLS_ENABLE=true` 时为 `8443`，否则为 `8003` |
+
+  - XAC 把 `OBS_AK` 视为敏感项，而资源台账以明文保存 AccessKey：派生时以资源引用形式传递，不在每次渲染时重新加密，保证发布预览令牌稳定。
+  - 渲染阶段不展开 `${...}` 占位符（现网保留了 2154 个未展开的占位符，由应用运行时解析）。`serviceCode.to.appId` 是环境级 APIG 映射，不是应用配置键，平台不派生。
+- **配置治理**（环境 → 系统配置 → 配置工具 → 配置废弃与反查；维护需要 `environment.config`）：
+  - 废弃规则（`config_deprecations`）：键名、截止时间（RFC3339，可空）、迁移提示（不超过 500 字）、状态 `active` / `resolved` / `disabled`。同一环境内键名唯一，重复登记即更新。发布门禁见 §8.3：截止时间已过阻断发布，未到期或未设截止的只在预览中告警。
+  - 引用反查 `GET /api/environments/{id}/config-references?key=`：返回目录定义与占位引用、部署单元覆盖、配置制品引用和工作负载模板引用。`LIKE` 只用来缩小范围（转义 `%` 与 `_`），再用占位符正则逐条确认，只认 `${KEY}`、`${KEY:默认值}`、`${secret.KEY}`、`$(KEY)` 这几种对同名键的引用。
+- **复核**：本节内容在合入前逐项对照 XAC 反编译源码与现网快照核实，虚构或失真的部分已删除或改正，明细见 §14.2 XAC-R*。
 
 ## 11. 前端信息架构、交互与视觉规范
 
@@ -909,6 +951,7 @@ stateDiagram-v2
 | 详情抽屉 | `el-drawer` | `440–480px` | 账号详情、审计详情 |
 | 页内编辑 | `presentation="page"` | 正文最大宽度 `1160px` | `/environments*`、`/connections`、`/templates` 下的新建与编辑 |
 
+- **页面细节约定**：表格与工作台的空状态贴近顶部（`padding-top: clamp(32px, 10vh, 88px)`），不沉到全高卡片底部；`Account` 等短表单的操作按钮紧随最后一个输入框，与输入框左缘对齐；文件选择统一使用按钮加文件名，不直接露出原生控件；配置键使用等宽字体；时间一律经 `formatValue` 格式化；窄屏下环境子页签条可横向滚动，右缘渐隐提示还有内容，切换后自动把当前页签滚入可见区域。
 - **错误展示**：前端 `ApiError` 提取 `code` 与 `requestId`。通用提示用 `errorMessage()`；构建与服务详情中的关键诊断用 `requestErrorText()`，附带请求编号。
 
 ---
@@ -917,7 +960,7 @@ stateDiagram-v2
 
 ## 12. 数据架构
 
-### 12.1 Schema 1–27 演进（`internal/store/migrations.json`）
+### 12.1 Schema 1–28 演进（`internal/store/migrations.json`）
 
 | Schema | 迁移标识 | 核心演进 |
 | --- | --- | --- |
@@ -940,18 +983,19 @@ stateDiagram-v2
 | 25 | `application-config-artifact-template-and-drafts` | `config_artifact_template` 与 `app_config_artifact_drafts` |
 | 26 | `performance-and-worker-indexes` | 21 项覆盖队列租约、外键、审计、会话与制品查询的 B-tree 及部分索引 |
 | 27 | `cce_xac_baseline_provenance` | `environment_baselines` 保存离线基线来源、观察计划及幂等导入回执 |
+| 28 | `xac_mainline_convergence_and_seeding` | 环境 `arch` / `slice` / `docker_env` / `config_delivery_profile`；服务 `environment_id` / `origin_du` / `real_du_name` / `lifecycle_mode` / `config_delivery_profile`；应用 `display_name` / `origin_du` / `real_du_name`；资源 `category` / `source` / `check_status`；集群 `cce_negotiated_auth` / `k8s_skip_tls_verify`；绑定 `resource_order` / `resource_type`；证书 `is_common` / `default_mount_path`；环境准备租约；目录 `project_id`（唯一索引加入该列）；`config_deprecations`；内置模板「CNNC/XAC 标准工作负载」 |
 
 - **迁移防篡改**：`schema_migrations.checksum` 只对迁移名称做哈希（v2 导入要逐行比对第 1–9 版，算法保持不变）。另有 `content_checksum` 覆盖名称与全部 SQL：升级前执行过的版本首次按当前定义登记，之后严格比对，不一致时拒绝启动并提示“已发布的迁移不得修改，请新增迁移版本”。`internal/store/migrations.lock` 登记每个已发布版本的内容哈希，单测 `TestReleasedMigrationsImmutable` 在 CI 阶段拦截对已发布迁移的修改；新增版本时在末尾追加一行。
 - **v2 导入**：源库按连接用户的 `current_schema()` 读取表结构（openGauss 业务用户的表通常在同名 schema 中），第 9 版的任一表缺失即拒绝导入；每张表复制后与源库只读快照的行数核对。
 
-### 12.2 表分类（业务表共 74 张，另有 schema_migrations 元表；按 2026-11-27 源码与隔离库核对）
+### 12.2 表分类（业务表共 75 张，另有 schema_migrations 元表；按 2026-11-28 源码与隔离库核对）
 
 | 分类 | 表 | 规则 |
 | --- | --- | --- |
 | 核心 · 身份与治理 | `users`、`sessions`、`api_tokens`、`custom_roles`、`role_bindings`、`user_imports`、`audit_logs`、`settings`、`settings_revision`、`recycle_batches`、`recycle_items`、`recycle_restorations` | 正常演进 |
 | 核心 · 项目 / 应用 / 构建 | `projects`、`project_namespaces`、`project_registry_orgs`、`apps`、`jobs`、`app_config_artifacts`、`app_config_artifact_drafts`、`config_artifact_template` | 正常演进。`apps.data` 承载组织等治理字段，规划改为独立表（§4.6） |
 | 核心 · 连接与资源 | `resources`、`resource_versions`、`resource_dependencies`、`registry_connections`、`registry_push_versions`、`clusters`、`certificates`、`certificate_versions` | 版本列语义见 D-03 |
-| 核心 · 环境与配置 | `environments`、`environment_selections`、`environment_resource_slots`、`environment_requests`、`environment_checks`、`environment_preparations`、`environment_catalog`、`environment_app_templates`、`environment_baselines`、`environment_cluster_connections`、`environment_inherited`、`unit_config_values`、`unit_certificates`、`config_releases`、`config_release_items`、`config_certificate_refs` | 正常演进 |
+| 核心 · 环境与配置 | `environments`、`environment_selections`、`environment_resource_slots`、`environment_requests`、`environment_checks`、`environment_preparations`、`environment_catalog`、`environment_app_templates`、`environment_baselines`、`environment_cluster_connections`、`environment_inherited`、`unit_config_values`、`unit_certificates`、`config_releases`、`config_release_items`、`config_certificate_refs`、`config_deprecations` | 正常演进 |
 | 核心 · 服务与发布 | `namespaces`、`services`、`service_revisions`、`service_resource_bindings`、`service_takeovers`、`workload_targets`、`workload_templates`、`workload_template_versions`、`application_binding_requests`、`app_template_certificates`、`deployments`、`approvals`、`deployment_manifests`、`deployment_cluster_snapshots`、`deployment_active_targets`、`deployment_execution_steps`、`deployment_object_receipts` | 正常演进 |
 | 兼容（v2/v3 路径仍在引用） | `config_sets`、`config_set_versions`、`environment_profiles`、`ingress_profiles`、`environment_presets`、`preset_versions`、`parameter_sets`、`parameter_versions`、`registry_history`、`patch_scripts`、`service_secrets`、`migration_reviews` | 冻结新增功能，去留见 D-07 |
 | 废弃候选 | `deploy_targets` | 业务代码已无引用，只保留在 v2 导入表序（`internal/migration/copy.go`）中。删除前须再次核对，并通过 Schema 迁移处理 |
@@ -1071,6 +1115,36 @@ stateDiagram-v2
 | SYS-07 | P3 | 登录失败锁定参数只能改配置文件；审计来源地址混有端口；失败登录不记录尝试的用户名 | §6.3、§6.5 | **已整改** |
 | SYS-08 | P3 | 9 类审计事件（CCE 铺底、跨环境复制与导入配置、集群与命名空间快照、构建核对、批量中文名等）在审计页显示为“其他操作”；面向集合的事件显示为“#0” | §6.5 | **已整改（`.11`）**：补齐中文名；测试扫描服务端源码，新增事件码缺少中文名即失败 |
 
+**XAC 主线收敛复核（`.12`，2026-11-28）**：合入另一会话完成的 XAC 主线改动前，逐项对照 XAC 反编译源码与中核现网快照复核。以下问题均已整改并补充回归测试（`internal/server/xac_review_fixes_test.go`、`internal/server/xac_mainline_test.go`、`internal/delivery/xac_*_test.go`、`web/tests/xac-mainline-refactor.test.ts`）。
+
+| 编号 | 级别 | 问题 | 关联章节 | 状态 |
+| --- | --- | --- | --- | --- |
+| XAC-R01 | P1 | 新增的 5 个接口（中止滚动验证、废弃规则 2 个、引用反查、线上漂移）没有进入 OpenAPI 契约 | §13.2 | **已整改**：重新生成契约 |
+| XAC-R02 | P1 | 引用反查的 `LIKE` 未转义；`${KEY` 前缀匹配会把 `${KEY_RO}` 等其他键算作引用 | §10.8 | **已整改**：转义后逐条用占位符正则确认 |
+| XAC-R03 | P2 | 线上漂移按 JSON 摘要比较容器资源，`0.5` 与 `500m`、K8s 补全的 requests 都被报为漂移 | §8.4 | **已整改**：只比较声明项，按数量语义等值 |
+| XAC-R04 | P3 | 滚动诊断按字节截断，会切断中文 | §8.3 | **已整改**：按字符截断 |
+| XAC-R05 | P2 | `services.lifecycle_mode` 与修订 `spec.mode` 重复且不同步；部署单元标识没有格式校验 | §2.1、§8.1 | **已整改**：显示值由规格推导，只存储 `inventory`；标识统一校验 |
+| XAC-R06 | P0 | DU 映射表 `StandardDuToRealDu` 是虚构数据，与 XAC 不符 | §10.8 | **已整改**：按 XAC `SecretExportConstants` 生成 74 项 |
+| XAC-R07 | P0 | `xac-v2-j2c` 模式自造 J2C 信封与 PBKDF2 / AES-GCM 加密，应用侧无法解密 | §10.8 | **已整改**：删除该模式及代码，接口拒绝该取值 |
+| XAC-R08 | P1 | CNNC 模式把 `application-global.properties` 改名为 `application-iac.properties`，虚构 `REAL_DU_NAME`，不挂载 log4j2 却仍在 `JAVA_OPTS` 中指向它 | §10.8 | **已整改**：保持文件名，删除虚构键，不挂载时不带 log4j 参数 |
+| XAC-R09 | P2 | 证书上限放宽到 10 MiB，超过请求体上限（2 MiB）与 Secret 上限（约 1 MiB） | §10.5 | **已整改**：上限 1 MiB，提示说明原因 |
+| XAC-R10 | P3 | 连通检测刷新资源的 `updated_at`，被当成一次编辑 | §10.4 | **已整改**：只写 `check_status` |
+| XAC-R11 | P1 | 模板新增 4 类对象，但 `ObjectPath` 只认识 7 类，校验通过的模板到发布时失败；`StatefulSet` 绕过工作负载判断 | §8.1 | **已整改**：补齐 SA / NetworkPolicy / PDB 路径并加测试，去掉 `StatefulSet` |
+| XAC-R12 | P1 | 渲染时对所有模式展开 `${KEY}`：未知键被写死默认值，普通值引用敏感键直接报错，与现网保留占位符的做法相反 | §10.8 | **已整改**：删除渲染期展开 |
+| XAC-R13 | P1 | CCE 铺底的 11 张表锁被换成其他写入方从不获取的咨询锁，保留 / 新建判断在提交前可能失效 | §10.7 | **已整改**：恢复表锁，并补上 `app_config_artifact_drafts` |
+| XAC-R14 | P2 | 铺底命名空间的默认策略关闭了就绪探针要求，而现网 30 个工作负载全部配置了就绪探针 | §10.7 | **已整改**：保持 `require_readiness_probe: true` |
+| XAC-R15 | P1 | `obs.access_key` 改为敏感属性但没有迁移，存量明文会被当作密文解密，渲染与查看都会失败 | §10.4 | **已整改**：恢复为普通属性，`OBS_AK` 在派生时按敏感处理 |
+| XAC-R16 | P2 | 漂移、铺底、废弃页面直接显示 `present`、`critical` 等原始取值 | §11.1 | **已整改**：全部中文化 |
+| XAC-R17 | P2 | 环境字段口径不一：后端默认 `hcs_arm64`，前端为 `arm64` / `amd64`；切片、`docker_env`、生命周期的说明与现网不符；迁移无故取消 `services.namespace_id` 的非空约束 | §10.2 | **已整改**（迁移 28 尚未发布，直接修正） |
+| XAC-R18 | P3 | 部署单元帮助文字引用虚构的 `metaerp-core`；“中止卡死滚动”等文案口语化 | §11.1 | **已整改** |
+| XAC-R19 | P3 | 废弃截止时间要手输 RFC3339；列表显示原始时间串，“引用方式”列是英文 | §10.8 | **已整改**：日期时间选择器与格式化显示 |
+| XAC-R20 | P1 | 未到期的废弃告警在渲染中被丢弃，页面承诺的“仅告警”从未出现 | §8.3 | **已整改**：写入 `config_warnings` 并在发布预览中展示 |
+| XAC-R21 | P1 | `OBS_AK` 等明文来源的派生敏感值每次渲染重新加密，预览令牌随之变化，提交必然报发布计划已变化 | §10.8 | **已整改**：以资源引用传递 |
+| XAC-R22 | P3 | 模板声明的 `ServiceAccount` 排在工作负载之后下发，Pod 首次创建会因找不到服务账号而重试 | §8.2 | **已整改**：与 ConfigMap / Secret 同批先下发 |
+| UI-1…10 | P3 | 空状态沉底、短表单保存按钮远离输入框、关键词与反查输入框过窄、原生文件控件、原始时间串、配置键字体不一致、DU 推导规则不可见、环境抬头重复显示切片号、窄屏子页签被截断 | §11.5 | **已整改**：在隔离候选实例上按 1440 / 390 两种宽度逐页走查 108 个视图，无失败请求、控制台错误或页面级横向溢出 |
+
+复核后保留的改动：发布提交与领取改用咨询锁和 `SKIP LOCKED`、环境准备租约（§6.4）；接管外部共享引用（§3.5）；CAE 台账（§8.1）；中止滚动验证与滚动诊断（§8.3）；线上漂移（§8.4）；CCE 签名协商持久化与续签证书回写（§9）；20 类资源（§10.4）；环境交付身份字段（§10.2）；配置废弃与反查（§10.8）。
+
 ### 14.3 演进路线
 1. **第一阶段（止血）【已完成 2026-11-27】**：
    - 提交现状并做到制品可追溯；
@@ -1078,7 +1152,7 @@ stateDiagram-v2
    - 发布候选按环境分组，缺镜像时使用专用错误码；
    - 修正命名空间策略的报错与“进行中”筛选。
 2. **第二阶段（统一口径）**：
-   - 已完成：统一镜像目标解析与界面来源展示、分环境仓库路径、D-05 / D-07 决策与落地、ELB 共享监听；旧审查报告的 P0/P1 异常路径闭环（§14.2）；
+   - 已完成：统一镜像目标解析与界面来源展示、分环境仓库路径、D-05 / D-07 决策与落地、ELB 共享监听；旧审查报告的 P0/P1 异常路径闭环（§14.2）；XAC 主线收敛改动的源码级复核与合入（`.12`，§10.8）；
    - 待完成：组织映射独立成表；补齐 XAC 管控密钥（随机生成、不可修改）；按 D-13 联调后升级 ERP 工作负载模板 v4。
 3. **第三阶段（结构收敛）**：
    - 新功能落在领域包，核心实体强类型化；

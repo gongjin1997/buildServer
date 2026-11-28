@@ -491,7 +491,7 @@
     "version": 28,
     "name": "xac_mainline_convergence_and_seeding",
     "sql": [
-      "ALTER TABLE environments ADD COLUMN arch TEXT NOT NULL DEFAULT 'hcs_arm64'",
+      "ALTER TABLE environments ADD COLUMN arch TEXT NOT NULL DEFAULT 'arm64'",
       "ALTER TABLE environments ADD COLUMN slice TEXT NOT NULL DEFAULT '000'",
       "ALTER TABLE environments ADD COLUMN docker_env TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE environments ADD COLUMN config_delivery_profile TEXT NOT NULL DEFAULT ''",
@@ -505,7 +505,6 @@
       "ALTER TABLE apps ADD COLUMN real_du_name TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE services ADD COLUMN environment_id BIGINT",
       "UPDATE services SET environment_id=(SELECT n.environment_id FROM namespaces n WHERE n.id=services.namespace_id) WHERE environment_id IS NULL AND namespace_id IS NOT NULL",
-      "ALTER TABLE services ALTER COLUMN namespace_id DROP NOT NULL",
       "ALTER TABLE services ADD COLUMN origin_du TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE services ADD COLUMN real_du_name TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE services ADD COLUMN lifecycle_mode TEXT NOT NULL DEFAULT 'managed'",

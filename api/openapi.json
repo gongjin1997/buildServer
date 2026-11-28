@@ -4034,6 +4034,9 @@
       },
       "ReleaseDetail": {
         "properties": {
+          "can_abort_rollout": {
+            "type": "boolean"
+          },
           "can_cancel": {
             "type": "boolean"
           },
@@ -4069,6 +4072,7 @@
           "can_resume",
           "can_resolve",
           "can_cancel",
+          "can_abort_rollout",
           "release_plan"
         ],
         "type": "object"
@@ -4118,6 +4122,12 @@
             "format": "int64",
             "nullable": true,
             "type": "integer"
+          },
+          "config_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "dependencies": {
             "items": {
@@ -4211,6 +4221,12 @@
           "config_artifact": {
             "additionalProperties": {},
             "type": "object"
+          },
+          "config_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "dependencies": {
             "items": {
@@ -4339,6 +4355,12 @@
             "format": "int64",
             "nullable": true,
             "type": "integer"
+          },
+          "config_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "dependencies": {
             "items": {
@@ -4560,6 +4582,12 @@
             "format": "int64",
             "nullable": true,
             "type": "integer"
+          },
+          "config_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "dependencies": {
             "items": {
@@ -8361,6 +8389,45 @@
         "x-permission": "deploy.view"
       }
     },
+    "/api/deployments/{id}/abort-rollout": {
+      "post": {
+        "operationId": "POST_api_deployments_id_abort-rollout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/deployments/{id}/abort-rollout",
+        "x-permission": "service.operate"
+      }
+    },
     "/api/deployments/{id}/approve": {
       "post": {
         "operationId": "POST_api_deployments_id_approve",
@@ -10102,6 +10169,165 @@
         ],
         "summary": "/api/environments/{id}/config-copy/preview",
         "x-permission": "environment.config"
+      }
+    },
+    "/api/environments/{id}/config-deprecations": {
+      "get": {
+        "operationId": "GET_api_environments_id_config-deprecations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/config-deprecations",
+        "x-permission": "authenticated"
+      },
+      "post": {
+        "operationId": "POST_api_environments_id_config-deprecations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/config-deprecations",
+        "x-permission": "environment.config"
+      }
+    },
+    "/api/environments/{id}/config-deprecations/{dep}": {
+      "delete": {
+        "operationId": "DELETE_api_environments_id_config-deprecations_dep",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dep",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "删除完成"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "资源仍被引用"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/config-deprecations/{dep}",
+        "x-permission": "environment.config"
+      }
+    },
+    "/api/environments/{id}/config-references": {
+      "get": {
+        "operationId": "GET_api_environments_id_config-references",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/config-references",
+        "x-permission": "authenticated"
       }
     },
     "/api/environments/{id}/config-releases": {
@@ -15822,6 +16048,45 @@
           }
         ],
         "summary": "/api/services/{id}/live-config",
+        "x-permission": "authenticated"
+      }
+    },
+    "/api/services/{id}/live-drift": {
+      "get": {
+        "operationId": "GET_api_services_id_live-drift",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/services/{id}/live-drift",
         "x-permission": "authenticated"
       }
     },

@@ -150,9 +150,9 @@ func (s *Server) cceBaseline(q *Request, apply bool) (any, error) {
 		if _, e := store.One(q.Context(), tx, "SELECT id FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", q.ID()); e != nil {
 			return e
 		}
-		// REC-51: Use transactional advisory locks instead of a global 11-table LOCK TABLE
-		// so unrelated deployments, builds and environments are not stalled during baseline apply.
-		if _, e := tx.ExecContext(q.Context(), "SELECT pg_advisory_xact_lock(hashtext('cce-baseline:global')), pg_advisory_xact_lock(hashtext($1))", fmt.Sprintf("cce-baseline:env:%d", q.ID())); e != nil {
+		// All data used to make a preserve/create decision remains stable until commit. Other writers never
+		// take an advisory lock, so only table locks keep concurrent edits out of this rare, short apply.
+		if _, e := tx.ExecContext(q.Context(), "LOCK TABLE projects,apps,clusters,namespaces,resources,resource_versions,environment_catalog,environment_selections,environment_app_templates,project_namespaces,project_registry_orgs,app_config_artifact_drafts IN SHARE ROW EXCLUSIVE MODE"); e != nil {
 			return e
 		}
 		if old, e := previous(tx); e == nil {
@@ -395,7 +395,7 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 					"service_types":           []string{"ClusterIP", "NodePort"},
 					"hpa_enabled":             true,
 					"max_replicas":            20,
-					"require_readiness_probe": false,
+					"require_readiness_probe": true,
 					"ingress":                 store.Row{"enabled": true},
 				})
 				id, err = store.Insert(ctx, tx, "namespaces", store.Row{"name": name, "cluster_id": clusterID, "environment_id": q.ID(), "tier": plan.Tier, "policy_json": defaultPolicy, "created_at": now(), "updated_at": now()})

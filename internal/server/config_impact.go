@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
+	"time"
 )
 
 func normalizeImpactObject(obj store.Row) store.Row {

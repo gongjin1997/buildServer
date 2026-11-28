@@ -11,7 +11,7 @@ import ServiceLiveDrift from '../src/components/ServiceLiveDrift.vue'
 import EnvironmentConfigGovernance from '../src/components/EnvironmentConfigGovernance.vue'
 import Detail from '../src/views/Detail.vue'
 import ServiceDetail from '../src/views/ServiceDetail.vue'
-import { configDeliveryProfileLabel, environmentExtendedFields } from '../src/domain/environment'
+import { configDeliveryProfileLabel, configDeliveryProfiles, environmentExtendedFields } from '../src/domain/environment'
 
 vi.mock('../src/api/http', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() },
@@ -38,10 +38,10 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-it('configDeliveryProfileLabel 覆盖 3 种 XAC 配置交付模式并提供扩展环境字段', () => {
+it('配置交付模式只提供已实现的两种渲染形态，并提供扩展环境字段', () => {
+  expect(configDeliveryProfiles.map((p) => p.value)).toEqual(['swr-spring-secret', 'cce-cnnc-shared'])
   expect(configDeliveryProfileLabel('swr-spring-secret')).toContain('Spring Secret')
-  expect(configDeliveryProfileLabel('cce-cnnc-shared')).toContain('application-iac')
-  expect(configDeliveryProfileLabel('xac-v2-j2c')).toContain('J2C')
+  expect(configDeliveryProfileLabel('cce-cnnc-shared')).toContain('中核 CCE 共享配置包')
   expect(environmentExtendedFields.map((f) => f.key)).toEqual([
     'config_delivery_profile',
     'arch',
@@ -74,7 +74,9 @@ it('ServiceLiveDrift 展示漂移对象明细与一致状态', async () => {
     expect(request).toHaveBeenCalledWith('/api/services/11/live-drift', expect.objectContaining({ timeoutMs: 40000 }))
     expect(view.text()).toContain('检测到 1 项漂移')
     expect(view.text()).toContain('Deployment/orders-app')
-    expect(view.text()).toContain('spec.replicas')
+    // Machine tokens are shown in plain language.
+    expect(view.text()).toContain('副本数')
+    expect(view.find('[title="spec.replicas"]').exists()).toBe(true)
   } finally {
     view.unmount()
   }
@@ -131,7 +133,7 @@ it('EnvironmentConfigGovernance 支持废弃键登记、删除与配置键反查
   }
 })
 
-it('Detail 页支持 verifying 状态发布单的人工中止卡死滚动（abort-rollout）', async () => {
+it('Detail 页支持 verifying 状态发布单的人工中止滚动验证（abort-rollout）', async () => {
   const pinia = createPinia()
   useSession(pinia).apply({
     global_permissions: ['platform.admin'],
@@ -155,7 +157,7 @@ it('Detail 页支持 verifying 状态发布单的人工中止卡死滚动（abor
   })
   try {
     await flushPromises()
-    const abortBtn = view.findAll('button').find((b) => b.text() === '中止卡死滚动')
+    const abortBtn = view.findAll('button').find((b) => b.text() === '中止滚动验证')
     expect(abortBtn).toBeDefined()
     await abortBtn!.trigger('click')
     await flushPromises()
@@ -236,7 +238,7 @@ it('ServiceDetail 收敛为 6 个主标签并保留旧 tab=bindings / live-drift
     expect(tabLabels).toEqual(['概览与规格', '工作负载与清单', '资源绑定与配置', '线上配置与漂移', '运行状态', '发布与回滚'])
     expect(view.text()).toContain('metaerp-orders')
     expect(view.text()).toContain('cnnc-orders-pro')
-    expect(view.text()).toContain('application-iac')
+    expect(view.text()).toContain('中核 CCE 共享配置包')
     await router.push('/services/8?tab=manifest')
     await flushPromises()
     expect(view.find('[data-test="workload-manifest-stub"]').exists()).toBe(true)

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Upload } from '@element-plus/icons-vue'
 import { api, ApiError } from '@/api/http'
-import { errorMessage } from '@/domain/format'
+import { errorMessage, formatValue } from '@/domain/format'
 import ListPager from './ListPager.vue'
 
 interface Plan {
@@ -75,6 +76,7 @@ const baseline = shallowRef<Baseline | null>(null)
 const loaded = shallowRef(false), loading = shallowRef(false), loadError = shallowRef('')
 const snapshot = shallowRef<Record<string, unknown>>()
 const filename = shallowRef(''), reading = shallowRef(false), fileError = shallowRef('')
+const snapshotInput = useTemplateRef<HTMLInputElement>('snapshotInput')
 const displayNames = shallowRef(''), aliasesText = shallowRef(''), projectNamesText = shallowRef(''), error = shallowRef('')
 const existingSection = useTemplateRef<HTMLElement>('existingSection')
 // Keep the exact input approved by this preview; never reconstruct it at apply time.
@@ -118,6 +120,13 @@ const labels: Record<string, string> = {
   environment: '环境', application: '应用', namespace: '命名空间', unit: '工作负载', global: '全局',
   project: '项目', resource: '资源', field: '字段', artifact_draft: '应用配置制品草稿',
 }
+const severityNames: Record<string, string> = { critical: '严重', warning: '警告', info: '提示' }
+const severityText = (value: string) => severityNames[value] || value
+const middlewareNames: Record<string, string> = {
+  gauss_db: 'GaussDB 数据库', redis: 'Redis 缓存', etcd: 'etcd 集群', mqs: 'MQS (RocketMQ)', kafka: 'Kafka',
+  obs: 'OBS 对象存储', iam_endpoint: 'IAM 鉴权端点', config_center: '配置中心',
+}
+const middlewareText = (value: string) => middlewareNames[value] || value
 function label(key: string): string {
   const parts = /^(.*)_(create|update|keep|pending)$/.exec(key)
   return labels[key] || (parts ? `${labels[parts[1]] || parts[1]} · ${labels[parts[2]]}` : key)
@@ -326,9 +335,14 @@ async function showExisting() {
       <form class="baseline-form" @submit.prevent="previewBaseline">
         <div class="baseline-input">
           <label for="cce-snapshot">当前环境的快照 JSON</label>
-          <input id="cce-snapshot" type="file" accept=".json,application/json" :disabled="busy === 'apply'" aria-describedby="cce-file-help" @change="chooseFile" />
+          <input id="cce-snapshot" ref="snapshotInput" type="file" hidden accept=".json,application/json" :disabled="busy === 'apply'" aria-describedby="cce-file-help" @change="chooseFile" />
+          <div class="baseline-file">
+            <el-button :icon="Upload" :disabled="busy === 'apply'" :loading="reading" @click="snapshotInput?.click()">{{ filename ? '重新选择' : '选择快照文件' }}</el-button>
+            <span v-if="reading" role="status" class="muted">正在读取快照…</span>
+            <span v-else-if="filename" class="baseline-filename" :title="filename">已选择：{{ filename }}</span>
+            <span v-else class="muted">未选择文件</span>
+          </div>
           <span id="cce-file-help" class="muted">原始 swr-cce-snapshot-v1 或 swr-cce-baseline-input-v1 现场包，仅 1 个文件，最大 4 MiB；集群由后端匹配。</span>
-          <span v-if="reading" role="status">正在读取快照…</span><span v-else-if="filename">已选择：{{ filename }}</span>
           <p v-if="fileError" role="alert" class="text-danger">{{ fileError }}</p>
         </div>
         <div class="baseline-input">
@@ -353,7 +367,7 @@ async function showExisting() {
 
     <section v-if="preview" class="hi-card" aria-label="铺底预览">
       <div class="panel-heading"><h3>铺底预览</h3><span>{{ preview.result.plan.cluster_name }} · {{ preview.result.plan.tier }}</span></div>
-      <p>来源采集时间：{{ preview.result.plan.collected_at || '未提供' }}</p>
+      <p>来源采集时间：{{ preview.result.plan.collected_at ? formatValue('collected_at', preview.result.plan.collected_at) : '未提供' }}</p>
       <p class="digest">快照摘要：{{ preview.result.plan.source_digest }}</p>
       <dl class="baseline-counts" aria-label="预览汇总">
         <div v-for="item in actionCounts" :key="item.action"><dt>{{ label(item.action) }}</dt><dd>{{ item.count }}</dd></div>
@@ -370,7 +384,7 @@ async function showExisting() {
         <table class="baseline-table">
           <thead><tr><th scope="col">级别 / 规则</th><th scope="col">对象</th><th scope="col">问题与建议</th></tr></thead>
           <tbody><tr v-for="(issue, index) in preview.result.health_issues.slice(0, 30)" :key="index">
-            <td data-label="级别 / 规则">{{ issue.severity }} · {{ issue.code }}</td>
+            <td data-label="级别 / 规则">{{ severityText(issue.severity) }} · <code>{{ issue.code }}</code></td>
             <td data-label="对象">{{ issue.target }}</td>
             <td data-label="问题与建议">{{ issue.message }}<span v-if="issue.suggestion" class="baseline-secondary">{{ issue.suggestion }}</span></td>
           </tr></tbody>
@@ -381,7 +395,7 @@ async function showExisting() {
         <table class="baseline-table">
           <thead><tr><th scope="col">类型</th><th scope="col">端点地址</th><th scope="col">来源</th></tr></thead>
           <tbody><tr v-for="mw in preview.result.discovered_middleware" :key="mw.key">
-            <td data-label="类型">{{ mw.type }}</td>
+            <td data-label="类型">{{ middlewareText(mw.type) }}</td>
             <td data-label="端点地址"><code>{{ mw.endpoint }}</code></td>
             <td data-label="来源">{{ mw.source }}</td>
           </tr></tbody>
@@ -412,8 +426,8 @@ async function showExisting() {
         <dl class="baseline-metadata">
           <div><dt>基线记录</dt><dd>#{{ baseline.id }}</dd></div>
           <div><dt>来源集群</dt><dd>{{ plan.cluster_name }} · {{ plan.tier }}</dd></div>
-          <div><dt>来源采集时间</dt><dd><time :datetime="plan.collected_at">{{ plan.collected_at || '未提供' }}</time></dd></div>
-          <div><dt>导入时间</dt><dd><time :datetime="baseline.created_at">{{ baseline.created_at }}</time></dd></div>
+          <div><dt>来源采集时间</dt><dd><time :datetime="plan.collected_at">{{ plan.collected_at ? formatValue('collected_at', plan.collected_at) : '未提供' }}</time></dd></div>
+          <div><dt>导入时间</dt><dd><time :datetime="baseline.created_at">{{ formatValue('created_at', baseline.created_at) }}</time></dd></div>
           <div><dt>输入身份摘要</dt><dd class="digest">{{ baseline.source_digest }}</dd></div>
           <div><dt>快照摘要</dt><dd class="digest">{{ plan.source_digest }}</dd></div>
         </dl>
@@ -421,7 +435,7 @@ async function showExisting() {
           <h3>线上配置健康诊断（{{ baseline.result.health_issues.length }} 项）</h3>
           <ul>
             <li v-for="(issue, index) in baseline.result.health_issues.slice(0, 20)" :key="index">
-              <strong>[{{ issue.severity }}] {{ issue.code }}</strong>（{{ issue.target }}）：{{ issue.message }}
+              <strong>[{{ severityText(issue.severity) }}] {{ issue.code }}</strong>（{{ issue.target }}）：{{ issue.message }}
             </li>
           </ul>
         </div>
@@ -429,7 +443,7 @@ async function showExisting() {
           <h3>识别到的中间件端点候选（{{ baseline.result.discovered_middleware.length }} 项）</h3>
           <ul>
             <li v-for="mw in baseline.result.discovered_middleware" :key="mw.key">
-              <strong>{{ mw.type }}</strong> · <code>{{ mw.endpoint }}</code>
+              <strong>{{ middlewareText(mw.type) }}</strong> · <code>{{ mw.endpoint }}</code>
             </li>
           </ul>
         </div>
@@ -493,7 +507,8 @@ async function showExisting() {
 .baseline-form, .baseline-input { display: flex; flex-direction: column; gap: 8px; }
 .baseline-form { margin-top: 16px; gap: 16px; }
 .baseline-input { margin: 12px 0; min-width: 0; }
-.baseline-input input[type='file'] { max-width: 100%; }
+.baseline-file { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.baseline-filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(100%, 420px); }
 .baseline-input label, .baseline-filters label { color: var(--hi-text-2); }
 .baseline-counts { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 16px 0; }
 .baseline-counts dd { margin: 4px 0 0; font-size: 20px; font-variant-numeric: tabular-nums; }

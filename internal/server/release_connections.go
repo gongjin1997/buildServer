@@ -251,6 +251,9 @@ func (s *Server) releaseTargetPreview(q *Request) (any, error) {
 		"registry_version": artifact["registry_version"], "registry_name": artifact["target_registry_name"], "cluster_id": ns["cluster_id"], "namespace": ns["name"],
 		"digest": artifact["digest"], "ready": false, "resources": []store.Row{}, "dependencies": []store.Row{}, "release_effect": releaseEffectUnknown,
 		"target_location": artifact["target_location"], "candidates": artifact["target_candidates"]}
+	if warnings := plan.inputs["config_warnings"]; warnings != nil {
+		result["config_warnings"] = warnings
+	}
 	if err != nil {
 		var problem *APIError
 		if !errors.As(err, &problem) || problem.Status >= 500 {

@@ -109,22 +109,36 @@ func (s *Server) configKeyReferences(q *Request) (any, error) {
 		return nil, missing()
 	}
 	key := strings.TrimSpace(q.R.URL.Query().Get("key"))
-	if key == "" || len(key) > 256 {
-		return nil, invalid("请提供要检索的配置键")
+	if !requestKey.MatchString(key) {
+		return nil, invalid("请提供格式有效的配置键")
 	}
 	ctx := q.Context()
 	refs := []store.Row{}
+	// LIKE only narrows the rows; a placeholder counts when ${key}, ${key:default} or $(key) names this exact key.
+	escaped := escapeWorkspaceSearch.Replace(key)
+	curly, paren := "%${"+escaped+"%", "%$("+escaped+")%"
+	mentions := func(text string) bool {
+		for _, m := range catalogReference.FindAllStringSubmatch(text, -1) {
+			if m[1] == key || strings.TrimPrefix(m[1], "secret.") == key || m[2] == key {
+				return true
+			}
+		}
+		return false
+	}
 	// 1. Environment catalog & unit overrides (direct definition or placeholder reference)
 	catRows, err := s.DB.Query(ctx, `SELECT c.id,c.key_name,c.category,c.level,c.project_id,c.app_id,c.enabled,c.value_text,a.name AS app_name
 		FROM environment_catalog c LEFT JOIN apps a ON a.id=c.app_id
-		WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND (c.key_name=$2 OR c.value_text LIKE $3)
-		ORDER BY c.id LIMIT 200`, q.ID(), key, "%${"+key+"%")
+		WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND (c.key_name=$2 OR c.value_text LIKE $3 ESCAPE '!' OR c.value_text LIKE $4 ESCAPE '!')
+		ORDER BY c.id LIMIT 200`, q.ID(), key, curly, paren)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range catRows {
 		kind := "definition"
 		if store.String(r["key_name"]) != key {
+			if !mentions(store.String(r["value_text"])) {
+				continue
+			}
 			kind = "placeholder_ref"
 		}
 		refs = append(refs, store.Row{
@@ -141,14 +155,17 @@ func (s *Server) configKeyReferences(q *Request) (any, error) {
 		})
 	}
 	// 2. Unit overrides
-	unitRows, err := s.DB.Query(ctx, `SELECT u.service_id,s.name AS unit_name,c.key_name,u.enabled
+	unitRows, err := s.DB.Query(ctx, `SELECT u.service_id,s.name AS unit_name,c.key_name,u.enabled,u.value_text
 		FROM unit_config_values u JOIN environment_catalog c ON c.id=u.field_id JOIN services s ON s.id=u.service_id
-		WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND s.deleted_at IS NULL AND (c.key_name=$2 OR u.value_text LIKE $3)
-		ORDER BY s.name LIMIT 200`, q.ID(), key, "%${"+key+"%")
+		WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND s.deleted_at IS NULL AND (c.key_name=$2 OR u.value_text LIKE $3 ESCAPE '!' OR u.value_text LIKE $4 ESCAPE '!')
+		ORDER BY s.name LIMIT 200`, q.ID(), key, curly, paren)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range unitRows {
+		if store.String(r["key_name"]) != key && !mentions(store.String(r["value_text"])) {
+			continue
+		}
 		refs = append(refs, store.Row{
 			"source_type": "unit_override",
 			"ref_kind":    "override",
@@ -188,13 +205,16 @@ func (s *Server) configKeyReferences(q *Request) (any, error) {
 		}
 	}
 	// 4. Workload templates referencing this parameter
-	tplRows, err := s.DB.Query(ctx, `SELECT t.id,t.name,v.id AS version_id,v.number
+	tplRows, err := s.DB.Query(ctx, `SELECT t.id,t.name,v.id AS version_id,v.number,v.definition
 		FROM workload_templates t JOIN workload_template_versions v ON v.template_id=t.id AND v.number=t.version
-		WHERE t.deleted_at IS NULL AND (t.environment_id IS NULL OR t.environment_id=$1) AND v.definition LIKE $2`, q.ID(), "%"+key+"%")
+		WHERE t.deleted_at IS NULL AND (t.environment_id IS NULL OR t.environment_id=$1) AND (v.definition LIKE $2 ESCAPE '!' OR v.definition LIKE $3 ESCAPE '!' OR v.definition LIKE $4 ESCAPE '!')`, q.ID(), curly, paren, "%${secret."+escaped+"%")
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range tplRows {
+		if !mentions(store.String(r["definition"])) {
+			continue
+		}
 		refs = append(refs, store.Row{
 			"source_type": "workload_template",
 			"ref_kind":    "template_ref",
@@ -213,7 +233,7 @@ func (s *Server) checkConfigDeprecations(ctx context.Context, envID int64, confi
 	if envID <= 0 {
 		return nil, nil
 	}
-	rules, err := s.DB.Query(ctx, "SELECT key_name,ddl_time,prompt FROM config_deprecations WHERE environment_id=$1 AND status='active'", envID)
+	rules, err := s.DB.Query(ctx, "SELECT key_name,ddl_time,prompt FROM config_deprecations WHERE environment_id=$1 AND status='active' ORDER BY key_name", envID)
 	if err != nil || len(rules) == 0 {
 		return nil, err
 	}

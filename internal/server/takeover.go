@@ -331,7 +331,9 @@ func (s *Server) takeoverInventoryWithShared(ctx context.Context, k *delivery.Ku
 		objects = append(objects, live)
 	}
 	sort.Slice(objects, func(i, j int) bool { return objectKey(objects[i]) < objectKey(objects[j]) })
-	sort.Slice(sharedRefs, func(i, j int) bool { return store.String(sharedRefs[i]["object"]) < store.String(sharedRefs[j]["object"]) })
+	sort.Slice(sharedRefs, func(i, j int) bool {
+		return store.String(sharedRefs[i]["object"]) < store.String(sharedRefs[j]["object"])
+	})
 	return objects, sharedRefs, nil
 }
 

@@ -254,7 +254,7 @@ func TestTakeoverClassifiesSharedConfigAndCertSecretAsExternal(t *testing.T) {
 
 	k := &delivery.KubeClient{URL: kube.URL, HTTP: kube.Client()}
 	work := store.Row{
-		"kind": "Deployment",
+		"kind":     "Deployment",
 		"metadata": store.Row{"name": "orders-app", "namespace": "cnnc-pro"},
 		"spec": store.Row{"template": store.Row{
 			"metadata": store.Row{"labels": store.Row{"app": "orders"}},
@@ -445,7 +445,7 @@ func TestCCEBaselineSixLayerSeedingCustomDraftAndHealthChecks(t *testing.T) {
 	}
 }
 
-func TestThreeModeConfigDeliveryProfileRendering(t *testing.T) {
+func TestConfigDeliveryProfileRendering(t *testing.T) {
 	s := testServer(t)
 	ctx := context.Background()
 	pack, err := configartifact.FromFiles(map[string][]byte{
@@ -463,79 +463,54 @@ func TestThreeModeConfigDeliveryProfileRendering(t *testing.T) {
 	baseConfig := store.Row{
 		"env": []any{
 			store.Row{"key": "ENDPOINT", "value": "https://api.example.test", "origin": store.Row{"scope_type": "environment", "level": "default", "version": 1}},
-			store.Row{"key": "guomi.encrypt.sm4.enabled", "value": "true", "origin": store.Row{"scope_type": "environment", "level": "default", "version": 1}},
 		},
 		"secret_env": []any{
 			store.Row{"key": "DB_PWD", "ciphertext": cipherPwd, "origin": store.Row{"scope_type": "environment", "level": "default", "version": 1}},
 		},
 	}
-
-	// Mode 1: cce-cnnc-shared
-	svcCNNC := store.Row{
-		"id": int64(10), "name": "orders", "app_id": int64(1),
-		"config_artifact_version_id": int64(1),
-		"config_delivery_profile":    delivery.ConfigProfileCNNCShared,
-	}
-	resCNNC, _, _, missingCNNC, err := s.projectArtifact(ctx, svcCNNC, ns, store.Row{}, store.Row{}, store.Clone(baseConfig), store.Row{}, pack)
-	if err != nil || len(missingCNNC) != 0 {
-		t.Fatalf("cce-cnnc-shared projection failed: err=%v missing=%v", err, missingCNNC)
-	}
-	foundIACFile, foundLog4j2 := false, false
-	for _, raw := range store.Array(resCNNC["files"]) {
-		f := store.Object(raw)
-		for _, er := range store.Array(f["entries"]) {
-			k := store.String(store.Object(er)["key"])
-			if k == "application-iac.properties" {
-				foundIACFile = true
-			}
-			if k == "log4j2-std.xml" {
-				foundLog4j2 = true
+	project := func(profile, name string) (map[string]bool, map[string]string) {
+		t.Helper()
+		svc := store.Row{"id": int64(10), "name": name, "app_id": int64(1), "config_artifact_version_id": int64(1), "config_delivery_profile": profile}
+		res, _, _, missing, err := s.projectArtifact(ctx, svc, ns, store.Row{}, store.Row{}, store.Clone(baseConfig), store.Row{}, pack)
+		if err != nil || len(missing) != 0 {
+			t.Fatalf("%s projection failed: err=%v missing=%v", profile, err, missing)
+		}
+		files, env := map[string]bool{}, map[string]string{}
+		for _, raw := range store.Array(res["files"]) {
+			for _, entry := range store.Array(store.Object(raw)["entries"]) {
+				files[store.String(store.Object(entry)["key"])] = true
 			}
 		}
-	}
-	if !foundIACFile || foundLog4j2 {
-		t.Fatalf("cce-cnnc-shared expected application-iac.properties without default log4j2-std.xml, got iac=%v log4j2=%v", foundIACFile, foundLog4j2)
-	}
-	cnncEnv := map[string]string{}
-	for _, raw := range store.Array(resCNNC["env"]) {
-		e := store.Object(raw)
-		cnncEnv[store.String(e["key"])] = store.String(e["value"])
-	}
-	if cnncEnv["hae.config.enabled"] != "false" || cnncEnv["ADS_GRAY"] != "pro" {
-		t.Fatalf("cce-cnnc-shared runtime env mismatch: %v", cnncEnv)
+		for _, raw := range store.Array(res["env"]) {
+			e := store.Object(raw)
+			env[store.String(e["key"])] = store.String(e["value"])
+		}
+		return files, env
 	}
 
-	// Mode 2: xac-v2-j2c (with SM4 enabled)
-	svcV2 := store.Row{
-		"id": int64(11), "name": "orders", "app_id": int64(1),
-		"config_artifact_version_id": int64(1),
-		"config_delivery_profile":    delivery.ConfigProfileXACV2J2C,
+	files, env := project(delivery.ConfigProfileSpringSecret, "orders")
+	if !files["application-global.properties"] || !files["log4j2-std.xml"] || !files["application-secret.properties"] || !strings.Contains(env["JAVA_OPTS"], "-Dlog4j.configurationFile=") || env["ADS_GRAY"] != "" {
+		t.Fatalf("default profile shape changed: files=%v env=%v", files, env)
 	}
-	resV2, _, _, missingV2, err := s.projectArtifact(ctx, svcV2, ns, store.Row{}, store.Row{}, store.Clone(baseConfig), store.Row{}, pack)
-	if err != nil || len(missingV2) != 0 {
-		t.Fatalf("xac-v2-j2c projection failed: err=%v missing=%v", err, missingV2)
+
+	// CNNC CCE workloads: application-iac/global/custom with no log4j2-std.xml, gray tag "pro", HAE client off.
+	files, env = project(delivery.ConfigProfileCNNCShared, "orders")
+	if !files["application-global.properties"] || files["application-iac.properties"] || files["log4j2-std.xml"] {
+		t.Fatalf("cce-cnnc-shared must keep application-global.properties and mount no log4j2-std.xml: %v", files)
 	}
-	v2Files := map[string][]string{}
-	for _, raw := range store.Array(resV2["files"]) {
-		f := store.Object(raw)
-		fn := store.String(f["name"])
-		for _, er := range store.Array(f["entries"]) {
-			v2Files[fn] = append(v2Files[fn], store.String(store.Object(er)["key"]))
-		}
+	if env["hae.config.enabled"] != "false" || env["ADS_GRAY"] != "pro" || strings.Contains(env["JAVA_OPTS"], "log4j") || env["REAL_DU_NAME"] != "" {
+		t.Fatalf("cce-cnnc-shared runtime env mismatch: %v", env)
 	}
-	if len(v2Files["orders-configcenter"]) == 0 || v2Files["orders-configcenter"][0] != "configcenter.json" {
-		t.Fatalf("xac-v2-j2c missing orders-configcenter/configcenter.json: %v", v2Files)
+
+	// A profile without a renderer (XAC J2C is not implemented) falls back to the default shape.
+	files, _ = project("xac-v2-j2c", "orders")
+	if !files["log4j2-std.xml"] || files["configcenter.json"] {
+		t.Fatalf("unsupported profile must render the default shape: %v", files)
 	}
-	if len(v2Files["orders-certs-secret"]) < 2 {
-		t.Fatalf("xac-v2-j2c missing orders-certs-secret rootkeys (1.key, 2.key): %v", v2Files)
-	}
-	v2Env := map[string]string{}
-	for _, raw := range store.Array(resV2["env"]) {
-		e := store.Object(raw)
-		v2Env[store.String(e["key"])] = store.String(e["value"])
-	}
-	if v2Env["hae.config.enabled"] != "true" || !strings.Contains(v2Env["JAVA_OPTS"], "-Dlog4j.configurationFile=/app/config/log4j2-std.xml") {
-		t.Fatalf("xac-v2-j2c runtime env mismatch: %v", v2Env)
+
+	// pcloud_subapp_name is XAC's realDuName: standardDuToRealDuMap of the origin DU.
+	if _, env = project(delivery.ConfigProfileSpringSecret, "hprod-item"); env["pcloud_subapp_name"] != "S_ITEM" || env["ORIGIN_DU_NAME"] != "hprod-item" {
+		t.Fatalf("XAC DU identity not applied: %v", env)
 	}
 }
 
@@ -618,5 +593,3 @@ func TestRealUpgradeSchema26To28(t *testing.T) {
 		t.Logf("upgrade check %s: n=%d", check.name, store.Int(row["n"]))
 	}
 }
-
-

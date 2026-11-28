@@ -57,6 +57,29 @@ function severityTag(severity?: string): { type: 'danger' | 'warning' | 'info'; 
   }
 }
 
+// The API reports machine-readable tokens; show them in plain language.
+const fieldNames: Record<string, string> = {
+  existence: '对象是否存在', 'spec.replicas': '副本数', 'container.image': '容器镜像', 'container.resources': '资源配额',
+  'container.startupProbe': '启动探针', 'container.readinessProbe': '就绪探针', 'container.livenessProbe': '存活探针',
+  'spec.type': 'Service 类型', 'spec.replicas_range': 'HPA 副本范围',
+}
+function fieldText(field?: string) {
+  if (!field) return '—'
+  if (fieldNames[field]) return fieldNames[field]
+  if (field.startsWith('data.')) return `数据键 ${field.slice(5)}`
+  if (field.startsWith('containers.')) return `容器 ${field.slice(11)}`
+  return field
+}
+const valueNames: Record<string, string> = {
+  present: '存在', missing: '缺失', updated: '平台期望值', drifted: '已被修改', absent: '平台未声明', extra_on_cluster: '集群多出',
+}
+function valueText(value: unknown) {
+  if (value === undefined || value === null || value === '') return '—'
+  if (typeof value === 'boolean') return value ? '已配置' : '未配置'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return valueNames[String(value)] ?? String(value)
+}
+
 defineExpose({ reload: load })
 </script>
 
@@ -96,7 +119,7 @@ defineExpose({ reload: load })
       <el-table v-if="diffs.length" :data="diffs" size="small">
         <el-table-column prop="object" label="Kubernetes 对象" min-width="180" />
         <el-table-column prop="field" label="字段 / 键" min-width="180">
-          <template #default="{ row }"><code class="mono">{{ row.field }}</code></template>
+          <template #default="{ row }"><span :title="row.field">{{ fieldText(row.field) }}</span></template>
         </el-table-column>
         <el-table-column label="级别" width="100">
           <template #default="{ row }">
@@ -106,10 +129,10 @@ defineExpose({ reload: load })
           </template>
         </el-table-column>
         <el-table-column label="期望值" min-width="180">
-          <template #default="{ row }"><code class="mono">{{ row.desired ?? '—' }}</code></template>
+          <template #default="{ row }"><span class="mono drift-value">{{ valueText(row.desired) }}</span></template>
         </el-table-column>
         <el-table-column label="线上实际值" min-width="180">
-          <template #default="{ row }"><code class="mono">{{ row.live ?? '—' }}</code></template>
+          <template #default="{ row }"><span class="mono drift-value">{{ valueText(row.live) }}</span></template>
         </el-table-column>
       </el-table>
     </template>
@@ -119,4 +142,5 @@ defineExpose({ reload: load })
 <style scoped>
 .drift-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .drift-badges h3 { margin: 0; font-size: 15px; }
+.drift-value { overflow-wrap: anywhere; }
 </style>

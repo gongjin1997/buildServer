@@ -220,6 +220,8 @@ function go(path: string, query: Row = {}) {
 .recent-deliveries > .empty-state,
 .overview > .empty-state {
   flex: 1 0 auto;
+  justify-content: flex-start;
+  padding-top: clamp(32px, 10vh, 88px);
 }
 .metrics {
   display: grid;

@@ -240,24 +240,9 @@ func (s *Server) environmentRoutes() {
 			if e = s.environmentERPFields(q.Context(), tx, erp, m, old); e != nil {
 				return e
 			}
-			arch := strings.TrimSpace(store.String(m["arch"]))
-			if arch == "" {
-				arch = store.String(old["arch"])
-			}
-			slice := strings.TrimSpace(store.String(m["slice"]))
-			if slice == "" {
-				slice = store.String(old["slice"])
-			}
-			dockerEnv := strings.TrimSpace(store.String(m["docker_env"]))
-			if _, ok := m["docker_env"]; !ok {
-				dockerEnv = store.String(old["docker_env"])
-			}
-			deliveryProfile := strings.TrimSpace(store.String(m["config_delivery_profile"]))
-			if _, ok := m["config_delivery_profile"]; !ok {
-				deliveryProfile = store.String(old["config_delivery_profile"])
-			}
-			if !delivery.ValidConfigDeliveryProfile(deliveryProfile) {
-				return invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+			arch, slice, dockerEnv, deliveryProfile, e := environmentDeliveryFields(m, old)
+			if e != nil {
+				return e
 			}
 			res, e := tx.ExecContext(q.Context(), "UPDATE environments SET name=$1,tier=$2,description=$3,region=$4,platform=$5,erp_base_image=$6,erp_base_registry_id=$7,arch=$8,slice=$9,docker_env=$10,config_delivery_profile=$11,version=version+1,updated_at=CURRENT_TIMESTAMP,updated_by=$12 WHERE id=$13 AND version=$14", name, tier, store.String(m["description"]), store.String(m["region"]), store.String(m["platform"]), erp["erp_base_image"], erp["erp_base_registry_id"], arch, slice, dockerEnv, deliveryProfile, q.User.ID(), q.ID(), version)
 			if e != nil {
@@ -418,18 +403,9 @@ func (s *Server) environmentPlan(q *Request, m store.Row) (store.Row, error) {
 	if platform != "kubernetes" && platform != "hcs" {
 		return nil, invalid("平台必须为 kubernetes 或 hcs")
 	}
-	arch := strings.TrimSpace(store.String(m["arch"]))
-	if arch == "" {
-		arch = "hcs_arm64"
-	}
-	slice := strings.TrimSpace(store.String(m["slice"]))
-	if slice == "" {
-		slice = "000"
-	}
-	dockerEnv := strings.TrimSpace(store.String(m["docker_env"]))
-	deliveryProfile := strings.TrimSpace(store.String(m["config_delivery_profile"]))
-	if !delivery.ValidConfigDeliveryProfile(deliveryProfile) {
-		return nil, invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+	arch, slice, dockerEnv, deliveryProfile, e := environmentDeliveryFields(m, nil)
+	if e != nil {
+		return nil, e
 	}
 	fields := store.Row{"code": code, "name": name, "tier": tier, "description": store.String(m["description"]), "platform": platform, "region": store.String(m["region"]), "arch": arch, "slice": slice, "docker_env": dockerEnv, "config_delivery_profile": deliveryProfile, "config_policy": "xac-v1"}
 	if e = s.environmentERPFields(ctx, s.DB.SQL, fields, m, nil); e != nil {
@@ -760,3 +736,37 @@ func initialProfileFrom(ctx context.Context, db store.Queryer, nid int64) (store
 }
 
 var _ = fmt.Sprintf
+
+var environmentSlice = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+var environmentDockerEnv = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,64}$`)
+
+// environmentDeliveryFields reads the XAC delivery identity of an environment. Omitted fields keep the
+// stored value on update and take XAC's defaults on create (arm64, slice 000, docker_env from the tier).
+func environmentDeliveryFields(m, old store.Row) (arch, slice, dockerEnv, profile string, err error) {
+	pick := func(key, fallback string) string {
+		if v, ok := m[key]; ok && strings.TrimSpace(store.String(v)) != "" {
+			return strings.TrimSpace(store.String(v))
+		}
+		if old != nil {
+			if _, ok := m[key]; !ok || key == "arch" || key == "slice" {
+				return store.String(old[key])
+			}
+			return ""
+		}
+		return fallback
+	}
+	arch, slice, dockerEnv = pick("arch", "arm64"), pick("slice", "000"), pick("docker_env", "")
+	if arch != "arm64" && arch != "amd64" {
+		return "", "", "", "", invalid("CPU 架构仅支持 arm64 或 amd64")
+	}
+	if !environmentSlice.MatchString(slice) {
+		return "", "", "", "", invalid("环境切片须为 1–32 位字母、数字、下划线或连字符，例如 000")
+	}
+	if !environmentDockerEnv.MatchString(dockerEnv) {
+		return "", "", "", "", invalid("容器运行环境须为字母、数字、点、下划线或连字符，例如 cnnc_sit1501")
+	}
+	if profile, err = deliveryProfileInput(pick("config_delivery_profile", "")); err != nil {
+		return "", "", "", "", err
+	}
+	return arch, slice, dockerEnv, profile, nil
+}

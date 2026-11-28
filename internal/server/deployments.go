@@ -202,6 +202,10 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		}
 		return existing[0], nil
 	}
+	// CAE units are registered for inventory only; rendering them as a Kubernetes workload would target the wrong runtime.
+	if serviceLifecycleMode(svc) == "inventory" {
+		return nil, conflict("CAE 部署单元仅登记台账，平台不向 Kubernetes 发布")
+	}
 	var plan *imageReleasePlan
 	if kind == "rollback" && store.String(m["preview_token"]) == "" {
 		return nil, fail(409, "RELEASE_PREVIEW_REQUIRED", "请先预览并确认回滚计划")
@@ -1310,6 +1314,14 @@ func advisoryLockKey(parts ...string) int64 {
 	return int64(h.Sum64())
 }
 
+// clipRunes shortens kubelet and scheduler messages without splitting a multi-byte character.
+func clipRunes(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return text
+}
+
 func (s *Server) rolloutDiagnosticSummary(ctx context.Context, k *delivery.KubeClient, nsName string, live store.Row) string {
 	pods, err := workloadPods(ctx, k, nsName, live)
 	if err != nil || len(pods) == 0 {
@@ -1336,10 +1348,7 @@ func (s *Server) rolloutDiagnosticSummary(ctx context.Context, k *delivery.KubeC
 			if w := store.Object(state["waiting"]); len(w) > 0 {
 				reason := store.String(w["reason"])
 				if reason != "" && reason != "ContainerCreating" && reason != "PodInitializing" {
-					msg := store.String(w["message"])
-					if len(msg) > 160 {
-						msg = msg[:160] + "…"
-					}
+					msg := clipRunes(store.String(w["message"]), 160)
 					if msg != "" {
 						add(fmt.Sprintf("%s/%s: %s (%s)", podName, cname, reason, msg))
 					} else {
@@ -1354,10 +1363,7 @@ func (s *Server) rolloutDiagnosticSummary(ctx context.Context, k *delivery.KubeC
 		for _, condRaw := range store.Array(st["conditions"]) {
 			cond := store.Object(condRaw)
 			if cond["type"] == "PodScheduled" && cond["status"] == "False" {
-				msg := store.String(cond["message"])
-				if len(msg) > 160 {
-					msg = msg[:160] + "…"
-				}
+				msg := clipRunes(store.String(cond["message"]), 160)
 				add(fmt.Sprintf("%s: %s (%s)", podName, store.String(cond["reason"]), msg))
 			}
 		}

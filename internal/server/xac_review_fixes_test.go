@@ -1,0 +1,235 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"swr.local/swr-builder/internal/delivery"
+	"swr.local/swr-builder/internal/store"
+)
+
+// Regression tests for the review of the XAC mainline change set (DESIGN §14.2 XAC-R*).
+
+func TestConfigReferencesMatchExactKeysOnly(t *testing.T) {
+	s := testServer(t)
+	cookie := loginTest(t, s)
+	status, env, _ := call(t, s, "POST", "/api/environments", store.Row{"name": "反查精确", "code": "ref-env", "tier": "test"}, cookie, true)
+	if status != 200 {
+		t.Fatal(status, env)
+	}
+	base := fmt.Sprintf("/api/environments/%d", store.Int(env["id"]))
+	for key, value := range map[string]string{
+		"DB_URL":     "jdbc://x",
+		"DB_URL_RO":  "jdbc://y",
+		"USES_LONG":  "${DB_URL_RO}",
+		"USES_EXACT": "prefix-${DB_URL:none}",
+		"USES_PAREN": "$(DB_URL)",
+		"DBXURL":     "z",
+	} {
+		if status, body, _ := call(t, s, "POST", base+"/system-config", store.Row{"key": key, "kind": "env", "value": value, "enabled": true}, cookie, true); status != 200 {
+			t.Fatalf("add %s: %d %v", key, status, body)
+		}
+	}
+	status, refs, _ := call(t, s, "GET", base+"/config-references?key=DB_URL", nil, cookie, false)
+	if status != 200 {
+		t.Fatal(status, refs)
+	}
+	got := map[string]string{}
+	for _, raw := range store.Array(refs["items"]) {
+		r := store.Object(raw)
+		got[store.String(r["key_name"])] = store.String(r["ref_kind"])
+	}
+	// ${DB_URL_RO} is a different key and DBXURL only matches DB_URL as a LIKE wildcard.
+	if len(got) != 3 || got["DB_URL"] != "definition" || got["USES_EXACT"] != "placeholder_ref" || got["USES_PAREN"] != "placeholder_ref" {
+		t.Fatalf("reference lookup must match the exact key: %v", got)
+	}
+	if status, _, _ := call(t, s, "GET", base+"/config-references?key=bad%20key", nil, cookie, false); status != 400 {
+		t.Fatalf("invalid key must be rejected, got %d", status)
+	}
+}
+
+func TestConfigDeprecationWarningsAreOrderedAndReachPreview(t *testing.T) {
+	s := testServer(t)
+	cookie := loginTest(t, s)
+	status, env, _ := call(t, s, "POST", "/api/environments", store.Row{"name": "废弃告警", "code": "dep-warn", "tier": "test"}, cookie, true)
+	if status != 200 {
+		t.Fatal(status, env)
+	}
+	envID := store.Int(env["id"])
+	base := fmt.Sprintf("/api/environments/%d", envID)
+	future := time.Now().UTC().Add(72 * time.Hour).Format(time.RFC3339)
+	for _, key := range []string{"ZETA_KEY", "ALPHA_KEY"} {
+		if status, body, _ := call(t, s, "POST", base+"/config-deprecations", store.Row{"key_name": key, "ddl_time": future, "prompt": "迁移至新键"}, cookie, true); status != 200 {
+			t.Fatalf("register %s: %d %v", key, status, body)
+		}
+	}
+	cfg := store.Row{"env": []any{store.Row{"key": "ZETA_KEY", "value": "1"}, store.Row{"key": "ALPHA_KEY", "value": "2"}}}
+	warnings, err := s.checkConfigDeprecations(context.Background(), envID, cfg)
+	if err != nil || len(warnings) != 2 || !strings.Contains(warnings[0], "ALPHA_KEY") || !strings.Contains(warnings[1], "ZETA_KEY") {
+		t.Fatalf("warnings must be deterministic because they are part of the preview token: %v %v", warnings, err)
+	}
+}
+
+func TestEnvironmentDeliveryIdentityDefaultsAndValidation(t *testing.T) {
+	s := testServer(t)
+	cookie := loginTest(t, s)
+	status, env, _ := call(t, s, "POST", "/api/environments", store.Row{"name": "交付身份", "code": "id-env", "tier": "test"}, cookie, true)
+	if status != 200 || env["arch"] != "arm64" || env["slice"] != "000" || env["config_delivery_profile"] != "" {
+		t.Fatalf("XAC defaults expected (arm64, slice 000, default profile): %d %v", status, env)
+	}
+	for _, bad := range []store.Row{
+		{"name": "x", "code": "bad-arch", "tier": "test", "arch": "hcs_arm64"},
+		{"name": "x", "code": "bad-slice", "tier": "test", "slice": "a b"},
+		{"name": "x", "code": "bad-env", "tier": "test", "docker_env": "cnnc/ua02"},
+		{"name": "x", "code": "bad-profile", "tier": "test", "config_delivery_profile": "xac-v2-j2c"},
+	} {
+		if status, body, _ := call(t, s, "POST", "/api/environments", bad, cookie, true); status != 400 {
+			t.Fatalf("%v must be rejected, got %d %v", bad, status, body)
+		}
+	}
+}
+
+func TestResourceCheckDoesNotTouchUpdatedAt(t *testing.T) {
+	s := testServer(t)
+	cookie := loginTest(t, s)
+	status, env, _ := call(t, s, "POST", "/api/environments", store.Row{"name": "检测时间", "code": "check-env", "tier": "test"}, cookie, true)
+	if status != 200 {
+		t.Fatal(status, env)
+	}
+	status, res, _ := call(t, s, "POST", "/api/resources", store.Row{"name": "cfg-center", "type": "config_center", "scope_type": "environment", "scope_id": env["id"],
+		"attributes": store.Row{"url": "https://127.0.0.1:9"}}, cookie, true)
+	if status != 200 {
+		t.Fatal(status, res)
+	}
+	ctx := context.Background()
+	if _, err := s.DB.Exec(ctx, "UPDATE resources SET updated_at=$1 WHERE id=$2", time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), res["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if status, body, _ := call(t, s, "POST", fmt.Sprintf("/api/resources/%v/check", res["id"]), store.Row{}, cookie, true); status != 200 {
+		t.Fatalf("check: %d %v", status, body)
+	}
+	row, err := s.DB.One(ctx, "SELECT check_status,updated_at FROM resources WHERE id=$1", res["id"])
+	if err != nil || row["check_status"] == "" || row["updated_at"] != "2026-01-02T03:04:05Z" {
+		t.Fatalf("a connectivity check records its status without counting as an edit: %v %v", row, err)
+	}
+}
+
+func TestLiveDriftComparesDeclaredQuantities(t *testing.T) {
+	desired := store.Row{"limits": store.Row{"cpu": "0.5", "memory": "1Gi"}}
+	if resourcesDrifted(desired, store.Row{"limits": store.Row{"cpu": "500m", "memory": "1024Mi"}, "requests": store.Row{"cpu": "500m", "memory": "1024Mi"}}) {
+		t.Fatal("normalized quantities and defaulted requests are not drift")
+	}
+	if !resourcesDrifted(desired, store.Row{"limits": store.Row{"cpu": "1", "memory": "1Gi"}}) {
+		t.Fatal("a changed CPU limit is drift")
+	}
+	if !resourcesDrifted(desired, store.Row{}) {
+		t.Fatal("a missing declared limit is drift")
+	}
+	if got := clipRunes(strings.Repeat("镜像拉取失败", 40), 10); got != "镜像拉取失败镜像拉取…" {
+		t.Fatalf("diagnostics must be clipped on rune boundaries: %q", got)
+	}
+}
+
+func TestDerivedPlainSecretIsDeterministic(t *testing.T) {
+	s := testServer(t)
+	d := delivery.DerivedConfigEntry{Key: "OBS_AK", Secret: true, Value: "AKIDPLAIN", Source: "OBS 绑定"}
+	first, second := derivedArtifactValue(d), derivedArtifactValue(d)
+	if store.Digest(first) != store.Digest(second) {
+		t.Fatal("the preview token hashes derived inputs, so they must not be re-encrypted per render")
+	}
+	if got, err := s.secretValue(context.Background(), store.Object(first["entry"])); err != nil || got != "AKIDPLAIN" {
+		t.Fatalf("materialization must still yield the derived value: %q %v", got, err)
+	}
+	cipher := derivedArtifactValue(delivery.DerivedConfigEntry{Key: "OBS_SK", Secret: true, Ciphertext: "enc:v2:x"})
+	if store.Object(cipher["entry"])["ciphertext"] != "enc:v2:x" {
+		t.Fatalf("stored ciphertext is passed through: %v", cipher)
+	}
+}
+
+func TestServiceAccountsApplyBeforeWorkloads(t *testing.T) {
+	objects := []store.Row{{"kind": "PodDisruptionBudget"}, {"kind": "Deployment"}, {"kind": "ServiceAccount"}, {"kind": "Service"}, {"kind": "ConfigMap"}}
+	orderReleaseObjects(objects)
+	got := []string{}
+	for _, o := range objects {
+		got = append(got, store.String(o["kind"]))
+	}
+	if strings.Join(got, ",") != "ServiceAccount,ConfigMap,Service,Deployment,PodDisruptionBudget" {
+		t.Fatalf("template ServiceAccounts must exist before the workload that names them: %v", got)
+	}
+}
+
+func TestServiceDUIdentityAndLifecycle(t *testing.T) {
+	origin, real := serviceDUIdentity(store.Row{"name": "item-sit2", "app_origin_du": "hprod-item"})
+	if origin != "hprod-item" || real != "S_ITEM" {
+		t.Fatalf("application origin DU applies when the service sets none: %s %s", origin, real)
+	}
+	origin, real = serviceDUIdentity(store.Row{"name": "sip-btp"})
+	if origin != "sip-btp" || real != "sip-btp" {
+		t.Fatalf("unmapped DU keeps its name: %s %s", origin, real)
+	}
+	if _, _, err := duIdentityInput(store.Row{"origin_du": "bad name"}); err == nil {
+		t.Fatal("DU identity must be validated")
+	}
+	for want, svc := range map[string]store.Row{
+		"managed":    {"spec": store.Row{"mode": "managed"}, "lifecycle_mode": "image_only"},
+		"image_only": {"spec": store.Row{"mode": "image_only"}, "lifecycle_mode": "managed"},
+		"inventory":  {"spec": store.Row{"mode": "managed"}, "lifecycle_mode": "inventory"},
+	} {
+		if got := serviceLifecycleMode(svc); got != want {
+			t.Fatalf("lifecycle follows the workload spec except CAE inventory: want %s got %s", want, got)
+		}
+	}
+}
+
+func TestInventoryUnitsCannotBeDeployed(t *testing.T) {
+	s := testServer(t)
+	cookie := loginTest(t, s)
+	ctx := context.Background()
+	status, proj, _ := call(t, s, "POST", "/api/projects", store.Row{"name": "CAE 项目", "slug": "cae-proj"}, cookie, true)
+	if status != 200 {
+		t.Fatal(status, proj)
+	}
+	status, app, _ := call(t, s, "POST", "/api/apps", store.Row{"project_id": proj["id"], "name": "cae-app", "repository": "cae-app"}, cookie, true)
+	if status != 200 {
+		t.Fatal(status, app)
+	}
+	cluster, err := s.DB.One(ctx, "SELECT id FROM clusters WHERE deleted_at IS NULL LIMIT 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nsID, err := store.Insert(ctx, s.DB.SQL, "namespaces", store.Row{"name": "cae-ns", "cluster_id": cluster["id"], "tier": "test", "policy_json": "{}", "created_at": now(), "updated_at": now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svcID, err := store.Insert(ctx, s.DB.SQL, "services", store.Row{"name": "cae-svc", "project_id": proj["id"], "app_id": app["id"], "namespace_id": nsID, "lifecycle_mode": "inventory", "created_at": now(), "updated_at": now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	revID, err := store.Insert(ctx, s.DB.SQL, "service_revisions", store.Row{"service_id": svcID, "number": 1, "spec_json": `{"mode":"managed"}`, "created_by": 1, "created_at": now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(ctx, s.DB.SQL, "services", svcID, store.Row{"current_revision_id": revID}); err != nil {
+		t.Fatal(err)
+	}
+	r := httptestDeploy(t, s, cookie, svcID)
+	if r.Code != 409 || !strings.Contains(r.Body.String(), "CAE") {
+		t.Fatalf("CAE inventory units must not be deployed to Kubernetes: %d %s", r.Code, r.Body.String())
+	}
+}
+
+func httptestDeploy(t *testing.T, s *Server, cookie *http.Cookie, svcID int64) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest("POST", fmt.Sprintf("/api/services/%d/deployments", svcID), strings.NewReader(`{"job_id":1,"preview_token":"x"}`))
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	req.Header.Set("Idempotency-Key", "inventory-guard-1")
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+	return w
+}

@@ -477,8 +477,11 @@ func ObjectPath(obj store.Row) (string, error) {
 	if ns == "" || name == "" {
 		return "", fmt.Errorf("对象缺少命名空间或名称")
 	}
-	groups := map[string]string{"Deployment": "/apis/apps/v1", "DaemonSet": "/apis/apps/v1", "Service": "/api/v1", "ConfigMap": "/api/v1", "Secret": "/api/v1", "Ingress": "/apis/networking.k8s.io/v1", "HorizontalPodAutoscaler": "/apis/autoscaling/v2"}
-	plural := map[string]string{"Deployment": "deployments", "DaemonSet": "daemonsets", "Service": "services", "ConfigMap": "configmaps", "Secret": "secrets", "Ingress": "ingresses", "HorizontalPodAutoscaler": "horizontalpodautoscalers"}
+	// Every kind a workload template may declare (workloadAPIs) needs a path here, or apply and cleanup fail.
+	groups := map[string]string{"Deployment": "/apis/apps/v1", "DaemonSet": "/apis/apps/v1", "Service": "/api/v1", "ConfigMap": "/api/v1", "Secret": "/api/v1", "ServiceAccount": "/api/v1",
+		"Ingress": "/apis/networking.k8s.io/v1", "NetworkPolicy": "/apis/networking.k8s.io/v1", "HorizontalPodAutoscaler": "/apis/autoscaling/v2", "PodDisruptionBudget": "/apis/policy/v1"}
+	plural := map[string]string{"Deployment": "deployments", "DaemonSet": "daemonsets", "Service": "services", "ConfigMap": "configmaps", "Secret": "secrets", "ServiceAccount": "serviceaccounts",
+		"Ingress": "ingresses", "NetworkPolicy": "networkpolicies", "HorizontalPodAutoscaler": "horizontalpodautoscalers", "PodDisruptionBudget": "poddisruptionbudgets"}
 	kind := store.String(obj["kind"])
 	group, ok := groups[kind]
 	if !ok {

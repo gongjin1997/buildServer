@@ -86,6 +86,7 @@ func (s *Server) serviceView(q *Request, r store.Row) store.Row {
 	}
 	r["permissions"] = permissions
 	r["mode"] = store.Object(r["spec"])["mode"]
+	r["lifecycle_mode"] = serviceLifecycleMode(r)
 	return r
 }
 func (s *Server) serviceRoutes() {
@@ -186,18 +187,16 @@ func (s *Server) serviceRoutes() {
 			if err != nil {
 				return err
 			}
-			originDU := delivery.ResolveOriginDU(name, store.String(m["origin_du"]))
-			realDU := delivery.ResolveRealDU(name, store.String(m["real_du_name"]))
-			deliveryProfile := strings.TrimSpace(store.String(m["config_delivery_profile"]))
-			if !delivery.ValidConfigDeliveryProfile(deliveryProfile) {
-				return invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+			originDU, realDU, err := duIdentityInput(m)
+			if err != nil {
+				return err
 			}
-			lifecycleMode := store.String(spec["mode"])
-			if lifecycleMode == "" {
-				lifecycleMode = "managed"
+			deliveryProfile, err := deliveryProfileInput(m["config_delivery_profile"])
+			if err != nil {
+				return err
 			}
 			var e error
-			id, e = store.Insert(q.Context(), tx, "services", store.Row{"name": name, "project_id": pid, "namespace_id": nid, "environment_id": nullable(store.Int(scope["environment_id"])), "app_id": aid, "origin_du": originDU, "real_du_name": realDU, "lifecycle_mode": lifecycleMode, "config_delivery_profile": deliveryProfile, "created_at": now(), "updated_at": now()})
+			id, e = store.Insert(q.Context(), tx, "services", store.Row{"name": name, "project_id": pid, "namespace_id": nid, "environment_id": nullable(store.Int(scope["environment_id"])), "app_id": aid, "origin_du": originDU, "real_du_name": realDU, "config_delivery_profile": deliveryProfile, "created_at": now(), "updated_at": now()})
 			if e != nil {
 				return e
 			}
@@ -287,16 +286,20 @@ func (s *Server) serviceRoutes() {
 				return e
 			}
 			svcUpdate := store.Row{"current_revision_id": rid, "updated_at": now()}
-			if v, ok := m["origin_du"]; ok {
-				svcUpdate["origin_du"] = strings.TrimSpace(store.String(v))
+			originDU, realDU, err := duIdentityInput(m)
+			if err != nil {
+				return err
 			}
-			if v, ok := m["real_du_name"]; ok {
-				svcUpdate["real_du_name"] = strings.TrimSpace(store.String(v))
+			if _, ok := m["origin_du"]; ok {
+				svcUpdate["origin_du"] = originDU
+			}
+			if _, ok := m["real_du_name"]; ok {
+				svcUpdate["real_du_name"] = realDU
 			}
 			if v, ok := m["config_delivery_profile"]; ok {
-				prof := strings.TrimSpace(store.String(v))
-				if !delivery.ValidConfigDeliveryProfile(prof) {
-					return invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+				prof, err := deliveryProfileInput(v)
+				if err != nil {
+					return err
 				}
 				svcUpdate["config_delivery_profile"] = prof
 			}
@@ -514,8 +517,10 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 	if e != nil {
 		return nil, nil, e
 	}
-	if _, depErr := s.checkConfigDeprecations(ctx, store.Int(ns["environment_id"]), config); depErr != nil {
-		return nil, nil, depErr
+	// Expired deprecations block the render; rules before their deadline are reported with the plan.
+	configWarnings, err := s.checkConfigDeprecations(ctx, store.Int(ns["environment_id"]), config)
+	if err != nil {
+		return nil, nil, err
 	}
 	gaps, err := s.unitMissing(ctx, svc, ns, profile, config)
 	if err != nil {
@@ -616,6 +621,9 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		finalizeFieldSources(trace, objects)
 	}
 	inputs := store.Row{"service_id": svc["id"], "revision_id": svc["current_revision_id"], "profile_version": p["version"], "config_policy": "xac-v1", "config_hash": store.Digest(config), "ingress_resources": ingressPins}
+	if len(configWarnings) > 0 {
+		inputs["config_warnings"] = configWarnings
+	}
 	if configPack != nil {
 		inputs["config_artifact"] = config["artifact"]
 		inputs["config_artifact_version_id"] = svc["config_artifact_version_id"]

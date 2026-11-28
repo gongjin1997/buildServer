@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path"
+	"regexp"
 	"strings"
 
 	"swr.local/swr-builder/internal/delivery"
@@ -442,16 +443,15 @@ func (s *Server) unitRecord(q *Request, id int64) (store.Row, error) {
 		return nil, e
 	}
 	mode := store.Object(svc["spec"])["mode"]
+	originDU, realDU := serviceDUIdentity(svc)
 	out := store.Row{
 		"id": id, "service_id": id, "mode": mode, "name": svc["name"],
 		"app_id": svc["app_id"], "project_id": svc["project_id"], "namespace_id": svc["namespace_id"],
 		"workload_kind": delivery.WorkloadKind(store.Object(svc["spec"])), "version": svc["unit_version"],
 		"attributes": store.Object(svc["unit_attributes"]), "permissions": s.serviceView(q, svc)["permissions"],
-		"origin_du": delivery.ResolveOriginDU(store.String(svc["name"]), store.String(svc["origin_du"])),
-		"real_du_name": delivery.ResolveRealDU(store.String(svc["name"]), store.String(svc["real_du_name"])),
-		"lifecycle_mode": store.String(svc["lifecycle_mode"]),
+		"origin_du": originDU, "real_du_name": realDU, "lifecycle_mode": serviceLifecycleMode(svc),
 		"config_delivery_profile": store.String(svc["config_delivery_profile"]),
-		"ready": true, "missing": []string{},
+		"ready":                   true, "missing": []string{},
 	}
 	pins, e := s.serviceBindingPins(q.Context(), id)
 	if e != nil {
@@ -545,23 +545,29 @@ func (s *Server) editUnit(q *Request) (any, error) {
 				}
 			}
 			duPatch := store.Row{}
-			if v, ok := m["origin_du"]; ok {
-				duPatch["origin_du"] = strings.TrimSpace(store.String(v))
+			originDU, realDU, err := duIdentityInput(m)
+			if err != nil {
+				return err
 			}
-			if v, ok := m["real_du_name"]; ok {
-				duPatch["real_du_name"] = strings.TrimSpace(store.String(v))
+			if _, ok := m["origin_du"]; ok {
+				duPatch["origin_du"] = originDU
+			}
+			if _, ok := m["real_du_name"]; ok {
+				duPatch["real_du_name"] = realDU
 			}
 			if v, ok := m["lifecycle_mode"]; ok {
-				lm := strings.TrimSpace(store.String(v))
-				if lm != "" && lm != "managed" && lm != "image_only" && lm != "inventory" {
-					return invalid("部署单元托管模式无效")
+				// Managed versus image-only follows the workload spec; only CAE inventory units are stored.
+				switch lm := strings.TrimSpace(store.String(v)); lm {
+				case "", "managed", "inventory":
+					duPatch["lifecycle_mode"] = firstNonEmpty(lm, "managed")
+				default:
+					return invalid("部署单元托管模式仅支持 managed 或 inventory")
 				}
-				duPatch["lifecycle_mode"] = lm
 			}
 			if v, ok := m["config_delivery_profile"]; ok {
-				prof := strings.TrimSpace(store.String(v))
-				if !delivery.ValidConfigDeliveryProfile(prof) {
-					return invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+				prof, err := deliveryProfileInput(v)
+				if err != nil {
+					return err
 				}
 				duPatch["config_delivery_profile"] = prof
 			}
@@ -662,13 +668,19 @@ func (s *Server) insertBoundUnit(q *Request, tx *sql.Tx, svc, prof store.Row, pi
 	if strings.EqualFold(strings.TrimSpace(store.String(attrs["containerType"])), "cae") {
 		lifecycleMode = "inventory"
 	}
-	originDU := delivery.ResolveOriginDU(name, store.String(svc["origin_du"]))
-	realDU := delivery.ResolveRealDU(name, store.String(svc["real_du_name"]))
+	originDU, realDU, err := duIdentityInput(svc)
+	if err != nil {
+		return 0, err
+	}
+	deliveryProfile, err := deliveryProfileInput(svc["config_delivery_profile"])
+	if err != nil {
+		return 0, err
+	}
 	id, err := store.Insert(ctx, tx, "services", store.Row{
 		"name": name, "project_id": svc["project_id"], "app_id": svc["app_id"], "namespace_id": nid,
 		"environment_id": nullable(q.ID()), "environment_bound": true, "unit_attributes": store.JSON(attrs),
 		"origin_du": originDU, "real_du_name": realDU, "lifecycle_mode": lifecycleMode,
-		"config_delivery_profile": strings.TrimSpace(store.String(svc["config_delivery_profile"])),
+		"config_delivery_profile":    deliveryProfile,
 		"config_artifact_version_id": svc["config_artifact_version_id"], "created_at": now(), "updated_at": now(),
 	})
 	if err != nil {
@@ -689,4 +701,37 @@ func (s *Server) insertBoundUnit(q *Request, tx *sql.Tx, svc, prof store.Row, pi
 		return 0, err
 	}
 	return id, saveUnitPins(ctx, tx, id, q.User.ID(), pins)
+}
+
+var duIdentityName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+
+// duIdentityInput validates the optional XAC DU identity; empty values are resolved when rendering.
+func duIdentityInput(m store.Row) (string, string, error) {
+	origin := strings.TrimSpace(store.String(m["origin_du"]))
+	real := strings.TrimSpace(store.String(m["real_du_name"]))
+	for _, v := range []string{origin, real} {
+		if v != "" && !duIdentityName.MatchString(v) {
+			return "", "", invalid("部署单元标识须为 1–128 位字母、数字、点、下划线或连字符")
+		}
+	}
+	return origin, real, nil
+}
+
+func deliveryProfileInput(raw any) (string, error) {
+	profile := strings.TrimSpace(store.String(raw))
+	if !delivery.ValidConfigDeliveryProfile(profile) {
+		return "", invalid("配置交付模式仅支持 swr-spring-secret 或 cce-cnnc-shared")
+	}
+	return profile, nil
+}
+
+// serviceLifecycleMode reports image-only versus managed from the workload spec; CAE units are inventory-only.
+func serviceLifecycleMode(svc store.Row) string {
+	if store.String(svc["lifecycle_mode"]) == "inventory" {
+		return "inventory"
+	}
+	if store.Object(svc["spec"])["mode"] == "image_only" {
+		return "image_only"
+	}
+	return "managed"
 }

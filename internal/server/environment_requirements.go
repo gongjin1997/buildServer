@@ -669,7 +669,7 @@ func (s *Server) requestRoutes() {
 					return nil, err
 				}
 				status, msg, _ = s.verifyRegisteredResource(q.Context(), row, ver, store.Object(row["attributes"]), nil)
-				_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND deleted_at IS NULL", status, target["id"])
+				_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1 WHERE id=$2 AND deleted_at IS NULL", status, target["id"])
 			}
 			_, e := store.Insert(q.Context(), s.DB.SQL, "environment_checks", store.Row{"environment_id": q.ID(), "requirement": r["key"], "target_id": target["id"], "target_version": effectiveVersion, "status": status, "message": msg, "checked_by": q.User.ID(), "checked_at": now()})
 			if e != nil {

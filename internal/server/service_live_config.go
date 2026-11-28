@@ -675,7 +675,7 @@ func (s *Server) serviceLiveDrift(q *Request) (any, error) {
 					if svc["latest_image"] != nil && store.String(dc["image"]) != store.String(lc["image"]) {
 						addDiff(key, "container.image", dc["image"], lc["image"], "high")
 					}
-					if store.Digest(dc["resources"]) != store.Digest(lc["resources"]) {
+					if resourcesDrifted(store.Object(dc["resources"]), store.Object(lc["resources"])) {
 						addDiff(key, "container.resources", dc["resources"], lc["resources"], "medium")
 					}
 					for _, pk := range []string{"startupProbe", "readinessProbe", "livenessProbe"} {
@@ -733,4 +733,26 @@ func (s *Server) serviceLiveDrift(q *Request) (any, error) {
 		"diffs":           diffs,
 		"warnings":        warnings,
 	}, nil
+}
+
+// resourcesDrifted compares only the quantities the platform declares. The API server rewrites
+// quantities (0.5 -> 500m) and copies limits into missing requests, so neither counts as drift.
+func resourcesDrifted(desired, live store.Row) bool {
+	for _, group := range []string{"limits", "requests"} {
+		want, got := store.Object(desired[group]), store.Object(live[group])
+		for name, raw := range want {
+			w, okW := parseKubeQuantityValue(store.String(raw))
+			g, okG := parseKubeQuantityValue(store.String(got[name]))
+			if !okW || !okG {
+				if store.String(raw) != store.String(got[name]) {
+					return true
+				}
+				continue
+			}
+			if diff := w - g; diff > 1e-9*max(1, w) || diff < -1e-9*max(1, w) {
+				return true
+			}
+		}
+	}
+	return false
 }

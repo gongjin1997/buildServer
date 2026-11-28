@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -456,11 +457,6 @@ func (s *Server) effective(ctx context.Context, nid, pid, sid int64, legacy bool
 			return nil, err
 		}
 		sets = append(sets, layers...)
-		if derived, err := s.xacDerivedLayers(ctx, sid); err != nil {
-			return nil, err
-		} else if len(derived) > 0 {
-			sets = append(sets, derived...)
-		}
 	}
 	r, e := delivery.Resolve(sets, legacy)
 	if e != nil {
@@ -471,48 +467,7 @@ func (s *Server) effective(ctx context.Context, nid, pid, sid int64, legacy bool
 			return nil, e
 		}
 	}
-	if e = expandEffectivePlaceholders(r); e != nil {
-		return nil, e
-	}
 	return r, nil
-}
-
-func expandEffectivePlaceholders(effective store.Row) error {
-	ordinary := map[string]string{}
-	secretKeys := map[string]bool{}
-	for _, raw := range store.Array(effective["secret_env"]) {
-		if k := store.String(store.Object(raw)["key"]); k != "" {
-			secretKeys[k] = true
-		}
-	}
-	hasExpr := false
-	for _, raw := range store.Array(effective["env"]) {
-		entry := store.Object(raw)
-		if store.Bool(entry["placeholder"]) || entry["value"] == nil {
-			continue
-		}
-		k := store.String(entry["key"])
-		v := store.String(entry["value"])
-		ordinary[k] = v
-		if strings.Contains(v, "${") {
-			hasExpr = true
-		}
-	}
-	if !hasExpr {
-		return nil
-	}
-	expanded, err := delivery.ExpandPlaceholders(ordinary, secretKeys)
-	if err != nil {
-		return invalid(err.Error())
-	}
-	for _, raw := range store.Array(effective["env"]) {
-		entry := store.Object(raw)
-		k := store.String(entry["key"])
-		if v, ok := expanded[k]; ok && entry["value"] != nil {
-			entry["value"] = v
-		}
-	}
-	return nil
 }
 
 func (s *Server) boundResourceInputs(ctx context.Context, sid int64) ([]delivery.BoundResourceInput, error) {
@@ -546,6 +501,9 @@ func (s *Server) boundResourceInputs(ctx context.Context, sid int64) ([]delivery
 				query += " AND v.id=r.current_version_id"
 			}
 			r, err := s.DB.One(ctx, query, args...)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue // A removed ancestor contributes nothing; its absence is reported by the binding checks.
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -582,48 +540,6 @@ func (s *Server) boundResourceInputs(ctx context.Context, sid int64) ([]delivery
 	return out, nil
 }
 
-func (s *Server) xacDerivedLayers(ctx context.Context, sid int64) ([]store.Row, error) {
-	if sid <= 0 {
-		return nil, nil
-	}
-	svcRow, err := s.DB.One(ctx, `SELECT s.config_delivery_profile,s.unit_attributes,COALESCE(e.config_delivery_profile,'') AS env_profile
-		FROM services s LEFT JOIN namespaces n ON n.id=s.namespace_id LEFT JOIN environments e ON e.id=COALESCE(n.environment_id,s.environment_id)
-		WHERE s.id=$1 AND s.deleted_at IS NULL`, sid)
-	if err != nil {
-		return nil, nil
-	}
-	profile := delivery.EffectiveConfigDeliveryProfile(store.String(svcRow["config_delivery_profile"]), store.String(svcRow["env_profile"]))
-	if profile != delivery.ConfigProfileCNNCShared && profile != delivery.ConfigProfileXACV2J2C {
-		return nil, nil
-	}
-	inputs, err := s.boundResourceInputs(ctx, sid)
-	if err != nil || len(inputs) == 0 {
-		return nil, err
-	}
-	derived := delivery.DeriveXACConfig(inputs, store.Object(svcRow["unit_attributes"]), nil)
-	if len(derived) == 0 {
-		return nil, nil
-	}
-	envEntries := []any{}
-	secretEntries := []any{}
-	for _, d := range derived {
-		if d.Secret {
-			if d.Ciphertext != "" {
-				secretEntries = append(secretEntries, store.Row{"key": d.Key, "ciphertext": d.Ciphertext})
-			}
-		} else {
-			envEntries = append(envEntries, store.Row{"key": d.Key, "value": d.Value})
-		}
-	}
-	layers := []store.Row{}
-	if len(envEntries) > 0 {
-		layers = append(layers, store.Row{"id": int64(-900001), "source_priority": -5, "scope_type": "binding", "scope_id": sid, "level": "default", "kind": "env", "entries": envEntries, "version": 1, "source_label": "XAC 资源动态推导"})
-	}
-	if len(secretEntries) > 0 {
-		layers = append(layers, store.Row{"id": int64(-900002), "source_priority": -5, "scope_type": "binding", "scope_id": sid, "level": "default", "kind": "secret_env", "entries": secretEntries, "version": 1, "source_label": "XAC 资源动态推导"})
-	}
-	return layers, nil
-}
 func (s *Server) migrationReport(ctx context.Context, id int64) (store.Row, error) {
 	services, e := s.DB.Query(ctx, "SELECT se.* FROM services se JOIN namespaces n ON se.namespace_id=n.id WHERE n.environment_id=$1 AND se.deleted_at IS NULL AND n.deleted_at IS NULL", id)
 	if e != nil {

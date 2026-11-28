@@ -52,6 +52,7 @@ const record = ref<Row>(),
   publishing = ref<number>(),
   rollbackDeployment = ref<number>(),
   history = ref<InstanceType<typeof DataTable>>();
+const inventoryOnly = computed(() => record.value?.lifecycle_mode === "inventory");
 const serviceList = router.options.history.state?.serviceList
 function returnToList() {
   if (typeof serviceList === 'string' && /^\/services(?:\?|$)/.test(serviceList)) return router.push(serviceList)
@@ -385,7 +386,7 @@ async function abortRollout(deploymentId: number) {
   error.value = "";
   try {
     await api.post(`/api/deployments/${deploymentId}/abort-rollout`, {
-      reason: "操作员在服务详情中止卡死滚动",
+      reason: "操作员在服务详情中止滚动验证",
     });
     ElMessage.success("已中止滚动验证并释放发布锁");
     await refresh();
@@ -445,7 +446,7 @@ function configs() {
             <el-button v-else @click="returnToList">返回服务列表</el-button>
             <el-button v-if="record.mode==='image_only' && session.scoped('namespace',record.namespace_id,'service.create')" plain @click="router.push('/services/'+id+'/takeover')">整套配置接管</el-button>
             <el-button
-              v-if="can('service.deploy') && session.user?.deploy_enabled"
+              v-if="can('service.deploy') && session.user?.deploy_enabled && !inventoryOnly"
               type="primary"
               :disabled="unavailableResources"
               @click="publishing = id"
@@ -453,6 +454,7 @@ function configs() {
             >
           </div>
         </div>
+        <el-alert v-if="inventoryOnly" title="CAE 部署单元仅登记台账，平台不向 Kubernetes 发布。" type="info" show-icon :closable="false" />
         <el-alert v-if="unavailableResources" title="补齐所需资源与配置后才可发布。" type="warning" show-icon :closable="false">
           <p>{{ missingRequirements }}</p>
           <RouterLink :to="environmentLink('bindings')">查看环境资源绑定</RouterLink>
@@ -759,7 +761,7 @@ function configs() {
           <el-tab-pane label="发布与回滚" name="release" lazy
             ><div class="table-actions mb-16">
               <el-button
-                v-if="can('service.deploy') && session.user?.deploy_enabled"
+                v-if="can('service.deploy') && session.user?.deploy_enabled && !inventoryOnly"
                 type="primary"
                 :disabled="unavailableResources"
                 @click="publishing = id"

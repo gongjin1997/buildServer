@@ -228,7 +228,8 @@ defineExpose({ reload, findRowPage })
   min-width: 0;
   min-height: 85px;
 }
-.table-results > .empty-state { flex: 1 0 auto; }
+/* Keep the empty state near the header on tall screens instead of centring it in the filled panel. */
+.table-results > .empty-state { flex: 1 0 auto; justify-content: flex-start; padding-top: clamp(32px, 10vh, 88px); }
 .table-inline-error { margin-bottom: 12px; }
 .table-head-only :deep(.el-table__empty-block) { display: none; }
 /* A header-only table cannot be scrolled, so drop the fixed-column edge shadows. */

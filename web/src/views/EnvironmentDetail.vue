@@ -163,6 +163,11 @@ watch([env, infoEditor, () => route.query.edit_env], ([loadedEnv, editor, editEn
   const { edit_env: _, ...rest } = route.query
   void router.replace({ query: rest })
 })
+// Narrow screens scroll the panel strip; keep the current panel's tab in view after navigation.
+const panelNav = ref<HTMLElement>()
+watch([panel, panelNav], () => {
+  panelNav.value?.querySelector<HTMLElement>('[aria-current=page]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}, { flush: 'post' })
 watch(
   id,
   () => {
@@ -324,13 +329,12 @@ function namespacesUpdated() {
                 platformName(env.platform),
                 formatValue('tier', env.tier),
                 env.arch ? String(env.arch).toUpperCase() : '',
-                env.slice || '',
+                env.slice ? `切片 ${env.slice}` : '',
                 env.config_delivery_profile ? configDeliveryProfileLabel(env.config_delivery_profile) : '',
               ].filter(Boolean).join(' · ')"
             >
               {{ platformName(env.platform) }} · {{ formatValue('tier', env.tier) }}
               <template v-if="env.arch"> · {{ String(env.arch).toUpperCase() }}</template>
-              <template v-if="env.slice"> · {{ env.slice }}</template>
               <template v-if="env.config_delivery_profile && env.config_delivery_profile !== 'swr-spring-secret'"> · {{ configDeliveryProfileShortLabel(env.config_delivery_profile) }}</template>
             </p>
           </div>
@@ -348,7 +352,7 @@ function namespacesUpdated() {
       <el-alert v-if="env.config_policy === 'review-required'" title="发布前需要核对旧环境的配置覆盖规则。" type="warning" :closable="false" />
       <section v-if="section" class="env-work-surface">
         <div v-if="section.panels.length > 1 || section.key === 'system' && (profiles || session.global('platform.admin'))" class="panel-strip">
-          <nav class="panel-nav" :aria-label="section.label + '内容'">
+          <nav ref="panelNav" class="panel-nav" :aria-label="section.label + '内容'">
             <RouterLink v-for="p in section.panels" :key="p.key" :to="destination(section.key, p.key)"
               :aria-current="p.key === panel ? 'page' : undefined">{{ p.label }}</RouterLink>
           </nav>

@@ -10,6 +10,7 @@ const selectionKey = computed({ get: () => selected.value ? objectKey(selected.v
 const dependencies = computed<Row[]>(() => props.plan.dependencies || [])
 const diagnostics = computed<Row[]>(() => props.plan.diagnostics || [])
 const steps = computed<Row[]>(() => props.plan.steps || [])
+const configWarnings = computed<string[]>(() => props.plan.config_warnings || [])
 const changes: Record<string, string> = { added: '新增', changed: '有变更', unchanged: '未变更', removed: '移除' }
 const dependencyStates: Record<string, string> = { available: '可用', missing: '缺少对象', missing_key: '缺少键', invalid_secret_type: '拉取凭据类型无效', unavailable: '无法核验', invalid_reference: '引用无效' }
 const stepsText: Record<string, string> = { writing: '待核对', applied: '已下发', deleted: '已删除', rejected: '已拒绝', unchanged: '已核对，无变更' }
@@ -33,6 +34,9 @@ watch(() => props.plan.baseline_id, () => { selection.value = '' })
 <template>
   <section class="stack release-plan" aria-label="固定发布计划">
     <el-alert v-if="effectText" :type="plan.release_effect === 'unknown' ? 'warning' : 'info'" :title="effectText" :closable="false" show-icon />
+    <el-alert v-if="configWarnings.length" type="warning" title="本次发布使用了即将废弃的配置" :closable="false" show-icon>
+      <ul class="plan-warnings"><li v-for="warning in configWarnings" :key="warning">{{ warning }}</li></ul>
+    </el-alert>
     <details v-if="objects.length">
       <summary>发布清单 · {{ objects.length }} 个对象</summary>
       <div class="stack plan-body">
@@ -91,6 +95,7 @@ watch(() => props.plan.baseline_id, () => { selection.value = '' })
 </template>
 
 <style scoped>
+.plan-warnings { margin: 4px 0 0; padding-left: 1.2em; }
 .release-plan details { min-width: 0; border: 1px solid var(--el-border-color-light); border-radius: 6px; padding: 10px 12px; }
 .release-plan summary { cursor: pointer; font-weight: 600; }
 .plan-body { margin-top: 12px; overflow-wrap: anywhere; }

@@ -205,7 +205,9 @@ it('GET已有基线展示来源与离线状态，所有长清单分页，字段�
   vi.mocked(api.get).mockResolvedValue({ baseline: baseline(23) })
   const view = render()
   await flushPromises()
-  expect(view.text()).toContain(snapshot.collected_at)
+  // Timestamps are shown in Beijing time rather than as raw ISO strings.
+  expect(view.text()).not.toContain(snapshot.collected_at)
+  expect(view.text()).toContain('2026/11/27 08:00')
   expect(view.text()).toContain('input-identity-sha256')
   expect(view.text()).toContain('snapshot-sha256')
   expect(view.text()).toContain('离线基线 · 待接入')

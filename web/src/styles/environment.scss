@@ -212,7 +212,8 @@
 .page-editor > .editor-footer { position: sticky; bottom: 0; z-index: 3; background: var(--hi-bg-card); border-radius: 0 0 var(--hi-radius) var(--hi-radius); margin-block-start: auto; }
 @container environment (max-width: 650px) {
   .panel-strip { flex-wrap: nowrap; }
-  .panel-nav { gap: clamp(9px, 3vw, 18px); }
+  /* The trailing padding is scrollable, so the fade only covers a tab that is actually cut off. */
+  .panel-nav { gap: clamp(9px, 3vw, 18px); padding-inline-end: 20px; scroll-padding-inline: 20px; mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); }
   .panel-nav a { font-size: 13px; }
   .panel-strip .config-tools { padding: 0; min-width: 35px; min-height: 44px; }
   .panel-strip .config-tools .el-icon { margin: 0; }

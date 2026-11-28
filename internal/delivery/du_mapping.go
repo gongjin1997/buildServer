@@ -2,87 +2,113 @@ package delivery
 
 import "strings"
 
-// StandardDuToRealDu maps XAC standard DU names to concrete runtime DU names when they diverge.
+// StandardDuToRealDu is XAC's standardDuToRealDuMap (xac-deploy-config SecretExportConstants):
+// the baseline (standard) DU name mapped to the runtime DU name used for pcloud_subapp_name.
 var StandardDuToRealDu = map[string]string{
-	"core-apigateway":    "apigateway",
-	"core-iam":           "iam",
-	"core-iam-console":   "iam-console",
-	"core-kms":           "kms",
-	"core-configcenter":  "configcenter",
-	"core-workflow":      "workflow",
-	"core-scheduler":     "scheduler",
-	"core-portal":        "portal",
-	"core-message":       "message",
-	"core-audit":         "audit",
-	"core-attachment":    "attachment",
-	"core-report":        "report",
-	"core-search":        "search",
-	"core-dict":          "dict",
-	"core-org":           "org",
-	"core-tenant":        "tenant",
-	"fin-gl":             "gl",
-	"fin-ap":             "ap",
-	"fin-ar":             "ar",
-	"fin-fa":             "fa",
-	"fin-budget":         "budget",
-	"fin-treasury":       "treasury",
-	"fin-cost":           "cost",
-	"fin-tax":            "tax",
-	"fin-consolidation":  "consolidation",
-	"fin-expense":        "expense",
-	"fin-invoice":        "invoice",
-	"hr-core":            "hr-core",
-	"hr-payroll":         "hr-payroll",
-	"hr-attendance":      "hr-attendance",
-	"hr-performance":     "hr-performance",
-	"hr-recruit":         "hr-recruit",
-	"hr-training":        "hr-training",
-	"scm-procurement":    "procurement",
-	"scm-inventory":      "inventory",
-	"scm-order":          "order",
-	"scm-logistics":      "logistics",
-	"scm-supplier":       "supplier",
-	"scm-contract":       "contract",
-	"mfg-mes":            "mes",
-	"mfg-plm":            "plm",
-	"mfg-qms":            "qms",
-	"mfg-eam":            "eam",
-	"prj-pm":             "pm",
-	"prj-cost":           "prj-cost",
-	"data-governance":    "data-governance",
-	"data-integration":   "data-integration",
-	"data-analytics":     "data-analytics",
-	"lowcode-designer":   "lowcode-designer",
-	"lowcode-runtime":    "lowcode-runtime",
-	"ops-common-service": "ops-common-service",
+	"hah-ae-entryagent":               "ae-entry-agent",
+	"hah-ae-pre-processing":           "ae-pre-processing",
+	"hah-ahia":                        "ahia-service",
+	"hah-ae-accounting-management":    "ae-accounting-management",
+	"hah-gl-journalengine-management": "gl-journal-engine-management",
+	"hap-apinv-engine-executer":       "invoice_engine_executer",
+	"hap-apinv-engine-router":         "invoice_engine_router",
+	"hap-apinv-adapter":               "invoice_adapter",
+	"hap-appay":                       "hap-appay",
+	"hap-apinv-management":            "invoice_management",
+	"haps-ipm-enginepanel":            "ipm-enginepanel",
+	"haps-ipm-workbench":              "ipm-workbench",
+	"har-arr":                         "har-receipt-service",
+	"har-ari":                         "har-invoice-service",
+	"hcst-cst-adapter":                "hcst-cst-service",
+	"hcst-cst-item-costing":           "hcst-item-costing",
+	"hcst-cst-txn-costing":            "hcst-txn-costing",
+	"hfa-fa":                          "hfa-fa",
+	"hfia-fia-query":                  "fia-query",
+	"hfia-fia-report":                 "fia-report",
+	"aes-metrics":                     "sia-service",
+	"aes-etlpipeline":                 "aes-service",
+	"aes-metrics-mgt":                 "sia-mgt-service",
+	"auds-service":                    "auds-service",
+	"hinv-inv-mid-command":            "hinv-inv-mid-command-starter",
+	"hinv-inv-mid-query":              "hinv-inv-middle-query-starter",
+	"hinv-inv-mid-order":              "hinv-inv-middle-order-starter",
+	"hinv-inv-mid-period":             "hinv-inv-middle-period-starter",
+	"user-service":                    "user-service",
+	"saas-gateway":                    "saas-gateway",
+	"ops-dashboard-data-process":      "ops-dashboard-data-process",
+	"ops-common-service":              "ops-common-service",
+	"cms-service":                     "cms_service",
+	"hpjm-pf":                         "pf-service",
+	"hpjm-pe":                         "pe-service",
+	"hpo-po":                          "hpo-po",
+	"hpo-pr":                          "hpo-pr",
+	"hprod-wo":                        "s-wo",
+	"hprod-item":                      "S_ITEM",
+	"hprod-bom":                       "S_BOM",
+	"hprod-qm":                        "s-qm",
+	"hr-base":                         "hr-meta-platform",
+	"hr-termination":                  "hr-termination",
+	"hr-transfer":                     "hr-transfer",
+	"hr-core":                         "hr-core",
+	"hr-onboarding":                   "hr-onboarding",
+	"hso-so":                          "hso-so",
+	"hso-sn":                          "hso-sn",
+	"spm-service":                     "spm-service",
+	"hsrm-sc":                         "hsrm-sc-service",
+	"hsrm-ss-sr":                      "hsrm-ss-sr-service",
+	"hsrm-ss-sp":                      "hsrm-ss-sp-service",
+	"hsrm-clm":                        "hsrm-clm-service",
+	"hsrm-spe":                        "hsrm-spe-service",
+	"htax-tax":                        "htax-tax-service",
+	"schedule-fdn":                    "schedule_fdn",
+	"attachment":                      "attachment",
+	"batch-excel":                     "batch-excel",
+	"executor-service":                "executor-service",
+	"eprocess-bpm-paas-beta":          "eprocess-bpm-paas",
+	"eprocess-bpm-saas-beta":          "eprocess-bpm-saas",
+	"ref-data-single-m":               "ref-data-single-m",
+	"reference-data-q":                "reference-data-q",
+	"permission-m":                    "permission-m",
+	"csp-data-m":                      "csp-data-m",
+	"employee-data-m":                 "employee-data-m",
+	"fin-data-m":                      "fin-data-m",
+	"permission-q":                    "permission-q",
+	"cache-data-m":                    "cache-data-m",
+	"reference-data-m":                "reference-data-m",
+	"config-m":                        "config-m",
+	"contact-data-m":                  "contact-data-m",
+	"renter-q":                        "renter-q",
+	"renter-m":                        "xsc-rm-service",
 }
 
-// ConfigDeliveryProfiles lists the supported K8s config rendering profiles.
+// Config delivery profiles select how artifact configuration is rendered into Kubernetes objects.
+// XAC's J2C envelope (xac-deploy-meta J2cVO via the Huawei codec) is not implemented, so there is no J2C profile.
 const (
 	ConfigProfileSpringSecret = "swr-spring-secret"
 	ConfigProfileCNNCShared   = "cce-cnnc-shared"
-	ConfigProfileXACV2J2C     = "xac-v2-j2c"
 )
 
 func ValidConfigDeliveryProfile(profile string) bool {
 	switch strings.TrimSpace(profile) {
-	case "", ConfigProfileSpringSecret, ConfigProfileCNNCShared, ConfigProfileXACV2J2C:
+	case "", ConfigProfileSpringSecret, ConfigProfileCNNCShared:
 		return true
 	default:
 		return false
 	}
 }
 
+// EffectiveConfigDeliveryProfile prefers the service profile, then the environment profile.
+// Unknown stored values fall back to the default instead of selecting an unsupported renderer.
 func EffectiveConfigDeliveryProfile(serviceProfile, envProfile string) string {
-	if p := strings.TrimSpace(serviceProfile); p != "" {
-		return p
-	}
-	if p := strings.TrimSpace(envProfile); p != "" {
-		return p
+	for _, p := range []string{serviceProfile, envProfile} {
+		if p = strings.TrimSpace(p); p != "" && ValidConfigDeliveryProfile(p) {
+			return p
+		}
 	}
 	return ConfigProfileSpringSecret
 }
 
+// ResolveOriginDU returns the explicit origin (baseline) DU, defaulting to the DU name.
 func ResolveOriginDU(duName, explicit string) string {
 	if s := strings.TrimSpace(explicit); s != "" {
 		return s
@@ -90,13 +116,15 @@ func ResolveOriginDU(duName, explicit string) string {
 	return strings.TrimSpace(duName)
 }
 
-func ResolveRealDU(duName, explicit string) string {
+// ResolveRealDU returns the explicit runtime DU name, otherwise XAC's
+// standardDuToRealDuMap.getOrDefault(originDu, originDu).
+func ResolveRealDU(originDU, explicit string) string {
 	if s := strings.TrimSpace(explicit); s != "" {
 		return s
 	}
-	name := strings.TrimSpace(duName)
-	if mapped, ok := StandardDuToRealDu[name]; ok {
+	origin := strings.TrimSpace(originDU)
+	if mapped, ok := StandardDuToRealDu[origin]; ok {
 		return mapped
 	}
-	return name
+	return origin
 }

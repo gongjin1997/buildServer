@@ -404,7 +404,7 @@ func (s *Server) resourceRoutes() {
 			return nil, missing()
 		}
 		status, msg, checkKind := s.verifyRegisteredResource(q.Context(), r, store.Int(r["version"]), store.Object(r["attributes"]), nil)
-		_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND deleted_at IS NULL", status, q.ID())
+		_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1 WHERE id=$2 AND deleted_at IS NULL", status, q.ID())
 		q.Audit("resource.check", q.ID())
 		return store.Row{"status": status, "message": msg, "check_kind": checkKind, "checked_at": now()}, nil
 	})
@@ -617,8 +617,9 @@ func (s *Server) certificateRoutes() {
 					return nil, e
 				}
 				content, e := base64.StdEncoding.DecodeString(store.String(m["content_base64"]))
-				if e != nil || len(content) == 0 || len(content) > 10*1024*1024 {
-					return nil, invalid("证书内容必须为有效 Base64，且大小为 1 B–10 MiB")
+				// Certificates are mounted from a Secret, and Kubernetes caps a Secret at 1 MiB.
+				if e != nil || len(content) == 0 || len(content) > 1<<20 {
+					return nil, invalid("证书内容必须为有效 Base64，且不超过 1 MiB（Kubernetes Secret 上限）")
 				}
 				filename, e := required(m, "filename", 128)
 				if e != nil || strings.ContainsAny(filename, "/\\") {

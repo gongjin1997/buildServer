@@ -7,10 +7,10 @@ export const defaultERPBaseImage = 'swr.ndc302-region-1.huaweicloud.cnnc.cn/meta
 export function platformName(value: string) {
   return ({ kubernetes: 'Kubernetes', hcs: '华为云 Stack' } as Record<string,string>)[value] || value || '—'
 }
+// XAC's J2C envelope is not implemented, so there is no J2C option (DESIGN §10.8).
 export const configDeliveryProfiles = [
   { label: 'SWR 原生 Spring Secret（默认）', shortLabel: 'Spring Secret', value: 'swr-spring-secret' },
-  { label: '中核 CCE 共享配置包（application-iac）', shortLabel: 'CCE 共享配置', value: 'cce-cnnc-shared' },
-  { label: 'XAC V2 J2C 加密制品（支持 SM4 / AES）', shortLabel: 'XAC J2C 加密', value: 'xac-v2-j2c' },
+  { label: '中核 CCE 共享配置包（不挂载 log4j2，ADS_GRAY=pro）', shortLabel: 'CCE 共享配置', value: 'cce-cnnc-shared' },
 ]
 export function configDeliveryProfileLabel(value?: string) {
   return configDeliveryProfiles.find((item) => item.value === value)?.label || (value ? value : 'SWR 原生 Spring Secret（默认）')
@@ -20,10 +20,9 @@ export function configDeliveryProfileShortLabel(value?: string) {
 }
 export function lifecycleModeLabel(value?: string) {
   return ({
-    managed: '平台全托管',
-    'xac-managed': 'XAC 全托管',
+    managed: '平台托管',
     image_only: '仅镜像纳管',
-    takeover: '存量接管',
+    inventory: '仅登记（CAE）',
   } as Record<string, string>)[value || ''] || value || '—'
 }
 export const environmentFields: Field[] = [
@@ -46,7 +45,7 @@ export const environmentExtendedFields: Field[] = [
     label: '配置交付模式',
     type: 'select',
     options: configDeliveryProfiles,
-    help: '控制 K8s 配置渲染形态：原生 Spring Secret、中核共享配置包或 XAC V2 J2C 加密制品。',
+    help: '控制配置制品渲染成 Kubernetes 对象的形态；服务可单独覆盖。',
   },
   {
     key: 'arch',
@@ -57,8 +56,8 @@ export const environmentExtendedFields: Field[] = [
       { label: 'AMD64', value: 'amd64' },
     ],
   },
-  { key: 'slice', label: '环境切片（slice）', help: '例如 cnnc-pro、uat15 等多切片标识' },
-  { key: 'docker_env', label: '容器运行环境（docker_env）', help: '例如 CCE、CAE' },
+  { key: 'slice', label: '环境切片（slice_id）', help: 'XAC 切片编号，现网为 000；新建时留空即为 000。' },
+  { key: 'docker_env', label: '运行环境标识（docker_env）', help: '例如 cnnc_sit1501、cnnc_ua02；留空时使用环境级别。' },
 ]
 export const descriptionField: Field = { key: 'description', label: '说明', wide: true }
 

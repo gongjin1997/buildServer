@@ -34,6 +34,8 @@ type ReleasePlan struct {
 	Dependencies         []ManifestDependency `json:"dependencies"`
 	Diagnostics          []ManifestDiagnostic `json:"diagnostics,omitempty"`
 	Steps                []ReleaseStep        `json:"steps,omitempty"`
+	// ConfigWarnings lists active configuration deprecations that have not reached their deadline yet.
+	ConfigWarnings []string `json:"config_warnings,omitempty"`
 }
 type ReleaseEffect string
 type RollbackPreview struct {
@@ -50,14 +52,16 @@ type RollbackDeployment struct {
 	PreviewToken       string `json:"preview_token"`
 }
 type ReleaseDetail struct {
-	ID          int64       `json:"id"`
-	ServiceID   int64       `json:"service_id"`
-	Status      string      `json:"status"`
-	Phase       string      `json:"release_phase"`
-	CanResume   bool        `json:"can_resume"`
-	CanResolve  bool        `json:"can_resolve"`
-	CanCancel   bool        `json:"can_cancel"`
-	ReleasePlan ReleasePlan `json:"release_plan"`
+	ID         int64  `json:"id"`
+	ServiceID  int64  `json:"service_id"`
+	Status     string `json:"status"`
+	Phase      string `json:"release_phase"`
+	CanResume  bool   `json:"can_resume"`
+	CanResolve bool   `json:"can_resolve"`
+	CanCancel  bool   `json:"can_cancel"`
+	// CanAbortRollout lets an operator stop waiting on a verifying rollout (for example ImagePullBackOff).
+	CanAbortRollout bool        `json:"can_abort_rollout"`
+	ReleasePlan     ReleasePlan `json:"release_plan"`
 }
 type RenderManifestRequest struct {
 	Image  string `json:"image"`

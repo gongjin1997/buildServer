@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"strings"
 	"testing"
 
 	"swr.local/swr-builder/internal/store"
@@ -43,53 +42,44 @@ func TestDeriveXACConfigMultiSchemaAndMiddleware(t *testing.T) {
 			},
 		},
 	}
-	derived := DeriveXACConfig(bindings, store.Row{"appId": "c0000000000000000000000000000055", "serviceCode": "hzs"}, map[string]string{"SERVER_SSL_ENABLED": "true"})
+	derived := DeriveXACConfig(bindings, store.Row{"appId": "c0000000000000000000000000000055", "opAccount": "op_hzs"}, map[string]string{"TLS_ENABLE": "true"})
 	byKey := map[string]DerivedConfigEntry{}
 	for _, d := range derived {
 		byKey[d.Key] = d
 	}
-	if byKey["DATASOURCE_URL"].Value != "jdbc:opengauss://10.0.1.10:8000,10.0.1.11:8000/erp_db?currentSchema=erp_core" {
-		t.Fatalf("primary DATASOURCE_URL mismatch: %#v", byKey["DATASOURCE_URL"])
+	want := map[string]string{
+		"GAUSS_IP_PORT":             "10.0.1.10:8000,10.0.1.11:8000",
+		"GAUSS_URL":                 "jdbc:opengauss://10.0.1.10:8000,10.0.1.11:8000/erp_db",
+		"DATASOURCE_URL":            "jdbc:opengauss://10.0.1.10:8000,10.0.1.11:8000/erp_db?currentSchema=erp_core",
+		"DATASOURCE_URL_1":          "jdbc:opengauss://10.0.2.20:8000/erp_rpt?currentSchema=rpt_schema",
+		"GAUSS_USERNAME":            "core_user",
+		"DATASOURCE_USERNAME":       "core_user",
+		"GAUSS_USERNAME_1":          "rpt_user",
+		"REDIS_URL":                 "10.0.3.30:6379",
+		"MQS_SERVER":                "10.0.4.40:9876",
+		"ERP_MQ_DESTINATIONDC":      "dc1",
+		"ERPMQ_MQS_DESTINATIONZONE": "az1",
+		"APP_ID":                    "c0000000000000000000000000000055",
+		"PROJECT_ID":                "c0000000000000000000000000000055",
+		"IAM_OP_ACCOUNT":            "op_hzs",
+		"SERVER_PORT":               "8443",
 	}
-	if byKey["DATASOURCE_URL_1"].Value != "jdbc:opengauss://10.0.2.20:8000/erp_rpt?currentSchema=rpt_schema" {
-		t.Fatalf("secondary DATASOURCE_URL_1 mismatch: %#v", byKey["DATASOURCE_URL_1"])
+	for key, value := range want {
+		if got := byKey[key]; got.Secret || got.Value != value {
+			t.Fatalf("%s = %#v, want %q", key, got, value)
+		}
 	}
-	if !byKey["GAUSS_PASSWORD"].Secret || byKey["GAUSS_PASSWORD"].Ciphertext != "cipher-p0" {
-		t.Fatalf("primary GAUSS_PASSWORD mismatch: %#v", byKey["GAUSS_PASSWORD"])
+	for key, cipher := range map[string]string{"GAUSS_PASSWORD": "cipher-p0", "DATASOURCE_PASSWORD": "cipher-p0", "GAUSS_PASSWORD_1": "cipher-p1"} {
+		if got := byKey[key]; !got.Secret || got.Ciphertext != cipher {
+			t.Fatalf("%s = %#v, want secret ciphertext %q", key, got, cipher)
+		}
 	}
-	if !byKey["GAUSS_PASSWORD_1"].Secret || byKey["GAUSS_PASSWORD_1"].Ciphertext != "cipher-p1" {
-		t.Fatalf("secondary GAUSS_PASSWORD_1 mismatch: %#v", byKey["GAUSS_PASSWORD_1"])
+	for _, invented := range []string{"IAM_ACCOUNT", "ERP_MQ_DESTINATIONZONE", "serviceCode.to.appId", "KAFKA_INSTANCE_ID", "IAM_ENTERPRISE"} {
+		if _, ok := byKey[invented]; ok {
+			t.Fatalf("%s is not an XAC configuration key", invented)
+		}
 	}
-	if byKey["REDIS_URL"].Value != "10.0.3.30:6379" || byKey["MQS_SERVER"].Value != "10.0.4.40:9876" || byKey["ERP_MQ_DESTINATIONDC"].Value != "dc1" {
-		t.Fatalf("middleware derivations mismatch: %#v", byKey)
-	}
-	if byKey["SERVER_PORT"].Value != "8443" {
-		t.Fatalf("SERVER_PORT TLS switch mismatch: %#v", byKey["SERVER_PORT"])
-	}
-	if byKey["serviceCode.to.appId"].Value != "hzs:c0000000000000000000000000000055" {
-		t.Fatalf("serviceCode.to.appId mismatch: %#v", byKey["serviceCode.to.appId"])
-	}
-}
-
-func TestExpandPlaceholdersRecursiveAndTaintGuard(t *testing.T) {
-	got, err := ExpandPlaceholders(map[string]string{
-		"HOST":     "api.erp.local",
-		"PORT":     "8443",
-		"BASE_URL": "https://${HOST}:${PORT}/${MISSING_KEY:v1}",
-		"CALLBACK": "${BASE_URL}/cb?pod=${POD_IP}",
-	}, map[string]bool{"DB_PASS": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got["CALLBACK"] != "https://api.erp.local:8443/v1/cb?pod=${POD_IP}" {
-		t.Fatalf("unexpected expansion: %q", got["CALLBACK"])
-	}
-	// Taint guard: ordinary referencing secret MUST fail
-	if _, err := ExpandPlaceholders(map[string]string{"LEAK": "pwd=${DB_PASS}"}, map[string]bool{"DB_PASS": true}); err == nil || !strings.Contains(err.Error(), "禁止引用敏感配置键") {
-		t.Fatalf("expected taint error, got: %v", err)
-	}
-	// Cycle detection
-	if _, err := ExpandPlaceholders(map[string]string{"A": "${B}", "B": "${A}"}, nil); err == nil || !strings.Contains(err.Error(), "循环引用") {
-		t.Fatalf("expected cycle error, got: %v", err)
+	if plain := DeriveXACConfig(nil, nil, map[string]string{}); len(plain) != 1 || plain[0].Key != "SERVER_PORT" || plain[0].Value != "8003" {
+		t.Fatalf("SERVER_PORT defaults to 8003 without TLS: %#v", plain)
 	}
 }

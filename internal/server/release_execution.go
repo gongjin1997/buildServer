@@ -396,7 +396,8 @@ func (j *releaseStepJournal) waitForDeletion(k *delivery.KubeClient, object stor
 func orderReleaseObjects(objects []store.Row) {
 	rank := func(o store.Row) int {
 		switch o["kind"] {
-		case "ConfigMap", "Secret":
+		// Pods cannot be created until the ServiceAccount they name exists.
+		case "ConfigMap", "Secret", "ServiceAccount":
 			return 0
 		case "Service":
 			return 1

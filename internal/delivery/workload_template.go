@@ -46,7 +46,6 @@ var workloadAPIs = map[string]string{
 	"ServiceAccount":          "v1",
 	"Deployment":              "apps/v1",
 	"DaemonSet":               "apps/v1",
-	"StatefulSet":             "apps/v1",
 	"Service":                 "v1",
 	"Ingress":                 "networking.k8s.io/v1",
 	"NetworkPolicy":           "networking.k8s.io/v1",
@@ -298,7 +297,7 @@ func (t *WorkloadTemplate) SelectObjects(spec, config, overrides store.Row) (sto
 type WorkloadSources map[string][]store.Row
 
 func workloadBases(generated []store.Row) map[string][]store.Row {
-	roleByKind := map[string]string{"Deployment": "workload", "DaemonSet": "workload", "StatefulSet": "workload", "Service": "service", "Ingress": "ingress", "HorizontalPodAutoscaler": "hpa", "Secret": "files", "ConfigMap": "files"}
+	roleByKind := map[string]string{"Deployment": "workload", "DaemonSet": "workload", "Service": "service", "Ingress": "ingress", "HorizontalPodAutoscaler": "hpa", "Secret": "files", "ConfigMap": "files"}
 	bases := map[string][]store.Row{}
 	for idx, obj := range generated {
 		base := store.String(obj["x-swr-role"])

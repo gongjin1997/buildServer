@@ -200,6 +200,13 @@ const appFacts = [
   { key: "max_layers", title: "累加层数上限" },
 ];
 const erp = computed(() => record.value?.build_profile === 'erp')
+// An unset DU identity is resolved at render time; say so instead of showing an empty dash.
+function factText(key: string) {
+  const value = record.value?.[key]
+  if (!value && key === 'origin_du') return '与应用名相同'
+  if (!value && key === 'real_du_name') return '按 XAC 标准映射表推导'
+  return formatValue(key, value)
+}
 const visibleAppFacts = computed(() => erp.value
   ? appFacts.filter(field => ['display_name', 'origin_du', 'real_du_name', 'repository', 'organization', 'platform', 'default_mode', 'initial_tag', 'tag_template', 'max_layers'].includes(field.key))
   : appFacts)
@@ -380,7 +387,7 @@ const tierOrgEntries = computed(() => {
                 :key="field.key"
                 :label="field.title"
                 ><span class="fact-value">{{
-                  formatValue(field.key, record[field.key])
+                  factText(field.key)
                 }}</span></el-descriptions-item
               ><el-descriptions-item label="分环境镜像位置" :span="2">
                 <div v-if="tierOrgEntries.length" class="tier-org-tags">

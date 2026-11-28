@@ -379,7 +379,7 @@
       },
       "access_key": {
         "type": "string",
-        "secret": true,
+        "secret": false,
         "required": true,
         "label": "AccessKey"
       },
@@ -402,7 +402,7 @@
         "value": "{bucket}"
       },
       {
-        "kind": "secret_env",
+        "kind": "env",
         "key": "OBS_ACCESS_KEY",
         "value": "{access_key}"
       },

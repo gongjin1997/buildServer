@@ -75,6 +75,9 @@ watch(() => props.appliedAdvanced, count => { if (count) expanded.value = true }
     .search-layout { grid-template-columns: minmax(0, 1fr) max-content; gap: 10px; }
     .search-fields:has(> :last-child:nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .search-fields:has(> :last-child:nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    /* A leading keyword box holds free text, so it gets more room than the selects beside it. */
+    .search-fields:has(> .search-keyword:first-child):has(> :last-child:nth-child(2)) { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+    .search-fields:has(> .search-keyword:first-child):has(> :last-child:nth-child(3)) { grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr)); }
   }
 }
 @media (max-width: 767px) {

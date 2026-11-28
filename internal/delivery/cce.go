@@ -240,9 +240,9 @@ func validCCEDNS(host string) bool {
 	return true
 }
 
-func (c *CCEClient) Endpoint() string      { return c.endpoint.String() }
-func (c *CCEClient) Region() string        { return c.region }
-func (c *CCEClient) NegotiatedV11() bool   { return c.negotiatedV11.Load() }
+func (c *CCEClient) Endpoint() string        { return c.endpoint.String() }
+func (c *CCEClient) Region() string          { return c.region }
+func (c *CCEClient) NegotiatedV11() bool     { return c.negotiatedV11.Load() }
 func (c *CCEClient) SetNegotiatedV11(v bool) { c.negotiatedV11.Store(v) }
 
 func (c *CCEClient) CloseIdleConnections() {

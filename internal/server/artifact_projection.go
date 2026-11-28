@@ -85,30 +85,39 @@ func (s *Server) artifactValues(ctx context.Context, svc, config store.Row, pack
 			values[key] = value
 		}
 	}
-	// Populate XAC-derived resource config keys (DATASOURCE_URL, REDIS_URL, KAFKA_SERVER, MQS_SERVER, OBS_AK/SK, etc.)
-	// as fallback values whenever not explicitly overridden by environment/unit config.
-	if inputs, derr := s.boundResourceInputs(ctx, store.Int(svc["id"])); derr == nil && len(inputs) > 0 {
-		existingPlain := map[string]string{}
-		for k, raw := range values {
-			e := store.Object(raw)
-			if !store.Bool(e["secret"]) && e["value"] != nil {
-				existingPlain[k] = store.String(e["value"])
-			}
+	// Like XAC's ConfigHandlers, derive resource and DU values only for keys the package references
+	// and the environment leaves unset (DATASOURCE_URL, REDIS_URL, KAFKA_SERVER, OBS_AK …).
+	inputs, err := s.boundResourceInputs(ctx, store.Int(svc["id"]))
+	if err != nil {
+		return nil, nil, err
+	}
+	existingPlain := map[string]string{}
+	for k, raw := range values {
+		if e := store.Object(raw); !store.Bool(e["secret"]) && e["value"] != nil {
+			existingPlain[k] = store.String(e["value"])
 		}
-		for _, d := range delivery.DeriveXACConfig(inputs, store.Object(svc["unit_attributes"]), existingPlain) {
-			if values[d.Key] != nil {
-				continue
-			}
-			if d.Secret {
-				if d.Ciphertext != "" {
-					values[d.Key] = store.Row{"source": d.Source, "secret": true, "entry": store.Row{"ciphertext": d.Ciphertext}}
-				}
-			} else {
-				values[d.Key] = store.Row{"source": d.Source, "secret": false, "value": d.Value}
-			}
+	}
+	for _, d := range delivery.DeriveXACConfig(inputs, store.Object(svc["unit_attributes"]), existingPlain) {
+		if requested[d.Key] && values[d.Key] == nil {
+			values[d.Key] = derivedArtifactValue(d)
 		}
 	}
 	return values, index, nil
+}
+
+// derivedArtifactValue keeps derived inputs deterministic: the release preview token hashes the
+// projected recipe, so a value XAC treats as sensitive but the resource stores in plain text (OBS_AK)
+// travels as a resource reference instead of a freshly encrypted ciphertext.
+func derivedArtifactValue(d delivery.DerivedConfigEntry) store.Row {
+	switch {
+	case !d.Secret:
+		return store.Row{"source": d.Source, "secret": false, "value": d.Value}
+	case d.Ciphertext != "":
+		return store.Row{"source": d.Source, "secret": true, "entry": store.Row{"ciphertext": d.Ciphertext}}
+	default:
+		ref := store.Row{"attributes": store.Row{"value": d.Value}, "secret_keys": []any{}, "template": "{value}"}
+		return store.Row{"source": d.Source, "secret": true, "entry": store.Row{"resource_ref": ref}}
+	}
 }
 
 func artifactBindingValue(index store.Row, key string) (store.Row, error) {
@@ -233,61 +242,27 @@ func (s *Server) materializeArtifact(ctx context.Context, recipe store.Row, prop
 	if err != nil {
 		return "", err
 	}
-	if mode := store.String(recipe["j2c_mode"]); mode != "" {
-		algo := configartifact.J2CAlgorithm(store.String(recipe["j2c_algorithm"]))
-		if algo == "" {
-			algo = configartifact.J2CAlgoAES256GCM
-		}
-		seedToken := s.Box.ReleasePlanToken("j2c:" + store.String(recipe["j2c_bundle_id"]))
-		bundle, err := configartifact.BuildJ2CBundle(vals, algo, newDeterministicStream(seedToken))
-		if err != nil {
-			return "", err
-		}
-		switch mode {
-		case "configcenter":
-			return bundle.ConfigCenterDoubleB64, nil
-		case "rootkey_1":
-			return bundle.RootKeyFiles["1.key"], nil
-		case "rootkey_2":
-			return bundle.RootKeyFiles["2.key"], nil
-		}
-	}
 	if property != "" {
 		return vals[property], nil
 	}
 	return configartifact.Text(vals), nil
 }
 
-type deterministicStream struct {
-	seed    string
-	counter uint64
-	buf     []byte
+// serviceDUIdentity resolves XAC's originDu and realDuName for a service: explicit service values first,
+// then the application's, then the DU name; realDuName maps the origin DU through standardDuToRealDuMap.
+func serviceDUIdentity(svc store.Row) (string, string) {
+	origin := delivery.ResolveOriginDU(store.String(svc["name"]), firstNonEmpty(store.String(svc["origin_du"]), store.String(svc["app_origin_du"])))
+	return origin, delivery.ResolveRealDU(origin, firstNonEmpty(store.String(svc["real_du_name"]), store.String(svc["app_real_du_name"])))
 }
 
-func newDeterministicStream(seed string) *deterministicStream {
-	return &deterministicStream{seed: seed}
-}
-
-func (d *deterministicStream) Read(p []byte) (int, error) {
-	n := 0
-	for n < len(p) {
-		if len(d.buf) == 0 {
-			d.counter++
-			sum := store.Digest([]any{d.seed, d.counter})
-			d.buf = []byte(sum)
-		}
-		copied := copy(p[n:], d.buf)
-		d.buf = d.buf[copied:]
-		n += copied
-	}
-	return n, nil
+func explicitArtifactLog(vals store.Row) bool {
+	src := store.Object(vals["log4j2-std.xml"])
+	return src["value"] != nil && !store.Bool(src["secret"])
 }
 
 var artifactRuntimeKeys = strings.Fields("APM2_BACKEND_SERVICE APM2_ENABLED APM2_KAFKA DU_NAME JAVA_OPTS ORIGIN_DU_NAME RASP_BACKEDN_URL RASP_ENABLED RASP_TENANT_ID SERVER_SCHEMA SLICE_ID SW_CONFIG XARMOR_RUNTIMEHOME X_ARMOR_LOG_PATH X_ARMOR_RUNTIME_HOME application.appId application.appName application.projectId blue.iam.master.beta.url blue.iam.master.pro.url blue.kms.service.beta.url blue.kms.service.pro.url configcenter_ssl_verify configcenter_url docker_env docker_region docker_version enterprise guomi.encrypt.sm4.enabled guomi.gmtls.enabled guomi.hmac.enabled hae.config.enabled his_app_id hwenvironment pcloud_app_name pcloud_subapp_name project rocketmq.client.logUseSlf4j slice_id spring.cloud.bootstrap.enabled spring.profiles.active starling.metadata.loader.init-async starling.service.mqs.start-before-ready.enabled")
 
-var cnncCustomRuntimeKeys = strings.Fields("ADS_GRAY REAL_DU_NAME SERVER_PORT SERVER_SSL_ENABLED IAM_HOST CONFIG_CENTER_URL EUREKA_URL NACOS_ADDR SPRING_PROFILES_ACTIVE TZ LANG")
-
-var xacV2GuomiKeys = []string{"guomi.encrypt.sm4.enabled", "guomi.gmtls.enabled", "guomi.hmac.enabled", "guomi.digest.sm3.enabled", "guomi.sign.sm2.enabled", "guomi.ssl.enabled"}
+var cnncCustomRuntimeKeys = strings.Fields("ADS_GRAY SERVER_PORT SERVER_SSL_ENABLED IAM_HOST CONFIG_CENTER_URL EUREKA_URL NACOS_ADDR SPRING_PROFILES_ACTIVE TZ LANG")
 
 func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals store.Row, pack *configartifact.Package, javaRefs bool, deliveryProfile string) error {
 	name := store.String(svc["name"])
@@ -296,21 +271,13 @@ func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals s
 			vals[k] = store.Row{"value": v, "source": source}
 		}
 	}
-	originDU := delivery.ResolveOriginDU(name, firstNonEmpty(store.String(svc["origin_du"]), store.String(svc["app_origin_du"])))
-	realDU := delivery.ResolveRealDU(name, firstNonEmpty(store.String(svc["real_du_name"]), store.String(svc["app_real_du_name"])))
+	originDU, realDU := serviceDUIdentity(svc)
 	put("DU_NAME", name, "部署单元")
 	put("ORIGIN_DU_NAME", originDU, "部署单元")
-	if deliveryProfile == delivery.ConfigProfileCNNCShared || deliveryProfile == delivery.ConfigProfileXACV2J2C {
-		put("REAL_DU_NAME", realDU, "部署单元")
-		put("ADS_GRAY", "pro", "环境发布默认")
-	}
 	if deliveryProfile == delivery.ConfigProfileCNNCShared {
+		// Observed on every CNNC CCE workload: gray tag "pro" and the HAE config client switched off.
+		put("ADS_GRAY", "pro", "CNNC 共享配置模式")
 		put("hae.config.enabled", "false", "CNNC 共享配置模式")
-	} else if deliveryProfile == delivery.ConfigProfileXACV2J2C {
-		put("hae.config.enabled", "true", "XAC V2 J2C 加密模式")
-		for _, gk := range xacV2GuomiKeys {
-			put(gk, "false", "XAC V2 国密默认")
-		}
 	}
 	put("spring.cloud.bootstrap.enabled", "false", "镜像运行模板")
 	aid := store.String(store.Object(svc["unit_attributes"])["appId"])
@@ -322,7 +289,8 @@ func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals s
 			put(k, aid, "部署单元 · appId")
 		}
 	}
-	put("pcloud_subapp_name", name, "部署单元")
+	// XAC renders pcloud_subapp_name from realDuName (standardDuToRealDuMap of the origin DU).
+	put("pcloud_subapp_name", realDU, "部署单元")
 	if startup, declared := pack.Global["spring_start_class"]; declared {
 		if _, private := pack.Secret["spring_start_class"]; !private {
 			put("spring_start_class", startup, "应用启动类")
@@ -367,8 +335,9 @@ func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals s
 		}
 	}
 	baseJavaPrefix := "-Dlog4j.configurationFile=/app/config/log4j2-std.xml"
-	if deliveryProfile == delivery.ConfigProfileXACV2J2C {
-		baseJavaPrefix = "-Dlog4j.configurationFile=/app/config/log4j2-std.xml -Duser.timezone=GMT+08 -Dfile.encoding=UTF-8 -Djava.security.egd=file:/dev/./urandom -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/applog"
+	if deliveryProfile == delivery.ConfigProfileCNNCShared && !explicitArtifactLog(vals) {
+		// CNNC workloads ship their own logging; no log4j2-std.xml is mounted, so do not point the JVM at one.
+		baseJavaPrefix = ""
 	}
 	javaOpts := strings.TrimSpace(baseJavaPrefix + " " + opts)
 	if javaRefs && additional["value"] != nil && vals["JAVA_OPTS"] == nil {
@@ -496,65 +465,26 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 		return nil, nil, nil, nil, err
 	}
 	profiles := "iac,global,custom"
-	if len(plan.Private) > 0 && deliveryProfile != delivery.ConfigProfileXACV2J2C {
+	if len(plan.Private) > 0 {
 		profiles += ",secret"
-	}
-	logXML := defaultArtifactLog
-	if deliveryProfile == delivery.ConfigProfileXACV2J2C {
-		logXML = configartifact.XACLog4j2StdXML
-	}
-	hasExplicitLogXML := false
-	if src := store.Object(vals["log4j2-std.xml"]); src["value"] != nil && !store.Bool(src["secret"]) {
-		logXML = store.String(src["value"])
-		hasExplicitLogXML = true
-	}
-	globalFileName := "application-global.properties"
-	if deliveryProfile == delivery.ConfigProfileCNNCShared {
-		globalFileName = "application-iac.properties"
 	}
 	prodEntries := []any{
 		entry("application.properties", "spring.profiles.include="+profiles+"\n"),
-		entry(globalFileName, configartifact.Text(plan.Global)),
+		entry("application-global.properties", configartifact.Text(plan.Global)),
 	}
-	if deliveryProfile != delivery.ConfigProfileCNNCShared || hasExplicitLogXML {
+	// CNNC workloads mount no log4j2-std.xml; keep that shape unless the configuration supplies one.
+	if deliveryProfile != delivery.ConfigProfileCNNCShared || explicitArtifactLog(vals) {
+		logXML := defaultArtifactLog
+		if explicitArtifactLog(vals) {
+			logXML = store.String(store.Object(vals["log4j2-std.xml"])["value"])
+		}
 		prodEntries = append(prodEntries, entry("log4j2-std.xml", logXML))
 	}
 	if err = addFile(prodName, "files", prodEntries); err != nil {
 		return nil, nil, nil, nil, err
 	}
-	certsSecretName := name + "-env-secret"
-	if deliveryProfile == delivery.ConfigProfileXACV2J2C {
-		certsSecretName = name + "-certs-secret"
-		secName = name + "-configcenter"
-	}
 	if len(plan.Private) > 0 {
-		var entries []any
-		if deliveryProfile == delivery.ConfigProfileXACV2J2C {
-			j2cAlgo := string(configartifact.J2CAlgoAES256GCM)
-			if strings.EqualFold(store.String(store.Object(vals["guomi.encrypt.sm4.enabled"])["value"]), "true") {
-				j2cAlgo = string(configartifact.J2CAlgoSM4GCM)
-			}
-			bundleID := store.Digest([]any{svc["id"], id, pack.Digest, plan.Private, j2cAlgo})
-			ccRecipe := store.Clone(recipe)
-			ccRecipe["j2c_mode"] = "configcenter"
-			ccRecipe["j2c_algorithm"] = j2cAlgo
-			ccRecipe["j2c_bundle_id"] = bundleID
-			entries = []any{store.Row{"key": "configcenter.json", "artifact_recipe": ccRecipe, "encoding": "base64", "mount_path": "/app/config/configcenter.json"}}
-			rk1Recipe := store.Clone(recipe)
-			rk1Recipe["j2c_mode"] = "rootkey_1"
-			rk1Recipe["j2c_algorithm"] = j2cAlgo
-			rk1Recipe["j2c_bundle_id"] = bundleID
-			rk2Recipe := store.Clone(recipe)
-			rk2Recipe["j2c_mode"] = "rootkey_2"
-			rk2Recipe["j2c_algorithm"] = j2cAlgo
-			rk2Recipe["j2c_bundle_id"] = bundleID
-			certs = append([]any{
-				store.Row{"key": "1.key", "artifact_recipe": rk1Recipe, "mount_path": "/opt/security/rootkeys/1.key", "field_key": "1.key"},
-				store.Row{"key": "2.key", "artifact_recipe": rk2Recipe, "mount_path": "/opt/security/rootkeys/2.key", "field_key": "2.key"},
-			}, certs...)
-		} else {
-			entries = []any{store.Row{"key": "application-secret.properties", "artifact_recipe": recipe, "mount_path": "/app/config/application-secret.properties"}}
-		}
+		entries := []any{store.Row{"key": "application-secret.properties", "artifact_recipe": recipe, "mount_path": "/app/config/application-secret.properties"}}
 		if _, ok := pack.Secret["spring_start_class"]; ok {
 			entries = append(entries, store.Row{"key": "spring_start_class", "artifact_recipe": recipe, "property": "spring_start_class"})
 			c := store.Object(spec["container"])
@@ -572,7 +502,7 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 		}
 	}
 	if len(certs) > 0 {
-		if err = addFile(certsSecretName, "secret_files", certs); err != nil {
+		if err = addFile(name+"-env-secret", "secret_files", certs); err != nil {
 			return nil, nil, nil, nil, err
 		}
 	}
@@ -591,12 +521,6 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 		for _, k := range cnncCustomRuntimeKeys {
 			publicEnv[k] = true
 		}
-	} else if deliveryProfile == delivery.ConfigProfileXACV2J2C {
-		for _, k := range xacV2GuomiKeys {
-			publicEnv[k] = true
-		}
-		publicEnv["ADS_GRAY"] = true
-		publicEnv["REAL_DU_NAME"] = true
 	}
 	maps.Copy(publicEnv, javaKeys)
 	for _, param := range store.Array(store.Object(template["definition"])["parameters"]) {
@@ -632,14 +556,10 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 		addTrace("ConfigMap/"+plainName, "data.application-custom.properties", k, "普通配置制品 · "+pack.GlobalVersion)
 	}
 	for _, k := range slices.Sorted(maps.Keys(plan.Global)) {
-		addTrace("ConfigMap/"+prodName, "data."+globalFileName, k, plan.Sources[k])
+		addTrace("ConfigMap/"+prodName, "data.application-global.properties", k, plan.Sources[k])
 	}
 	for _, k := range plan.Private {
-		secretFileName := "application-secret.properties"
-		if deliveryProfile == delivery.ConfigProfileXACV2J2C {
-			secretFileName = "configcenter.json"
-		}
-		addTrace("Secret/"+secName, "data."+secretFileName, k, "原生敏感属性 · "+pack.Version)
+		addTrace("Secret/"+secName, "data.application-secret.properties", k, "原生敏感属性 · "+pack.Version)
 	}
 	for _, k := range slices.Sorted(maps.Keys(plan.Sources)) {
 		if _, ok := plan.Global[k]; ok {
@@ -653,7 +573,7 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 	}
 	for _, entry := range certs {
 		v := store.Object(entry)
-		addTrace("Secret/"+certsSecretName, "data."+store.String(v["key"]), store.String(v["field_key"]), fmt.Sprintf("证书版本 #%v · %v", v["certificate_version_id"], v["mount_path"]))
+		addTrace("Secret/"+name+"-env-secret", "data."+store.String(v["key"]), store.String(v["field_key"]), fmt.Sprintf("证书版本 #%v · %v", v["certificate_version_id"], v["mount_path"]))
 	}
 	result["artifact"] = meta
 	return result, spec, trace, nil, nil
