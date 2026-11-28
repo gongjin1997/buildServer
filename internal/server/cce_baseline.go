@@ -578,11 +578,13 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 		if aid == 0 {
 			continue
 		}
-		routedCustomApp[app.Key] = true
 		if existingDrafts[aid] {
-			add("artifact_draft", app.Key, app.Name, "keep", "保留已有应用配置制品草稿，未覆盖 custom 属性")
+			// The draft belongs to the application, not to this environment: leave it alone and keep this
+			// environment's custom values in the catalog, as before drafts were seeded, instead of dropping them.
+			add("artifact_draft", app.Key, app.Name, "keep", "保留已有应用配置制品草稿，本环境的 custom 属性登记为应用预置")
 			continue
 		}
+		routedCustomApp[app.Key] = true
 		if apply {
 			var propBuf strings.Builder
 			propKeys := make([]string, 0, len(props))

@@ -233,3 +233,52 @@ func httptestDeploy(t *testing.T, s *Server, cookie *http.Cookie, svcID int64) *
 	s.ServeHTTP(w, req)
 	return w
 }
+
+// A second environment's baseline must not lose its application-custom.properties just because the
+// application already has a configuration artifact draft from the first import.
+func TestBaselineKeepsCustomPropertiesWhenDraftExists(t *testing.T) {
+	s := testServer(t)
+	cookie := loginTest(t, s)
+	ctx := context.Background()
+	importEnv := func(code, namespace, flag string) int64 {
+		t.Helper()
+		status, env, _ := call(t, s, "POST", "/api/environments", store.Row{"name": "铺底 " + code, "code": code, "tier": "test"}, cookie, true)
+		if status != 200 {
+			t.Fatal(status, env)
+		}
+		snap := baselineSnapshotFixture()
+		ns := snap["namespaces"].([]store.Row)[0]
+		ns["name"] = namespace
+		ns["configmaps"] = append(ns["configmaps"].([]store.Row), store.Row{"name": "orders-custom-cm", "keys": []string{"application-custom.properties"},
+			"data": store.Row{"application-custom.properties": "custom.feature.flag=" + flag + "\n"}})
+		for _, w := range ns["workloads"].([]store.Row) {
+			w["volumes"] = append(w["volumes"].([]store.Row), store.Row{"name": "custom-cfg", "type": "ConfigMap", "source": "orders-custom-cm"})
+			c := w["containers"].([]store.Row)[0]
+			c["volumeMounts"] = append(c["volumeMounts"].([]store.Row), store.Row{"name": "custom-cfg", "mountPath": "/app/config/application-custom.properties", "subPath": "application-custom.properties"})
+		}
+		base := fmt.Sprintf("/api/environments/%d/cce-baseline", store.Int(env["id"]))
+		body := store.Row{"snapshot": snap, "display_names": "orders 订单服务", "project_names": store.Row{"fixture-project": "铺底测试项目"}}
+		status, preview, _ := call(t, s, "POST", base+"/preview", body, cookie, true)
+		if status != 200 {
+			t.Fatalf("preview %s: %d %v", code, status, preview)
+		}
+		body["preview_token"] = preview["preview_token"]
+		if status, applied, _ := call(t, s, "POST", base+"/apply", body, cookie, true); status != 200 {
+			t.Fatalf("apply %s: %d %v", code, status, applied)
+		}
+		return store.Int(env["id"])
+	}
+	importEnv("draft-sit", "baseline-sit", "enabled")
+	uat := importEnv("draft-uat", "baseline-uat", "disabled")
+	draft, err := s.DB.One(ctx, "SELECT d.content_encrypted FROM app_config_artifact_drafts d JOIN apps a ON a.id=d.app_id WHERE a.name='orders'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pack, err := s.decodeDraftPack(draft["content_encrypted"]); err != nil || pack.Global["custom.feature.flag"] != "enabled" {
+		t.Fatalf("the first import seeds the draft and later imports leave it alone: %v %+v", err, pack)
+	}
+	row, err := s.DB.One(ctx, "SELECT c.value_text FROM environment_catalog c JOIN apps a ON a.id=c.app_id WHERE c.environment_id=$1 AND c.key_name='custom.feature.flag' AND a.name='orders' AND c.deleted_at IS NULL", uat)
+	if err != nil || row["value_text"] != "disabled" {
+		t.Fatalf("the second environment keeps its own custom value: %v %v", row, err)
+	}
+}
