@@ -40,7 +40,19 @@ type TemplateObject struct {
 
 var templateName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_.-]{0,126}$`)
 var templateVariable = regexp.MustCompile(`\$\{([^{}]+)\}`)
-var workloadAPIs = map[string]string{"ConfigMap": "v1", "Secret": "v1", "Deployment": "apps/v1", "DaemonSet": "apps/v1", "Service": "v1", "Ingress": "networking.k8s.io/v1", "HorizontalPodAutoscaler": "autoscaling/v2"}
+var workloadAPIs = map[string]string{
+	"ConfigMap":               "v1",
+	"Secret":                  "v1",
+	"ServiceAccount":          "v1",
+	"Deployment":              "apps/v1",
+	"DaemonSet":               "apps/v1",
+	"StatefulSet":             "apps/v1",
+	"Service":                 "v1",
+	"Ingress":                 "networking.k8s.io/v1",
+	"NetworkPolicy":           "networking.k8s.io/v1",
+	"HorizontalPodAutoscaler": "autoscaling/v2",
+	"PodDisruptionBudget":     "policy/v1",
+}
 
 func DecodeWorkloadTemplate(raw any) (*WorkloadTemplate, error) {
 	var t WorkloadTemplate
@@ -106,6 +118,9 @@ func DecodeWorkloadTemplate(raw any) (*WorkloadTemplate, error) {
 		var err error
 		o.fields, err = parseTemplateYAML(o.YAML)
 		if err != nil {
+			return nil, fmt.Errorf("对象 %s：%w", o.Key, err)
+		}
+		if err := validateTemplateWhen(o.fields, params); err != nil {
 			return nil, fmt.Errorf("对象 %s：%w", o.Key, err)
 		}
 		if o.Base == "custom" {
@@ -283,15 +298,19 @@ func (t *WorkloadTemplate) SelectObjects(spec, config, overrides store.Row) (sto
 type WorkloadSources map[string][]store.Row
 
 func workloadBases(generated []store.Row) map[string][]store.Row {
-	roleByKind := map[string]string{"Deployment": "workload", "DaemonSet": "workload", "Service": "service", "Ingress": "ingress", "HorizontalPodAutoscaler": "hpa", "Secret": "files", "ConfigMap": "files"}
+	roleByKind := map[string]string{"Deployment": "workload", "DaemonSet": "workload", "StatefulSet": "workload", "Service": "service", "Ingress": "ingress", "HorizontalPodAutoscaler": "hpa", "Secret": "files", "ConfigMap": "files"}
 	bases := map[string][]store.Row{}
 	for idx, obj := range generated {
-		base := roleByKind[store.String(obj["kind"])]
-		if idx == 0 {
-			base = "configmap"
-		} else if idx == 1 {
-			base = "secret"
+		base := store.String(obj["x-swr-role"])
+		if base == "" {
+			base = roleByKind[store.String(obj["kind"])]
+			if idx == 0 {
+				base = "configmap"
+			} else if idx == 1 {
+				base = "secret"
+			}
 		}
+		delete(obj, "x-swr-role")
 		bases[base] = append(bases[base], obj)
 	}
 	return bases
@@ -373,6 +392,9 @@ func (t *WorkloadTemplate) Apply(i RenderInput, generated []store.Row, overrides
 			resolved, err := expandTemplate(map[string]any(patch), "", variables, origins, &refs)
 			if err != nil {
 				return nil, nil, fmt.Errorf("对象 %s：%w", part.Key, err)
+			}
+			if resolved == omitTemplateNode {
+				continue
 			}
 			paths := map[string]string{}
 			o, err := t.mergeObject(base, resolved, paths, false)
@@ -489,10 +511,107 @@ func addTemplateLiteralPaths(patch any, path string, actual map[string]string, e
 		}
 	default:
 		path = templateResultPath(path, actual)
-		if value != nil && !existing[path] && !strings.HasSuffix(path, ".$patch") {
+		if value != nil && !existing[path] && !strings.HasSuffix(path, ".$patch") && !strings.HasSuffix(path, ".$when") {
 			*trace = append(*trace, store.Row{"path": path, "source": "工作负载模板"})
 		}
 	}
+}
+
+var omitTemplateNode = &struct{}{}
+
+func parseWhenCondition(raw any) (paramName string, negate bool, literal *bool, err error) {
+	switch v := raw.(type) {
+	case bool:
+		return "", false, &v, nil
+	case string:
+		expr := strings.TrimSpace(v)
+		if expr == "" {
+			return "", false, nil, fmt.Errorf("$when 条件不能为空")
+		}
+		if strings.HasPrefix(expr, "!") {
+			negate = true
+			expr = strings.TrimSpace(strings.TrimPrefix(expr, "!"))
+		}
+		if strings.HasPrefix(expr, "${") && strings.HasSuffix(expr, "}") {
+			expr = strings.TrimSpace(expr[2 : len(expr)-1])
+		}
+		switch expr {
+		case "true":
+			b := !negate
+			return "", false, &b, nil
+		case "false":
+			b := negate
+			return "", false, &b, nil
+		}
+		if !strings.HasPrefix(expr, "params.") {
+			return "", false, nil, fmt.Errorf("$when 条件须引用 params.<参数名>：%s", v)
+		}
+		name := strings.TrimPrefix(expr, "params.")
+		if !templateName.MatchString(name) {
+			return "", false, nil, fmt.Errorf("$when 参数名无效：%s", name)
+		}
+		return name, negate, nil, nil
+	default:
+		return "", false, nil, fmt.Errorf("$when 条件须为布尔值或条件表达式")
+	}
+}
+
+func validateTemplateWhen(node any, params map[string]string) error {
+	switch x := node.(type) {
+	case store.Row:
+		return validateTemplateWhen(map[string]any(x), params)
+	case map[string]any:
+		if cond, ok := x["$when"]; ok {
+			name, _, _, err := parseWhenCondition(cond)
+			if err != nil {
+				return err
+			}
+			if name != "" && params[name] == "" {
+				return fmt.Errorf("$when 引用了未声明的参数 params.%s", name)
+			}
+		}
+		for _, v := range x {
+			if err := validateTemplateWhen(v, params); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, v := range x {
+			if err := validateTemplateWhen(v, params); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func evalTemplateWhen(raw any, vars store.Row) (bool, error) {
+	name, negate, literal, err := parseWhenCondition(raw)
+	if err != nil {
+		return false, err
+	}
+	if literal != nil {
+		return *literal, nil
+	}
+	val, exists := vars["params."+name]
+	truthy := false
+	if exists && val != nil {
+		switch typed := val.(type) {
+		case bool:
+			truthy = typed
+		case int64:
+			truthy = typed != 0
+		case float64:
+			truthy = typed != 0
+		default:
+			s := strings.TrimSpace(store.String(val))
+			truthy = s != "" && s != "false" && s != "0"
+		}
+	}
+	if negate {
+		return !truthy, nil
+	}
+	return truthy, nil
 }
 
 func templateResultPath(path string, actual map[string]string) string {
@@ -520,6 +639,16 @@ func entrySource(entry store.Row) store.Row {
 func expandTemplate(value any, path string, vars store.Row, origins map[string]store.Row, trace *[]store.Row) (any, error) {
 	switch a := value.(type) {
 	case map[string]any:
+		if cond, hasWhen := a["$when"]; hasWhen {
+			keep, err := evalTemplateWhen(cond, vars)
+			if err != nil {
+				return nil, err
+			}
+			if !keep {
+				return omitTemplateNode, nil
+			}
+			delete(a, "$when")
+		}
 		for k, v := range a {
 			p := k
 			if path != "" {
@@ -529,18 +658,26 @@ func expandTemplate(value any, path string, vars store.Row, origins map[string]s
 			if e != nil {
 				return nil, e
 			}
+			if next == omitTemplateNode {
+				delete(a, k)
+				continue
+			}
 			a[k] = next
 		}
 		return a, nil
 	case []any:
+		out := make([]any, 0, len(a))
 		for i, v := range a {
 			n, e := expandTemplate(v, fmt.Sprintf("%s[%d]", path, i), vars, origins, trace)
 			if e != nil {
 				return nil, e
 			}
-			a[i] = n
+			if n == omitTemplateNode {
+				continue
+			}
+			out = append(out, n)
 		}
-		return a, nil
+		return out, nil
 	case string:
 		matches := templateVariable.FindAllStringSubmatchIndex(a, -1)
 		if len(matches) == 0 {

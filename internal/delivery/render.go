@@ -201,9 +201,11 @@ func Render(i RenderInput) ([]store.Row, error) {
 	}
 	cm := object("v1", "ConfigMap", store.String(names["configmap"]))
 	cm["data"] = env
+	cm["x-swr-role"] = "configmap"
 	sec := object("v1", "Secret", store.String(names["secret"]))
 	sec["type"] = "Opaque"
 	sec["x-swr-secret-entries"] = secret
+	sec["x-swr-role"] = "secret"
 	objects := []store.Row{cm, sec}
 	fileObjects := map[string]store.Row{}
 	for _, raw := range store.Array(i.Config["files"]) {
@@ -382,6 +384,16 @@ func Render(i RenderInput) ([]store.Row, error) {
 		}
 	}
 	annotations := store.Object(spec["pod_annotations"])
+	monitoring := Merge(store.Object(i.Profile["monitoring"]), store.Object(spec["monitoring"]))
+	if store.Bool(monitoring["prometheus_scrape"]) {
+		annotations["prometheus.io/scrape"] = "true"
+		if p := store.String(monitoring["prometheus_port"]); p != "" {
+			annotations["prometheus.io/port"] = p
+		}
+		if p := store.String(monitoring["prometheus_path"]); p != "" {
+			annotations["prometheus.io/path"] = p
+		}
+	}
 	annotations["swr-builder/config-hash"] = store.Digest(i.Config)
 	if a := store.Object(i.Config["artifact"]); len(a) > 0 {
 		annotations["swr-builder/config-artifact"] = store.String(a["digest"])
@@ -483,7 +495,11 @@ func Render(i RenderInput) ([]store.Row, error) {
 		if err != nil {
 			return nil, err
 		}
-		obj["spec"] = store.Row{"scaleTargetRef": store.Row{"apiVersion": "apps/v1", "kind": "Deployment", "name": names["deployment"]}, "minReplicas": hpa["min_replicas"], "maxReplicas": hpa["max_replicas"], "metrics": metrics}
+		hpaSpec := store.Row{"scaleTargetRef": store.Row{"apiVersion": "apps/v1", "kind": "Deployment", "name": names["deployment"]}, "minReplicas": hpa["min_replicas"], "maxReplicas": hpa["max_replicas"], "metrics": metrics}
+		if beh := store.Object(hpa["behavior"]); len(beh) > 0 {
+			hpaSpec["behavior"] = beh
+		}
+		obj["spec"] = hpaSpec
 		objects = append(objects, obj)
 	}
 	return objects, nil

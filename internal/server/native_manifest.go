@@ -38,6 +38,8 @@ func adoptedSpec(work store.Row, objects []store.Row, container string) (store.R
 			entry = store.Row{"type": "http", "path": http["path"], "scheme": http["scheme"], "port": http["port"]}
 		} else if tcp := store.Object(p["tcpSocket"]); len(tcp) > 0 {
 			entry = store.Row{"type": "tcp", "port": tcp["port"]}
+		} else if execProbe := store.Object(p["exec"]); len(execProbe) > 0 && len(store.Strings(execProbe["command"])) > 0 {
+			entry = store.Row{"type": "exec", "command": store.Strings(execProbe["command"])}
 		} else {
 			return nil, invalid("探针类型暂不能无损映射，请继续使用镜像纳管")
 		}
@@ -87,7 +89,7 @@ func adoptedSpec(work store.Row, objects []store.Row, container string) (store.R
 		case "HorizontalPodAutoscaler":
 			names["hpa"] = n
 			metrics := store.Row{}
-			for _, key := range []string{"cpu", "memory", "jvmMemory", "qps"} {
+			for _, key := range []string{"cpu", "memory", "jvmMemory", "qps", "businessCustomMax", "businessCustomRate"} {
 				metrics[key] = store.Row{"enabled": false}
 			}
 			for _, raw := range store.Array(v["metrics"]) {
@@ -104,7 +106,12 @@ func adoptedSpec(work store.Row, objects []store.Row, container string) (store.R
 				case "Pods":
 					pods := store.Object(m["pods"])
 					t := store.Object(pods["target"])
-					key = map[string]string{"jvm_memory": "jvmMemory", "http_requests_per_second": "qps"}[store.String(store.Object(pods["metric"])["name"])]
+					key = map[string]string{
+						"jvm_memory":                   "jvmMemory",
+						"http_requests_per_second":     "qps",
+						"business_custom_metrics_max":  "businessCustomMax",
+						"business_custom_metrics_rate": "businessCustomRate",
+					}[store.String(store.Object(pods["metric"])["name"])]
 					if t["type"] == "AverageValue" {
 						value = t["averageValue"]
 					}

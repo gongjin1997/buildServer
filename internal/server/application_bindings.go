@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"path"
-	"sort"
 	"strings"
 
 	"swr.local/swr-builder/internal/delivery"
@@ -229,17 +228,24 @@ func (s *Server) validatedPins(q *Request, db store.Queryer, nid int64, raw []an
 		if e != nil {
 			return nil, e
 		}
-		out = append(out, store.Row{"resource_id": id, "name": r["name"], "type": r["type"], "alias": alias, "version": r["version"], "chain": chain})
+		order := int64(len(out))
+		if p["resource_order"] != nil {
+			order = store.Int(p["resource_order"])
+		}
+		out = append(out, store.Row{"resource_id": id, "name": r["name"], "type": r["type"], "alias": alias, "version": r["version"], "chain": chain, "resource_order": order})
 	}
-	sort.Slice(out, func(i, j int) bool { return store.Int(out[i]["resource_id"]) < store.Int(out[j]["resource_id"]) })
 	return out, nil
 }
 func saveUnitPins(ctx context.Context, tx *sql.Tx, id, actor int64, pins []store.Row) error {
 	if _, e := tx.ExecContext(ctx, "DELETE FROM service_resource_bindings WHERE service_id=$1", id); e != nil {
 		return e
 	}
+	typeOrder := map[string]int{}
 	for _, p := range pins {
-		if _, e := tx.ExecContext(ctx, "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at,pinned_version,pinned_chain) VALUES($1,$2,$3,$4,CURRENT_TIMESTAMP,$5,$6)", id, p["resource_id"], p["alias"], actor, p["version"], store.JSON(p["chain"])); e != nil {
+		typ := store.String(p["type"])
+		ord := typeOrder[typ]
+		typeOrder[typ] = ord + 1
+		if _, e := tx.ExecContext(ctx, "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at,pinned_version,pinned_chain,resource_order,resource_type) VALUES($1,$2,$3,$4,CURRENT_TIMESTAMP,$5,$6,$7,$8)", id, p["resource_id"], p["alias"], actor, p["version"], store.JSON(p["chain"]), ord, typ); e != nil {
 			return e
 		}
 	}
@@ -436,7 +442,17 @@ func (s *Server) unitRecord(q *Request, id int64) (store.Row, error) {
 		return nil, e
 	}
 	mode := store.Object(svc["spec"])["mode"]
-	out := store.Row{"id": id, "service_id": id, "mode": mode, "name": svc["name"], "app_id": svc["app_id"], "project_id": svc["project_id"], "namespace_id": svc["namespace_id"], "workload_kind": delivery.WorkloadKind(store.Object(svc["spec"])), "version": svc["unit_version"], "attributes": store.Object(svc["unit_attributes"]), "permissions": s.serviceView(q, svc)["permissions"], "ready": true, "missing": []string{}}
+	out := store.Row{
+		"id": id, "service_id": id, "mode": mode, "name": svc["name"],
+		"app_id": svc["app_id"], "project_id": svc["project_id"], "namespace_id": svc["namespace_id"],
+		"workload_kind": delivery.WorkloadKind(store.Object(svc["spec"])), "version": svc["unit_version"],
+		"attributes": store.Object(svc["unit_attributes"]), "permissions": s.serviceView(q, svc)["permissions"],
+		"origin_du": delivery.ResolveOriginDU(store.String(svc["name"]), store.String(svc["origin_du"])),
+		"real_du_name": delivery.ResolveRealDU(store.String(svc["name"]), store.String(svc["real_du_name"])),
+		"lifecycle_mode": store.String(svc["lifecycle_mode"]),
+		"config_delivery_profile": store.String(svc["config_delivery_profile"]),
+		"ready": true, "missing": []string{},
+	}
 	pins, e := s.serviceBindingPins(q.Context(), id)
 	if e != nil {
 		return nil, e
@@ -519,12 +535,38 @@ func (s *Server) editUnit(q *Request) (any, error) {
 					}
 					if k == "containerType" {
 						ct := strings.ToLower(strings.TrimSpace(val))
-						if ct != "" && ct != "cce" && ct != "k8s" && ct != "kubernetes" {
-							return invalid("容器类型仅支持 cce、k8s 或 kubernetes")
+						if ct != "" && ct != "cce" && ct != "k8s" && ct != "kubernetes" && ct != "cae" {
+							return invalid("容器类型仅支持 cce、k8s、kubernetes 或 cae")
 						}
 					}
 				}
 				if _, err = tx.ExecContext(ctx, "UPDATE services SET unit_attributes=$1 WHERE id=$2", store.JSON(attrs), id); err != nil {
+					return err
+				}
+			}
+			duPatch := store.Row{}
+			if v, ok := m["origin_du"]; ok {
+				duPatch["origin_du"] = strings.TrimSpace(store.String(v))
+			}
+			if v, ok := m["real_du_name"]; ok {
+				duPatch["real_du_name"] = strings.TrimSpace(store.String(v))
+			}
+			if v, ok := m["lifecycle_mode"]; ok {
+				lm := strings.TrimSpace(store.String(v))
+				if lm != "" && lm != "managed" && lm != "image_only" && lm != "inventory" {
+					return invalid("部署单元托管模式无效")
+				}
+				duPatch["lifecycle_mode"] = lm
+			}
+			if v, ok := m["config_delivery_profile"]; ok {
+				prof := strings.TrimSpace(store.String(v))
+				if !delivery.ValidConfigDeliveryProfile(prof) {
+					return invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+				}
+				duPatch["config_delivery_profile"] = prof
+			}
+			if len(duPatch) > 0 {
+				if err = store.Update(ctx, tx, "services", id, duPatch); err != nil {
 					return err
 				}
 			}
@@ -616,7 +658,19 @@ func (s *Server) insertBoundUnit(q *Request, tx *sql.Tx, svc, prof store.Row, pi
 			return 0, err
 		}
 	}
-	id, err := store.Insert(ctx, tx, "services", store.Row{"name": name, "project_id": svc["project_id"], "app_id": svc["app_id"], "namespace_id": nid, "environment_bound": true, "unit_attributes": store.JSON(attrs), "config_artifact_version_id": svc["config_artifact_version_id"], "created_at": now(), "updated_at": now()})
+	lifecycleMode := "managed"
+	if strings.EqualFold(strings.TrimSpace(store.String(attrs["containerType"])), "cae") {
+		lifecycleMode = "inventory"
+	}
+	originDU := delivery.ResolveOriginDU(name, store.String(svc["origin_du"]))
+	realDU := delivery.ResolveRealDU(name, store.String(svc["real_du_name"]))
+	id, err := store.Insert(ctx, tx, "services", store.Row{
+		"name": name, "project_id": svc["project_id"], "app_id": svc["app_id"], "namespace_id": nid,
+		"environment_id": nullable(q.ID()), "environment_bound": true, "unit_attributes": store.JSON(attrs),
+		"origin_du": originDU, "real_du_name": realDU, "lifecycle_mode": lifecycleMode,
+		"config_delivery_profile": strings.TrimSpace(store.String(svc["config_delivery_profile"])),
+		"config_artifact_version_id": svc["config_artifact_version_id"], "created_at": now(), "updated_at": now(),
+	})
 	if err != nil {
 		return 0, err
 	}

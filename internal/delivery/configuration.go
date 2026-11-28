@@ -36,7 +36,7 @@ func init() {
 	}
 }
 
-var ScopeOrder = map[string]int{"platform": 0, "project": 1, "environment": 2, "namespace": 3, "service": 5, "binding": 4, "application": 4}
+var ScopeOrder = map[string]int{"platform": 0, "project": 1, "environment": 2, "project_override": 3, "namespace": 3, "service": 5, "binding": 4, "application": 4}
 
 // Resolve 的输入只含当前实体可见的配置集；global 总在 service 与 default 后覆盖。
 func Resolve(sets []store.Row, legacy bool) (store.Row, error) {
@@ -55,6 +55,14 @@ func Resolve(sets []store.Row, legacy bool) (store.Row, error) {
 	}
 	sort.SliceStable(layers, func(i, j int) bool {
 		if rank(layers[i]) == rank(layers[j]) {
+			pi, pj := store.Int(layers[i]["source_priority"]), store.Int(layers[j]["source_priority"])
+			if pi != pj {
+				return pi < pj
+			}
+			ci, cj := store.Int(layers[i]["catalog_id"]), store.Int(layers[j]["catalog_id"])
+			if ci > 0 && cj > 0 {
+				return ci < cj
+			}
 			return store.Int(layers[i]["id"]) < store.Int(layers[j]["id"])
 		}
 		return rank(layers[i]) < rank(layers[j])

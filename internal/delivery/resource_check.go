@@ -17,6 +17,8 @@ import (
 
 var errBlockedEndpoint = errors.New("禁止探测本机回环、链路本地或元数据地址")
 
+var _, huaweiMetadataCIDR, _ = net.ParseCIDR("100.125.0.0/16")
+
 func checkEndpointIPAllowed(rawAddr string) error {
 	host, _, err := net.SplitHostPort(rawAddr)
 	if err != nil {
@@ -27,17 +29,29 @@ func checkEndpointIPAllowed(rawAddr string) error {
 		return nil
 	}
 	allowLoopback := strings.EqualFold(strings.TrimSpace(os.Getenv("SWR_ALLOW_LOOPBACK_CHECK")), "true")
-	if (!allowLoopback && ip.IsLoopback()) || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+	if (!allowLoopback && ip.IsLoopback()) || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() || (huaweiMetadataCIDR != nil && huaweiMetadataCIDR.Contains(ip)) {
 		return errBlockedEndpoint
 	}
 	return nil
 }
 
 // Only registered resource attributes are used as check targets.
-var endpointFields = map[string]struct{ field, port string }{
-	"etcd": {"endpoints", "2379"}, "swr": {"server", "443"}, "gauss_cluster": {"servers", "5432"}, "gauss_db": {"host", "5432"},
-	"redis": {"host", "6379"}, "kafka": {"brokers", "9092"}, "mqs": {"nameserver", "9876"},
-	"obs": {"endpoint", "443"}, "config_center": {"url", "443"}, "iam_endpoint": {"endpoint", "443"}, "endpoint": {"url", "443"},
+var endpointFields = map[string]struct {
+	field, fallback, port string
+}{
+	"etcd":          {"endpoints", "urls", "2379"},
+	"swr":           {"server", "", "443"},
+	"gauss_cluster": {"servers", "", "5432"},
+	"gauss_db":      {"host", "servers", "5432"},
+	"redis":         {"host", "servers", "6379"},
+	"kafka":         {"brokers", "servers", "9092"},
+	"mqs":           {"nameserver", "servers", "9876"},
+	"obs":           {"endpoint", "", "443"},
+	"config_center": {"url", "", "443"},
+	"iam_endpoint":  {"endpoint", "", "443"},
+	"endpoint":      {"url", "", "443"},
+	"nginx":         {"servers", "", "80"},
+	"log_manager":   {"endpoint", "", "443"},
 }
 
 func HasEndpointCheck(kind string) bool { _, ok := endpointFields[kind]; return ok }
@@ -46,7 +60,11 @@ func CheckEndpoint(ctx context.Context, kind string, attributes store.Row) error
 	if !ok {
 		return fmt.Errorf("资源类型没有服务端点")
 	}
-	values := strings.FieldsFunc(store.String(attributes[field.field]), func(c rune) bool { return c == ',' || c == ';' || c == ' ' || c == '\n' })
+	rawVal := store.String(attributes[field.field])
+	if strings.TrimSpace(rawVal) == "" && field.fallback != "" {
+		rawVal = store.String(attributes[field.fallback])
+	}
+	values := strings.FieldsFunc(rawVal, func(c rune) bool { return c == ',' || c == ';' || c == ' ' || c == '\n' })
 	if len(values) == 0 {
 		return fmt.Errorf("登记的服务端点为空")
 	}

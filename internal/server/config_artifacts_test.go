@@ -230,7 +230,7 @@ func TestArtifactJavaOptsKeepLockedAndExplicitEmptyInputs(t *testing.T) {
 	pack := &configartifact.Package{Global: map[string]string{"java.opts": "-Dfallback=true"}}
 	origin := store.Row{"level": "global", "version": 4}
 	values := store.Row{"image.additional.java.opts": store.Row{"value": "", "source": "环境锁定", "origin": origin, "locked": true}}
-	if err := s.applyArtifactRuntimeInputs(context.Background(), nil, nil, values, pack, true); err != nil {
+	if err := s.applyArtifactRuntimeInputs(context.Background(), nil, nil, values, pack, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	opts := store.Object(values["JAVA_OPTS"])
@@ -238,7 +238,7 @@ func TestArtifactJavaOptsKeepLockedAndExplicitEmptyInputs(t *testing.T) {
 		t.Fatal("空的锁定附加参数失效", opts)
 	}
 	values["JAVA_OPTS"] = store.Row{"value": "", "source": "部署单元"}
-	if err := s.applyArtifactRuntimeInputs(context.Background(), nil, nil, values, pack, true); err != nil {
+	if err := s.applyArtifactRuntimeInputs(context.Background(), nil, nil, values, pack, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if store.Object(values["JAVA_OPTS"])["value"] != "" {

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"swr.local/swr-builder/internal/access"
+	buildengine "swr.local/swr-builder/internal/build"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
@@ -29,6 +30,32 @@ func validateResourceName(typ, name string) error {
 		return invalid("资源名称必须为 DNS 名称")
 	}
 	return nil
+}
+
+func parseStrictInt(v any) (int64, bool) {
+	switch x := v.(type) {
+	case int:
+		return int64(x), true
+	case int64:
+		return x, true
+	case float64:
+		if float64(int64(x)) != x {
+			return 0, false
+		}
+		return int64(x), true
+	case json.Number:
+		n, err := x.Int64()
+		return n, err == nil
+	case string:
+		s := strings.TrimSpace(x)
+		if s == "" {
+			return 0, false
+		}
+		n, err := json.Number(s).Int64()
+		return n, err == nil
+	default:
+		return 0, false
+	}
 }
 
 func (s *Server) resource(ctx context.Context, id int64) (store.Row, error) {
@@ -119,6 +146,11 @@ func (s *Server) resourceAttributes(typ string, raw, old store.Row) (store.Row, 
 				continue
 			}
 		}
+		if secret && !store.Bool(def["required"]) {
+			if clearObj, ok := v.(map[string]any); ok && store.Bool(clearObj["clear"]) {
+				continue
+			}
+		}
 		switch store.String(def["type"]) {
 		case "string":
 			str, ok := v.(string)
@@ -154,7 +186,10 @@ func (s *Server) resourceAttributes(typ string, raw, old store.Row) (store.Row, 
 				}
 			}
 		case "integer":
-			n := store.Int(v)
+			n, ok := parseStrictInt(v)
+			if !ok {
+				return nil, invalid(k + " 必须是整数")
+			}
 			if def["min"] != nil && n < store.Int(def["min"]) || def["max"] != nil && n > store.Int(def["max"]) {
 				return nil, invalid(k + " 超出范围")
 			}
@@ -217,8 +252,20 @@ func (s *Server) saveResourceRecord(q *Request, tx *sql.Tx, id int64, m, attrs s
 			return id, e
 		}
 	} else {
+		category := store.String(delivery.ResourceTypes[typ]["category"])
+		if category == "" {
+			if delivery.ResourceTypes[typ]["parent"] != nil {
+				category = "application"
+			} else {
+				category = "infrastructure"
+			}
+		}
+		source := strings.TrimSpace(store.String(m["source"]))
+		if source == "" {
+			source = "manual"
+		}
 		var e error
-		id, e = store.Insert(q.Context(), tx, "resources", store.Row{"name": name, "type": typ, "scope_type": m["scope_type"], "scope_id": m["scope_id"], "parent_id": nullable(parent), "description": store.String(m["description"]), "created_at": now(), "updated_at": now(), "created_by": q.User.ID()})
+		id, e = store.Insert(q.Context(), tx, "resources", store.Row{"name": name, "type": typ, "category": category, "source": source, "scope_type": m["scope_type"], "scope_id": m["scope_id"], "parent_id": nullable(parent), "description": store.String(m["description"]), "created_at": now(), "updated_at": now(), "created_by": q.User.ID()})
 		if e != nil {
 			return id, e
 		}
@@ -356,55 +403,10 @@ func (s *Server) resourceRoutes() {
 		if !s.resourceAllowed(q, r, false) {
 			return nil, missing()
 		}
-		typ := store.String(r["type"])
-		status, msg := "success", "资源配置已核对"
-		if delivery.HasEndpointCheck(typ) {
-			if err := delivery.CheckEndpoint(q.Context(), typ, store.Object(r["attributes"])); err != nil {
-				status, msg = "failed", err.Error()
-			} else {
-				msg = "已连通登记的服务端点"
-			}
-		} else {
-			seen := map[int64]bool{q.ID(): true}
-			queue := []int64{}
-			enqueueNeighbors := func(res store.Row, resID int64) {
-				if pid := store.Int(res["parent_id"]); pid > 0 && !seen[pid] {
-					queue = append(queue, pid)
-				}
-				if deps, depErr := s.DB.Query(q.Context(), "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1", resID); depErr == nil {
-					for _, dep := range deps {
-						if did := store.Int(dep["dependency_id"]); did > 0 && !seen[did] {
-							queue = append(queue, did)
-						}
-					}
-				}
-			}
-			enqueueNeighbors(r, q.ID())
-			for len(queue) > 0 && len(seen) < 64 {
-				cid := queue[0]
-				queue = queue[1:]
-				if seen[cid] {
-					continue
-				}
-				seen[cid] = true
-				parent, perr := s.resource(q.Context(), cid)
-				if perr != nil {
-					continue
-				}
-				ptyp := store.String(parent["type"])
-				if delivery.HasEndpointCheck(ptyp) {
-					if err := delivery.CheckEndpoint(q.Context(), ptyp, store.Object(parent["attributes"])); err != nil {
-						status, msg = "failed", fmt.Sprintf("关联基础设施 %s（%s）未连通：%s", parent["name"], ptyp, err.Error())
-					} else {
-						msg = fmt.Sprintf("关联基础设施 %s 已连通", parent["name"])
-					}
-					break
-				}
-				enqueueNeighbors(parent, cid)
-			}
-		}
+		status, msg, checkKind := s.verifyRegisteredResource(q.Context(), r, store.Int(r["version"]), store.Object(r["attributes"]), nil)
+		_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND deleted_at IS NULL", status, q.ID())
 		q.Audit("resource.check", q.ID())
-		return store.Row{"status": status, "message": msg, "checked_at": now()}, nil
+		return store.Row{"status": status, "message": msg, "check_kind": checkKind, "checked_at": now()}, nil
 	})
 	s.Handle("GET", "/api/resources/{id}/usage", "resource.view", false, false, func(q *Request) (any, error) {
 		r, e := s.resource(q.Context(), q.ID())
@@ -456,6 +458,82 @@ func (s *Server) resourceRoutes() {
 		return store.Row{"attributes": attrs}, nil
 	})
 	s.certificateRoutes()
+}
+
+// verifyRegisteredResource unifies connectivity checks across /api/resources/{id}/check,
+// /api/environments/{id}/checks, and /api/environments/{id}/units/{unit}/bindings/{resource}/check.
+func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, version int64, attrs store.Row, pinnedChain []any) (status, message, checkKind string) {
+	rid := store.Int(r["id"])
+	typ := store.String(r["type"])
+	if typ == "swr" {
+		if cfg, err := s.connectionAt(ctx, rid, version, registryBuildRead); err == nil {
+			purpose := "拉取"
+			if cfg.Registry.Username == "" || cfg.Registry.Password == "" {
+				purpose = "匿名"
+			}
+			probeCtx := buildengine.WithRegistryLog(ctx, "registry_id", rid, "registry_version", version)
+			probe, probeErr := probeRegistry(probeCtx, cfg, purpose)
+			if probeErr != nil {
+				return "failed", probe.Message, "registry_v2"
+			}
+			return "success", probe.Message, "registry_v2"
+		}
+	}
+	if delivery.HasEndpointCheck(typ) {
+		if err := delivery.CheckEndpoint(ctx, typ, attrs); err != nil {
+			return "failed", err.Error(), "tcp_endpoint"
+		}
+		return "success", "已连通固定版本登记的服务端点", "tcp_endpoint"
+	}
+	pinnedVersions := map[int64]int64{}
+	for _, raw := range pinnedChain {
+		p := store.Object(raw)
+		if id := store.Int(p["resource_id"]); id > 0 && store.Int(p["version"]) > 0 {
+			pinnedVersions[id] = store.Int(p["version"])
+		}
+	}
+	seen := map[int64]bool{rid: true}
+	queue := []int64{}
+	enqueueNeighbors := func(res store.Row, resID int64) {
+		if pid := store.Int(res["parent_id"]); pid > 0 && !seen[pid] {
+			queue = append(queue, pid)
+		}
+		if deps, depErr := s.DB.Query(ctx, "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1 ORDER BY dependency_id", resID); depErr == nil {
+			for _, dep := range deps {
+				if did := store.Int(dep["dependency_id"]); did > 0 && !seen[did] {
+					queue = append(queue, did)
+				}
+			}
+		}
+	}
+	enqueueNeighbors(r, rid)
+	for len(queue) > 0 && len(seen) < 64 {
+		cid := queue[0]
+		queue = queue[1:]
+		if seen[cid] {
+			continue
+		}
+		seen[cid] = true
+		var parent store.Row
+		var perr error
+		if pv := pinnedVersions[cid]; pv > 0 {
+			parent, perr = s.DB.One(ctx, "SELECT r.*,v.attributes FROM resources r JOIN resource_versions v ON v.resource_id=r.id AND v.number=$2 WHERE r.id=$1 AND r.deleted_at IS NULL", cid, pv)
+		} else {
+			parent, perr = s.resource(ctx, cid)
+		}
+		if perr != nil {
+			continue
+		}
+		ptyp := store.String(parent["type"])
+		if delivery.HasEndpointCheck(ptyp) {
+			if err := delivery.CheckEndpoint(ctx, ptyp, store.Object(parent["attributes"])); err != nil {
+				return "failed", fmt.Sprintf("关联基础设施 %s（%s）未连通：%s", parent["name"], ptyp, err.Error()), "ancestor_endpoint"
+			}
+			return "success", fmt.Sprintf("类型、作用域、固定版本及关联基础设施 %s 已核对连通", parent["name"]), "ancestor_endpoint"
+		}
+		enqueueNeighbors(parent, cid)
+	}
+	return "success", "非网络资源，已核对类型、作用域及固定版本（无需网络探测）", "metadata_only"
 }
 func (s *Server) certificateRoutes() {
 	for _, prefix := range []string{"/api/certificates", "/api/environments/{env}/certificates"} {
@@ -539,8 +617,8 @@ func (s *Server) certificateRoutes() {
 					return nil, e
 				}
 				content, e := base64.StdEncoding.DecodeString(store.String(m["content_base64"]))
-				if e != nil || len(content) == 0 || len(content) > 512*1024 {
-					return nil, invalid("证书内容必须为有效 Base64，且大小为 1–512 KiB")
+				if e != nil || len(content) == 0 || len(content) > 10*1024*1024 {
+					return nil, invalid("证书内容必须为有效 Base64，且大小为 1 B–10 MiB")
 				}
 				filename, e := required(m, "filename", 128)
 				if e != nil || strings.ContainsAny(filename, "/\\") {
@@ -589,8 +667,15 @@ func (s *Server) certificateRoutes() {
 						if name == "" {
 							name = filename
 						}
+						mountPath := strings.TrimSpace(store.String(m["default_mount_path"]))
+						if mountPath == "" {
+							mountPath = "/opt/security/rootkeys"
+						}
+						if !validMount(mountPath) {
+							return invalid("默认挂载路径须为绝对路径")
+						}
 						var e error
-						id, e = store.Insert(q.Context(), tx, "certificates", store.Row{"environment_id": nullable(routeID(q, "env")), "name": name, "kind": kind, "description": store.String(m["description"]), "created_at": now(), "updated_at": now(), "created_by": q.User.ID()})
+						id, e = store.Insert(q.Context(), tx, "certificates", store.Row{"environment_id": nullable(routeID(q, "env")), "name": name, "kind": kind, "description": store.String(m["description"]), "is_common": store.Bool(m["is_common"]), "default_mount_path": mountPath, "created_at": now(), "updated_at": now(), "created_by": q.User.ID()})
 						if e != nil {
 							return e
 						}

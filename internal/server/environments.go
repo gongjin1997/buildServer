@@ -240,7 +240,26 @@ func (s *Server) environmentRoutes() {
 			if e = s.environmentERPFields(q.Context(), tx, erp, m, old); e != nil {
 				return e
 			}
-			res, e := tx.ExecContext(q.Context(), "UPDATE environments SET name=$1,tier=$2,description=$3,region=$4,platform=$5,erp_base_image=$6,erp_base_registry_id=$7,version=version+1,updated_at=CURRENT_TIMESTAMP,updated_by=$8 WHERE id=$9 AND version=$10", name, tier, store.String(m["description"]), store.String(m["region"]), store.String(m["platform"]), erp["erp_base_image"], erp["erp_base_registry_id"], q.User.ID(), q.ID(), version)
+			arch := strings.TrimSpace(store.String(m["arch"]))
+			if arch == "" {
+				arch = store.String(old["arch"])
+			}
+			slice := strings.TrimSpace(store.String(m["slice"]))
+			if slice == "" {
+				slice = store.String(old["slice"])
+			}
+			dockerEnv := strings.TrimSpace(store.String(m["docker_env"]))
+			if _, ok := m["docker_env"]; !ok {
+				dockerEnv = store.String(old["docker_env"])
+			}
+			deliveryProfile := strings.TrimSpace(store.String(m["config_delivery_profile"]))
+			if _, ok := m["config_delivery_profile"]; !ok {
+				deliveryProfile = store.String(old["config_delivery_profile"])
+			}
+			if !delivery.ValidConfigDeliveryProfile(deliveryProfile) {
+				return invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+			}
+			res, e := tx.ExecContext(q.Context(), "UPDATE environments SET name=$1,tier=$2,description=$3,region=$4,platform=$5,erp_base_image=$6,erp_base_registry_id=$7,arch=$8,slice=$9,docker_env=$10,config_delivery_profile=$11,version=version+1,updated_at=CURRENT_TIMESTAMP,updated_by=$12 WHERE id=$13 AND version=$14", name, tier, store.String(m["description"]), store.String(m["region"]), store.String(m["platform"]), erp["erp_base_image"], erp["erp_base_registry_id"], arch, slice, dockerEnv, deliveryProfile, q.User.ID(), q.ID(), version)
 			if e != nil {
 				return e
 			}
@@ -357,6 +376,7 @@ func (s *Server) environmentRoutes() {
 	})
 	s.environmentCatalogRoutes()
 	s.environmentGovernanceRoutes()
+	s.configGovernanceRoutes()
 	s.requestRoutes()
 	s.preparationRoutes()
 	s.presetRoutes()
@@ -367,7 +387,7 @@ func (s *Server) environmentRoutes() {
 
 func protectNamespaceDetach(ctx context.Context, db store.Queryer, id int64) error {
 	r, err := store.One(ctx, db, `SELECT EXISTS(SELECT 1 FROM services WHERE namespace_id=$1 AND deleted_at IS NULL)
-		OR EXISTS(SELECT 1 FROM environment_preparations WHERE namespace_id=$1 AND status='queued')
+		OR EXISTS(SELECT 1 FROM environment_preparations WHERE namespace_id=$1 AND status IN ('queued','running'))
 		OR EXISTS(SELECT 1 FROM environment_selections es JOIN environments e ON e.id=es.environment_id AND e.deleted_at IS NULL WHERE es.target_type='namespace' AND es.target_id=$1) AS used`, id)
 	if err != nil {
 		return err
@@ -398,7 +418,20 @@ func (s *Server) environmentPlan(q *Request, m store.Row) (store.Row, error) {
 	if platform != "kubernetes" && platform != "hcs" {
 		return nil, invalid("平台必须为 kubernetes 或 hcs")
 	}
-	fields := store.Row{"code": code, "name": name, "tier": tier, "description": store.String(m["description"]), "platform": platform, "region": store.String(m["region"]), "config_policy": "xac-v1"}
+	arch := strings.TrimSpace(store.String(m["arch"]))
+	if arch == "" {
+		arch = "hcs_arm64"
+	}
+	slice := strings.TrimSpace(store.String(m["slice"]))
+	if slice == "" {
+		slice = "000"
+	}
+	dockerEnv := strings.TrimSpace(store.String(m["docker_env"]))
+	deliveryProfile := strings.TrimSpace(store.String(m["config_delivery_profile"]))
+	if !delivery.ValidConfigDeliveryProfile(deliveryProfile) {
+		return nil, invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+	}
+	fields := store.Row{"code": code, "name": name, "tier": tier, "description": store.String(m["description"]), "platform": platform, "region": store.String(m["region"]), "arch": arch, "slice": slice, "docker_env": dockerEnv, "config_delivery_profile": deliveryProfile, "config_policy": "xac-v1"}
 	if e = s.environmentERPFields(ctx, s.DB.SQL, fields, m, nil); e != nil {
 		return nil, e
 	}

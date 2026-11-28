@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"swr.local/swr-builder/internal/ccebaseline"
+	"swr.local/swr-builder/internal/configartifact"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
@@ -149,8 +150,9 @@ func (s *Server) cceBaseline(q *Request, apply bool) (any, error) {
 		if _, e := store.One(q.Context(), tx, "SELECT id FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", q.ID()); e != nil {
 			return e
 		}
-		// All data used to make a preserve/create decision remains stable until commit.
-		if _, e := tx.ExecContext(q.Context(), "LOCK TABLE projects,apps,clusters,namespaces,resources,resource_versions,environment_catalog,environment_selections,environment_app_templates,project_namespaces,project_registry_orgs IN SHARE ROW EXCLUSIVE MODE"); e != nil {
+		// REC-51: Use transactional advisory locks instead of a global 11-table LOCK TABLE
+		// so unrelated deployments, builds and environments are not stalled during baseline apply.
+		if _, e := tx.ExecContext(q.Context(), "SELECT pg_advisory_xact_lock(hashtext('cce-baseline:global')), pg_advisory_xact_lock(hashtext($1))", fmt.Sprintf("cce-baseline:env:%d", q.ID())); e != nil {
 			return e
 		}
 		if old, e := previous(tx); e == nil {
@@ -200,6 +202,7 @@ func loadCCEBaselineState(ctx context.Context, db store.Queryer, env int64) (sto
 		{"selections", "SELECT requirement,target_type,target_id,target_organization FROM environment_selections WHERE environment_id=$1 ORDER BY requirement", []any{env}},
 		{"templates", "SELECT app_id,version,spec FROM environment_app_templates WHERE environment_id=$1 ORDER BY app_id", []any{env}},
 		{"project_namespaces", "SELECT project_id,namespace_id FROM project_namespaces ORDER BY project_id,namespace_id", nil},
+		{"artifact_drafts", "SELECT app_id,version FROM app_config_artifact_drafts ORDER BY app_id", nil},
 	}
 	for _, x := range queries {
 		rows, e := store.Query(ctx, db, x.sql, x.args...)
@@ -355,7 +358,7 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			id := temporary()
 			if apply {
 				var err error
-				id, err = store.Insert(ctx, tx, "apps", store.Row{"project_id": pid, "name": a.Name, "data": store.JSON(data), "build_profile": "erp", "created_at": now(), "updated_at": now()})
+				id, err = store.Insert(ctx, tx, "apps", store.Row{"project_id": pid, "name": a.Name, "display_name": store.String(data["display_name"]), "data": store.JSON(data), "build_profile": "erp", "created_at": now(), "updated_at": now()})
 				if err != nil {
 					return nil, err
 				}
@@ -368,7 +371,7 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			if before != store.JSON(data) {
 				action = "update"
 				if apply {
-					if err := store.Update(ctx, tx, "apps", apps[a.Key], store.Row{"data": store.JSON(data), "updated_at": now()}); err != nil {
+					if err := store.Update(ctx, tx, "apps", apps[a.Key], store.Row{"display_name": store.String(data["display_name"]), "data": store.JSON(data), "updated_at": now()}); err != nil {
 						return nil, err
 					}
 				}
@@ -388,13 +391,20 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			id := temporary()
 			if apply {
 				var err error
-				id, err = store.Insert(ctx, tx, "namespaces", store.Row{"name": name, "cluster_id": clusterID, "environment_id": q.ID(), "tier": plan.Tier, "policy_json": "{}", "created_at": now(), "updated_at": now()})
+				defaultPolicy := store.JSON(store.Row{
+					"service_types":           []string{"ClusterIP", "NodePort"},
+					"hpa_enabled":             true,
+					"max_replicas":            20,
+					"require_readiness_probe": false,
+					"ingress":                 store.Row{"enabled": true},
+				})
+				id, err = store.Insert(ctx, tx, "namespaces", store.Row{"name": name, "cluster_id": clusterID, "environment_id": q.ID(), "tier": plan.Tier, "policy_json": defaultPolicy, "created_at": now(), "updated_at": now()})
 				if err != nil {
 					return nil, err
 				}
 			}
 			namespaces[name] = id
-			add("namespace", name, name, "create", "只登记平台归属；集群就绪仍需在线检查")
+			add("namespace", name, name, "create", "只登记平台归属并初始化可用命名空间策略；集群就绪仍需在线检查")
 		} else {
 			namespaces[name] = store.Int(r["id"])
 			add("namespace", name, name, "keep", "保留已有命名空间")
@@ -418,6 +428,15 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 		}
 		add("unit", u.Key, u.Name, "pending", "离线工作负载基线；在线纳管或接管后才能下发配置")
 	}
+	existingELBIDs := map[string]bool{}
+	for _, x := range baselineRows(state, "resources") {
+		if active(x) && x["type"] == "elb" && x["scope_type"] == "environment" && store.Int(x["scope_id"]) == q.ID() {
+			if eid := store.String(store.Object(x["attributes"])["instance_id"]); eid != "" {
+				existingELBIDs[eid] = true
+			}
+		}
+	}
+	elbConflicts := []string{}
 	for _, r := range plan.Resources {
 		if r.Type != "elb" && r.Type != "elb_certificate" {
 			return nil, invalid("快照资源类型不支持")
@@ -425,6 +444,12 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 		attrs, err := s.resourceAttributes(r.Type, store.Row(r.Attributes), nil)
 		if err != nil {
 			return nil, err
+		}
+		if r.Type == "elb" && len(existingELBIDs) > 0 {
+			snapID := store.String(attrs["instance_id"])
+			if snapID != "" && !existingELBIDs[snapID] {
+				elbConflicts = append(elbConflicts, fmt.Sprintf("快照 ELB 实例 %s 与环境已有 ELB 实例不一致，请确认流量入口后再绑定", snapID))
+			}
 		}
 		old := find(baselineRows(state, "resources"), func(x store.Row) bool {
 			return x["type"] == r.Type && x["scope_type"] == "environment" && store.Int(x["scope_id"]) == q.ID() && (x["name"] == r.Name || store.Object(x["attributes"])["instance_id"] == attrs["instance_id"])
@@ -519,22 +544,83 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			}
 		}
 		slices.Sort(secretKeys)
+		validSecretRefs := []string{}
+		for _, sk := range secretKeys {
+			if requestKey.MatchString(sk) {
+				validSecretRefs = append(validSecretRefs, sk)
+			}
+		}
 		if kind != "Deployment" && kind != "DaemonSet" {
 			add("application_template", app.Key, app.Name, "pending", "工作负载类型需逐单元确认")
 			continue
 		}
-		spec := store.Row{"workload_kind": kind, "required_params": []string{}, "secret_refs": []string{}, "required_resources": []string{}, "snapshot_observations": store.Row{"source_digest": plan.SourceDigest, "collected_at": plan.CollectedAt, "units": observations, "secret_keys": secretKeys, "status": "pending_live_verification"}}
+		spec := store.Row{"workload_kind": kind, "required_params": []string{}, "secret_refs": validSecretRefs, "required_resources": []string{}, "snapshot_observations": store.Row{"source_digest": plan.SourceDigest, "collected_at": plan.CollectedAt, "units": observations, "secret_keys": secretKeys, "status": "pending_live_verification"}}
 		if apply {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO environment_app_templates(environment_id,app_id,version,spec) VALUES($1,$2,1,$3)", q.ID(), aid, store.JSON(spec)); err != nil {
 				return nil, err
 			}
 		}
-		add("application_template", app.Key, app.Name, "create", "铺入工作负载类型及外部依赖观察记录，配置声明待接入后确认")
+		add("application_template", app.Key, app.Name, "create", "铺入工作负载类型、敏感键引用及外部依赖观察记录，配置声明待接入后确认")
+	}
+	// REC-49: Route per-application application-custom.properties into app_config_artifact_drafts
+	// instead of flooding environment_catalog with thousands of per-app property rows.
+	existingDrafts := map[int64]bool{}
+	for _, d := range baselineRows(state, "artifact_drafts") {
+		existingDrafts[store.Int(d["app_id"])] = true
+	}
+	routedCustomApp := map[string]bool{}
+	for _, app := range plan.Applications {
+		props := plan.CustomPropertyFiles[app.Key]
+		if len(props) == 0 {
+			continue
+		}
+		aid := apps[app.Key]
+		if aid == 0 {
+			continue
+		}
+		routedCustomApp[app.Key] = true
+		if existingDrafts[aid] {
+			add("artifact_draft", app.Key, app.Name, "keep", "保留已有应用配置制品草稿，未覆盖 custom 属性")
+			continue
+		}
+		if apply {
+			var propBuf strings.Builder
+			propKeys := make([]string, 0, len(props))
+			for k := range props {
+				propKeys = append(propKeys, k)
+			}
+			slices.Sort(propKeys)
+			for _, k := range propKeys {
+				v := strings.ReplaceAll(strings.ReplaceAll(props[k], "\\", "\\\\"), "\n", "\\n")
+				propBuf.WriteString(k)
+				propBuf.WriteByte('=')
+				propBuf.WriteString(v)
+				propBuf.WriteByte('\n')
+			}
+			pack, packErr := configartifact.FromFiles(map[string][]byte{"config_global": []byte(propBuf.String())}, "baseline-1")
+			if packErr != nil {
+				return nil, invalid("生成应用配置制品草稿失败：" + packErr.Error())
+			}
+			cipher, encErr := s.Box.Encrypt(store.JSON(pack))
+			if encErr != nil {
+				return nil, encErr
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO app_config_artifact_drafts(app_id,version,template_version,content_encrypted) VALUES($1,1,1,$2)", aid, cipher); err != nil {
+				return nil, err
+			}
+		}
+		add("artifact_draft", app.Key, app.Name, "create", fmt.Sprintf("将 %d 项 application-custom.properties 铺入应用配置制品草稿，避免膨胀环境目录", len(props)))
 	}
 	for _, f := range plan.Fields {
 		if f.Scope == "unit" {
 			add("field", f.Unit+"/"+f.Key, f.Key, "pending", "单元作用域待在线接入；"+f.Reason)
 			continue
+		}
+		// Skip per-app custom.properties already routed to app_config_artifact_drafts (REC-49).
+		if f.Category == "runtime" && f.Scope == "application" && !f.Pending && !f.Secret && f.Value != nil && ccebaseline.IsCustomPropertySource(f.Source) && routedCustomApp[f.AppKey] {
+			if _, ok := plan.CustomPropertyFiles[f.AppKey][f.Key]; ok {
+				continue
+			}
 		}
 		if !requestKey.MatchString(f.Key) {
 			add("field", f.Scope+"/"+f.Key, f.Key, "pending", "配置键包含未展开的模板或不支持的字符，保留来源待确认")
@@ -597,7 +683,15 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			add("field", f.Scope+"/"+key, key, "keep", "保留已存在的配置和值")
 		}
 	}
-	return store.Row{"counts": counts, "actions": actions, "ids": store.Row{"projects": projects, "applications": apps, "namespaces": namespaces, "resources": resources, "cluster": clusterID}}, nil
+	return store.Row{
+		"counts":                  counts,
+		"actions":                 actions,
+		"ids":                     store.Row{"projects": projects, "applications": apps, "namespaces": namespaces, "resources": resources, "cluster": clusterID},
+		"health_issues":           plan.HealthIssues,
+		"discovered_middleware":   plan.DiscoveredMiddleware,
+		"suggested_registry_orgs": plan.SuggestedRegistryOrgs,
+		"elb_conflicts":           elbConflicts,
+	}, nil
 }
 
 func baselineUntouchedDefault(r store.Row) bool {

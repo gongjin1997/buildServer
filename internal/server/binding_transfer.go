@@ -31,14 +31,13 @@ func scopePinText(r store.Row) string {
 }
 
 func (s *Server) sheetUnitPins(q *Request, unit int64) ([]store.Row, error) {
-	return s.DB.Query(q.Context(), `SELECT r.id AS resource_id,r.name,r.type,r.scope_type,r.scope_id,b.alias,coalesce(b.pinned_version,v.number) AS version,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 ORDER BY r.id`, unit)
+	return s.DB.Query(q.Context(), `SELECT r.id AS resource_id,r.name,r.type,r.scope_type,r.scope_id,b.alias,b.resource_order,coalesce(b.pinned_version,v.number) AS version,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 ORDER BY b.resource_type,b.resource_order,r.id`, unit)
 }
 func bindingTexts(pins []store.Row) string {
 	lines := make([]string, 0, len(pins))
 	for _, r := range pins {
 		lines = append(lines, scopePinText(r))
 	}
-	sort.Strings(lines)
 	return strings.Join(lines, "\n")
 }
 
@@ -105,11 +104,17 @@ func nativeArchitectureCells(c map[string]string) (map[string]string, error) {
 	for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
 		result[k] = c[k]
 	}
-	if v := strings.ToLower(strings.TrimSpace(c["containerType"])); v != "" && v != "cce" && v != "k8s" && v != "kubernetes" {
-		return result, invalid("当前容器类型不能登记为 Kubernetes 部署单元")
+	if v := strings.ToLower(strings.TrimSpace(c["containerType"])); v != "" && v != "cce" && v != "k8s" && v != "kubernetes" && v != "cae" {
+		return result, invalid("当前容器类型不能登记为部署单元")
 	}
+	colNames := make([]string, 0, len(c))
+	for name := range c {
+		colNames = append(colNames, name)
+	}
+	sort.Strings(colNames)
 	pins := []string{}
-	for name, v := range c {
+	for _, name := range colNames {
+		v := c[name]
 		ns, k, ok := strings.Cut(name, "::")
 		if !ok || ns != "infrastructure" && ns != "application" || k == "namespace" || k == "cce_cluster" {
 			continue
@@ -125,10 +130,11 @@ func nativeArchitectureCells(c map[string]string) (map[string]string, error) {
 			return result, invalid("无法匹配 XAC 资源类型 " + k)
 		}
 		for _, n := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ';' || r == '\n' }) {
-			pins = append(pins, k+"/"+strings.TrimSpace(n))
+			if trimmed := strings.TrimSpace(n); trimmed != "" {
+				pins = append(pins, k+"/"+trimmed)
+			}
 		}
 	}
-	sort.Strings(pins)
 	result["资源绑定"] = strings.Join(pins, "\n")
 	return result, nil
 }
@@ -244,17 +250,15 @@ func (s *Server) planBindingTransfer(q *Request, tx *sql.Tx, t transferTarget, b
 				continue
 			}
 			if prev, exists := byKey[key]; exists {
-				combined := map[string]bool{}
+				// Preserve exact Excel arrival order across multi-schema rows so schema #0/#1/#2 indices match XAC.
+				seenPins := map[string]bool{}
+				mergedPins := []string{}
 				for _, linePin := range strings.Split(prev.cells["资源绑定"]+"\n"+c["资源绑定"], "\n") {
-					if lp := strings.TrimSpace(linePin); lp != "" {
-						combined[lp] = true
+					if lp := strings.TrimSpace(linePin); lp != "" && !seenPins[lp] {
+						seenPins[lp] = true
+						mergedPins = append(mergedPins, lp)
 					}
 				}
-				mergedPins := make([]string, 0, len(combined))
-				for lp := range combined {
-					mergedPins = append(mergedPins, lp)
-				}
-				sort.Strings(mergedPins)
 				prev.cells["资源绑定"] = strings.Join(mergedPins, "\n")
 				for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
 					if prev.cells[k] == "" && c[k] != "" {

@@ -12,7 +12,14 @@ import (
 var metricNames = []struct {
 	key, name string
 	pods      bool
-}{{"cpu", "cpu", false}, {"memory", "memory", false}, {"jvmMemory", "jvm_memory", true}, {"qps", "http_requests_per_second", true}}
+}{
+	{"cpu", "cpu", false},
+	{"memory", "memory", false},
+	{"jvmMemory", "jvm_memory", true},
+	{"qps", "http_requests_per_second", true},
+	{"businessCustomMax", "business_custom_metrics_max", true},
+	{"businessCustomRate", "business_custom_metrics_rate", true},
+}
 
 var namedProbePort = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,13}[a-z0-9])?$`)
 
@@ -52,6 +59,17 @@ func hpaMetrics(h store.Row) ([]any, error) {
 	}
 	return out, nil
 }
+func parseProbePort(kind string, raw any) (any, error) {
+	portValue := store.String(raw)
+	if n, err := strconv.Atoi(portValue); err == nil && n > 0 && n <= 65535 {
+		return n, nil
+	}
+	if namedProbePort.MatchString(portValue) && strings.ContainsAny(portValue, "abcdefghijklmnopqrstuvwxyz") {
+		return portValue, nil
+	}
+	return nil, fmt.Errorf("%s 端口无效", kind)
+}
+
 func renderProbes(spec, container store.Row) error {
 	base := store.Object(spec["probe"])
 	overrides := store.Object(spec["probes"])
@@ -60,18 +78,13 @@ func renderProbes(spec, container store.Row) error {
 		if p["type"] == "none" {
 			continue
 		}
-		var port any
-		portValue := store.String(p["port"])
-		if n, err := strconv.Atoi(portValue); err == nil && n > 0 && n <= 65535 {
-			port = n
-		} else if namedProbePort.MatchString(portValue) && strings.ContainsAny(portValue, "abcdefghijklmnopqrstuvwxyz") {
-			port = portValue
-		} else {
-			return fmt.Errorf("%s 端口无效", kind)
-		}
 		out := store.Row{}
 		switch p["type"] {
 		case "http":
+			port, err := parseProbePort(kind, p["port"])
+			if err != nil {
+				return err
+			}
 			if !strings.HasPrefix(store.String(p["path"]), "/") {
 				return fmt.Errorf("探针 HTTP 路径无效")
 			}
@@ -84,7 +97,21 @@ func renderProbes(spec, container store.Row) error {
 			}
 			out["httpGet"] = store.Row{"path": p["path"], "scheme": scheme, "port": port}
 		case "tcp":
+			port, err := parseProbePort(kind, p["port"])
+			if err != nil {
+				return err
+			}
 			out["tcpSocket"] = store.Row{"port": port}
+		case "exec":
+			cmd := store.Strings(p["command"])
+			if len(cmd) == 0 {
+				return fmt.Errorf("%s exec 探针缺少命令", kind)
+			}
+			args := make([]any, 0, len(cmd))
+			for _, part := range cmd {
+				args = append(args, part)
+			}
+			out["exec"] = store.Row{"command": args}
 		default:
 			return fmt.Errorf("探针类型无效")
 		}
@@ -126,6 +153,9 @@ func RolloutReady(live store.Row) bool {
 		want = store.Int(spec["replicas"])
 	}
 	updated := store.Int(status["updatedReplicas"])
+	if status["readyReplicas"] != nil && store.Int(status["readyReplicas"]) < want {
+		return false
+	}
 	return updated >= want && store.Int(status["availableReplicas"]) >= want && store.Int(status["replicas"]) <= updated
 }
 

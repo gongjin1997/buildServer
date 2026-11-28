@@ -24,8 +24,9 @@ func sqlStatusList(statuses []string) string {
 // Read models share exactly the same scope and search rules across lists and the
 // workbench. Authorization is applied before filtering, counting or pagination.
 const serviceSelect = `SELECT s.*,ac.version AS config_artifact_version,ac.digest AS config_artifact_digest,r.spec_json,r.workload_template_version_id,r.workload_parameters,r.number AS revision,dr.number AS deployed_revision,
- p.name AS project_name,a.name AS app_name,n.name AS namespace_name,
- n.environment_id,n.cluster_id,n.tier,c.name AS cluster_name,e.name AS environment_name,
+ p.name AS project_name,a.name AS app_name,a.origin_du AS app_origin_du,a.real_du_name AS app_real_du_name,n.name AS namespace_name,
+ COALESCE(n.environment_id,s.environment_id) AS environment_id,n.cluster_id,n.tier,c.name AS cluster_name,e.name AS environment_name,
+ e.config_delivery_profile AS env_config_delivery_profile,e.arch AS env_arch,e.slice AS env_slice,e.docker_env AS env_docker_env,
  d.id AS latest_deployment_id,d.status AS deployment_status,d.image AS latest_image
  FROM services s LEFT JOIN app_config_artifacts ac ON ac.id=s.config_artifact_version_id LEFT JOIN service_revisions r ON r.id=s.current_revision_id
  LEFT JOIN service_revisions dr ON dr.id=s.deployed_revision_id
@@ -33,7 +34,7 @@ const serviceSelect = `SELECT s.*,ac.version AS config_artifact_version,ac.diges
  JOIN namespaces n ON n.id=s.namespace_id AND n.deleted_at IS NULL
   AND (n.environment_id IS NULL OR EXISTS(SELECT 1 FROM environments active_env WHERE active_env.id=n.environment_id AND active_env.deleted_at IS NULL))
  JOIN clusters c ON c.id=n.cluster_id AND c.deleted_at IS NULL
- LEFT JOIN environments e ON e.id=n.environment_id AND e.deleted_at IS NULL
+ LEFT JOIN environments e ON e.id=COALESCE(n.environment_id,s.environment_id) AND e.deleted_at IS NULL
  LEFT JOIN deployments d ON d.id=(SELECT MAX(x.id) FROM deployments x WHERE x.service_id=s.id)`
 
 const deploymentSelect = `SELECT d.*,se.name AS service_name,p.name AS project_name,

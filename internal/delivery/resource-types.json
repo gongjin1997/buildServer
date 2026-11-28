@@ -56,6 +56,13 @@
         "pattern": "[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?/[a-z0-9](?:[-a-z0-9.]{0,251}[a-z0-9])?",
         "hint": "命名空间/名称，与已有 Ingress 共用同一 ELB 监听时填写，例如 ccs-op-uat15/ops-common-service-ingress"
       },
+      "hosts": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "绑定域名列表",
+        "hint": "多个域名可用逗号分隔，如 erp.example.com,api.example.com"
+      },
       "annotations": {
         "type": "map",
         "secret": false,
@@ -90,6 +97,7 @@
   },
   "gauss_db": {
     "label": "GaussDB 数据库",
+    "category": "infrastructure",
     "parent": null,
     "attributes": {
       "host": {
@@ -103,7 +111,22 @@
         "secret": false,
         "required": true,
         "label": "端口",
-        "default": 5432
+        "default": 5432,
+        "min": 1,
+        "max": 65535
+      },
+      "servers": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "多节点地址列表",
+        "hint": "主备/多 CN 地址，逗号分隔，如 ip1:8000,ip2:8000"
+      },
+      "database": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "默认数据库名"
       }
     },
     "exports": [
@@ -196,6 +219,7 @@
   },
   "redis": {
     "label": "DCS (Redis)",
+    "category": "infrastructure",
     "parent": null,
     "attributes": {
       "host": {
@@ -209,7 +233,15 @@
         "secret": false,
         "required": true,
         "label": "端口",
-        "default": 6379
+        "default": 6379,
+        "min": 1,
+        "max": 65535
+      },
+      "servers": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "集群节点地址"
       },
       "password": {
         "type": "string",
@@ -238,6 +270,7 @@
   },
   "kafka": {
     "label": "Kafka",
+    "category": "infrastructure",
     "parent": null,
     "attributes": {
       "brokers": {
@@ -245,6 +278,18 @@
         "secret": false,
         "required": true,
         "label": "Broker 地址"
+      },
+      "servers": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "服务地址别名"
+      },
+      "instance_id": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "Kafka 实例 ID"
       }
     },
     "exports": [
@@ -257,6 +302,7 @@
   },
   "mqs": {
     "label": "MQS (RocketMQ)",
+    "category": "infrastructure",
     "parent": null,
     "attributes": {
       "nameserver": {
@@ -264,6 +310,24 @@
         "secret": false,
         "required": true,
         "label": "NameServer 地址"
+      },
+      "servers": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "服务地址别名"
+      },
+      "destination_dc": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "目标数据中心 (DC)"
+      },
+      "destination_zone": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "目标可用区 (Zone)"
       },
       "access_key": {
         "type": "string",
@@ -298,6 +362,7 @@
   },
   "obs": {
     "label": "OBS 对象存储",
+    "category": "infrastructure",
     "parent": null,
     "attributes": {
       "endpoint": {
@@ -314,7 +379,7 @@
       },
       "access_key": {
         "type": "string",
-        "secret": false,
+        "secret": true,
         "required": true,
         "label": "AccessKey"
       },
@@ -337,7 +402,7 @@
         "value": "{bucket}"
       },
       {
-        "kind": "env",
+        "kind": "secret_env",
         "key": "OBS_ACCESS_KEY",
         "value": "{access_key}"
       },
@@ -369,6 +434,7 @@
   },
   "iam_endpoint": {
     "label": "IAM 鉴权端点",
+    "category": "infrastructure",
     "parent": null,
     "attributes": {
       "endpoint": {
@@ -394,6 +460,30 @@
         "secret": false,
         "required": true,
         "label": "账号"
+      },
+      "enterprise": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "租户/企业编码"
+      },
+      "project": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "项目 ID"
+      },
+      "op_account": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "OP 账号"
+      },
+      "secret": {
+        "type": "string",
+        "secret": true,
+        "required": false,
+        "label": "IAM 凭据 JSON/密钥"
       }
     },
     "exports": [
@@ -471,12 +561,19 @@
   },
   "gauss_cluster": {
     "label": "Gauss 集群",
+    "category": "infrastructure",
     "parent": null,
     "attributes": {
       "servers": {
         "label": "集群服务地址",
         "type": "string",
         "required": true,
+        "secret": false
+      },
+      "database": {
+        "label": "默认数据库",
+        "type": "string",
+        "required": false,
         "secret": false
       },
       "user": {
@@ -490,18 +587,36 @@
         "type": "string",
         "required": false,
         "secret": true
+      },
+      "dba_user": {
+        "label": "DBA 管理员账号",
+        "type": "string",
+        "required": false,
+        "secret": false
+      },
+      "dba_password": {
+        "label": "DBA 管理员密码",
+        "type": "string",
+        "required": false,
+        "secret": true
       }
     },
     "exports": []
   },
   "etcd": {
     "label": "etcd 集群",
+    "category": "infrastructure",
     "parent": null,
     "attributes": {
       "endpoints": {
         "type": "string",
         "required": true,
         "label": "服务端点"
+      },
+      "urls": {
+        "type": "string",
+        "required": false,
+        "label": "ETCD URL 列表"
       }
     },
     "exports": [
@@ -514,6 +629,7 @@
   },
   "kafka_app": {
     "label": "Kafka 应用",
+    "category": "application",
     "parent": "kafka",
     "attributes": {
       "name": {
@@ -539,5 +655,119 @@
         "value": "{password}"
       }
     ]
+  },
+  "frontend_elb": {
+    "label": "前端 ELB 负载均衡",
+    "category": "ingress",
+    "parent": null,
+    "attributes": {
+      "instance_id": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "ELB 实例 ID",
+        "pattern": "[A-Za-z0-9-]{1,64}"
+      },
+      "elb_class": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "ELB 类型",
+        "default": "performance"
+      },
+      "port": {
+        "type": "integer",
+        "secret": false,
+        "required": false,
+        "label": "监听端口",
+        "default": 443,
+        "min": 1,
+        "max": 65535
+      },
+      "hosts": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "前端域名列表"
+      }
+    },
+    "exports": []
+  },
+  "backend_elb": {
+    "label": "后端 ELB 负载均衡",
+    "category": "ingress",
+    "parent": null,
+    "attributes": {
+      "instance_id": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "ELB 实例 ID",
+        "pattern": "[A-Za-z0-9-]{1,64}"
+      },
+      "elb_class": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "ELB 类型",
+        "default": "performance"
+      },
+      "port": {
+        "type": "integer",
+        "secret": false,
+        "required": false,
+        "label": "监听端口",
+        "default": 443,
+        "min": 1,
+        "max": 65535
+      },
+      "hosts": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "后端域名列表"
+      }
+    },
+    "exports": []
+  },
+  "nginx": {
+    "label": "Nginx 网关",
+    "category": "infrastructure",
+    "parent": null,
+    "attributes": {
+      "servers": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "服务地址"
+      },
+      "hosts": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "代理域名"
+      }
+    },
+    "exports": []
+  },
+  "log_manager": {
+    "label": "日志平台 (LTS/LogManager)",
+    "category": "infrastructure",
+    "parent": null,
+    "attributes": {
+      "endpoint": {
+        "type": "string",
+        "secret": false,
+        "required": true,
+        "label": "采集端点地址"
+      },
+      "group_id": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "日志组 ID"
+      }
+    },
+    "exports": []
   }
 }

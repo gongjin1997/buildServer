@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -86,6 +87,7 @@ func (s *Server) deploymentRoutes() {
 		}
 		r["can_resume"] = s.canResumeDeployment(q, r)
 		r["can_resolve"] = s.canResolveDeployment(q, r)
+		r["can_abort_rollout"] = s.canAbortDeploymentRollout(q, r)
 		return s.deploymentView(q, r), nil
 	})
 	s.Handle("GET", "/api/deployments/{id}/log", "deploy.view", false, true, func(q *Request) (any, error) {
@@ -178,6 +180,7 @@ func (s *Server) deploymentRoutes() {
 	}
 	s.Handle("POST", "/api/deployments/{id}/resume", "deploy.view", false, true, s.resumeDeployment)
 	s.Handle("POST", "/api/deployments/{id}/resolve", "deploy.view", false, true, s.resolveDeployment)
+	s.Handle("POST", "/api/deployments/{id}/abort-rollout", "service.operate", false, true, s.abortDeploymentRollout)
 	s.Handle("POST", "/api/deployments/{id}/cancel", "deploy.view", false, true, s.cancelDeployment)
 }
 func (s *Server) submitDeployment(q *Request, svc store.Row, kind string, m store.Row) (any, error) {
@@ -398,7 +401,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 				return fail(http.StatusConflict, "CONFIG_RELEASE_WAITING", "等待批次中的在途发布结束")
 			}
 		}
-		if _, e := tx.ExecContext(q.Context(), "LOCK TABLE deployments IN EXCLUSIVE MODE"); e != nil {
+		if _, e := tx.ExecContext(q.Context(), "SELECT pg_advisory_xact_lock($1)", advisoryLockKey("deploy:svc", fmt.Sprint(store.Int(svc["id"])))); e != nil {
 			return e
 		}
 		found, e := store.Query(q.Context(), tx, "SELECT id,request_hash FROM deployments WHERE created_by=$1 AND service_id=$2 AND idempotency_key=$3", q.User.ID(), svc["id"], key)
@@ -455,6 +458,11 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		targetKey, err := s.actualReleaseTarget(cluster, objects)
 		if err != nil {
 			return err
+		}
+		if targetKey != "" {
+			if _, e := tx.ExecContext(q.Context(), "SELECT pg_advisory_xact_lock($1)", advisoryLockKey("deploy:target", targetKey)); e != nil {
+				return e
+			}
 		}
 		targetBaseline, err := s.appliedDeploymentForTarget(q.Context(), tx, svc, ns, targetKey)
 		if err != nil {
@@ -678,7 +686,7 @@ func (s *Server) deploymentWorker(ctx context.Context) {
 			for len(sem) < cap(sem) {
 				var d store.Row
 				e := s.DB.Tx(ctx, func(tx *sql.Tx) error {
-					if _, e := tx.ExecContext(ctx, "LOCK TABLE deployments IN EXCLUSIVE MODE"); e != nil {
+					if _, e := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", advisoryLockKey("deploy:claim")); e != nil {
 						return e
 					}
 					rows, e := store.Query(ctx, tx, releaseCandidates)
@@ -1158,6 +1166,8 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	deadline := time.Now().Add(time.Duration(timeout) * time.Second)
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
+	lastDiag := ""
+	lastDiagAt := time.Time{}
 	for time.Now().Before(deadline) {
 		// Post-write rollout polling checks lease/cancel only (not deploy window), so a closing window cannot abort an active healthy rollout.
 		if e = leaseGuard(); e != nil {
@@ -1200,6 +1210,9 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 			}
 			if uid != "" && store.String(meta["uid"]) == uid && ready && !unchanged && !adopt {
 				if reason := delivery.RolloutFailure(live); reason != "" {
+					if diag := s.rolloutDiagnosticSummary(ctx, k, store.String(ns["name"]), live); diag != "" {
+						reason += "；" + diag
+					}
 					finish("failed", "工作负载发布失败："+reason)
 					return
 				}
@@ -1264,6 +1277,13 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 				note("工作负载已就绪")
 				return
 			}
+			if !adopt && time.Since(lastDiagAt) >= 12*time.Second {
+				lastDiagAt = time.Now()
+				if diag := s.rolloutDiagnosticSummary(ctx, k, store.String(ns["name"]), live); diag != "" && diag != lastDiag {
+					lastDiag = diag
+					note("滚动诊断：" + diag)
+				}
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -1272,7 +1292,77 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 		case <-ticker.C:
 		}
 	}
-	finish("failed", "等待工作负载就绪超时，请检查 Pod、事件与健康检查")
+	timeoutMsg := "等待工作负载就绪超时，请检查 Pod、事件与健康检查"
+	if lastDiag != "" {
+		timeoutMsg += "（最近诊断：" + lastDiag + "）"
+	}
+	finish("failed", timeoutMsg)
+}
+
+func advisoryLockKey(parts ...string) int64 {
+	h := fnv.New64a()
+	for i, part := range parts {
+		if i > 0 {
+			_, _ = h.Write([]byte{0})
+		}
+		_, _ = h.Write([]byte(part))
+	}
+	return int64(h.Sum64())
+}
+
+func (s *Server) rolloutDiagnosticSummary(ctx context.Context, k *delivery.KubeClient, nsName string, live store.Row) string {
+	pods, err := workloadPods(ctx, k, nsName, live)
+	if err != nil || len(pods) == 0 {
+		return ""
+	}
+	var findings []string
+	seen := map[string]bool{}
+	add := func(msg string) {
+		msg = strings.TrimSpace(msg)
+		if msg == "" || seen[msg] || len(findings) >= 4 {
+			return
+		}
+		seen[msg] = true
+		findings = append(findings, msg)
+	}
+	for _, raw := range pods {
+		pod := store.Object(raw)
+		podName := store.String(store.Object(pod["metadata"])["name"])
+		st := store.Object(pod["status"])
+		for _, csRaw := range append(store.Array(st["initContainerStatuses"]), store.Array(st["containerStatuses"])...) {
+			cs := store.Object(csRaw)
+			cname := store.String(cs["name"])
+			state := store.Object(cs["state"])
+			if w := store.Object(state["waiting"]); len(w) > 0 {
+				reason := store.String(w["reason"])
+				if reason != "" && reason != "ContainerCreating" && reason != "PodInitializing" {
+					msg := store.String(w["message"])
+					if len(msg) > 160 {
+						msg = msg[:160] + "…"
+					}
+					if msg != "" {
+						add(fmt.Sprintf("%s/%s: %s (%s)", podName, cname, reason, msg))
+					} else {
+						add(fmt.Sprintf("%s/%s: %s", podName, cname, reason))
+					}
+				}
+			}
+			if t := store.Object(state["terminated"]); len(t) > 0 && store.Int(t["exitCode"]) != 0 {
+				add(fmt.Sprintf("%s/%s: Terminated(%s, exit=%d)", podName, cname, store.String(t["reason"]), store.Int(t["exitCode"])))
+			}
+		}
+		for _, condRaw := range store.Array(st["conditions"]) {
+			cond := store.Object(condRaw)
+			if cond["type"] == "PodScheduled" && cond["status"] == "False" {
+				msg := store.String(cond["message"])
+				if len(msg) > 160 {
+					msg = msg[:160] + "…"
+				}
+				add(fmt.Sprintf("%s: %s (%s)", podName, store.String(cond["reason"]), msg))
+			}
+		}
+	}
+	return strings.Join(findings, "; ")
 }
 
 var _ = url.PathEscape

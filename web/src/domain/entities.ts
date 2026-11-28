@@ -31,6 +31,8 @@ export const entities: Record<string, Entity> = {
     fields: [
       name,
       { key: "display_name", label: "中文名称" },
+      { key: "origin_du", label: "XAC 标准部署单元", help: "例如 metaerp-core；留空时自动映射。" },
+      { key: "real_du_name", label: "实际部署单元名", help: "用于对齐 XAC 历史或集群实际工作负载前缀。" },
       { key: "project_id", label: "所属项目", type: "select", required: true },
       { key: "repository", label: "镜像仓库名称", required: true, help: "组织内的仓库路径，不含域名和组织。" },
       { key: "organization", label: "默认镜像组织", help: "未按环境级别单独配置时使用。" },

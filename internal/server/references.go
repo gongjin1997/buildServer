@@ -58,6 +58,10 @@ func (s *Server) bindingIndex(ctx context.Context, sid int64, pins []any) (store
 			defs := store.Object(delivery.ResourceTypes[kind]["attributes"])
 			attrs := store.Row{}
 			for key, value := range store.Object(r["attributes"]) {
+				// Prevent application workloads from reading gauss_cluster DBA admin credentials via ${...} references.
+				if kind == "gauss_cluster" && (key == "user" || key == "password" || key == "dba_user" || key == "dba_password") {
+					continue
+				}
 				entry := store.Row{"value": value, "secret": store.Bool(store.Object(defs[key])["secret"])}
 				attrs[key] = entry
 				if _, ok := merged[key]; !ok {

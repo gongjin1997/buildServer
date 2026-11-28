@@ -196,8 +196,12 @@ func selects(selector, labels map[string]string) bool {
 	return true
 }
 func logMount(name, path string) bool {
+	nonLogWords := map[string]bool{"catalog": true, "dialog": true, "blog": true, "changelog": true, "backlog": true, "analog": true, "prolog": true, "epilog": true}
 	for _, segment := range strings.FieldsFunc(strings.ToLower(name+"/"+path), func(r rune) bool { return r == '/' || r == '-' || r == '_' || r == '.' }) {
-		if segment == "log" || segment == "logs" {
+		if segment == "log" || segment == "logs" || segment == "applog" || segment == "ekslog" {
+			return true
+		}
+		if len(segment) > 3 && strings.HasSuffix(segment, "log") && !nonLogWords[segment] {
 			return true
 		}
 	}

@@ -510,7 +510,8 @@ func (s *Server) catalogView(kind string, r store.Row) store.Row {
 			delete(out, field)
 		}
 		for k, v := range store.Object(out["data"]) {
-			if _, ok := out[k]; !ok {
+			existing, ok := out[k]
+			if !ok || ((k == "display_name" || k == "origin_du" || k == "real_du_name") && store.String(existing) == "" && store.String(v) != "") {
 				out[k] = v
 			}
 		}

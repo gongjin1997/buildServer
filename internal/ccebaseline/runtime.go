@@ -192,6 +192,30 @@ func (a *analyzer) runtime(s *unitState, ns *namespace, w workload, c container,
 					incomplete = cm.Truncated
 				}
 				a.add(s, e.Name, CategoryRuntime, vp, source(ns.Name, "ConfigMap", name)+"#"+key, sensitiveKey(key), incomplete, false, false)
+			} else if ref := obj(vf["fieldRef"]); len(ref) > 0 {
+				fp := str(ref["fieldPath"])
+				if fp != "" && !unsafeValue(fp) {
+					list, _ := s.unit.Observed["downward_api"].([]object)
+					list = append(list, object{"env": e.Name, "kind": "fieldRef", "path": fp})
+					s.unit.Observed["downward_api"] = list
+				}
+				a.add(s, e.Name, CategoryRuntime, nil, src+"#fieldRef/"+fp, e.Redacted, true, false, false)
+				id := CategoryRuntime + "\x00env\x00" + e.Name
+				if entries := s.entries[id]; len(entries) > 0 {
+					entries[len(entries)-1].field.Reason = "Downward API 字段引用（fieldRef: " + fp + "），运行时由 Kubelet 注入"
+				}
+			} else if ref := obj(vf["resourceFieldRef"]); len(ref) > 0 {
+				res := str(ref["resource"])
+				if res != "" && !unsafeValue(res) {
+					list, _ := s.unit.Observed["downward_api"].([]object)
+					list = append(list, object{"env": e.Name, "kind": "resourceFieldRef", "path": res})
+					s.unit.Observed["downward_api"] = list
+				}
+				a.add(s, e.Name, CategoryRuntime, nil, src+"#resourceFieldRef/"+res, e.Redacted, true, false, false)
+				id := CategoryRuntime + "\x00env\x00" + e.Name
+				if entries := s.entries[id]; len(entries) > 0 {
+					entries[len(entries)-1].field.Reason = "Downward API 资源引用（resourceFieldRef: " + res + "），运行时由 Kubelet 注入"
+				}
 			} else {
 				a.add(s, e.Name, CategoryRuntime, nil, src+"#value_from", e.Redacted, true, false, false)
 			}

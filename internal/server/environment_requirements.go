@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strings"
 
-	buildengine "swr.local/swr-builder/internal/build"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
@@ -660,41 +659,17 @@ func (s *Server) requestRoutes() {
 				}
 			}
 			effectiveVersion := store.String(target["version"])
-			if typ == "swr" {
+			if typ != "cluster" && typ != "namespace" && typ != "image_secret" {
 				ver := store.Int(effectiveVersion)
 				if ver <= 0 {
 					ver = store.Int(target["version"])
 				}
-				cfg, cfgErr := s.connectionAt(q.Context(), target["id"], ver, registryBuildRead)
-				if cfgErr != nil {
-					status, msg = "failed", "无法读取仓库连接配置"
-				} else {
-					purpose := "拉取"
-					if cfg.Registry.Username == "" || cfg.Registry.Password == "" {
-						purpose = "匿名"
-					}
-					probeCtx := buildengine.WithRegistryLog(q.Context(), "registry_id", target["id"], "registry_version", ver)
-					probe, probeErr := probeRegistry(probeCtx, cfg, purpose)
-					if probeErr != nil {
-						status, msg = "failed", probe.Message
-					} else {
-						status, msg = "success", probe.Message
-					}
-				}
-			} else if delivery.HasEndpointCheck(typ) {
-				ver := store.Int(effectiveVersion)
-				if ver <= 0 {
-					ver = store.Int(target["version"])
-				}
-				row, err := s.DB.One(q.Context(), "SELECT v.attributes FROM resource_versions v JOIN resources r ON r.id=v.resource_id WHERE r.id=$1 AND v.number=$2 AND r.deleted_at IS NULL", target["id"], ver)
+				row, err := s.DB.One(q.Context(), "SELECT r.*,v.attributes FROM resource_versions v JOIN resources r ON r.id=v.resource_id WHERE r.id=$1 AND v.number=$2 AND r.deleted_at IS NULL", target["id"], ver)
 				if err != nil {
 					return nil, err
 				}
-				if err := delivery.CheckEndpoint(q.Context(), typ, store.Object(row["attributes"])); err != nil {
-					status, msg = "failed", err.Error()
-				} else {
-					msg = "已连通登记的首个 TCP 服务端点"
-				}
+				status, msg, _ = s.verifyRegisteredResource(q.Context(), row, ver, store.Object(row["attributes"]), nil)
+				_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND deleted_at IS NULL", status, target["id"])
 			}
 			_, e := store.Insert(q.Context(), s.DB.SQL, "environment_checks", store.Row{"environment_id": q.ID(), "requirement": r["key"], "target_id": target["id"], "target_version": effectiveVersion, "status": status, "message": msg, "checked_by": q.User.ID(), "checked_at": now()})
 			if e != nil {

@@ -19,7 +19,7 @@ const releaseCandidates = `SELECT * FROM deployments d WHERE d.status='queued' A
 	(SELECT 1 FROM deployments a WHERE a.id<>d.id AND (a.service_id=d.service_id OR
 	(d.release_target_key<>'' AND a.release_target_key=d.release_target_key)) AND
 	(a.status IN ('applying','verifying','unknown') OR (a.id<d.id AND a.status IN ('pending_approval','queued'))))
-	ORDER BY d.id LIMIT 1`
+	ORDER BY d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED`
 
 const releaseLeasePredicate = "id=$1 AND lease_owner=$2 AND fencing_token=$3 AND lease_until>CURRENT_TIMESTAMP AND status IN ('applying','verifying')"
 const releaseHasDispatch = "EXISTS(SELECT 1 FROM deployment_execution_steps p WHERE p.deployment_id=d.id AND p.state<>'rejected')"

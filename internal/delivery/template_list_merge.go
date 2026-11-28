@@ -34,13 +34,39 @@ func listIdentity(field string, item store.Row) string {
 				return key + "/" + store.String(item["prefix"]) + "/" + name
 			}
 		}
+	case "tolerations":
+		return store.String(item["key"]) + "/" + store.String(item["operator"]) + "/" + store.String(item["value"]) + "/" + store.String(item["effect"])
+	case "topologySpreadConstraints":
+		return store.String(item["topologyKey"]) + "/" + store.String(item["whenUnsatisfiable"])
+	case "hostAliases":
+		return store.String(item["ip"])
+	case "rules":
+		return store.String(item["host"])
+	case "tls":
+		if sn := store.String(item["secretName"]); sn != "" {
+			return sn
+		}
+		return strings.Join(store.Strings(item["hosts"]), ",")
+	case "metrics":
+		t := store.String(item["type"])
+		switch t {
+		case "Resource":
+			return t + "/" + store.String(store.Object(item["resource"])["name"])
+		case "Pods":
+			return t + "/" + store.String(store.Object(store.Object(item["pods"])["metric"])["name"])
+		case "Object":
+			return t + "/" + store.String(store.Object(store.Object(item["object"])["metric"])["name"])
+		case "External":
+			return t + "/" + store.String(store.Object(store.Object(item["external"])["metric"])["name"])
+		}
 	}
 	return ""
 }
 
 func identityList(key string) bool {
 	switch key {
-	case "containers", "initContainers", "ephemeralContainers", "volumeDevices", "volumes", "env", "imagePullSecrets", "volumeMounts", "ports", "envFrom":
+	case "containers", "initContainers", "ephemeralContainers", "volumeDevices", "volumes", "env", "imagePullSecrets", "volumeMounts", "ports", "envFrom",
+		"tolerations", "topologySpreadConstraints", "hostAliases", "rules", "tls", "metrics":
 		return true
 	default:
 		return false

@@ -7,6 +7,7 @@ import { api, request, ApiError } from "@/api/http";
 import type { PageResult, Row } from "@/api/types";
 import { useSession } from "@/stores/session";
 import { clone } from "@/domain/forms";
+import { configDeliveryProfileLabel, lifecycleModeLabel } from "@/domain/environment";
 import { errorMessage, formatValue, requestErrorText } from "@/domain/format";
 import { confirmAction, operationKeys, useDraft, usePolling } from "@/composables/workflow";
 import PageHeader from "@/components/PageHeader.vue";
@@ -17,6 +18,8 @@ import ServiceSpec from "@/components/ServiceSpec.vue";
 import ServiceSpecSummary from "@/components/ServiceSpecSummary.vue";
 import ServiceRuntime from "@/components/ServiceRuntime.vue";
 import ServiceLiveConfig from "@/components/ServiceLiveConfig.vue";
+import ServiceLiveDrift from "@/components/ServiceLiveDrift.vue";
+import WorkloadManifest from "@/components/WorkloadManifest.vue";
 import EffectiveConfig from "@/components/EffectiveConfig.vue";
 import DeploymentDialog from "@/components/DeploymentDialog.vue";
 import RollbackDialog from "@/components/RollbackDialog.vue";
@@ -56,12 +59,39 @@ function returnToList() {
 }
 const { clean, allowed, dirty } = useDraft(draft),
   keys = operationKeys();
+const overviewSub = ref<"summary" | "spec" | "revisions">("summary");
+const configSub = ref<"bindings" | "artifact" | "effective">("bindings");
+const liveSub = ref<"config" | "drift">("config");
+const tabAliasMap: Record<string, string> = {
+  spec: "overview",
+  revisions: "overview",
+  bindings: "config",
+  "config-artifact": "config",
+  effective: "config",
+  "live-drift": "live-config",
+};
 const tab = computed({
-  get: () => String(route.query.tab || "overview"),
+  get: () => {
+    const raw = String(route.query.tab || "overview");
+    return tabAliasMap[raw] || raw;
+  },
   set: (value: string) => {
     void router.replace({ query: { ...route.query, tab: value } });
   },
 });
+watch(
+  () => route.query.tab,
+  (raw) => {
+    const q = String(raw || "");
+    if (q === "spec") overviewSub.value = "spec";
+    else if (q === "revisions") overviewSub.value = "revisions";
+    else if (q === "bindings") configSub.value = "bindings";
+    else if (q === "config-artifact") configSub.value = "artifact";
+    else if (q === "effective") configSub.value = "effective";
+    else if (q === "live-drift") liveSub.value = "drift";
+  },
+  { immediate: true },
+);
 const can = (permission: string) => !!record.value?.permissions?.[permission];
 const boundUnit = computed(() => record.value?.environment_bound === true && record.value?.mode === 'managed');
 const imageOnly = computed(() => record.value?.mode === 'image_only')
@@ -123,7 +153,7 @@ async function loadTab() {
   runtimeLoading.value = false;
   error.value = "";
   try {
-    if (tab.value === "bindings") {
+    if (tab.value === "config" && configSub.value === "bindings") {
       const bindings = await api.get<PageResult>(
         `/api/services/${id.value}/bindings`,
         { limit: 100 },
@@ -175,7 +205,7 @@ async function loadTab() {
         }
       } finally { if (!signal.aborted) runtimeLoading.value = false }
     }
-    if (tab.value === "manifest") {
+    if (tab.value === "manifest" && !record.value.environment_id) {
       manifest.value = undefined;
       manifestLoading.value = true;
       try {
@@ -213,14 +243,14 @@ watch(id, () => {
   editingSpec.value = false
   void load()
 }, { immediate: true });
-watch(tab, loadTab);
+watch([tab, configSub], loadTab);
 async function beforeTab(_next: unknown, previous: unknown) {
-  if (previous === "spec" && dirty.value) {
+  if (previous === "overview" && editingSpec.value && dirty.value) {
     if (!(await allowed())) return false;
     draft.value = clone(record.value?.spec || {});
     clean();
   }
-  if (previous === 'spec') editingSpec.value = false
+  if (previous === "overview") editingSpec.value = false;
   return true;
 }
 async function cancelSpec() {
@@ -342,6 +372,29 @@ async function copyManifest() {
     ElMessage.error("无法写入剪贴板，请手动选中复制");
   }
 }
+async function abortRollout(deploymentId: number) {
+  if (
+    busy.value ||
+    !(await confirmAction(
+      `中止滚动验证 #${deploymentId}？`,
+      "适用于卡在镜像拉取失败或反复重启的发布单。中止后将标记失败并立即释放发布锁，便于回滚或重新发布。",
+    ))
+  )
+    return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await api.post(`/api/deployments/${deploymentId}/abort-rollout`, {
+      reason: "操作员在服务详情中止卡死滚动",
+    });
+    ElMessage.success("已中止滚动验证并释放发布锁");
+    await refresh();
+  } catch (e) {
+    error.value = errorMessage(e, "中止滚动验证失败");
+  } finally {
+    busy.value = false;
+  }
+}
 function configs() {
   if (boundUnit.value) {
     void router.push(environmentLink('system', 'unit'));
@@ -408,223 +461,147 @@ function configs() {
       </section>
       <section class="hi-card service-tabs page-fill">
         <el-tabs v-model="tab" :before-leave="beforeTab">
-          <el-tab-pane label="概览" name="overview"
+          <el-tab-pane label="概览与规格" name="overview"
             ><div class="stack">
-              <el-alert
-                v-if="
-                  record.current_revision_id !== record.deployed_revision_id
-                "
-                :title="record.deployed_revision_id ? '当前修订有待发布的变更。' : '尚无成功发布记录。'"
-                type="warning"
-                :closable="false"
-              />
-              <div class="service-facts">
-                <div>
-                  <span>当前规格</span><b>修订 {{ record.revision }}</b>
-                </div>
-                <div>
-                  <span>已发布修订</span
-                  ><b>{{
-                    record.deployed_revision
-                      ? `修订 ${record.deployed_revision}`
-                      : record.deployed_revision_id ? "修订号未取得"
-                      : "尚未发布"
-                  }}</b>
-                </div>
-                <div>
-                  <span>{{ imageOnly ? '纳管容器' : '目标规模' }}</span>
-                  <b>{{ imageOnly ? record.spec?.target?.container : workloadKind === 'DaemonSet' ? '按节点调度' : record.spec?.replicas == null ? '继承环境规格' : record.spec.replicas + ' 个副本' }}</b>
-                </div>
-                <div>
-                  <span>最近发布</span
-                  ><RouterLink
-                    v-if="record.latest_deployment_id"
-                    :to="`/releases/${record.latest_deployment_id}`"
-                    >#{{ record.latest_deployment_id }}</RouterLink
-                  ><b v-else>尚未发布</b>
-                </div>
-              </div>
-              <h3 class="detail-section-title">部署目标</h3>
-              <el-descriptions :column="1" border>
-                <el-descriptions-item label="集群 / 命名空间">{{ record.cluster_name }} / {{ record.namespace_name }}</el-descriptions-item>
-                <el-descriptions-item label="工作负载">{{ workloadKind }}<template v-if="imageOnly"> / {{ record.spec?.target?.name }}</template></el-descriptions-item>
-                <el-descriptions-item label="最近发布单的镜像"
-                  ><span class="mono">{{
-                    record.latest_image || "暂无发布镜像"
-                  }}</span></el-descriptions-item
-                ><el-descriptions-item label="创建时间">{{
-                  formatValue("created_at", record.created_at)
-                }}</el-descriptions-item
-                ><el-descriptions-item label="更新时间">{{
-                  formatValue("updated_at", record.updated_at)
-                }}</el-descriptions-item></el-descriptions
-              >
-              <div class="table-actions">
-                <el-button v-if="canReadRuntime" type="primary" plain @click="tab = imageOnly ? 'live-config' : 'runtime'">{{ imageOnly ? '查看线上配置' : '查看运行状态' }}</el-button>
-                <el-button v-if="imageOnly && canReadRuntime" @click="tab = 'runtime'">查看运行状态</el-button>
-                <el-button v-if="record.mode !== 'image_only' && can('service.config')" @click="configs"
-                  >{{ boundUnit ? '部署单元配置' : '维护应用配置' }}</el-button
-                ><el-button
+              <nav class="section-menu is-pill" aria-label="概览视图切换">
+                <button type="button" :aria-current="overviewSub === 'summary' ? 'true' : undefined" @click="overviewSub = 'summary'">基本概览</button>
+                <button type="button" :aria-current="overviewSub === 'spec' ? 'true' : undefined" @click="overviewSub = 'spec'">参数与规格</button>
+                <button type="button" :aria-current="overviewSub === 'revisions' ? 'true' : undefined" @click="overviewSub = 'revisions'">修订历史</button>
+              </nav>
+              <template v-if="overviewSub === 'summary'">
+                <el-alert
                   v-if="
-                    session.scoped('project', record.project_id, 'build.run')
+                    record.current_revision_id !== record.deployed_revision_id
                   "
-                  @click="
-                    router.push({
-                      path: '/build',
-                      query: {
-                        project_id: record.project_id,
-                        app_id: record.app_id,
-                        environment_id: record.environment_id || undefined,
-                      },
-                    })
-                  "
-                  >为此应用构建</el-button
-                ><el-button
-                  v-if="session.can('resource.view')"
-                  @click="
-                    router.push({
-                      path: '/resources',
-                      query: {
-                        environment_id: record.environment_id,
-                        project_id: record.project_id,
-                        app_id: record.app_id,
-                        service_id: id,
-                      },
-                    })
-                  "
-                  >查看关联资源</el-button
+                  :title="record.deployed_revision_id ? '当前修订有待发布的变更。' : '尚无成功发布记录。'"
+                  type="warning"
+                  :closable="false"
+                />
+                <div class="service-facts">
+                  <div>
+                    <span>当前规格</span><b>修订 {{ record.revision }}</b>
+                  </div>
+                  <div>
+                    <span>已发布修订</span
+                    ><b>{{
+                      record.deployed_revision
+                        ? `修订 ${record.deployed_revision}`
+                        : record.deployed_revision_id ? "修订号未取得"
+                        : "尚未发布"
+                    }}</b>
+                  </div>
+                  <div>
+                    <span>{{ imageOnly ? '纳管容器' : '目标规模' }}</span>
+                    <b>{{ imageOnly ? record.spec?.target?.container : workloadKind === 'DaemonSet' ? '按节点调度' : record.spec?.replicas == null ? '继承环境规格' : record.spec.replicas + ' 个副本' }}</b>
+                  </div>
+                  <div>
+                    <span>最近发布</span
+                    ><RouterLink
+                      v-if="record.latest_deployment_id"
+                      :to="`/releases/${record.latest_deployment_id}`"
+                      >#{{ record.latest_deployment_id }}</RouterLink
+                    ><b v-else>尚未发布</b>
+                  </div>
+                </div>
+                <h3 class="detail-section-title">部署目标与 XAC 标识</h3>
+                <el-descriptions :column="1" border>
+                  <el-descriptions-item label="集群 / 命名空间">{{ record.cluster_name }} / {{ record.namespace_name }}</el-descriptions-item>
+                  <el-descriptions-item label="工作负载">{{ workloadKind }}<template v-if="imageOnly"> / {{ record.spec?.target?.name }}</template></el-descriptions-item>
+                  <el-descriptions-item v-if="record.origin_du || record.real_du_name" label="XAC 部署单元">
+                    {{ [record.origin_du, record.real_du_name].filter(Boolean).join(' → ') }}
+                  </el-descriptions-item>
+                  <el-descriptions-item v-if="record.config_delivery_profile" label="配置交付模式">
+                    {{ configDeliveryProfileLabel(record.config_delivery_profile) }}
+                  </el-descriptions-item>
+                  <el-descriptions-item v-if="record.lifecycle_mode" label="生命周期模式">{{ lifecycleModeLabel(record.lifecycle_mode) }}</el-descriptions-item>
+                  <el-descriptions-item label="最近发布单的镜像"
+                    ><span class="mono">{{
+                      record.latest_image || "暂无发布镜像"
+                    }}</span></el-descriptions-item
+                  ><el-descriptions-item label="创建时间">{{
+                    formatValue("created_at", record.created_at)
+                  }}</el-descriptions-item
+                  ><el-descriptions-item label="更新时间">{{
+                    formatValue("updated_at", record.updated_at)
+                  }}</el-descriptions-item></el-descriptions
                 >
-              </div>
+                <div class="table-actions">
+                  <el-button v-if="canReadRuntime" type="primary" plain @click="tab = imageOnly ? 'live-config' : 'runtime'">{{ imageOnly ? '查看线上配置' : '查看运行状态' }}</el-button>
+                  <el-button v-if="imageOnly && canReadRuntime" @click="tab = 'runtime'">查看运行状态</el-button>
+                  <el-button v-if="record.mode !== 'image_only' && can('service.config')" @click="configs"
+                    >{{ boundUnit ? '部署单元配置' : '维护应用配置' }}</el-button
+                  ><el-button
+                    v-if="
+                      session.scoped('project', record.project_id, 'build.run')
+                    "
+                    @click="
+                      router.push({
+                        path: '/build',
+                        query: {
+                          project_id: record.project_id,
+                          app_id: record.app_id,
+                          environment_id: record.environment_id || undefined,
+                        },
+                      })
+                    "
+                    >为此应用构建</el-button
+                  ><el-button
+                    v-if="session.can('resource.view')"
+                    @click="
+                      router.push({
+                        path: '/resources',
+                        query: {
+                          environment_id: record.environment_id,
+                          project_id: record.project_id,
+                          app_id: record.app_id,
+                          service_id: id,
+                        },
+                      })
+                    "
+                    >查看关联资源</el-button
+                  >
+                </div>
+              </template>
+              <template v-else-if="overviewSub === 'spec'">
+                <div class="spec-intro">
+                  <div><h3 class="detail-section-title">{{ imageOnly ? '镜像纳管范围' : '部署规格' }}</h3>
+                    <p>{{ imageOnly ? '此修订记录发布所指向的集群对象和容器。' : boundUnit ? '这里展示当前修订。可在部署单元查看参数来源和继承值，最终下发内容可在工作负载与清单核对。' : '这里展示当前修订。修改后保存为新修订，发布成功后应用到集群。' }}</p></div>
+                  <RouterLink v-if="boundUnit && canReadRuntime" :to="environmentLink('system', 'unit')">查看部署单元参数与来源</RouterLink>
+                  <el-button v-else-if="canEditSpec && !editingSpec" @click="editingSpec=true">编辑规格</el-button>
+                  <el-button v-else-if="imageOnly && canReadRuntime" @click="tab='runtime'">查看运行状态</el-button>
+                </div>
+                <template v-if="editingSpec && canEditSpec">
+                  <ServiceSpec existing v-model="draft" :disabled="busy" />
+                  <div class="form-actions mt-16">
+                    <span v-if="dirty" class="muted">有未保存修改</span>
+                    <el-button :disabled="busy" @click="cancelSpec">取消编辑</el-button>
+                    <el-button type="primary" :disabled="!dirty" :loading="busy" @click="save">保存新修订</el-button>
+                  </div>
+                </template>
+                <template v-else>
+                  <ServiceSpecSummary :record="record" />
+                  <div v-if="imageOnly && canReadRuntime" class="mt-16">
+                    <h3 class="detail-section-title mb-12">线上自动获取的配置概览</h3>
+                    <ServiceLiveConfig :service-id="id" compact />
+                  </div>
+                  <details v-if="!imageOnly" class="all-spec"><summary>查看完整规格详情</summary><ServiceSpecSummary :record="record" expanded /></details>
+                </template>
+              </template>
+              <ServiceRevisions
+                v-else
+                :id="id"
+                :current="record.current_revision_id"
+                :deployed="record.deployed_revision_id"
+              />
             </div></el-tab-pane
           >
-          <el-tab-pane label="参数与规格" name="spec" lazy>
-            <div class="spec-intro">
-              <div><h3 class="detail-section-title">{{ imageOnly ? '镜像纳管范围' : '部署规格' }}</h3>
-                <p>{{ imageOnly ? '此修订记录发布所指向的集群对象和容器。' : boundUnit ? '这里展示当前修订。可在部署单元查看参数来源和继承值，最终下发内容可在清单预览核对。' : '这里展示当前修订。修改后保存为新修订，发布成功后应用到集群。' }}</p></div>
-              <RouterLink v-if="boundUnit && canReadRuntime" :to="environmentLink('system', 'unit')">查看部署单元参数与来源</RouterLink>
-              <el-button v-else-if="canEditSpec && !editingSpec" @click="editingSpec=true">编辑规格</el-button>
-              <el-button v-else-if="imageOnly && canReadRuntime" @click="tab='runtime'">查看运行状态</el-button>
-            </div>
-            <template v-if="editingSpec && canEditSpec">
-              <ServiceSpec existing v-model="draft" :disabled="busy" />
-              <div class="form-actions mt-16">
-                <span v-if="dirty" class="muted">有未保存修改</span>
-                <el-button :disabled="busy" @click="cancelSpec">取消编辑</el-button>
-                <el-button type="primary" :disabled="!dirty" :loading="busy" @click="save">保存新修订</el-button>
-              </div>
-            </template>
-            <template v-else>
-              <ServiceSpecSummary :record="record" />
-              <div v-if="imageOnly && canReadRuntime" class="mt-16">
-                <h3 class="detail-section-title mb-12">线上自动获取的配置概览</h3>
-                <ServiceLiveConfig :service-id="id" compact />
-              </div>
-              <details v-if="!imageOnly" class="all-spec"><summary>查看完整规格详情</summary><ServiceSpecSummary :record="record" expanded /></details>
-            </template>
-          </el-tab-pane>
-          <el-tab-pane v-if="canReadRuntime" label="线上配置" name="live-config" lazy>
-            <ServiceLiveConfig :service-id="id" />
-          </el-tab-pane>
-          <el-tab-pane v-if="record.mode!=='image_only'" label="资源绑定" name="bindings" lazy
-            ><div class="stack">
-              <RouterLink v-if="boundUnit" :to="environmentLink('bindings')">前往环境资源绑定</RouterLink>
-              <el-alert v-else
-                title="只允许绑定平台共享资源，或当前环境、命名空间的资源。使用别名可在配置中通过 ${别名.属性} 引用。"
-                type="info"
-                :closable="false"
-              /><el-form
-                v-if="!boundUnit && can('service.config') && session.can('resource.view')"
-                label-position="top"
-                :disabled="busy"
-                class="binding-form"
-                ><el-form-item label="资源"
-                  ><el-select
-                    v-model="resource"
-                    filterable
-                    placeholder="选择当前环境可用资源"
-                    aria-label="绑定资源"
-                    ><el-option
-                      v-for="r in available"
-                      :key="r.id"
-                      :value="r.id"
-                      :label="`${r.name} · ${r.scope_name}`" /></el-select></el-form-item
-                ><el-form-item label="绑定别名（可选）"
-                  ><el-input
-                    v-model="alias"
-                    aria-label="绑定别名"
-                    placeholder="例如 DATABASE"
-                    maxlength="63" /></el-form-item
-                ><el-button :disabled="!resource" :loading="busy" @click="bind"
-                  >绑定资源</el-button
-                ></el-form
-              ><el-table :data="bound" empty-text="此服务还没有绑定资源"
-                ><el-table-column prop="name" label="资源" /><el-table-column
-                  prop="type"
-                  label="类型"
-                /><el-table-column
-                  prop="alias"
-                  label="引用别名"
-                /><el-table-column prop="parent_name" label="取值上级"/><el-table-column label="创建依赖"><template #default="{row}">{{row.dependency_names?.join('、')||'—'}}</template></el-table-column><el-table-column prop="version" label="当前引用版本"/><el-table-column fixed="right" label="操作" width="160"
-                  ><template #default="{ row }"
-                    ><el-button
-                      v-if="session.can('resource.view')"
-                      link
-                      type="primary"
-                      @click="
-                        router.push({
-                          path: '/resources',
-                          query: { environment_id: record.environment_id, service_id: id, q: row.name },
-                        })
-                      "
-                      >查看</el-button
-                    ><el-button
-                      v-if="!boundUnit && can('service.config')"
-                      link
-                      type="danger"
-                      @click="unbind(row)"
-                      >解除绑定</el-button
-                    ></template
-                  ></el-table-column
-                ></el-table
-              >
-            </div></el-tab-pane
-          >
-          <el-tab-pane v-if="record.mode!=='image_only'" label="配置制品" name="config-artifact" lazy><ServiceConfigArtifact :service-id="id" @saved="load"/></el-tab-pane>
-          <el-tab-pane v-if="record.mode!=='image_only'" label="有效配置" name="effective" lazy
-            ><div class="table-actions mb-16">
-              <el-button v-if="can('service.config')" @click="configs"
-                >{{ boundUnit ? '部署单元配置' : '维护服务配置' }}</el-button
-              ><el-button
-                v-if="
-                  record.environment_id &&
-                  session.can('environment.config', 'namespace.view')
-                "
-                @click="
-                  router.push({
-                    path: '/configs',
-                    query: {
-                      scope_type: 'environment',
-                      scope_id: record.environment_id,
-                    },
-                  })
-                "
-                >查看环境配置</el-button
-              >
-            </div>
-            <EffectiveConfig :endpoint="`/api/services/${id}/effective-config`"
-          /></el-tab-pane>
-          <el-tab-pane label="修订历史" name="revisions" lazy
-            ><ServiceRevisions
-              :id="id"
-              :current="record.current_revision_id"
-              :deployed="record.deployed_revision_id"
-          /></el-tab-pane>
-          <el-tab-pane v-if="canReadRuntime" label="运行状态" name="runtime" lazy>
-            <ServiceRuntime :runtime="runtime" :loading="runtimeLoading" :error="runtimeError" :error-code="runtimeCode"
-              :updated="runtimeUpdated" v-model:auto-refresh="runtimeAutoRefresh" @refresh="loadTab" />
-          </el-tab-pane>
-          <el-tab-pane v-if="record.mode!=='image_only'" label="清单预览" name="manifest" lazy
-            ><div v-loading="manifestLoading" class="stack">
+          <el-tab-pane v-if="record.mode!=='image_only'" label="工作负载与清单" name="manifest" lazy
+            ><WorkloadManifest
+              v-if="record.environment_id"
+              :environment-id="Number(record.environment_id)"
+              :unit="record"
+            />
+            <div v-else v-loading="manifestLoading" class="stack">
               <el-alert
                 title="预览清单不代表已发布。敏感内容仅在下发时注入，真实发布固定镜像摘要。"
                 type="info"
@@ -670,7 +647,116 @@ function configs() {
               }}</pre>
             </div></el-tab-pane
           >
-          <el-tab-pane label="发布与历史" name="release" lazy
+          <el-tab-pane v-if="record.mode!=='image_only'" label="资源绑定与配置" name="config" lazy
+            ><div class="stack">
+              <nav class="section-menu is-pill" aria-label="配置子视图切换">
+                <button type="button" :aria-current="configSub === 'bindings' ? 'true' : undefined" @click="configSub = 'bindings'">资源绑定</button>
+                <button type="button" :aria-current="configSub === 'artifact' ? 'true' : undefined" @click="configSub = 'artifact'">配置制品</button>
+                <button type="button" :aria-current="configSub === 'effective' ? 'true' : undefined" @click="configSub = 'effective'">有效配置</button>
+              </nav>
+              <template v-if="configSub === 'bindings'">
+                <RouterLink v-if="boundUnit" :to="environmentLink('bindings')">前往环境资源绑定</RouterLink>
+                <el-alert v-else
+                  title="只允许绑定平台共享资源，或当前环境、命名空间的资源。使用别名可在配置中通过 ${别名.属性} 引用。"
+                  type="info"
+                  :closable="false"
+                /><el-form
+                  v-if="!boundUnit && can('service.config') && session.can('resource.view')"
+                  label-position="top"
+                  :disabled="busy"
+                  class="binding-form"
+                  ><el-form-item label="资源"
+                    ><el-select
+                      v-model="resource"
+                      filterable
+                      placeholder="选择当前环境可用资源"
+                      aria-label="绑定资源"
+                      ><el-option
+                        v-for="r in available"
+                        :key="r.id"
+                        :value="r.id"
+                        :label="`${r.name} · ${r.scope_name}`" /></el-select></el-form-item
+                  ><el-form-item label="绑定别名（可选）"
+                    ><el-input
+                      v-model="alias"
+                      aria-label="绑定别名"
+                      placeholder="例如 DATABASE"
+                      maxlength="63" /></el-form-item
+                  ><el-button :disabled="!resource" :loading="busy" @click="bind"
+                    >绑定资源</el-button
+                  ></el-form
+                ><el-table :data="bound" empty-text="此服务还没有绑定资源"
+                  ><el-table-column prop="name" label="资源" /><el-table-column
+                    prop="type"
+                    label="类型"
+                  /><el-table-column
+                    prop="alias"
+                    label="引用别名"
+                  /><el-table-column prop="parent_name" label="取值上级"/><el-table-column label="创建依赖"><template #default="{row}">{{row.dependency_names?.join('、')||'—'}}</template></el-table-column><el-table-column prop="version" label="当前引用版本"/><el-table-column fixed="right" label="操作" width="160"
+                    ><template #default="{ row }"
+                      ><el-button
+                        v-if="session.can('resource.view')"
+                        link
+                        type="primary"
+                        @click="
+                          router.push({
+                            path: '/resources',
+                            query: { environment_id: record.environment_id, service_id: id, q: row.name },
+                          })
+                        "
+                        >查看</el-button
+                      ><el-button
+                        v-if="!boundUnit && can('service.config')"
+                        link
+                        type="danger"
+                        @click="unbind(row)"
+                        >解除绑定</el-button
+                      ></template
+                    ></el-table-column
+                  ></el-table
+                >
+              </template>
+              <ServiceConfigArtifact v-else-if="configSub === 'artifact'" :service-id="id" @saved="load" />
+              <template v-else>
+                <div class="table-actions">
+                  <el-button v-if="can('service.config')" @click="configs"
+                    >{{ boundUnit ? '部署单元配置' : '维护服务配置' }}</el-button
+                  ><el-button
+                    v-if="
+                      record.environment_id &&
+                      session.can('environment.config', 'namespace.view')
+                    "
+                    @click="
+                      router.push({
+                        path: '/configs',
+                        query: {
+                          scope_type: 'environment',
+                          scope_id: record.environment_id,
+                        },
+                      })
+                    "
+                    >查看环境配置</el-button
+                  >
+                </div>
+                <EffectiveConfig :endpoint="`/api/services/${id}/effective-config`" />
+              </template>
+            </div></el-tab-pane
+          >
+          <el-tab-pane v-if="canReadRuntime" label="线上配置与漂移" name="live-config" lazy
+            ><div class="stack">
+              <nav class="section-menu is-pill" aria-label="线上配置视图切换">
+                <button type="button" :aria-current="liveSub === 'config' ? 'true' : undefined" @click="liveSub = 'config'">线上实时配置</button>
+                <button type="button" :aria-current="liveSub === 'drift' ? 'true' : undefined" @click="liveSub = 'drift'">配置漂移检测</button>
+              </nav>
+              <ServiceLiveConfig v-if="liveSub === 'config'" :service-id="id" />
+              <ServiceLiveDrift v-else :service-id="id" />
+            </div></el-tab-pane
+          >
+          <el-tab-pane v-if="canReadRuntime" label="运行状态" name="runtime" lazy>
+            <ServiceRuntime :runtime="runtime" :loading="runtimeLoading" :error="runtimeError" :error-code="runtimeCode"
+              :updated="runtimeUpdated" v-model:auto-refresh="runtimeAutoRefresh" @refresh="loadTab" />
+          </el-tab-pane>
+          <el-tab-pane label="发布与回滚" name="release" lazy
             ><div class="table-actions mb-16">
               <el-button
                 v-if="can('service.deploy') && session.user?.deploy_enabled"
@@ -708,6 +794,13 @@ function configs() {
                   type="primary"
                   @click="router.push(`/releases/${row.id}`)"
                   >详情</el-button
+                ><el-button
+                  v-if="row.status === 'verifying' && (row.can_abort_rollout || can('service.operate'))"
+                  link
+                  type="danger"
+                  :disabled="busy"
+                  @click="abortRollout(row.id)"
+                  >中止滚动</el-button
                 ><el-tag
                   v-if="row.id === record.active_deployment_id"
                   size="small"

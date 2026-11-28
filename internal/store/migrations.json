@@ -486,5 +486,47 @@
       "CREATE TABLE environment_baselines (id BIGSERIAL PRIMARY KEY, environment_id BIGINT NOT NULL, source_digest TEXT NOT NULL, plan_json TEXT NOT NULL, result_json TEXT NOT NULL, created_by BIGINT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(environment_id,source_digest))",
       "CREATE INDEX environment_baselines_latest ON environment_baselines(environment_id,id DESC)"
     ]
+  },
+  {
+    "version": 28,
+    "name": "xac_mainline_convergence_and_seeding",
+    "sql": [
+      "ALTER TABLE environments ADD COLUMN arch TEXT NOT NULL DEFAULT 'hcs_arm64'",
+      "ALTER TABLE environments ADD COLUMN slice TEXT NOT NULL DEFAULT '000'",
+      "ALTER TABLE environments ADD COLUMN docker_env TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE environments ADD COLUMN config_delivery_profile TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE clusters ADD COLUMN cce_negotiated_auth TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE clusters ADD COLUMN k8s_skip_tls_verify BOOLEAN",
+      "ALTER TABLE resources ADD COLUMN category TEXT NOT NULL DEFAULT 'infrastructure'",
+      "ALTER TABLE resources ADD COLUMN source TEXT NOT NULL DEFAULT 'import'",
+      "ALTER TABLE resources ADD COLUMN check_status TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE apps ADD COLUMN display_name TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE apps ADD COLUMN origin_du TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE apps ADD COLUMN real_du_name TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE services ADD COLUMN environment_id BIGINT",
+      "UPDATE services SET environment_id=(SELECT n.environment_id FROM namespaces n WHERE n.id=services.namespace_id) WHERE environment_id IS NULL AND namespace_id IS NOT NULL",
+      "ALTER TABLE services ALTER COLUMN namespace_id DROP NOT NULL",
+      "ALTER TABLE services ADD COLUMN origin_du TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE services ADD COLUMN real_du_name TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE services ADD COLUMN lifecycle_mode TEXT NOT NULL DEFAULT 'managed'",
+      "ALTER TABLE services ADD COLUMN config_delivery_profile TEXT NOT NULL DEFAULT ''",
+      "CREATE INDEX idx_services_env_id ON services(environment_id,id)",
+      "ALTER TABLE service_resource_bindings ADD COLUMN resource_order SMALLINT NOT NULL DEFAULT 0",
+      "ALTER TABLE service_resource_bindings ADD COLUMN resource_type TEXT NOT NULL DEFAULT ''",
+      "UPDATE service_resource_bindings SET resource_type=(SELECT r.type FROM resources r WHERE r.id=service_resource_bindings.resource_id) WHERE resource_type=''",
+      "CREATE INDEX idx_srb_service_order ON service_resource_bindings(service_id,resource_type,resource_order,resource_id)",
+      "ALTER TABLE certificates ADD COLUMN is_common BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE certificates ADD COLUMN default_mount_path TEXT NOT NULL DEFAULT '/opt/security/rootkeys'",
+      "ALTER TABLE environment_preparations ADD COLUMN lease_owner TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE environment_preparations ADD COLUMN lease_until TIMESTAMPTZ",
+      "CREATE INDEX idx_env_preparations_running ON environment_preparations(status,lease_until) WHERE status='running'",
+      "ALTER TABLE environment_catalog ADD COLUMN project_id BIGINT NOT NULL DEFAULT 0",
+      "DROP INDEX uq_environment_catalog_active",
+      "CREATE UNIQUE INDEX uq_environment_catalog_active ON environment_catalog(environment_id,category,key_name,level,project_id,app_id) WHERE deleted_at IS NULL",
+      "CREATE TABLE config_deprecations (id BIGSERIAL PRIMARY KEY, environment_id BIGINT NOT NULL REFERENCES environments(id) ON DELETE CASCADE, key_name TEXT NOT NULL, ddl_time TIMESTAMPTZ, prompt TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', created_by BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(environment_id,key_name))",
+      "CREATE INDEX idx_config_deprecations_env ON config_deprecations(environment_id,status)",
+      "INSERT INTO workload_templates(name,builtin,draft,version) VALUES ('CNNC/XAC 标准工作负载',TRUE,'{\"pre_stop_action\":\"exec\",\"java_opts_refs\":true,\"list_merge\":\"identity\",\"parameters\":[],\"objects\":[{\"key\":\"configmap\",\"base\":\"configmap\",\"yaml\":\"apiVersion: v1\\nkind: ConfigMap\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"secret\",\"base\":\"secret\",\"yaml\":\"apiVersion: v1\\nkind: Secret\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"files\",\"base\":\"files\",\"yaml\":\"metadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"service\",\"base\":\"service\",\"yaml\":\"apiVersion: v1\\nkind: Service\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"workload\",\"base\":\"workload\",\"yaml\":\"apiVersion: apps/v1\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"ingress\",\"base\":\"ingress\",\"yaml\":\"apiVersion: networking.k8s.io/v1\\nkind: Ingress\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"hpa\",\"base\":\"hpa\",\"yaml\":\"apiVersion: autoscaling/v2\\nkind: HorizontalPodAutoscaler\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"}]}',1)",
+      "INSERT INTO workload_template_versions(template_id,number,definition) SELECT id,1,draft FROM workload_templates WHERE builtin=TRUE AND name='CNNC/XAC 标准工作负载'"
+    ]
   }
 ]

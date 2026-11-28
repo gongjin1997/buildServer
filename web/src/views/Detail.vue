@@ -162,9 +162,11 @@ async function action(path: string, data: Row = {}) {
   try {
     const confirmed = cancellingRelease
       ? await confirmAction(`取消发布 #${id.value}？`, "集群开始写入之前可以取消。取消后可重新提交发布。")
-      : path.endsWith("/resolve")
-        ? await confirmAction(`将发布 #${id.value} 标记为失败？`, "请确认已在集群中核对过已写入的对象。标记后当前生效发布保持不变，可直接回滚或重新发布。")
-        : await confirmAction("确认此操作？", "操作将记录到审计日志。");
+      : path.endsWith("/abort-rollout")
+        ? await confirmAction(`中止滚动验证 #${id.value}？`, "适用于卡在镜像拉取失败或反复重启的发布单。中止后将标记发布失败并释放锁，便于立即回滚或重新发布。")
+        : path.endsWith("/resolve")
+          ? await confirmAction(`将发布 #${id.value} 标记为失败？`, "请确认已在集群中核对过已写入的对象。标记后当前生效发布保持不变，可直接回滚或重新发布。")
+          : await confirmAction("确认此操作？", "操作将记录到审计日志。");
     if (!confirmed || current?.signal.aborted) return;
     error.value = "";
     const operation = path + JSON.stringify(data);
@@ -407,6 +409,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
       <el-button v-if="canReconcileJob" type="primary" :loading="busy" @click="action(`/api/jobs/${id}/reconcile`)">核对仓库结果</el-button>
       <template v-if="entity==='releases'&&record.status==='pending_approval'&&(record.can_approve||record.can_reject)"><el-input v-model="approvalComment" class="approval-comment-input" placeholder="审批意见（拒绝时必填）" aria-label="审批意见" maxlength="2000"/><el-button v-if="record.can_approve" type="primary" :loading="busy" @click="action(`/api/deployments/${id}/approve`,{comment:approvalComment})">批准</el-button><el-button v-if="record.can_reject" type="danger" :loading="busy" @click="action(`/api/deployments/${id}/reject`,{comment:approvalComment})">拒绝</el-button></template>
       <el-button v-if="entity === 'releases' && record.can_resume" type="primary" :loading="busy" @click="action(`/api/deployments/${id}/resume`)">核对并继续下发</el-button>
+      <el-button v-if="entity === 'releases' && record.can_abort_rollout" type="danger" plain :loading="busy" @click="action(`/api/deployments/${id}/abort-rollout`, { reason: '操作员人工中止滚动验证' })">中止卡死滚动</el-button>
       <template v-if="entity === 'releases' && record.can_resolve"><el-input v-model="resolveComment" class="approval-comment-input" placeholder="核对结论（必填，例如：集群中仍为旧版本）" aria-label="核对结论" maxlength="2000"/><el-button type="danger" plain :loading="busy" @click="action(`/api/deployments/${id}/resolve`,{comment:resolveComment})">标记为失败（已人工核对）</el-button></template>
       <el-button v-if="entity==='releases'&&record.service_id" @click="router.push(`/services/${record.service_id}?tab=release`)">服务发布与回滚</el-button>
     </div>

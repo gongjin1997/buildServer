@@ -406,8 +406,35 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 			return forbidden()
 		}
 		app := store.Int(m["app_id"])
-		if app != 0 && r["category"] == "request" {
+		project := store.Int(m["project_id"])
+		if (app != 0 || project != 0) && r["category"] == "request" {
 			return invalid("资源申请参数归属于环境")
+		}
+		if project != 0 && app == 0 && project != store.Int(r["project_id"]) {
+			if store.Int(r["project_id"]) != 0 || store.Int(r["app_id"]) != 0 {
+				return invalid("不能移动其他项目或应用的配置")
+			}
+			if _, err := store.One(q.Context(), tx, "SELECT p.id FROM projects p WHERE p.id=$1 AND p.deleted_at IS NULL AND EXISTS(SELECT 1 FROM project_namespaces pn JOIN namespaces n ON n.id=pn.namespace_id WHERE pn.project_id=p.id AND n.environment_id=$2 AND n.deleted_at IS NULL)", project, q.ID()); err != nil {
+				return missing()
+			}
+			if !q.User.In("project", project, "app.view") && !q.User.In("project", project, "project.view") {
+				return forbidden()
+			}
+			if store.Int(m["base_version"]) != 0 {
+				return conflict("创建项目组覆盖请使用版本零")
+			}
+			newID, err := store.Insert(q.Context(), tx, "environment_catalog", store.Row{"environment_id": q.ID(), "category": r["category"], "key_name": r["key_name"], "level": "project", "project_id": project, "app_id": 0, "definition": r["definition"], "version": 0})
+			if err != nil {
+				return conflict("项目组配置已存在，请刷新")
+			}
+			r["id"] = newID
+			r["project_id"] = project
+			r["app_id"] = 0
+			r["level"] = "project"
+			r["version"] = 0
+			r["value_text"] = nil
+			r["ciphertext"] = nil
+			r["bindings"] = "[]"
 		}
 		if app != 0 && app != store.Int(r["app_id"]) {
 			if store.Int(r["app_id"]) != 0 {
@@ -492,7 +519,11 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 				return invalid(err.Error())
 			}
 		}
-		changes := store.Row{"value_text": value, "ciphertext": cipher, "bindings": bindings, "enabled": enabled, "usage_scoped": r["usage_scoped"], "locked": enabled && r["level"] == "global" && r["category"] == "runtime", "version": store.Int(r["version"]) + 1, "updated_at": now()}
+		locked := store.Bool(r["locked"]) || (r["level"] == "global" && r["category"] == "runtime")
+		if v, hasLocked := m["locked"]; hasLocked {
+			locked = store.Bool(v)
+		}
+		changes := store.Row{"value_text": value, "ciphertext": cipher, "bindings": bindings, "enabled": enabled, "usage_scoped": r["usage_scoped"], "locked": enabled && locked, "version": store.Int(r["version"]) + 1, "updated_at": now()}
 		if rename || explain || classify {
 			changes["key_name"], changes["definition"] = r["key_name"], r["definition"]
 		}

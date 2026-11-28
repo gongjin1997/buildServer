@@ -219,7 +219,7 @@ func (s *Server) importAppDisplayNames(q *Request) (any, error) {
 			}
 			data := store.Object(locked["data"])
 			data["display_name"] = updates[id]
-			if err := store.Update(ctx, tx, "apps", id, store.Row{"data": store.JSON(data), "updated_at": now()}); err != nil {
+			if err := store.Update(ctx, tx, "apps", id, store.Row{"data": store.JSON(data), "display_name": updates[id], "updated_at": now()}); err != nil {
 				return err
 			}
 		}

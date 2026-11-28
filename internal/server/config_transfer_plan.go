@@ -10,7 +10,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-func fromXAC(c map[string]string, t transferTarget) (map[string]string, string) {
+func fromXAC(c map[string]string, t transferTarget, sheetName string) (map[string]string, string) {
 	r := map[string]string{"配置键": c["键"], "配置值": c["值"], "描述": c["描述"]}
 	if c["配置名"] != "" && r["配置键"] == "" {
 		// XAC RenterConfigExcelVO: 配置类型, 产品, 部署单元, 配置名, 配置值, 描述
@@ -26,18 +26,23 @@ func fromXAC(c map[string]string, t transferTarget) (map[string]string, string) 
 	if t.view == "sensitive" {
 		r["用途"] = "敏感环境变量"
 	}
-	switch strings.ToLower(rawType) {
-	case "全局", "控制", "global.common", "global.secret", "global":
+	lowerType := strings.ToLower(rawType)
+	lowerSheet := strings.ToLower(strings.TrimSpace(sheetName))
+	switch lowerType {
+	case "全局", "控制", "global.common", "global.secret", "global", "全局普通", "全局敏感":
 		r["定义层级"] = "global"
-	case "默认", "default.common", "default.secret", "default":
+	case "默认", "default.common", "default.secret", "default", "默认普通", "默认敏感":
 		r["定义层级"] = "default"
-	case "部署单元", "du.common", "du.secret", "du", "application":
+	case "部署单元", "du.common", "du.secret", "du", "application", "单元普通", "单元敏感":
 		r["定义层级"] = "application"
 	}
-	if t.view != "sensitive" && strings.HasSuffix(strings.ToLower(rawType), ".secret") {
+	isSensitiveRow := strings.HasSuffix(lowerType, ".secret") || strings.Contains(lowerType, "敏感") || strings.Contains(lowerType, "secret") ||
+		strings.Contains(lowerSheet, "敏感") || strings.Contains(lowerSheet, "secret")
+	isCommonRow := strings.HasSuffix(lowerType, ".common") || strings.Contains(lowerType, "普通")
+	if t.view != "sensitive" && isSensitiveRow {
 		return r, "该行为敏感配置，请在敏感配置页导入"
 	}
-	if t.view == "sensitive" && strings.HasSuffix(strings.ToLower(rawType), ".common") {
+	if t.view == "sensitive" && isCommonRow && !isSensitiveRow {
 		return r, "该行为普通配置，请在全局或部署单元配置页导入"
 	}
 	du, product := strings.TrimSpace(c["部署单元"]), strings.TrimSpace(c["产品"])
@@ -75,7 +80,7 @@ func (s *Server) planTransfer(q *Request, tx *sql.Tx, t transferTarget, book con
 		c := line.Cells
 		var skip string
 		if book.XAC {
-			c, skip = fromXAC(c, t)
+			c, skip = fromXAC(c, t, book.Name)
 		}
 		k := strings.TrimSpace(c["配置键"])
 		result := store.Row{"row": line.Number, "key": k}
@@ -213,10 +218,10 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 		if t.unit != nil && mode == "继承" {
 			return skip("目标单元已继承")
 		}
-		if t.unit != nil && (level != "" && level != "单元自定义") {
+		if t.unit != nil && (level != "" && level != "单元自定义") && !xac {
 			return edit, invalid("请先在目标环境配置相同的基础键")
 		}
-		if t.unit == nil && level != "" && !(level == "default" && t.view != "request" || level == "global" && t.view == "request") {
+		if t.unit == nil && level != "" && !xac && !(level == "default" && t.view != "request" || level == "global" && t.view == "request") {
 			return edit, invalid("目标环境缺少相同层级的定义")
 		}
 		if kind == "" {

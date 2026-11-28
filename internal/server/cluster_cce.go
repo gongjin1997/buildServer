@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -25,20 +27,29 @@ const (
 )
 
 type cceConnection struct {
-	Provider      string                  `json:"provider"`
-	Mode          string                  `json:"access_mode"`
-	Endpoint      string                  `json:"endpoint"`
-	Region        string                  `json:"region,omitempty"`
-	ProjectID     string                  `json:"project_id"`
-	DomainID      string                  `json:"domain_id,omitempty"`
-	AuthAlgorithm string                  `json:"auth_algorithm,omitempty"`
-	ClusterID     string                  `json:"cluster_id"`
-	AK            string                  `json:"ak"`
-	SK            string                  `json:"sk"`
-	EndpointCA    string                  `json:"endpoint_ca"`
-	SkipTLSVerify bool                    `json:"insecure_skip_tls_verify,omitempty"`
-	CertDays      int                     `json:"cert_days"`
-	Certificate   delivery.CCECertificate `json:"certificate"`
+	Provider         string                  `json:"provider"`
+	Mode             string                  `json:"access_mode"`
+	Endpoint         string                  `json:"endpoint"`
+	Region           string                  `json:"region,omitempty"`
+	ProjectID        string                  `json:"project_id"`
+	DomainID         string                  `json:"domain_id,omitempty"`
+	AuthAlgorithm    string                  `json:"auth_algorithm,omitempty"`
+	NegotiatedAuth   string                  `json:"negotiated_auth,omitempty"`
+	ClusterID        string                  `json:"cluster_id"`
+	AK               string                  `json:"ak"`
+	SK               string                  `json:"sk"`
+	EndpointCA       string                  `json:"endpoint_ca"`
+	SkipTLSVerify    bool                    `json:"insecure_skip_tls_verify,omitempty"`
+	K8sSkipTLSVerify *bool                   `json:"k8s_skip_tls_verify,omitempty"`
+	CertDays         int                     `json:"cert_days"`
+	Certificate      delivery.CCECertificate `json:"certificate"`
+}
+
+func (c cceConnection) effectiveK8sSkipTLS() bool {
+	if c.K8sSkipTLSVerify != nil {
+		return *c.K8sSkipTLSVerify
+	}
+	return c.SkipTLSVerify
 }
 
 func (c cceConnection) cloud() (*delivery.CCEClient, error) {
@@ -46,6 +57,7 @@ func (c cceConnection) cloud() (*delivery.CCEClient, error) {
 		Region:        c.Region,
 		DomainID:      c.DomainID,
 		AuthAlgorithm: c.AuthAlgorithm,
+		NegotiatedV11: c.NegotiatedAuth == "v11",
 	})
 }
 
@@ -104,6 +116,15 @@ func cceInput(m store.Row, prior cceConnection) (cceConnection, *delivery.CCECli
 	}
 	if skip != nil {
 		config.SkipTLSVerify = *skip
+	}
+	if v, present := m["k8s_skip_tls_verify"]; present {
+		if v == nil {
+			config.K8sSkipTLSVerify = nil
+		} else if b, ok := v.(bool); ok {
+			config.K8sSkipTLSVerify = &b
+		} else {
+			return cceConnection{}, nil, invalid("数据面跳过证书校验必须为布尔值")
+		}
 	}
 	var ak, sk string
 	for key, field := range map[string]*string{
@@ -249,13 +270,15 @@ func (s *Server) configureCCE(ctx context.Context, m, old store.Row) (store.Row,
 			return nil, invalid("CCE 证书有效期须为 1–1827 天（或 -1 表示最长 5 年）")
 		}
 	}
-	if config == prior {
+	if config.equals(prior) {
 		return nil, nil
 	}
-	prior.SkipTLSVerify = config.SkipTLSVerify
-	if config == prior {
+	priorCopy := prior
+	priorCopy.SkipTLSVerify = config.SkipTLSVerify
+	priorCopy.K8sSkipTLSVerify = config.K8sSkipTLSVerify
+	if config.equals(priorCopy) {
 		credential, err := s.Box.Encrypt(store.JSON(config))
-		return store.Row{"credential_encrypted": credential, "status": "unverified"}, err
+		return store.Row{"credential_encrypted": credential, "k8s_skip_tls_verify": config.K8sSkipTLSVerify, "status": "unverified"}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
 	defer cancel()
@@ -263,7 +286,7 @@ func (s *Server) configureCCE(ctx context.Context, m, old store.Row) (store.Row,
 	if err != nil {
 		return nil, fail(422, "CCE_CLUSTER_SELECTION_FAILED", err.Error())
 	}
-	if selected.Phase == "Deleting" || selected.Phase == "Error" || selected.Phase == "Unavailable" {
+	if selected.Phase == "Deleting" || selected.Phase == "Error" || selected.Phase == "Unavailable" || selected.Phase == "Hibernation" {
 		return nil, fail(422, "CCE_CLUSTER_UNAVAILABLE", fmt.Sprintf("所选 CCE 集群当前状态为 %s，无法接入", selected.Phase))
 	}
 	server, authType := "", "cce_ak_sk"
@@ -286,6 +309,11 @@ func (s *Server) configureCCE(ctx context.Context, m, old store.Row) (store.Row,
 		}
 		server, authType, expiresAt = config.Certificate.Server, "cce_cert", config.Certificate.ExpiresAt
 	}
+	if cloud.NegotiatedV11() {
+		config.NegotiatedAuth = "v11"
+	} else if config.AuthAlgorithm == "sdk" {
+		config.NegotiatedAuth = ""
+	}
 	credential, err := s.Box.Encrypt(store.JSON(config))
 	if err != nil {
 		return nil, err
@@ -293,6 +321,7 @@ func (s *Server) configureCCE(ctx context.Context, m, old store.Row) (store.Row,
 	return store.Row{
 		"provider": clusterCCE, "access_mode": config.Mode, "cce_endpoint": config.Endpoint, "cce_project_id": config.ProjectID,
 		"cce_cluster_id": config.ClusterID, "cce_cluster_name": selected.Name, "cce_endpoint_ca_set": config.EndpointCA != "",
+		"cce_negotiated_auth": config.NegotiatedAuth, "k8s_skip_tls_verify": config.K8sSkipTLSVerify,
 		"server": server, "auth_type": authType, "cert_duration_days": config.CertDays, "credential_expires_at": expiresAt,
 		"credential_encrypted": credential, "status": "unverified",
 	}, nil
@@ -356,15 +385,19 @@ func (s *Server) kubeForCCE(ctx context.Context, server, key string, cce cceConn
 		if cce.Certificate.Server != server {
 			return nil, conflict("CCE 证书地址与固定集群不匹配")
 		}
-		cert, err := s.cceCertificates.current(ctx, key, cce)
+		cert, renewed, err := s.cceCertificates.current(ctx, key, cce)
 		if err != nil {
 			return nil, err
 		}
-		cacheKey := store.Digest([]string{"cce_direct", server, key, cert.ExpiresAt.UTC().Format(time.RFC3339Nano), fmt.Sprint(cce.SkipTLSVerify)})
+		if renewed {
+			s.persistRenewedCCECertificate(ctx, key, cce, cert)
+		}
+		k8sSkip := cce.effectiveK8sSkipTLS()
+		cacheKey := store.Digest([]string{"cce_direct", server, key, cert.ExpiresAt.UTC().Format(time.RFC3339Nano), fmt.Sprint(k8sSkip)})
 		if cached := s.kubeClients.get(cacheKey); cached != nil {
 			return cached, nil
 		}
-		kube, err := cert.Client(cce.SkipTLSVerify)
+		kube, err := cert.Client(k8sSkip)
 		if err != nil {
 			return nil, err
 		}
@@ -376,6 +409,42 @@ func (s *Server) kubeForCCE(ctx context.Context, server, key string, cce cceConn
 	}
 }
 
+func (c cceConnection) equals(other cceConnection) bool {
+	if (c.K8sSkipTLSVerify == nil) != (other.K8sSkipTLSVerify == nil) {
+		return false
+	}
+	if c.K8sSkipTLSVerify != nil && *c.K8sSkipTLSVerify != *other.K8sSkipTLSVerify {
+		return false
+	}
+	a, b := c, other
+	a.K8sSkipTLSVerify, b.K8sSkipTLSVerify = nil, nil
+	return a == b
+}
+
+func (s *Server) persistRenewedCCECertificate(ctx context.Context, oldEncrypted string, cce cceConnection, cert delivery.CCECertificate) {
+	if s.DB == nil || s.DB.SQL == nil || s.Box == nil || oldEncrypted == "" {
+		return
+	}
+	updated := cce
+	updated.Certificate = cert
+	cipher, err := s.Box.Encrypt(store.JSON(updated))
+	if err != nil {
+		slog.Warn("加密续期后的 CCE 证书失败", "cluster_id", cce.ClusterID, "error", err)
+		return
+	}
+	dbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := s.DB.Tx(dbCtx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(dbCtx, "SELECT pg_advisory_xact_lock($1)", advisoryLockKey("cce:cert", cce.ClusterID)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(dbCtx, "UPDATE clusters SET credential_encrypted=$1,credential_expires_at=$2,updated_at=CURRENT_TIMESTAMP WHERE provider='cce' AND access_mode='direct' AND cce_cluster_id=$3 AND credential_encrypted=$4 AND deleted_at IS NULL", cipher, cert.ExpiresAt.UTC(), cce.ClusterID, oldEncrypted)
+		return err
+	}); err != nil {
+		slog.Warn("持久化续期后的 CCE 证书失败", "cluster_id", cce.ClusterID, "error", err)
+	}
+}
+
 type cceCertificateCache struct {
 	mu           sync.Mutex
 	certificates map[string]delivery.CCECertificate
@@ -383,22 +452,26 @@ type cceCertificateCache struct {
 	refresh      singleflight.Group
 }
 
-func (cache *cceCertificateCache) current(ctx context.Context, key string, cce cceConnection) (delivery.CCECertificate, error) {
+func (cache *cceCertificateCache) current(ctx context.Context, key string, cce cceConnection) (delivery.CCECertificate, bool, error) {
 	if cert := cache.valid(key, cce.Certificate); time.Until(cert.ExpiresAt) > cceCertificateRenewBefore {
-		return cert, nil
+		return cert, false, nil
 	} else if time.Now().Before(cert.ExpiresAt) && cache.coolingDown(key) {
-		return cert, nil
+		return cert, false, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return delivery.CCECertificate{}, err
+		return delivery.CCECertificate{}, false, err
+	}
+	type renewOutcome struct {
+		cert    delivery.CCECertificate
+		renewed bool
 	}
 	result := cache.refresh.DoChan(key, func() (any, error) {
 		cert := cache.valid(key, cce.Certificate)
 		if time.Until(cert.ExpiresAt) > cceCertificateRenewBefore {
-			return cert, nil
+			return renewOutcome{cert: cert, renewed: false}, nil
 		}
 		if time.Now().Before(cert.ExpiresAt) && cache.coolingDown(key) {
-			return cert, nil
+			return renewOutcome{cert: cert, renewed: false}, nil
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
@@ -406,21 +479,22 @@ func (cache *cceCertificateCache) current(ctx context.Context, key string, cce c
 		if err != nil {
 			if time.Now().Before(cert.ExpiresAt) {
 				cache.markFailed(key, time.Minute)
-				return cert, nil
+				return renewOutcome{cert: cert, renewed: false}, nil
 			}
-			return delivery.CCECertificate{}, err
+			return renewOutcome{}, err
 		}
 		cache.save(key, fresh)
-		return fresh, nil
+		return renewOutcome{cert: fresh, renewed: true}, nil
 	})
 	select {
 	case r := <-result:
 		if r.Err != nil {
-			return delivery.CCECertificate{}, r.Err
+			return delivery.CCECertificate{}, false, r.Err
 		}
-		return r.Val.(delivery.CCECertificate), nil
+		out := r.Val.(renewOutcome)
+		return out.cert, out.renewed, nil
 	case <-ctx.Done():
-		return delivery.CCECertificate{}, ctx.Err()
+		return delivery.CCECertificate{}, false, ctx.Err()
 	}
 }
 

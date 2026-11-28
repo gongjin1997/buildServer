@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Collection, Plus, Sort } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
 import type { PageResult } from '@/api/types'
-import { tiers, platformName } from '@/domain/environment'
+import { configDeliveryProfileLabel, configDeliveryProfileShortLabel, tiers, platformName } from '@/domain/environment'
 import { formatValue } from '@/domain/format'
 import { useTable } from '@/composables/useTable'
 import { useListLocation } from '@/composables/useListLocation'
@@ -118,7 +118,15 @@ async function remove(id: number) {
                 env.name
               }}</RouterLink>
             </h2>
-            <div class="env-status-actions"><el-tag
+            <div class="env-status-actions">
+              <el-tag
+                v-if="env.config_delivery_profile && env.config_delivery_profile !== 'swr-spring-secret'"
+                size="small"
+                type="info"
+                effect="plain"
+                :title="configDeliveryProfileLabel(env.config_delivery_profile)"
+              >{{ configDeliveryProfileShortLabel(env.config_delivery_profile) }}</el-tag>
+              <el-tag
               size="small"
               :type="
                 env.tier === 'prod'

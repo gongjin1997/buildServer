@@ -232,17 +232,53 @@ func (s *Server) applicationWorkloadDefaults(ctx context.Context, env, app int64
 }
 
 func (s *Server) effectiveCerts(ctx context.Context, t unitTarget) ([]store.Row, error) {
+	var specific []store.Row
+	var err error
 	if !t.Bound {
-		return s.unitCertificateRows(ctx, t.Service)
-	}
-	if t.Service > 0 {
+		specific, err = s.unitCertificateRows(ctx, t.Service)
+	} else if t.Service > 0 {
 		r, e := s.DB.One(ctx, "SELECT own_certificate_refs FROM services WHERE id=$1", t.Service)
 		if e != nil {
 			return nil, e
 		}
 		if store.Bool(r["own_certificate_refs"]) {
-			return s.unitCertificateRows(ctx, t.Service)
+			specific, err = s.unitCertificateRows(ctx, t.Service)
+		} else {
+			specific, err = s.templatePins(ctx, t.Environment, t.App)
 		}
+	} else {
+		specific, err = s.templatePins(ctx, t.Environment, t.App)
 	}
-	return s.templatePins(ctx, t.Environment, t.App)
+	if err != nil || t.Environment <= 0 {
+		return specific, err
+	}
+	// Merge environment-level common certificates (is_common=TRUE); per-DU / template certs override same path or cert ID.
+	commonRows, err := s.DB.Query(ctx, `SELECT c.id AS certificate_id,c.current_version_id AS version_id,c.name,c.default_mount_path,v.number AS version,v.filename
+		FROM certificates c JOIN certificate_versions v ON v.id=c.current_version_id
+		WHERE c.environment_id=$1 AND c.is_common=TRUE AND c.deleted_at IS NULL ORDER BY c.id`, t.Environment)
+	if err != nil || len(commonRows) == 0 {
+		return specific, err
+	}
+	seenID := map[int64]bool{}
+	seenPath := map[string]bool{}
+	for _, r := range specific {
+		seenID[store.Int(r["certificate_id"])] = true
+		seenPath[store.String(r["mount_path"])] = true
+	}
+	merged := append([]store.Row{}, specific...)
+	for _, c := range commonRows {
+		cid := store.Int(c["certificate_id"])
+		basePath := strings.TrimRight(store.String(c["default_mount_path"]), "/")
+		if basePath == "" {
+			basePath = "/opt/security/rootkeys"
+		}
+		mp := basePath + "/" + store.String(c["filename"])
+		if seenID[cid] || seenPath[mp] {
+			continue
+		}
+		c["mount_path"] = mp
+		c["is_common"] = true
+		merged = append(merged, c)
+	}
+	return merged, nil
 }

@@ -197,7 +197,7 @@ func (s *Server) restoreLegacySnapshot(ctx context.Context, objects []store.Row,
 	}
 	return out, nil
 }
-func checkNamespaceSpec(spec, profile, policy store.Row) error {
+func checkNamespaceSpec(spec, profile, policy store.Row, nsNames ...string) error {
 	defaults := store.Row{"service_types": []any{"ClusterIP"}, "max_replicas": 10, "hpa_enabled": false, "require_readiness_probe": true, "resources": store.Row{"require_limits": true}, "ingress": store.Row{"enabled": false, "host_suffixes": []any{}}}
 	policy = delivery.Merge(defaults, policy)
 	service := store.Object(spec["service"])
@@ -251,7 +251,11 @@ func checkNamespaceSpec(spec, profile, policy store.Row) error {
 				if baseName == "" {
 					baseName = "service"
 				}
-				host = strings.NewReplacer("{base}", baseName, "{namespace}", "namespace").Replace(store.String(profile["host"]))
+				nsName := "namespace"
+				if len(nsNames) > 0 && strings.TrimSpace(nsNames[0]) != "" {
+					nsName = strings.TrimSpace(nsNames[0])
+				}
+				host = strings.NewReplacer("{base}", baseName, "{namespace}", nsName).Replace(store.String(profile["host"]))
 			}
 			ok := false
 			for _, suffix := range suffixes {

@@ -19,7 +19,7 @@ func (s *Server) serviceBindingPins(ctx context.Context, sid int64) ([]store.Row
 			rows = append(rows, store.Clone(pin))
 		}
 	} else {
-		rows, e = s.DB.Query(ctx, `SELECT b.resource_id,b.alias,r.type,r.name,coalesce(b.pinned_version,v.number) AS version,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 AND r.deleted_at IS NULL ORDER BY b.resource_id`, sid)
+		rows, e = s.DB.Query(ctx, `SELECT b.resource_id,b.alias,b.resource_order,r.type,r.name,coalesce(b.pinned_version,v.number) AS version,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 AND r.deleted_at IS NULL ORDER BY b.resource_type,b.resource_order,b.resource_id`, sid)
 		if e != nil {
 			return nil, e
 		}
@@ -53,18 +53,44 @@ func (s *Server) serviceBindingPins(ctx context.Context, sid int64) ([]store.Row
 func catalogAlias(kind string, id int64) string { return strings.ToUpper(kind) + "_" + fmt.Sprint(id) }
 func catalogChain(ctx context.Context, db store.Queryer, r store.Row, env int64) ([]any, error) {
 	chain := []any{}
-	seen := map[int64]bool{store.Int(r["id"]): true}
-	for id := store.Int(r["parent_id"]); id > 0; id = store.Int(r["parent_id"]) {
-		if seen[id] {
-			return nil, invalid("资源父链循环")
+	rootID := store.Int(r["id"])
+	seen := map[int64]bool{rootID: true}
+	type node struct {
+		id  int64
+		row store.Row
+	}
+	queue := []node{{id: rootID, row: r}}
+	for len(queue) > 0 {
+		curr := queue[0]
+		queue = queue[1:]
+		nextIDs := []int64{}
+		if pid := store.Int(curr.row["parent_id"]); pid > 0 {
+			nextIDs = append(nextIDs, pid)
 		}
-		seen[id] = true
-		var err error
-		r, err = store.One(ctx, db, `SELECT r.*,v.number AS version FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=$1 AND r.deleted_at IS NULL AND (r.scope_type='platform' OR (r.scope_type='environment' AND r.scope_id=$2) OR (r.scope_type='namespace' AND EXISTS(SELECT 1 FROM namespaces n WHERE n.id=r.scope_id AND n.environment_id=$2 AND n.deleted_at IS NULL)))`, id, env)
+		deps, err := store.Query(ctx, db, "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1 ORDER BY dependency_id", curr.id)
 		if err != nil {
 			return nil, err
 		}
-		chain = append(chain, store.Row{"resource_id": id, "version": r["version"]})
+		for _, dep := range deps {
+			if did := store.Int(dep["dependency_id"]); did > 0 {
+				nextIDs = append(nextIDs, did)
+			}
+		}
+		for _, nid := range nextIDs {
+			if nid == rootID {
+				return nil, invalid("资源父链循环")
+			}
+			if seen[nid] {
+				continue
+			}
+			seen[nid] = true
+			row, err := store.One(ctx, db, `SELECT r.*,v.number AS version FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=$1 AND r.deleted_at IS NULL AND (r.scope_type='platform' OR (r.scope_type='environment' AND r.scope_id=$2) OR (r.scope_type='namespace' AND EXISTS(SELECT 1 FROM namespaces n WHERE n.id=r.scope_id AND n.environment_id=$2 AND n.deleted_at IS NULL)))`, nid, env)
+			if err != nil {
+				return nil, err
+			}
+			chain = append(chain, store.Row{"resource_id": nid, "version": row["version"], "type": row["type"]})
+			queue = append(queue, node{id: nid, row: row})
+		}
 	}
 	return chain, nil
 }

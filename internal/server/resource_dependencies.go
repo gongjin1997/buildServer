@@ -32,6 +32,53 @@ func (s *Server) resourceScopeCompatible(ctx context.Context, db store.Queryer, 
 	return false
 }
 
+func (s *Server) hasResourceDependencyCycle(ctx context.Context, db store.Queryer, startID, targetID int64) (bool, error) {
+	if startID <= 0 || targetID <= 0 {
+		return false, nil
+	}
+	if startID == targetID {
+		return true, nil
+	}
+	visited := map[int64]bool{startID: true}
+	stack := []int64{targetID}
+	for len(stack) > 0 {
+		curr := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if curr == startID {
+			return true, nil
+		}
+		if visited[curr] {
+			continue
+		}
+		visited[curr] = true
+		row, err := store.One(ctx, db, "SELECT parent_id FROM resources WHERE id=$1 AND deleted_at IS NULL", curr)
+		if err == nil {
+			if pid := store.Int(row["parent_id"]); pid > 0 {
+				if pid == startID {
+					return true, nil
+				}
+				if !visited[pid] {
+					stack = append(stack, pid)
+				}
+			}
+		}
+		deps, err := store.Query(ctx, db, "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1", curr)
+		if err != nil {
+			return false, err
+		}
+		for _, dep := range deps {
+			did := store.Int(dep["dependency_id"])
+			if did == startID {
+				return true, nil
+			}
+			if did > 0 && !visited[did] {
+				stack = append(stack, did)
+			}
+		}
+	}
+	return false, nil
+}
+
 func (s *Server) saveResourceDependencies(q *Request, tx *sql.Tx, id int64, r store.Row, raw any) error {
 	allowed := store.Strings(delivery.ResourceTypes[store.String(r["type"])]["dependencies"])
 	if _, e := tx.ExecContext(q.Context(), "DELETE FROM resource_dependencies WHERE resource_id=$1", id); e != nil {
@@ -50,6 +97,13 @@ func (s *Server) saveResourceDependencies(q *Request, tx *sql.Tx, id int64, r st
 		used[typ] = true
 		if !s.resourceScopeCompatible(q.Context(), tx, store.String(dep["scope_type"]), store.Int(dep["scope_id"]), store.String(r["scope_type"]), store.Int(r["scope_id"])) {
 			return invalid("依赖须来自相同作用域、所属环境或平台")
+		}
+		cyclic, err := s.hasResourceDependencyCycle(q.Context(), tx, id, store.Int(dep["id"]))
+		if err != nil {
+			return err
+		}
+		if cyclic {
+			return invalid("资源依赖存在循环引用")
 		}
 		if _, e = tx.ExecContext(q.Context(), "INSERT INTO resource_dependencies(resource_id,dependency_id) VALUES($1,$2)", id, dep["id"]); e != nil {
 			return e

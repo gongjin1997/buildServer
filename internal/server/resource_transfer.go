@@ -189,8 +189,10 @@ func (inventory resourceTransferInventory) workbookKey(envID int64, cells map[st
 	default:
 		return key, nil, invalid("作用域只能为环境或命名空间")
 	}
-	if err := validateResourceName(strings.TrimSpace(cells["资源类型"]), key.name); err != nil {
-		return key, nil, err
+	if strings.TrimSpace(cells["状态"]) != "只读" && key.scope != "platform" {
+		if err := validateResourceName(strings.TrimSpace(cells["资源类型"]), key.name); err != nil {
+			return key, nil, err
+		}
 	}
 	if key.scope != "namespace" {
 		if namespace != "" || cluster != "" {

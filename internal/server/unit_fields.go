@@ -96,7 +96,7 @@ func fieldKind(d store.Row) string {
 
 const fieldQuery = `SELECT c.*,u.service_id AS override_id,u.value_text AS unit_value,u.ciphertext AS unit_cipher,u.enabled AS unit_enabled,u.referenced
  FROM environment_catalog c LEFT JOIN unit_config_values u ON u.field_id=c.id AND u.service_id=$3
- WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND (c.app_id=0 OR (c.app_id=$2 AND $2>0))`
+ WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND (c.app_id=0 OR (c.app_id=$2 AND $2>0)) AND (c.project_id=0 OR ($2>0 AND c.project_id=(SELECT a.project_id FROM apps a WHERE a.id=$2)))`
 
 func projectField(r store.Row, t unitTarget) store.Row {
 	if t.Bound && !t.Native && r["category"] == "structure" && !store.Bool(r["enabled"]) && store.Int(r["version"]) == 1 && r["value_text"] != nil && !store.Bool(r["usage_scoped"]) {
@@ -116,6 +116,9 @@ func projectField(r store.Row, t unitTarget) store.Row {
 	locked := store.Bool(r["locked"]) && store.Bool(r["enabled"])
 	used := t.ArtifactRefs[store.String(r["key_name"])] || store.Bool(r["referenced"]) || requiredKeys(t.Profile, t.App, "required_params")[store.String(r["key_name"])] || requiredKeys(t.Profile, t.App, "secret_refs")[store.String(r["key_name"])]
 	source := "环境基础值"
+	if store.Int(r["project_id"]) > 0 && store.Int(r["app_id"]) == 0 {
+		source = "项目组预置"
+	}
 	if store.Int(r["app_id"]) > 0 {
 		source = "应用预置"
 		if secret && store.Int(r["app_id"]) == t.App {
@@ -156,7 +159,7 @@ func (s *Server) resolvedFields(ctx context.Context, env, sid int64, category st
 	if e != nil {
 		return nil, e
 	}
-	rows, e := s.DB.Query(ctx, fieldQuery+" AND c.category=$4 AND (c.enabled=TRUE OR u.service_id IS NOT NULL OR ($5=TRUE AND c.category='structure' AND c.version=1 AND c.value_text IS NOT NULL)) ORDER BY c.app_id,c.id", env, t.App, sid, category, t.Bound)
+	rows, e := s.DB.Query(ctx, fieldQuery+" AND c.category=$4 AND (c.enabled=TRUE OR u.service_id IS NOT NULL OR ($5=TRUE AND c.category='structure' AND c.version=1 AND c.value_text IS NOT NULL)) ORDER BY c.project_id,c.app_id,c.id", env, t.App, sid, category, t.Bound)
 	if e != nil {
 		return nil, e
 	}
@@ -201,8 +204,11 @@ func fieldLayer(r store.Row, scope int64, t unitTarget) store.Row {
 	} else if store.Int(r["app_id"]) != 0 {
 		typ = "application"
 		scope = t.App
+	} else if store.Int(r["project_id"]) != 0 {
+		typ = "project_override"
+		scope = store.Int(r["project_id"])
 	}
-	layer := store.Row{"id": -store.Int(r["id"]), "scope_id": scope, "scope_type": typ, "level": r["level"], "kind": kind, "entries": []any{entry}, "version": r["version"]}
+	layer := store.Row{"id": -store.Int(r["id"]), "catalog_id": store.Int(r["id"]), "source_priority": 100, "scope_id": scope, "scope_type": typ, "level": r["level"], "kind": kind, "entries": []any{entry}, "version": r["version"]}
 	if kind == "file" || kind == "secret_file" {
 		layer["kind"] = "files"
 		if kind == "secret_file" {

@@ -47,6 +47,7 @@ type CCEClientOptions struct {
 	Region        string
 	DomainID      string
 	AuthAlgorithm string
+	NegotiatedV11 bool
 }
 
 type CCEClient struct {
@@ -181,7 +182,7 @@ func NewCCEClientWithOptions(endpoint, projectID, ak, sk, caPEM string, skipTLSV
 	}
 	client := kubeHTTPClient(t)
 	client.Timeout = 10 * time.Second
-	return &CCEClient{
+	cceClient := &CCEClient{
 		endpoint:      u,
 		projectID:     projectID,
 		region:        region,
@@ -190,7 +191,11 @@ func NewCCEClientWithOptions(endpoint, projectID, ak, sk, caPEM string, skipTLSV
 		ak:            ak,
 		sk:            sk,
 		http:          client,
-	}, nil
+	}
+	if opts.NegotiatedV11 {
+		cceClient.negotiatedV11.Store(true)
+	}
+	return cceClient, nil
 }
 
 func httpsOrigin(raw string) (*url.URL, error) {
@@ -235,8 +240,10 @@ func validCCEDNS(host string) bool {
 	return true
 }
 
-func (c *CCEClient) Endpoint() string { return c.endpoint.String() }
-func (c *CCEClient) Region() string   { return c.region }
+func (c *CCEClient) Endpoint() string      { return c.endpoint.String() }
+func (c *CCEClient) Region() string        { return c.region }
+func (c *CCEClient) NegotiatedV11() bool   { return c.negotiatedV11.Load() }
+func (c *CCEClient) SetNegotiatedV11(v bool) { c.negotiatedV11.Store(v) }
 
 func (c *CCEClient) CloseIdleConnections() {
 	if c != nil && c.http != nil {
@@ -312,7 +319,7 @@ func (c *CCEClient) Gateway(clusterID string) (*KubeClient, error) {
 	client.Timeout = 30 * time.Second
 	projectID := c.projectID
 	domainID := c.domainID
-	return &KubeClient{URL: u.String(), HTTP: &client, sign: func(req *http.Request, payload []byte, at time.Time) error {
+	signReq := func(req *http.Request, payload []byte, at time.Time, useV11 bool) error {
 		if req.URL.Scheme != "https" || req.Host != u.Host {
 			return fmt.Errorf("CCE 网关请求与固定集群地址不匹配")
 		}
@@ -322,9 +329,24 @@ func (c *CCEClient) Gateway(clusterID string) (*KubeClient, error) {
 		if domainID != "" && req.Header.Get("X-Domain-Id") == "" {
 			req.Header.Set("X-Domain-Id", domainID)
 		}
-		useV11 := c.authAlgorithm == cceAuthV11 || (c.authAlgorithm == cceAuthAuto && c.negotiatedV11.Load())
 		return signCCERequestWithMode(req, payload, at, c.ak, c.sk, c.region, "cce", useV11)
-	}}, nil
+	}
+	kc := &KubeClient{URL: u.String(), HTTP: &client, sign: func(req *http.Request, payload []byte, at time.Time) error {
+		useV11 := c.authAlgorithm == cceAuthV11 || (c.authAlgorithm == cceAuthAuto && c.negotiatedV11.Load())
+		return signReq(req, payload, at, useV11)
+	}}
+	if c.authAlgorithm == cceAuthAuto && c.region != "" {
+		kc.retrySign = func(req *http.Request, payload []byte, at time.Time) (bool, error) {
+			if c.negotiatedV11.Load() {
+				return false, nil
+			}
+			return true, signReq(req, payload, at, true)
+		}
+		kc.onRetrySuccess = func() {
+			c.negotiatedV11.Store(true)
+		}
+	}
+	return kc, nil
 }
 
 func (c *CCEClient) PrivateServer(ctx context.Context, clusterID string) (string, error) {

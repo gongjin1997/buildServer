@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
@@ -266,6 +267,11 @@ func (s *Server) createConfigBatch(q *Request) (any, error) {
 		}
 		if store.Int(svc["environment_id"]) != q.ID() || !q.User.In("namespace", store.Int(svc["namespace_id"]), "service.deploy") {
 			return nil, forbidden()
+		}
+		if nsRow, nsErr := s.get(q.Context(), "namespaces", store.Int(svc["namespace_id"])); nsErr == nil {
+			if blockErr := delivery.PolicyBlock(delivery.Policy(store.Object(nsRow["policy_json"])), time.Now()); blockErr != nil {
+				return nil, conflict(store.String(svc["name"]) + "：" + blockErr.Error())
+			}
 		}
 		impact, snap, err := s.configImpact(q.Context(), svc, q.User.ID())
 		if err != nil {

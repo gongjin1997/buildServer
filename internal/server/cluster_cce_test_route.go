@@ -36,9 +36,17 @@ func (s *Server) testCCE(q *Request, row store.Row) (any, error) {
 		{Stage: "namespace", Status: "skipped", Message: "选择命名空间后可预检基础发布权限"},
 		{Stage: "dry_run", Status: "skipped", Message: "请在服务的清单预览中运行服务端 Dry-run，验证当前清单的对象、字段和准入规则"},
 	}
+	negotiatedAuth := store.String(row["cce_negotiated_auth"])
 	if loadErr == nil {
-		cloudErr := make(chan error, 1)
-		go func() { cloudErr <- checkCCECloud(ctx, config, server) }()
+		type cloudCheckRes struct {
+			auth string
+			err  error
+		}
+		cloudRes := make(chan cloudCheckRes, 1)
+		go func() {
+			auth, err := checkCCECloud(ctx, config, server)
+			cloudRes <- cloudCheckRes{auth: auth, err: err}
+		}()
 		kube, err := s.kubeForCCE(ctx, server, key, config)
 		if err == nil {
 			checks[1] = checkCCEKubernetes(ctx, kube, config.Mode == cceGateway)
@@ -56,9 +64,13 @@ func (s *Server) testCCE(q *Request, row store.Row) (any, error) {
 				checks[2].Message = "Kubernetes 数据面连接未建立"
 			}
 		}
-		if err := <-cloudErr; err != nil {
-			checks[0].Message = err.Error()
+		res := <-cloudRes
+		if res.err != nil {
+			checks[0].Message = res.err.Error()
 		} else {
+			if res.auth != "" {
+				negotiatedAuth = res.auth
+			}
 			checks[0].Status, checks[0].Message = "passed", "AK/SK 鉴权通过，已确认项目中的目标集群"
 			if config.Mode == cceDirect {
 				checks[0].Message += "和私网地址"
@@ -70,7 +82,7 @@ func (s *Server) testCCE(q *Request, row store.Row) (any, error) {
 	if checks[0].Status != "passed" || checks[1].Status != "passed" {
 		state, message, action = "error", "云侧鉴权或 Kubernetes 连通性检测失败", "cluster.test_failed"
 	}
-	result, err := s.DB.Exec(q.Context(), "UPDATE clusters SET status=$1,last_test_message=$2,last_test_at=CURRENT_TIMESTAMP WHERE id=$3 AND version=$4 AND deleted_at IS NULL", state, message, q.ID(), row["version"])
+	result, err := s.DB.Exec(q.Context(), "UPDATE clusters SET status=$1,last_test_message=$2,cce_negotiated_auth=$3,last_test_at=CURRENT_TIMESTAMP WHERE id=$4 AND version=$5 AND deleted_at IS NULL", state, message, negotiatedAuth, q.ID(), row["version"])
 	if err != nil {
 		return nil, err
 	}
@@ -81,29 +93,32 @@ func (s *Server) testCCE(q *Request, row store.Row) (any, error) {
 	return contracts.ClusterTestResult{OK: state == "connected" && (namespace == "" || checks[2].Status == "passed"), Status: state, Message: message, Checks: checks}, nil
 }
 
-func checkCCECloud(ctx context.Context, cce cceConnection, server string) error {
+func checkCCECloud(ctx context.Context, cce cceConnection, server string) (string, error) {
 	cloud, err := cce.cloud()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer cloud.CloseIdleConnections()
 	cluster, err := cloud.FindCluster(ctx, cce.ClusterID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if cluster.Phase == "Deleting" || cluster.Phase == "Error" || cluster.Phase == "Unavailable" || cluster.Phase == "Hibernation" {
-		return fmt.Errorf("目标 CCE 集群当前状态为 %s，暂不可用于发布", cluster.Phase)
+		return "", fmt.Errorf("目标 CCE 集群当前状态为 %s，暂不可用于发布", cluster.Phase)
 	}
 	if cce.Mode == cceDirect {
 		private, err := cloud.PrivateServer(ctx, cce.ClusterID)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if private != server {
-			return errors.New("CCE 云侧私网地址与固定直连地址不一致")
+			return "", errors.New("CCE 云侧私网地址与固定直连地址不一致")
 		}
 	}
-	return nil
+	if cloud.NegotiatedV11() {
+		return "v11", nil
+	}
+	return "", nil
 }
 
 func kubeAPIUnavailable(err error) bool {

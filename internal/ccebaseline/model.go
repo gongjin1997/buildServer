@@ -24,6 +24,28 @@ type Plan struct {
 	Units        []Unit         `json:"units"`
 	Warnings     []string       `json:"warnings"`
 	Counts       map[string]int `json:"counts"`
+	// Extended diagnostics & structured seed artifacts (excluded from Plan's fixed 12-key JSON schema).
+	HealthIssues          []HealthIssue                `json:"-"`
+	DiscoveredMiddleware  []MiddlewareCandidate        `json:"-"`
+	CustomPropertyFiles   map[string]map[string]string `json:"-"`
+	SuggestedRegistryOrgs map[string][]string          `json:"-"`
+}
+
+type HealthIssue struct {
+	Severity   string `json:"severity"`
+	Code       string `json:"code"`
+	Target     string `json:"target"`
+	Message    string `json:"message"`
+	Suggestion string `json:"suggestion"`
+}
+
+type MiddlewareCandidate struct {
+	Key        string         `json:"key"`
+	Type       string         `json:"type"`
+	Name       string         `json:"name"`
+	Endpoint   string         `json:"endpoint"`
+	Source     string         `json:"source"`
+	Attributes map[string]any `json:"attributes,omitempty"`
 }
 
 type Project struct {

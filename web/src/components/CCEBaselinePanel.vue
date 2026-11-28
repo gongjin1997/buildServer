@@ -24,12 +24,32 @@ interface Plan {
   warnings: string[]
   counts: Record<string, number>
 }
+interface HealthIssue {
+  severity: string
+  code: string
+  target: string
+  message: string
+  suggestion: string
+}
+interface MiddlewareCandidate {
+  key: string
+  type: string
+  name: string
+  endpoint: string
+  source: string
+}
 interface Baseline {
   id: number
   source_digest: string
   created_at: string
   plan: Plan
-  result: { counts: Record<string, number>; ids?: object }
+  result: {
+    counts: Record<string, number>
+    ids?: object
+    health_issues?: HealthIssue[]
+    discovered_middleware?: MiddlewareCandidate[]
+    elb_conflicts?: string[]
+  }
 }
 interface BaselineInput {
   snapshot: Record<string, unknown>
@@ -43,6 +63,9 @@ interface Preview {
   counts: Record<string, number>
   preview_token: string
   already_applied: boolean
+  health_issues?: HealthIssue[]
+  discovered_middleware?: MiddlewareCandidate[]
+  elb_conflicts?: string[]
 }
 
 const props = defineProps<{ environmentId: number }>()
@@ -93,7 +116,7 @@ const labels: Record<string, string> = {
   applications: '应用', projects: '项目', namespaces: '命名空间', resources: '资源', units: '工作负载',
   fields: '字段', pending_fields: '待配置字段', secret_fields: '敏感字段',
   environment: '环境', application: '应用', namespace: '命名空间', unit: '工作负载', global: '全局',
-  project: '项目', resource: '资源', field: '字段',
+  project: '项目', resource: '资源', field: '字段', artifact_draft: '应用配置制品草稿',
 }
 function label(key: string): string {
   const parts = /^(.*)_(create|update|keep|pending)$/.exec(key)
@@ -339,6 +362,31 @@ async function showExisting() {
       <details v-if="Object.keys(preview.result.counts).length"><summary>服务端计数明细</summary>
         <dl class="baseline-counts"><div v-for="(count, key) in preview.result.counts" :key="key"><dt>{{ label(key) }}</dt><dd>{{ count }}</dd></div></dl>
       </details>
+      <div v-if="preview.result.elb_conflicts?.length" class="baseline-warnings" role="status" aria-label="ELB 冲突告警">
+        <h3>ELB 实例差异提醒</h3><ul><li v-for="(conflict, index) in preview.result.elb_conflicts" :key="index">{{ conflict }}</li></ul>
+      </div>
+      <div v-if="preview.result.health_issues?.length" class="baseline-warnings" aria-label="线上配置健康检查">
+        <h3>线上配置健康诊断（{{ preview.result.health_issues.length }} 项）</h3>
+        <table class="baseline-table">
+          <thead><tr><th scope="col">级别 / 规则</th><th scope="col">对象</th><th scope="col">问题与建议</th></tr></thead>
+          <tbody><tr v-for="(issue, index) in preview.result.health_issues.slice(0, 30)" :key="index">
+            <td data-label="级别 / 规则">{{ issue.severity }} · {{ issue.code }}</td>
+            <td data-label="对象">{{ issue.target }}</td>
+            <td data-label="问题与建议">{{ issue.message }}<span v-if="issue.suggestion" class="baseline-secondary">{{ issue.suggestion }}</span></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <div v-if="preview.result.discovered_middleware?.length" class="baseline-warnings" aria-label="识别到的中间件端点候选">
+        <h3>识别到的中间件端点候选（{{ preview.result.discovered_middleware.length }} 项，脱敏仅展示地址）</h3>
+        <table class="baseline-table">
+          <thead><tr><th scope="col">类型</th><th scope="col">端点地址</th><th scope="col">来源</th></tr></thead>
+          <tbody><tr v-for="mw in preview.result.discovered_middleware" :key="mw.key">
+            <td data-label="类型">{{ mw.type }}</td>
+            <td data-label="端点地址"><code>{{ mw.endpoint }}</code></td>
+            <td data-label="来源">{{ mw.source }}</td>
+          </tr></tbody>
+        </table>
+      </div>
       <div v-if="preview.result.plan.warnings?.length" class="baseline-warnings" role="status" aria-label="预览警告">
         <h3>警告</h3><ul><li v-for="(warning, index) in preview.result.plan.warnings" :key="index">{{ warning }}</li></ul>
       </div>
@@ -369,6 +417,22 @@ async function showExisting() {
           <div><dt>输入身份摘要</dt><dd class="digest">{{ baseline.source_digest }}</dd></div>
           <div><dt>快照摘要</dt><dd class="digest">{{ plan.source_digest }}</dd></div>
         </dl>
+        <div v-if="baseline.result?.health_issues?.length" class="baseline-warnings" aria-label="基线健康诊断">
+          <h3>线上配置健康诊断（{{ baseline.result.health_issues.length }} 项）</h3>
+          <ul>
+            <li v-for="(issue, index) in baseline.result.health_issues.slice(0, 20)" :key="index">
+              <strong>[{{ issue.severity }}] {{ issue.code }}</strong>（{{ issue.target }}）：{{ issue.message }}
+            </li>
+          </ul>
+        </div>
+        <div v-if="baseline.result?.discovered_middleware?.length" class="baseline-warnings" aria-label="识别中间件候选">
+          <h3>识别到的中间件端点候选（{{ baseline.result.discovered_middleware.length }} 项）</h3>
+          <ul>
+            <li v-for="mw in baseline.result.discovered_middleware" :key="mw.key">
+              <strong>{{ mw.type }}</strong> · <code>{{ mw.endpoint }}</code>
+            </li>
+          </ul>
+        </div>
         <div v-if="plan.warnings?.length" class="baseline-warnings" aria-label="基线警告"><h3>警告</h3><ul><li v-for="(warning, index) in plan.warnings" :key="index">{{ warning }}</li></ul></div>
         <div class="baseline-input"><label for="cce-baseline-query">筛选基线清单</label><el-input id="cce-baseline-query" v-model="query" clearable placeholder="搜索应用、工作负载、命名空间、字段或来源" /></div>
       </template>

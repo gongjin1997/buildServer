@@ -107,6 +107,30 @@ it('参数设置先在页面校验范围和默认初始密码，关闭发布前�
   } finally { view.unmount() }
 })
 
+it('参数设置支持常用推荐值快捷切换、单项还原、随机生成初始密码及不可用密码告警', async () => {
+  const unusable = structuredClone(settings)
+  unusable.security.initial_password_usable = false
+  vi.mocked(api.get).mockResolvedValue(unusable)
+  const { view } = await mountPage('/settings', Settings)
+  try {
+    expect(view.text()).toContain('现有默认初始密码已不符合当前安全策略')
+    await button(view, '2 GiB')!.trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('原值：1024 MiB')
+    expect(view.get('.settings-savebar').text()).toContain('有 1 项修改尚未保存')
+
+    await button(view, '随机生成')!.trigger('click')
+    await flushPromises()
+    const pwdInput = view.get<HTMLInputElement>('input[type="password"]')
+    expect(pwdInput.element.value.length).toBeGreaterThanOrEqual(12)
+    expect(view.get('.settings-savebar').text()).toContain('有 2 项修改尚未保存')
+
+    await view.findAll('button').find(item => item.text().includes('还原此项'))!.trigger('click')
+    await flushPromises()
+    expect(view.get('.settings-savebar').text()).toContain('有 1 项修改尚未保存')
+  } finally { view.unmount() }
+})
+
 const accounts = {
   items: [
     { id: 1, username: 'admin', display_name: '管理员', email: '', enabled: true, must_change_password: false, platform_admin: true,

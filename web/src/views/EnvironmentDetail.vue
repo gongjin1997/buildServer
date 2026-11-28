@@ -11,7 +11,7 @@ import { editorReturnLabel } from '@/composables/useEditorPages'
 import EditorDialog from '@/components/EditorDialog.vue'
 import { environmentIdentityKey } from '@/composables/environmentIdentity'
 import { confirmAction } from '@/composables/workflow'
-import { platformName } from '@/domain/environment'
+import { configDeliveryProfileLabel, configDeliveryProfileShortLabel, platformName } from '@/domain/environment'
 import { errorMessage, formatValue } from '@/domain/format'
 import DataTable from '@/components/DataTable.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -25,6 +25,7 @@ const EnvironmentPreparations = defineAsyncComponent(() => import('@/components/
 const EnvironmentApplicationResources = defineAsyncComponent(() => import('@/components/EnvironmentApplicationResources.vue'))
 const EnvironmentBindings = defineAsyncComponent(() => import('@/components/EnvironmentBindings.vue'))
 const EnvironmentSystemConfig = defineAsyncComponent(() => import('@/components/EnvironmentSystemConfig.vue'))
+const EnvironmentConfigGovernance = defineAsyncComponent(() => import('@/components/EnvironmentConfigGovernance.vue'))
 const CCEBaselinePanel = defineAsyncComponent(() => import('@/components/CCEBaselinePanel.vue'))
 const Configurations = defineAsyncComponent(() => import('./Configurations.vue'))
 const Resources = defineAsyncComponent(() => import('./Resources.vue'))
@@ -100,7 +101,7 @@ const panel = computed(() => {
   const value = route.query.panel
   if (section.value?.key === 'system') {
     if (session.global('platform.admin') && (value === 'cce-baseline' || !section.value.panels.length)) return 'cce-baseline'
-    if (['sets', 'directory', 'sources'].includes(String(value)) && profiles.value) return String(value)
+    if (['sets', 'directory', 'sources', 'governance'].includes(String(value)) && profiles.value) return String(value)
   }
   return section.value?.panels.find((p) => p.key === value)?.key || section.value?.panels[0]?.key
 })
@@ -318,7 +319,20 @@ function namespacesUpdated() {
               <h1 :title="env.name + ' · ' + env.code">{{ env.name }}</h1>
               <EnvironmentInfoEditor v-if="session.global('environment.config')" ref="infoEditor" :environment="env" @saved="workspace.invalidate(); load()" />
             </div>
-            <p>{{ platformName(env.platform) }} · {{ formatValue('tier', env.tier) }}</p>
+            <p
+              :title="[
+                platformName(env.platform),
+                formatValue('tier', env.tier),
+                env.arch ? String(env.arch).toUpperCase() : '',
+                env.slice || '',
+                env.config_delivery_profile ? configDeliveryProfileLabel(env.config_delivery_profile) : '',
+              ].filter(Boolean).join(' · ')"
+            >
+              {{ platformName(env.platform) }} · {{ formatValue('tier', env.tier) }}
+              <template v-if="env.arch"> · {{ String(env.arch).toUpperCase() }}</template>
+              <template v-if="env.slice"> · {{ env.slice }}</template>
+              <template v-if="env.config_delivery_profile && env.config_delivery_profile !== 'swr-spring-secret'"> · {{ configDeliveryProfileShortLabel(env.config_delivery_profile) }}</template>
+            </p>
           </div>
         </div>
         <div v-if="section" role="tablist" aria-label="环境工作流程" class="environment-steps" @keydown="focusSection">
@@ -339,12 +353,13 @@ function namespacesUpdated() {
               :aria-current="p.key === panel ? 'page' : undefined">{{ p.label }}</RouterLink>
           </nav>
           <el-dropdown v-if="section.key === 'system' && (profiles || session.global('platform.admin'))" trigger="click" @command="router.push(destination('system', $event))">
-            <el-button text :type="['sets', 'directory', 'sources', 'cce-baseline'].includes(panel || '') ? 'primary' : undefined" class="config-tools" aria-label="配置工具" title="配置工具"><el-icon class="config-tools-symbol"><SetUp /></el-icon><span>配置工具</span><el-icon class="config-tools-arrow"><ArrowDown /></el-icon></el-button>
+            <el-button text :type="['sets', 'directory', 'sources', 'governance', 'cce-baseline'].includes(panel || '') ? 'primary' : undefined" class="config-tools" aria-label="配置工具" title="配置工具"><el-icon class="config-tools-symbol"><SetUp /></el-icon><span>配置工具</span><el-icon class="config-tools-arrow"><ArrowDown /></el-icon></el-button>
             <template #dropdown><el-dropdown-menu>
-              <el-dropdown-item v-if="profiles" command="sets">配置集与文件</el-dropdown-item>
-              <el-dropdown-item v-if="profiles" command="directory">完整配置目录</el-dropdown-item>
+              <el-dropdown-item v-if="profiles" command="governance">配置废弃与反查</el-dropdown-item>
               <el-dropdown-item v-if="session.global('environment.config')" command="sources">预置升级与迁移</el-dropdown-item>
               <el-dropdown-item v-if="session.global('platform.admin')" command="cce-baseline">CCE / XAC 铺底</el-dropdown-item>
+              <el-dropdown-item v-if="profiles" divided command="directory">完整配置目录（总览）</el-dropdown-item>
+              <el-dropdown-item v-if="profiles" command="sets">配置集与文件（兼容）</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
         </div>
@@ -359,6 +374,7 @@ function namespacesUpdated() {
           @updated="namespacesUpdated"
         />
         <EnvironmentSystemConfig v-else-if="systemView" :key="id" ref="system" :environment-id="id" :view="systemView" />
+        <EnvironmentConfigGovernance v-else-if="panel === 'governance' && profiles" :key="id" :environment-id="id" />
         <CCEBaselinePanel v-else-if="panel === 'cce-baseline' && session.global('platform.admin')" :key="id" :environment-id="id" @applied="workspace.invalidate(); refreshWorkspace()" />
         <EnvironmentPreparations v-else-if="panel === 'preparations'" :key="id" :environment="env" @updated="load" />
         <EnvironmentApplicationResources v-else-if="panel === 'manifests' || panel === 'templates'" :key="id" ref="applicationResources"

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
@@ -597,4 +598,139 @@ func (s *Server) serviceLiveConfigRoutes() {
 			"warnings":              warnings,
 		}, nil
 	})
+	s.Handle("GET", "/api/services/{id}/live-drift", "authenticated", false, false, s.serviceLiveDrift)
+}
+
+func (s *Server) serviceLiveDrift(q *Request) (any, error) {
+	ctx, cancel := context.WithTimeout(q.Context(), 30*time.Second)
+	defer cancel()
+	svc, err := s.service(ctx, q.ID())
+	if err != nil {
+		return nil, err
+	}
+	if !s.serviceAllowed(q, svc, "view") {
+		return nil, missing()
+	}
+	spec := store.Object(svc["spec"])
+	if spec["mode"] == "image_only" {
+		return store.Row{"service_id": svc["id"], "mode": "image_only", "in_sync": true, "drifted_count": 0, "diffs": []any{}, "warnings": []string{"仅镜像纳管服务不维护平台渲染清单，请先接管为托管模式"}}, nil
+	}
+	ns, err := s.get(ctx, "namespaces", store.Int(svc["namespace_id"]))
+	if err != nil {
+		return nil, err
+	}
+	image := store.String(svc["latest_image"])
+	if image == "" {
+		image = "swr.example/drift/check:current"
+	}
+	desiredObjects, _, err := s.render(ctx, svc, image, 0)
+	if err != nil {
+		return nil, err
+	}
+	k, err := s.kubeForNamespace(ctx, ns)
+	if err != nil {
+		return nil, runtimeReadError("集群连接", err)
+	}
+	diffs := []store.Row{}
+	warnings := []string{}
+	addDiff := func(objKey, field string, desiredVal, liveVal any, severity string) {
+		diffs = append(diffs, store.Row{
+			"object":   objKey,
+			"field":    field,
+			"desired":  desiredVal,
+			"live":     liveVal,
+			"severity": severity,
+		})
+	}
+	for _, desired := range desiredObjects {
+		key := objectKey(desired)
+		objPath, pathErr := delivery.ObjectPath(desired)
+		if pathErr != nil {
+			continue
+		}
+		live, fetchErr := k.Do(ctx, "GET", objPath, nil)
+		if fetchErr != nil {
+			var ke *delivery.KubeError
+			if errors.As(fetchErr, &ke) && ke.Status == 404 {
+				addDiff(key, "existence", "present", "missing", "high")
+			} else {
+				warnings = append(warnings, fmt.Sprintf("读取线上对象 %s 失败：%s", key, fetchErr.Error()))
+			}
+			continue
+		}
+		switch store.String(desired["kind"]) {
+		case "Deployment", "DaemonSet", "StatefulSet":
+			dSpec, lSpec := store.Object(desired["spec"]), store.Object(live["spec"])
+			if desired["kind"] != "DaemonSet" && dSpec["replicas"] != nil && store.Int(dSpec["replicas"]) != store.Int(lSpec["replicas"]) {
+				addDiff(key, "spec.replicas", store.Int(dSpec["replicas"]), store.Int(lSpec["replicas"]), "medium")
+			}
+			dContainers := store.Array(podSpec(desired)["containers"])
+			if len(dContainers) > 0 {
+				dc := store.Object(dContainers[0])
+				cname := store.String(dc["name"])
+				lc := targetContainer(live, cname)
+				if lc == nil {
+					addDiff(key, "containers."+cname, "present", "missing", "high")
+				} else {
+					if svc["latest_image"] != nil && store.String(dc["image"]) != store.String(lc["image"]) {
+						addDiff(key, "container.image", dc["image"], lc["image"], "high")
+					}
+					if store.Digest(dc["resources"]) != store.Digest(lc["resources"]) {
+						addDiff(key, "container.resources", dc["resources"], lc["resources"], "medium")
+					}
+					for _, pk := range []string{"startupProbe", "readinessProbe", "livenessProbe"} {
+						if (dc[pk] == nil) != (lc[pk] == nil) {
+							addDiff(key, "container."+pk, dc[pk] != nil, lc[pk] != nil, "medium")
+						}
+					}
+				}
+			}
+		case "Service":
+			dSpec, lSpec := store.Object(desired["spec"]), store.Object(live["spec"])
+			if store.String(dSpec["type"]) != store.String(lSpec["type"]) {
+				addDiff(key, "spec.type", dSpec["type"], lSpec["type"], "high")
+			}
+		case "ConfigMap":
+			dData, lData := store.Object(desired["data"]), store.Object(live["data"])
+			for kName, dv := range dData {
+				lv, ok := lData[kName]
+				if !ok {
+					addDiff(key, "data."+kName, "present", "missing", "medium")
+				} else if store.String(dv) != store.String(lv) {
+					addDiff(key, "data."+kName, "updated", "drifted", "medium")
+				}
+			}
+			for kName := range lData {
+				if _, ok := dData[kName]; !ok {
+					addDiff(key, "data."+kName, "absent", "extra_on_cluster", "low")
+				}
+			}
+		case "Secret":
+			dEntries := store.Object(desired["x-swr-secret-entries"])
+			if len(dEntries) == 0 {
+				dEntries = store.Object(desired["data"])
+			}
+			lData := store.Object(live["data"])
+			for kName := range dEntries {
+				if _, ok := lData[kName]; !ok {
+					addDiff(key, "data."+kName, "present", "missing", "high")
+				}
+			}
+		case "HorizontalPodAutoscaler":
+			dSpec, lSpec := store.Object(desired["spec"]), store.Object(live["spec"])
+			if store.Int(dSpec["minReplicas"]) != store.Int(lSpec["minReplicas"]) || store.Int(dSpec["maxReplicas"]) != store.Int(lSpec["maxReplicas"]) {
+				addDiff(key, "spec.replicas_range", fmt.Sprintf("%d..%d", store.Int(dSpec["minReplicas"]), store.Int(dSpec["maxReplicas"])), fmt.Sprintf("%d..%d", store.Int(lSpec["minReplicas"]), store.Int(lSpec["maxReplicas"])), "medium")
+			}
+		}
+	}
+	return store.Row{
+		"service_id":      svc["id"],
+		"service_name":    svc["name"],
+		"namespace":       ns["name"],
+		"in_sync":         len(diffs) == 0 && len(warnings) == 0,
+		"drifted_count":   len(diffs),
+		"checked_objects": len(desiredObjects),
+		"diffs":           diffs,
+		"warnings":        warnings,
+	}, nil
 }

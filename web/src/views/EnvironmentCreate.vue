@@ -4,7 +4,7 @@ import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage as message } from 'element-plus'
 import { api, optionsFor } from '@/api/http'
 import type { Row } from '@/api/types'
-import { defaultERPBaseImage, descriptionField, environmentFields, platformName } from '@/domain/environment'
+import { configDeliveryProfileLabel, defaultERPBaseImage, descriptionField, environmentExtendedFields, environmentFields, platformName } from '@/domain/environment'
 import { errorMessage, formatValue } from '@/domain/format'
 import { validateFields } from '@/domain/forms'
 import { requestId } from '@/domain/request-id'
@@ -16,7 +16,11 @@ import TaskWizard from '@/components/TaskWizard.vue'
 import ERPBaseImageFields from '@/components/ERPBaseImageFields.vue'
 const router = useRouter(),
   route = useRoute()
-const draft = ref<Row>({ tier: 'test', platform: 'kubernetes', erp_base_image: defaultERPBaseImage, selections: {} })
+const draft = ref<Row>({
+  tier: 'test', platform: 'kubernetes', arch: 'arm64',
+  config_delivery_profile: 'swr-spring-secret',
+  erp_base_image: defaultERPBaseImage, selections: {},
+})
 const step = ref(0),
   busy = ref(false),
   error = ref(''),
@@ -35,6 +39,7 @@ const steps = ['基本信息', '资源要求', '配置预置', '确认']
 const basicFields = computed(() => [
   { key: 'code', label: '环境编码', required: true },
   ...environmentFields,
+  ...environmentExtendedFields,
   { key: 'preset_id', label: '环境预置', type: 'select' as const, options: presets.value },
   descriptionField,
 ])
@@ -159,6 +164,9 @@ async function create() {
         <el-descriptions-item label="默认基础镜像"><span class="mono">{{ draft.erp_base_image }}</span></el-descriptions-item>
         <el-descriptions-item label="平台">{{ platformName(draft.platform) }}</el-descriptions-item>
         <el-descriptions-item label="级别">{{ formatValue('tier', draft.tier) }}</el-descriptions-item>
+        <el-descriptions-item label="配置交付模式">{{ configDeliveryProfileLabel(draft.config_delivery_profile) }}</el-descriptions-item>
+        <el-descriptions-item v-if="draft.arch" label="CPU 架构">{{ String(draft.arch).toUpperCase() }}</el-descriptions-item>
+        <el-descriptions-item v-if="draft.slice" label="环境切片">{{ draft.slice }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.target_organization" label="目标镜像组织">{{ draft.target_organization }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.region" label="区域">{{ draft.region }}</el-descriptions-item>
         <el-descriptions-item v-if="selectedPresetLabel" label="环境预置">{{ selectedPresetLabel }}</el-descriptions-item>

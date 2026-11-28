@@ -9,7 +9,7 @@ export function appEditorFields(fields: Field[], erp: boolean) {
 
 // 仅定义编辑分区；字段校验、权限与 API 仍由原页面负责。
 const appSections = [
-  {title:'基本信息',description:'选择项目并指定镜像的存放位置。',keys:['name','display_name','project_id','repository','organization','description']},
+  {title:'基本信息',description:'选择项目并指定镜像的存放位置与部署单元标识。',keys:['name','display_name','origin_du','real_du_name','project_id','repository','organization','description']},
   {title:'构建与制品',description:'基础镜像、目标架构以及文件在镜像中的处理方式。',keys:['base_image','default_mode','platform','target_dir','target_name','chown','extract_zip','push_latest']},
   {title:'版本策略',description:'定义新版本生成规则与累加构建的层数限制。',keys:['initial_tag','tag_regex','tag_template','version_increment','latest_strategy','max_layers']},
   {title:'Dockerfile 模板',description:'模板变量沿用后端构建规则。',keys:['full_template','incremental_template']},

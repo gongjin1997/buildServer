@@ -4,7 +4,7 @@ import { EditPen } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
-import { environmentFields, descriptionField } from '@/domain/environment'
+import { environmentFields, environmentExtendedFields, descriptionField } from '@/domain/environment'
 import { errorMessage } from '@/domain/format'
 import { useDraft } from '@/composables/workflow'
 import Fields from './Fields.vue'
@@ -19,8 +19,17 @@ const open = ref(false),
   error = ref('')
 const { clean, allowed } = useDraft(draft)
 function edit() {
-  const { id, version, name, tier, platform, region, description, erp_base_image, erp_base_registry_id, erp_base_registry_version } = props.environment
-  draft.value = { id, base_version: version, name, tier, platform, region, description, erp_base_image, erp_base_registry_id, erp_base_registry_version }
+  const {
+    id, version, name, tier, platform, region, description,
+    arch, slice, docker_env, config_delivery_profile,
+    erp_base_image, erp_base_registry_id, erp_base_registry_version,
+  } = props.environment
+  draft.value = {
+    id, base_version: version, name, tier, platform, region, description,
+    arch: arch || '', slice: slice || '', docker_env: docker_env || '',
+    config_delivery_profile: config_delivery_profile || 'swr-spring-secret',
+    erp_base_image, erp_base_registry_id, erp_base_registry_version,
+  }
   error.value = ''
   clean()
   open.value = true
@@ -54,7 +63,7 @@ defineExpose({ openEditor: edit })
     :before-close="allowed"
     @save="save"
   >
-    <Fields v-model="draft" :disabled="busy" :fields="[...environmentFields, descriptionField]" />
+    <Fields v-model="draft" :disabled="busy" :fields="[...environmentFields, ...environmentExtendedFields, descriptionField]" />
     <ERPBaseImageFields v-if="open" v-model="draft" :disabled="busy" />
   </EditorDialog>
 </template>

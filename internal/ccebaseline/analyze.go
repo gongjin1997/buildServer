@@ -51,7 +51,8 @@ func Analyze(raw []byte, displayNames string, options Options) (*Plan, error) {
 		return nil, err
 	}
 	p := &Plan{SourceDigest: fmt.Sprintf("%x", sha256.Sum256(raw)), CollectedAt: s.CollectedAt, Tier: s.Cluster.Tiers[0], ClusterName: s.Cluster.Name,
-		Namespaces: []string{}, Projects: []Project{}, Applications: []Application{}, Fields: []Field{}, Resources: []Resource{}, Units: []Unit{}, Warnings: []string{}, Counts: map[string]int{}}
+		Namespaces: []string{}, Projects: []Project{}, Applications: []Application{}, Fields: []Field{}, Resources: []Resource{}, Units: []Unit{}, Warnings: []string{}, Counts: map[string]int{},
+		HealthIssues: []HealthIssue{}, DiscoveredMiddleware: []MiddlewareCandidate{}, CustomPropertyFiles: map[string]map[string]string{}, SuggestedRegistryOrgs: map[string][]string{}}
 	a := &analyzer{plan: p, warnings: map[string]bool{}, files: map[string]parsedFile{}}
 	if p.ClusterName == "" {
 		a.warn("cluster.name 缺失")
@@ -143,6 +144,7 @@ func Analyze(raw []byte, displayNames string, options Options) (*Plan, error) {
 	sort.Slice(p.Units, func(i, j int) bool { return p.Units[i].Key < p.Units[j].Key })
 	a.promote()
 	a.resources(s.Namespaces)
+	a.diagnose(s)
 	if a.err != nil {
 		return nil, a.err
 	}
@@ -338,13 +340,14 @@ func (a *analyzer) promote() {
 	for _, id := range keys(groups) {
 		fs := groups[id]
 		semanticKey := fs[0].Category + "\x00" + fs[0].Key
-		if len(families[semanticKey]) == 1 && uniform(fs, len(a.states)) {
+		family := id[strings.LastIndex(id, "\x00")+1:]
+		if !strings.Contains(family, "custom") && len(families[semanticKey]) == 1 && uniform(fs, len(a.states)) {
 			a.plan.Fields = append(a.plan.Fields, promoteFields(fs, ScopeEnvironment))
 			continue
 		}
 		// 共享配置文件（global/iac）的属性：挂载该文件且采集完整的 DU 全部同值时按环境级登记一次（XAC 全局配置），
 		// 不在每个应用下重复登记。采集不完整的 DU 可能被 custom 覆盖，仍按 DU 保留待确认。
-		if family := id[strings.LastIndex(id, "\x00")+1:]; len(families[semanticKey]) == 1 && sharedFileFamily(family) {
+		if len(families[semanticKey]) == 1 && sharedFileFamily(family) {
 			confirmed, pending := []Field{}, []Field{}
 			for _, f := range fs {
 				if f.Pending && !f.Secret && f.Scope == ScopeUnit {

@@ -191,10 +191,26 @@ func podReferences(pod store.Row) map[string]bool {
 	return refs
 }
 func siteSecretReference(key string) bool {
-	return strings.HasPrefix(key, "Secret/") && (strings.HasSuffix(key, "-configcenter") || strings.HasSuffix(key, "-key"))
+	if !strings.HasPrefix(key, "Secret/") {
+		return false
+	}
+	name := strings.TrimPrefix(key, "Secret/")
+	return name == "certificate-secret" ||
+		strings.HasSuffix(name, "-configcenter") ||
+		strings.HasSuffix(name, "-key") ||
+		strings.HasSuffix(name, "-certs-secret")
+}
+
+func sharedConfigReference(key string) bool {
+	return key == "ConfigMap/production-deploy-config" || key == "Secret/certificate-secret" || siteSecretReference(key)
 }
 
 func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, ns string, work store.Row, includePriorManaged ...bool) ([]store.Row, error) {
+	objects, _, err := s.takeoverInventoryWithShared(ctx, k, ns, work, includePriorManaged...)
+	return objects, err
+}
+
+func (s *Server) takeoverInventoryWithShared(ctx context.Context, k *delivery.KubeClient, ns string, work store.Row, includePriorManaged ...bool) ([]store.Row, []store.Row, error) {
 	list := func(group, plural, kind string) ([]store.Row, error) {
 		r, e := k.Do(ctx, "GET", group+"/namespaces/"+ns+"/"+plural, nil)
 		if e != nil {
@@ -208,11 +224,29 @@ func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, 
 		return out, nil
 	}
 	objects := []store.Row{work}
+	sharedRefs := []store.Row{}
+	seenShared := map[string]bool{}
+	addShared := func(objKey, purpose, action string) {
+		if seenShared[objKey] {
+			return
+		}
+		seenShared[objKey] = true
+		sharedRefs = append(sharedRefs, store.Row{
+			"object":  objKey,
+			"kind":    "external_shared_ref",
+			"purpose": purpose,
+			"action":  action,
+		})
+	}
+	priorManaged := len(includePriorManaged) > 0 && includePriorManaged[0]
 	refs := podReferences(podSpec(work))
-	if len(includePriorManaged) == 0 || !includePriorManaged[0] {
+	if !priorManaged {
 		for key := range refs {
 			if siteSecretReference(key) {
 				delete(refs, key)
+			} else if key == "ConfigMap/production-deploy-config" {
+				delete(refs, key)
+				addShared(key, "环境共享配置包（production-deploy-config）", "作为外部共享引用沿用，不纳入单一服务独占接管")
 			}
 		}
 	}
@@ -220,7 +254,7 @@ func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, 
 	svcNames := map[string]bool{}
 	services, err := list("/api/v1", "services", "Service")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, o := range services {
 		if selectorMatches(store.Object(store.Object(o["spec"])["selector"]), labels) {
@@ -230,7 +264,7 @@ func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, 
 	}
 	ing, err := list("/apis/networking.k8s.io/v1", "ingresses", "Ingress")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, o := range ing {
 		matched := 0
@@ -241,7 +275,9 @@ func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, 
 			}
 		}
 		if matched > 0 && matched != len(targets) {
-			return nil, conflict("Ingress 同时服务其他应用，请先拆分入口")
+			// REC-14: 多服务共享 Ingress 归类为 external_shared_ref，避免阻断单服务纳管。
+			addShared(objectKey(o), "多服务共享 Ingress 入口", "保留共享入口不纳入单一服务独占接管")
+			continue
 		}
 		if matched > 0 {
 			objects = append(objects, o)
@@ -249,7 +285,7 @@ func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, 
 	}
 	hpas, err := list("/apis/autoscaling/v2", "horizontalpodautoscalers", "HorizontalPodAutoscaler")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, o := range hpas {
 		t := store.Object(store.Object(o["spec"])["scaleTargetRef"])
@@ -260,7 +296,7 @@ func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, 
 	for _, pair := range [][2]string{{"deployments", "Deployment"}, {"daemonsets", "DaemonSet"}, {"statefulsets", "StatefulSet"}} {
 		others, e := list("/apis/apps/v1", pair[0], pair[1])
 		if e != nil {
-			return nil, e
+			return nil, nil, e
 		}
 		for _, o := range others {
 			if objectKey(o) == objectKey(work) {
@@ -268,13 +304,15 @@ func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, 
 			}
 			for name := range podReferences(podSpec(o)) {
 				if refs[name] {
-					return nil, conflict("资源 " + name + " 同时被其他工作负载引用，请先拆分共享配置")
+					// REC-14: 跨工作负载共享 ConfigMap/Secret 归类为 external_shared_ref 而非硬拒绝。
+					delete(refs, name)
+					addShared(name, "跨工作负载共享配置", "作为外部共享引用沿用，不纳入单一服务独占接管")
 				}
 			}
 			otherLabels := store.Object(store.Object(store.Object(store.Object(o["spec"])["template"])["metadata"])["labels"])
 			for _, svc := range objects {
 				if svc["kind"] == "Service" && selectorMatches(store.Object(store.Object(svc["spec"])["selector"]), otherLabels) {
-					return nil, conflict("Service 选择器同时匹配其他工作负载")
+					return nil, nil, conflict("Service 选择器同时匹配其他工作负载")
 				}
 			}
 		}
@@ -284,16 +322,17 @@ func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, 
 		obj := store.Row{"kind": parts[0], "metadata": store.Row{"namespace": ns, "name": parts[1]}}
 		path, e := delivery.ObjectPath(obj)
 		if e != nil {
-			return nil, e
+			return nil, nil, e
 		}
 		live, e := k.Do(ctx, "GET", path, nil)
 		if e != nil {
-			return nil, e
+			return nil, nil, e
 		}
 		objects = append(objects, live)
 	}
 	sort.Slice(objects, func(i, j int) bool { return objectKey(objects[i]) < objectKey(objects[j]) })
-	return objects, nil
+	sort.Slice(sharedRefs, func(i, j int) bool { return store.String(sharedRefs[i]["object"]) < store.String(sharedRefs[j]["object"]) })
+	return objects, sharedRefs, nil
 }
 
 func (s *Server) checkTakeoverPins(ctx context.Context, k *delivery.KubeClient, ns store.Row, objects []store.Row, pins store.Row, image string, completed ...map[string]string) error {
@@ -343,7 +382,7 @@ func (s *Server) checkTakeoverPins(ctx context.Context, k *delivery.KubeClient, 
 	}
 	includePriorManaged := false
 	for _, object := range objects {
-		includePriorManaged = includePriorManaged || siteSecretReference(objectKey(object))
+		includePriorManaged = includePriorManaged || sharedConfigReference(objectKey(object))
 	}
 	inventory, err := s.takeoverInventory(ctx, k, namespace, work, includePriorManaged)
 	if err != nil {
@@ -462,7 +501,7 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	live, e := s.takeoverInventory(ctx, k, store.String(ns["name"]), work)
+	live, sharedRefs, e := s.takeoverInventoryWithShared(ctx, k, store.String(ns["name"]), work)
 	if e != nil {
 		return nil, e
 	}
@@ -521,13 +560,14 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 	}
 	for ref := range podReferences(podSpec(work)) {
 		if siteSecretReference(ref) {
-			dependencies = append(dependencies, store.Row{"object": ref, "purpose": "XAC 配置中心或根密钥挂载", "action": "首次接管沿用原挂载。改用原生敏感制品前请确认应用支持 Secret 文件。"})
+			dependencies = append(dependencies, store.Row{"object": ref, "kind": "external_shared_ref", "purpose": "XAC 配置中心、证书或根密钥挂载", "action": "首次接管沿用原挂载。改用原生敏感制品前请确认应用支持 Secret 文件。"})
 		}
 	}
+	dependencies = append(dependencies, sharedRefs...)
 	sort.Slice(dependencies, func(i, j int) bool {
 		return store.String(dependencies[i]["object"]) < store.String(dependencies[j]["object"])
 	})
-	report := store.Row{"external_dependencies": dependencies, "plan_hash": hash, "objects": details, "workload": work["kind"], "container": container, "image": image, "digest": running, "manifest_digest": digest, "base_revision": svc["current_revision_id"], "environment_bound": bound}
+	report := store.Row{"external_dependencies": dependencies, "external_shared_refs": sharedRefs, "plan_hash": hash, "objects": details, "workload": work["kind"], "container": container, "image": image, "digest": running, "manifest_digest": digest, "base_revision": svc["current_revision_id"], "environment_bound": bound}
 	if !stage {
 		return report, nil
 	}

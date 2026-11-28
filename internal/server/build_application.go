@@ -10,7 +10,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-var erpAppFields = []string{"display_name", "description", "organization", "tier_organizations", "tier_repositories", "repository", "default_mode", "platform", "initial_tag", "tag_regex", "tag_template", "version_increment", "latest_strategy", "max_layers"}
+var erpAppFields = []string{"display_name", "origin_du", "real_du_name", "description", "organization", "tier_organizations", "tier_repositories", "repository", "default_mode", "platform", "initial_tag", "tag_regex", "tag_template", "version_increment", "latest_strategy", "max_layers"}
 
 func normalizeTierOrganizations(raw any) (store.Row, error) {
 	if raw == nil {
@@ -206,6 +206,9 @@ func (s *Server) saveBuildApplication(q *Request, name string, project int64, ol
 			}
 		}
 		data["name"], data["project_id"] = name, project
+		fields["display_name"] = strings.TrimSpace(store.String(data["display_name"]))
+		fields["origin_du"] = strings.TrimSpace(store.String(data["origin_du"]))
+		fields["real_du_name"] = strings.TrimSpace(store.String(data["real_du_name"]))
 		fields["data"] = store.JSON(data)
 		if old != nil {
 			return store.Update(ctx, tx, "apps", id, fields)

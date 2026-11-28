@@ -182,8 +182,22 @@ func (s *Server) serviceRoutes() {
 			if err := lockServiceParents(q.Context(), tx, pid, aid, nid); err != nil {
 				return err
 			}
+			scope, err := store.One(q.Context(), tx, "SELECT environment_id FROM namespaces WHERE id=$1", nid)
+			if err != nil {
+				return err
+			}
+			originDU := delivery.ResolveOriginDU(name, store.String(m["origin_du"]))
+			realDU := delivery.ResolveRealDU(name, store.String(m["real_du_name"]))
+			deliveryProfile := strings.TrimSpace(store.String(m["config_delivery_profile"]))
+			if !delivery.ValidConfigDeliveryProfile(deliveryProfile) {
+				return invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+			}
+			lifecycleMode := store.String(spec["mode"])
+			if lifecycleMode == "" {
+				lifecycleMode = "managed"
+			}
 			var e error
-			id, e = store.Insert(q.Context(), tx, "services", store.Row{"name": name, "project_id": pid, "namespace_id": nid, "app_id": aid, "created_at": now(), "updated_at": now()})
+			id, e = store.Insert(q.Context(), tx, "services", store.Row{"name": name, "project_id": pid, "namespace_id": nid, "environment_id": nullable(store.Int(scope["environment_id"])), "app_id": aid, "origin_du": originDU, "real_du_name": realDU, "lifecycle_mode": lifecycleMode, "config_delivery_profile": deliveryProfile, "created_at": now(), "updated_at": now()})
 			if e != nil {
 				return e
 			}
@@ -192,10 +206,6 @@ func (s *Server) serviceRoutes() {
 			}
 			edition := int64(1)
 			if spec["mode"] == "managed" {
-				scope, err := store.One(q.Context(), tx, "SELECT environment_id FROM namespaces WHERE id=$1", nid)
-				if err != nil {
-					return err
-				}
 				edition, err = s.defaultWorkloadVersion(store.ReadTransaction(q.Context(), tx), store.Int(scope["environment_id"]), aid)
 				if err != nil {
 					return err
@@ -276,7 +286,21 @@ func (s *Server) serviceRoutes() {
 			if e != nil {
 				return e
 			}
-			return store.Update(q.Context(), tx, "services", q.ID(), store.Row{"current_revision_id": rid, "updated_at": now()})
+			svcUpdate := store.Row{"current_revision_id": rid, "updated_at": now()}
+			if v, ok := m["origin_du"]; ok {
+				svcUpdate["origin_du"] = strings.TrimSpace(store.String(v))
+			}
+			if v, ok := m["real_du_name"]; ok {
+				svcUpdate["real_du_name"] = strings.TrimSpace(store.String(v))
+			}
+			if v, ok := m["config_delivery_profile"]; ok {
+				prof := strings.TrimSpace(store.String(v))
+				if !delivery.ValidConfigDeliveryProfile(prof) {
+					return invalid("配置交付模式仅支持 swr-spring-secret、cce-cnnc-shared 或 xac-v2-j2c")
+				}
+				svcUpdate["config_delivery_profile"] = prof
+			}
+			return store.Update(q.Context(), tx, "services", q.ID(), svcUpdate)
 		})
 		if e != nil {
 			return nil, e
@@ -490,6 +514,9 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 	if e != nil {
 		return nil, nil, e
 	}
+	if _, depErr := s.checkConfigDeprecations(ctx, store.Int(ns["environment_id"]), config); depErr != nil {
+		return nil, nil, depErr
+	}
 	gaps, err := s.unitMissing(ctx, svc, ns, profile, config)
 	if err != nil {
 		return nil, nil, err
@@ -548,7 +575,7 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		}
 	}
 	if store.Bool(version["builtin"]) {
-		if err := checkNamespaceSpec(spec, profile, store.Object(ns["policy_json"])); err != nil {
+		if err := checkNamespaceSpec(spec, profile, store.Object(ns["policy_json"]), store.String(ns["name"])); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -569,7 +596,8 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		addIngressSources(trace, objects, ingressPins)
 		addArtifactSources(trace, generated, objects, artifactTrace)
 	}
-	if configPack != nil && store.Bool(version["builtin"]) && !t.Native {
+	deliveryProfile := delivery.EffectiveConfigDeliveryProfile(store.String(svc["config_delivery_profile"]), store.String(svc["env_config_delivery_profile"]))
+	if configPack != nil && store.Bool(version["builtin"]) && !t.Native && deliveryProfile != delivery.ConfigProfileCNNCShared {
 		objects = omitEmptyArtifactEnvSecret(objects, store.String(delivery.ObjectNames(delivery.RenderInput{Name: renderInput.Name, Spec: spec, Profile: delivery.Merge(delivery.Defaults.Profile, profile)})["secret"]))
 	}
 	if e == nil && store.Bool(spec["native_origin"]) {
@@ -709,6 +737,7 @@ func redactObjects(objects []store.Row) []store.Row {
 		delete(x, "x-swr-secret-entries")
 		delete(x, "x-swr-native-object")
 		delete(x, "x-swr-image-only")
+		delete(x, "x-swr-role")
 		var srv Server
 		_ = srv.expandNativeEnv(x, true)
 		_ = srv.expandNativeConfig(x, true)
@@ -729,6 +758,7 @@ func redactObjects(objects []store.Row) []store.Row {
 }
 func (s *Server) materialize(ctx context.Context, obj store.Row) (store.Row, error) {
 	out := store.Clone(obj)
+	delete(out, "x-swr-role")
 	if err := s.expandNativeEnv(out, false); err != nil {
 		return nil, err
 	}
@@ -1046,7 +1076,7 @@ func (s *Server) bindingRoutes() {
 		if !s.serviceAllowed(q, svc, "view") {
 			return nil, missing()
 		}
-		rows, e := s.DB.Query(q.Context(), "SELECT b.*,r.name,r.type,r.parent_id,p.name AS parent_name,v.number AS version FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id LEFT JOIN resources p ON p.id=r.parent_id LEFT JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 AND r.deleted_at IS NULL ORDER BY r.id", q.ID())
+		rows, e := s.DB.Query(q.Context(), "SELECT b.*,r.name,r.type,r.parent_id,p.name AS parent_name,v.number AS version FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id LEFT JOIN resources p ON p.id=r.parent_id LEFT JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 AND r.deleted_at IS NULL ORDER BY b.resource_type,b.resource_order,r.id", q.ID())
 		if e != nil {
 			return nil, e
 		}

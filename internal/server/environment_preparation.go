@@ -144,7 +144,7 @@ func (s *Server) queuePreparation(q *Request, m store.Row) (store.Row, error) {
 		if !namespaceName.MatchString(store.String(ns["name"])) {
 			return invalid("命名空间名称不符合 Kubernetes 规则")
 		}
-		active, err := store.Query(ctx, tx, "SELECT id FROM environment_preparations WHERE namespace_id=$1 AND status='queued' LIMIT 1", nid)
+		active, err := store.Query(ctx, tx, "SELECT id FROM environment_preparations WHERE namespace_id=$1 AND status IN ('queued','running') LIMIT 1", nid)
 		if err != nil {
 			return err
 		}
@@ -225,13 +225,9 @@ func (s *Server) preparationWorker(ctx context.Context) {
 // Each step validates in a short DB transaction, executes Kubernetes I/O outside any DB transaction,
 // and commits its single receipt in a second short transaction.
 func (s *Server) advancePreparation(ctx context.Context) error {
-	queue, e := s.DB.Query(ctx, "SELECT id FROM environment_preparations WHERE status='queued' ORDER BY id LIMIT 1")
-	if e != nil || len(queue) == 0 {
-		return e
-	}
-	id := store.Int(queue[0]["id"])
 	type prepStep struct {
 		ready           bool
+		id              int64
 		envID           int64
 		nsID            int64
 		createdBy       int64
@@ -246,13 +242,15 @@ func (s *Server) advancePreparation(ctx context.Context) error {
 	}
 	var step prepStep
 	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
-		r, e := store.One(ctx, tx, "SELECT * FROM environment_preparations WHERE id=$1 FOR UPDATE", id)
-		if e != nil || r["status"] != "queued" {
+		rows, e := store.Query(ctx, tx, "SELECT * FROM environment_preparations WHERE status='queued' OR (status='running' AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")
+		if e != nil || len(rows) == 0 {
 			return e
 		}
+		r := rows[0]
+		id := store.Int(r["id"])
 		ns, e := store.One(ctx, tx, "SELECT n.id,coalesce(pin.server,c.server) AS server,coalesce(pin.credential,c.credential_encrypted) AS credential_encrypted FROM namespaces n JOIN clusters c ON c.id=n.cluster_id LEFT JOIN environment_cluster_connections pin ON pin.environment_id=n.environment_id AND pin.cluster_id=n.cluster_id JOIN environments env ON env.id=n.environment_id WHERE n.id=$1 AND n.environment_id=$2 AND n.cluster_id=$3 AND n.name=$4 AND n.deleted_at IS NULL AND c.deleted_at IS NULL AND c.enabled=TRUE AND c.status<>'draft' AND env.deleted_at IS NULL", r["namespace_id"], r["environment_id"], r["cluster_id"], r["namespace_name"])
 		failRow := func(msg string) error {
-			return store.Update(ctx, tx, "environment_preparations", id, store.Row{"status": "failed", "message": msg, "updated_at": now()})
+			return store.Update(ctx, tx, "environment_preparations", id, store.Row{"status": "failed", "message": msg, "lease_owner": "", "lease_until": nil, "updated_at": now()})
 		}
 		legacy := r["cluster_credential"] == nil
 		if e == sql.ErrNoRows || (e == nil && legacy && ns["server"] != r["cluster_server"]) {
@@ -302,8 +300,12 @@ func (s *Server) advancePreparation(ctx context.Context) error {
 			}
 			auth["password"] = p
 		}
+		if _, err := tx.ExecContext(ctx, "UPDATE environment_preparations SET status='running',lease_owner=$2,lease_until=CURRENT_TIMESTAMP + INTERVAL '90 seconds',updated_at=CURRENT_TIMESTAMP WHERE id=$1", id, s.WorkerID); err != nil {
+			return err
+		}
 		step = prepStep{
 			ready:           true,
+			id:              id,
 			envID:           store.Int(r["environment_id"]),
 			nsID:            store.Int(r["namespace_id"]),
 			createdBy:       store.Int(r["created_by"]),
@@ -321,6 +323,7 @@ func (s *Server) advancePreparation(ctx context.Context) error {
 	if err != nil || !step.ready {
 		return err
 	}
+	id := step.id
 
 	// Execute Kubernetes API I/O outside any database transaction.
 	var receipt string
@@ -335,11 +338,11 @@ func (s *Server) advancePreparation(ctx context.Context) error {
 	}
 
 	return s.DB.Tx(ctx, func(tx *sql.Tx) error {
-		r, e := store.One(ctx, tx, "SELECT status,namespace_result FROM environment_preparations WHERE id=$1 FOR UPDATE", id)
-		if e != nil || r["status"] != "queued" || store.String(r["namespace_result"]) != step.namespaceResult {
+		r, e := store.One(ctx, tx, "SELECT status,namespace_result,lease_owner FROM environment_preparations WHERE id=$1 FOR UPDATE", id)
+		if e != nil || r["status"] != "running" || store.String(r["lease_owner"]) != s.WorkerID || store.String(r["namespace_result"]) != step.namespaceResult {
 			return e
 		}
-		fields := store.Row{"status": "failed", "updated_at": now()}
+		fields := store.Row{"status": "failed", "lease_owner": "", "lease_until": nil, "updated_at": now()}
 		if opErr != nil {
 			fields["message"] = opErr.Error()
 			return store.Update(ctx, tx, "environment_preparations", id, fields)

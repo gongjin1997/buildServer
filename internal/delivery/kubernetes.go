@@ -30,10 +30,12 @@ type KubeError struct {
 func (e *KubeError) Error() string { return e.Message }
 
 type KubeClient struct {
-	URL, Token string
-	HTTP       *http.Client
-	CCETarget  string
-	sign       func(*http.Request, []byte, time.Time) error
+	URL, Token     string
+	HTTP           *http.Client
+	CCETarget      string
+	sign           func(*http.Request, []byte, time.Time) error
+	retrySign      func(*http.Request, []byte, time.Time) (bool, error)
+	onRetrySuccess func()
 }
 
 func ParseKubeconfig(raw string) (string, string, store.Row, error) {
@@ -270,11 +272,16 @@ func (k *KubeClient) Do(ctx context.Context, method, path string, body any) (sto
 
 func (k *KubeClient) do(ctx context.Context, method, path string, body any, diagnostics *[]KubeDiagnostic) (store.Row, error) {
 	contentType := "application/apply-patch+yaml"
-	if m, ok := body.(store.Row); ok && store.Bool(m["x-swr-image-only"]) {
-		m = store.Clone(m)
-		delete(m, "x-swr-image-only")
-		body = m
-		contentType = "application/strategic-merge-patch+json"
+	if m, ok := body.(store.Row); ok {
+		if store.Bool(m["x-swr-image-only"]) || m["x-swr-role"] != nil {
+			m = store.Clone(m)
+			if store.Bool(m["x-swr-image-only"]) {
+				delete(m, "x-swr-image-only")
+				contentType = "application/strategic-merge-patch+json"
+			}
+			delete(m, "x-swr-role")
+			body = m
+		}
 	}
 	var data []byte
 	var e error
@@ -311,6 +318,34 @@ func (k *KubeClient) do(ctx context.Context, method, path string, body any, diag
 			return nil, fmt.Errorf("集群请求超时: %w", context.DeadlineExceeded)
 		}
 		return nil, fmt.Errorf("集群连接失败，请检查地址、证书与网络")
+	}
+	if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && k.retrySign != nil {
+		retryReq, reqErr := http.NewRequestWithContext(ctx, method, k.URL+path, bytes.NewReader(data))
+		if reqErr == nil {
+			if k.Token != "" {
+				retryReq.Header.Set("Authorization", "Bearer "+k.Token)
+			}
+			if method == "PATCH" {
+				retryReq.Header.Set("Content-Type", contentType)
+			} else {
+				retryReq.Header.Set("Content-Type", "application/json")
+			}
+			if ok, signErr := k.retrySign(retryReq, data, time.Now()); ok && signErr == nil {
+				if retryResp, retryErr := k.HTTP.Do(retryReq); retryErr == nil {
+					if retryResp.StatusCode >= 200 && retryResp.StatusCode < 300 {
+						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 16<<10))
+						resp.Body.Close()
+						resp = retryResp
+						if k.onRetrySuccess != nil {
+							k.onRetrySuccess()
+						}
+					} else {
+						_, _ = io.Copy(io.Discard, io.LimitReader(retryResp.Body, 16<<10))
+						retryResp.Body.Close()
+					}
+				}
+			}
+		}
 	}
 	defer resp.Body.Close()
 	const maxKubeResponse = 16 << 20
@@ -644,6 +679,7 @@ func (k *KubeClient) apply(ctx context.Context, obj store.Row, dryRun, adopt boo
 		// SSA conflicts or rewriting unmanaged Pod template fields.
 		obj = store.Clone(obj)
 		delete(obj, "x-swr-native-object")
+		delete(obj, "x-swr-role")
 		meta := store.Object(obj["metadata"])
 		if store.String(meta["uid"]) == "" || store.String(meta["resourceVersion"]) == "" || meta["uid"] != liveMeta["uid"] || meta["resourceVersion"] != liveMeta["resourceVersion"] {
 			return nil, fmt.Errorf("接管对象缺少线上版本")
@@ -673,6 +709,7 @@ func (k *KubeClient) apply(ctx context.Context, obj store.Row, dryRun, adopt boo
 	}
 	obj = store.Clone(obj)
 	delete(obj, "x-swr-native-object")
+	delete(obj, "x-swr-role")
 	if store.String(obj["apiVersion"]) == "" {
 		group := strings.SplitN(path, "/namespaces/", 2)[0]
 		obj["apiVersion"] = strings.TrimPrefix(strings.TrimPrefix(group, "/apis/"), "/api/")
@@ -681,10 +718,40 @@ func (k *KubeClient) apply(ctx context.Context, obj store.Row, dryRun, adopt boo
 	if expected := store.String(meta["resourceVersion"]); dryRun && expected != "" && expected != store.String(liveMeta["resourceVersion"]) {
 		return nil, fmt.Errorf("对象在现场核对期间已变化")
 	}
-	if liveMeta != nil && liveMeta["resourceVersion"] != nil {
-		meta["resourceVersion"] = liveMeta["resourceVersion"]
+	applyPath := k.mutationPath(path+"?fieldManager=swr-builder&force=true", dryRun)
+	maxAttempts := 3
+	if dryRun {
+		maxAttempts = 1
 	}
-	// Use force=true for managed SSA applies (matching SWR-v2 and avoiding 409 conflicts with CCE cfe-apiserver / HPA / ELB controllers).
-	path += "?fieldManager=swr-builder&force=true"
-	return k.do(ctx, "PATCH", k.mutationPath(path, dryRun), obj, diagnostics)
+	for attempt := range maxAttempts {
+		if attempt > 0 {
+			live, e = k.Do(ctx, "GET", path, nil)
+			if ke, ok := e.(*KubeError); ok && ke.Status == 404 {
+				live, e = nil, nil
+			}
+			if e != nil {
+				return nil, e
+			}
+			liveMeta = nil
+			if live != nil {
+				if err := ValidateApplyTarget(live, obj, false); err != nil {
+					return nil, err
+				}
+				liveMeta = store.Object(live["metadata"])
+			}
+		}
+		if liveMeta != nil && liveMeta["resourceVersion"] != nil {
+			meta["resourceVersion"] = liveMeta["resourceVersion"]
+		} else {
+			delete(meta, "resourceVersion")
+		}
+		// Use force=true for managed SSA applies (matching SWR-v2 and avoiding 409 conflicts with CCE cfe-apiserver / HPA / ELB controllers).
+		res, err := k.do(ctx, "PATCH", applyPath, obj, diagnostics)
+		var ke *KubeError
+		if err != nil && attempt+1 < maxAttempts && errors.As(err, &ke) && ke.Status == http.StatusConflict {
+			continue
+		}
+		return res, err
+	}
+	return nil, fmt.Errorf("对象下发冲突重试耗尽")
 }

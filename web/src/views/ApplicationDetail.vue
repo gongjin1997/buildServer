@@ -184,6 +184,8 @@ async function unassign(row: Row) {
 }
 const appFacts = [
   { key: "display_name", title: "中文名称" },
+  { key: "origin_du", title: "XAC 标准部署单元" },
+  { key: "real_du_name", title: "实际部署单元名" },
   { key: "repository", title: "镜像仓库" },
   { key: "organization", title: "默认镜像组织" },
   { key: "base_image", title: "基础镜像" },
@@ -199,7 +201,7 @@ const appFacts = [
 ];
 const erp = computed(() => record.value?.build_profile === 'erp')
 const visibleAppFacts = computed(() => erp.value
-  ? appFacts.filter(field => ['display_name', 'repository', 'organization', 'platform', 'default_mode', 'initial_tag', 'tag_template', 'max_layers'].includes(field.key))
+  ? appFacts.filter(field => ['display_name', 'origin_du', 'real_du_name', 'repository', 'organization', 'platform', 'default_mode', 'initial_tag', 'tag_template', 'max_layers'].includes(field.key))
   : appFacts)
 // 分环境镜像位置：组织/仓库路径，未单独配置的部分沿用默认组织与镜像仓库。
 const tierOrgEntries = computed(() => {

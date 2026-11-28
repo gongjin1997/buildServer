@@ -456,6 +456,11 @@ func (s *Server) effective(ctx context.Context, nid, pid, sid int64, legacy bool
 			return nil, err
 		}
 		sets = append(sets, layers...)
+		if derived, err := s.xacDerivedLayers(ctx, sid); err != nil {
+			return nil, err
+		} else if len(derived) > 0 {
+			sets = append(sets, derived...)
+		}
 	}
 	r, e := delivery.Resolve(sets, legacy)
 	if e != nil {
@@ -466,7 +471,158 @@ func (s *Server) effective(ctx context.Context, nid, pid, sid int64, legacy bool
 			return nil, e
 		}
 	}
+	if e = expandEffectivePlaceholders(r); e != nil {
+		return nil, e
+	}
 	return r, nil
+}
+
+func expandEffectivePlaceholders(effective store.Row) error {
+	ordinary := map[string]string{}
+	secretKeys := map[string]bool{}
+	for _, raw := range store.Array(effective["secret_env"]) {
+		if k := store.String(store.Object(raw)["key"]); k != "" {
+			secretKeys[k] = true
+		}
+	}
+	hasExpr := false
+	for _, raw := range store.Array(effective["env"]) {
+		entry := store.Object(raw)
+		if store.Bool(entry["placeholder"]) || entry["value"] == nil {
+			continue
+		}
+		k := store.String(entry["key"])
+		v := store.String(entry["value"])
+		ordinary[k] = v
+		if strings.Contains(v, "${") {
+			hasExpr = true
+		}
+	}
+	if !hasExpr {
+		return nil
+	}
+	expanded, err := delivery.ExpandPlaceholders(ordinary, secretKeys)
+	if err != nil {
+		return invalid(err.Error())
+	}
+	for _, raw := range store.Array(effective["env"]) {
+		entry := store.Object(raw)
+		k := store.String(entry["key"])
+		if v, ok := expanded[k]; ok && entry["value"] != nil {
+			entry["value"] = v
+		}
+	}
+	return nil
+}
+
+func (s *Server) boundResourceInputs(ctx context.Context, sid int64) ([]delivery.BoundResourceInput, error) {
+	pins, err := s.serviceBindingPins(ctx, sid)
+	if err != nil || len(pins) == 0 {
+		return nil, err
+	}
+	out := make([]delivery.BoundResourceInput, 0, len(pins))
+	for idx, pin := range pins {
+		versions := map[int64]int64{store.Int(pin["resource_id"]): store.Int(pin["version"])}
+		for _, raw := range store.Array(pin["chain"]) {
+			c := store.Object(raw)
+			versions[store.Int(c["resource_id"])] = store.Int(c["version"])
+		}
+		seen := map[int64]bool{}
+		merged := store.Row{}
+		queue := []int64{store.Int(pin["resource_id"])}
+		for len(queue) > 0 {
+			id := queue[0]
+			queue = queue[1:]
+			if id <= 0 || seen[id] {
+				continue
+			}
+			seen[id] = true
+			query := "SELECT r.*,v.attributes FROM resources r JOIN resource_versions v ON v.resource_id=r.id WHERE r.id=$1"
+			args := []any{id}
+			if versions[id] > 0 {
+				query += " AND v.number=$2"
+				args = append(args, versions[id])
+			} else {
+				query += " AND v.id=r.current_version_id"
+			}
+			r, err := s.DB.One(ctx, query, args...)
+			if err != nil {
+				return nil, err
+			}
+			kind := store.String(r["type"])
+			defs := store.Object(delivery.ResourceTypes[kind]["attributes"])
+			for key, value := range store.Object(r["attributes"]) {
+				if kind == "gauss_cluster" && (key == "user" || key == "password" || key == "dba_user" || key == "dba_password") {
+					continue
+				}
+				if _, ok := merged[key]; !ok {
+					merged[key] = store.Row{"value": value, "secret": store.Bool(store.Object(defs[key])["secret"])}
+				}
+			}
+			if pid := store.Int(r["parent_id"]); pid > 0 && !seen[pid] {
+				queue = append(queue, pid)
+			}
+			if deps, depErr := s.DB.Query(ctx, "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1 ORDER BY dependency_id", id); depErr == nil {
+				for _, dep := range deps {
+					if did := store.Int(dep["dependency_id"]); did > 0 && !seen[did] {
+						queue = append(queue, did)
+					}
+				}
+			}
+		}
+		out = append(out, delivery.BoundResourceInput{
+			ID:    store.Int(pin["resource_id"]),
+			Type:  store.String(pin["type"]),
+			Name:  store.String(pin["name"]),
+			Alias: store.String(pin["alias"]),
+			Order: idx,
+			Attrs: merged,
+		})
+	}
+	return out, nil
+}
+
+func (s *Server) xacDerivedLayers(ctx context.Context, sid int64) ([]store.Row, error) {
+	if sid <= 0 {
+		return nil, nil
+	}
+	svcRow, err := s.DB.One(ctx, `SELECT s.config_delivery_profile,s.unit_attributes,COALESCE(e.config_delivery_profile,'') AS env_profile
+		FROM services s LEFT JOIN namespaces n ON n.id=s.namespace_id LEFT JOIN environments e ON e.id=COALESCE(n.environment_id,s.environment_id)
+		WHERE s.id=$1 AND s.deleted_at IS NULL`, sid)
+	if err != nil {
+		return nil, nil
+	}
+	profile := delivery.EffectiveConfigDeliveryProfile(store.String(svcRow["config_delivery_profile"]), store.String(svcRow["env_profile"]))
+	if profile != delivery.ConfigProfileCNNCShared && profile != delivery.ConfigProfileXACV2J2C {
+		return nil, nil
+	}
+	inputs, err := s.boundResourceInputs(ctx, sid)
+	if err != nil || len(inputs) == 0 {
+		return nil, err
+	}
+	derived := delivery.DeriveXACConfig(inputs, store.Object(svcRow["unit_attributes"]), nil)
+	if len(derived) == 0 {
+		return nil, nil
+	}
+	envEntries := []any{}
+	secretEntries := []any{}
+	for _, d := range derived {
+		if d.Secret {
+			if d.Ciphertext != "" {
+				secretEntries = append(secretEntries, store.Row{"key": d.Key, "ciphertext": d.Ciphertext})
+			}
+		} else {
+			envEntries = append(envEntries, store.Row{"key": d.Key, "value": d.Value})
+		}
+	}
+	layers := []store.Row{}
+	if len(envEntries) > 0 {
+		layers = append(layers, store.Row{"id": int64(-900001), "source_priority": -5, "scope_type": "binding", "scope_id": sid, "level": "default", "kind": "env", "entries": envEntries, "version": 1, "source_label": "XAC 资源动态推导"})
+	}
+	if len(secretEntries) > 0 {
+		layers = append(layers, store.Row{"id": int64(-900002), "source_priority": -5, "scope_type": "binding", "scope_id": sid, "level": "default", "kind": "secret_env", "entries": secretEntries, "version": 1, "source_label": "XAC 资源动态推导"})
+	}
+	return layers, nil
 }
 func (s *Server) migrationReport(ctx context.Context, id int64) (store.Row, error) {
 	services, e := s.DB.Query(ctx, "SELECT se.* FROM services se JOIN namespaces n ON se.namespace_id=n.id WHERE n.environment_id=$1 AND se.deleted_at IS NULL AND n.deleted_at IS NULL", id)
