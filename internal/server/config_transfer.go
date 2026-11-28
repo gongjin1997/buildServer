@@ -316,7 +316,7 @@ func (s *Server) importConfigSheet(q *Request, apply bool) (any, error) {
 		}
 		applied := plan.counts["create"] + plan.counts["update"]
 		detail := store.JSON(store.Row{"view": t.view, "unit_id": store.Int(t.unit["id"]), "applied": applied, "receipt": receipt})
-		_, err = tx.ExecContext(q.Context(), "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP,$1,'environment.config.import',$2,$3,$4)", actor, store.String(q.ID()), detail, q.R.RemoteAddr)
+		_, err = tx.ExecContext(q.Context(), "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP,$1,'environment.config.import',$2,$3,$4)", actor, store.String(q.ID()), detail, auditHost(q.R.RemoteAddr))
 		if err != nil {
 			return nil, err
 		}

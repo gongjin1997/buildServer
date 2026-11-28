@@ -20,6 +20,8 @@ const views: Record<string, () => Promise<unknown>> = {
   "/audit": () => import("@/views/PlatformAudit.vue"),
   "/recycle": () => import("@/views/RecycleBin.vue"),
   "/bindings": () => import("@/views/AccessGrants.vue"),
+  "/users": () => import("@/views/Accounts.vue"),
+  "/roles": () => import("@/views/Roles.vue"),
   "/certificates": () => import("@/views/Certificates.vue"),
 };
 const children: RouteRecordRaw[] = routedEntries.map((e) => ({

@@ -30,7 +30,14 @@ type Role struct {
 
 //go:embed catalog.json
 var catalog []byte
+
+type PermissionGroup struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
 var Catalog struct {
+	Groups      []PermissionGroup     `json:"groups"`
 	Permissions map[string]Permission `json:"permissions"`
 	Roles       map[string]Role       `json:"roles"`
 }

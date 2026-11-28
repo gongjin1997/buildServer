@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -320,8 +321,16 @@ func insertAudit(ctx context.Context, db store.Queryer, p *access.Principal, act
 	if len(fields) > 0 {
 		detail = store.JSON(fields)
 	}
-	_, err := db.ExecContext(ctx, "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP,$1,$2,$3,$4,$5)", user, action, target, detail, ip)
+	_, err := db.ExecContext(ctx, "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP,$1,$2,$3,$4,$5)", user, action, target, detail, auditHost(ip))
 	return err
+}
+
+// auditHost drops the client port from a request address; the audit keeps only the host.
+func auditHost(addr string) string {
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		return host
+	}
+	return addr
 }
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {

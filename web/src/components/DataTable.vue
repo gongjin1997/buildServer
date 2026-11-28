@@ -29,12 +29,13 @@ const props = withDefaults(
 )
 const environmentList = !!inject(environmentIdentityKey, undefined)
 const operationWidth = computed(() => props.actionWidth ?? (environmentList ? 136 : 168))
-const emit = defineEmits<{ paginate: [page: number, size: number] }>()
+const emit = defineEmits<{ paginate: [page: number, size: number]; loaded: [result: PageResult] }>()
 const mobileColumns = computed(() => props.mobileFields ? props.mobileFields.flatMap(field => props.columns.filter(c => c.field === field)) : props.columns)
 const getRowKey = (row: Row) => props.rowKey?.(row) ?? row.id ?? row.code
-const { rows, total, page, size, loading, error, load, clear } = useTable((p, s) =>
+const { rows, total, page, size, loading, error, load, clear, latest } = useTable((p, s) =>
   api.get<PageResult>(props.endpoint, p, s),
 )
+watch(latest, (result) => { if (result) emit('loaded', result) })
 const isEditing = (row: Row) => props.editingRowKey != null && String(getRowKey(row)) === String(props.editingRowKey)
 // Only the record action opens the editor. The marker column supplies Element Plus's expanded-row slot.
 function editorCellSpan({ column }: { column: { type: string; property?: string } }) {

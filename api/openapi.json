@@ -115,6 +115,142 @@
         ],
         "type": "object"
       },
+      "AccountListItem": {
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "grant_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_login_at": {
+            "nullable": true,
+            "type": "string"
+          },
+          "must_change_password": {
+            "type": "boolean"
+          },
+          "password_changed_at": {
+            "nullable": true,
+            "type": "string"
+          },
+          "platform_admin": {
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "session_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "display_name",
+          "email",
+          "enabled",
+          "must_change_password",
+          "platform_admin",
+          "created_at",
+          "updated_at",
+          "last_login_at",
+          "password_changed_at",
+          "session_count",
+          "grant_count",
+          "roles"
+        ],
+        "type": "object"
+      },
+      "AccountPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountListItem"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AccountSummary"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "AccountPasswordReset": {
+        "properties": {
+          "mode": {
+            "description": "省略时：填写 password 为 manual，否则为 generate",
+            "enum": [
+              "generate",
+              "default",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "password": {
+            "description": "仅 manual 方式填写，须符合当前密码策略",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "AccountPasswordResetResult": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "generate",
+              "default",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "password": {
+            "description": "仅 generate 方式返回一次",
+            "format": "password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "AccountPasswordStatus": {
         "properties": {
           "initial_password_set": {
@@ -164,6 +300,38 @@
           "email",
           "enabled",
           "must_change_password"
+        ],
+        "type": "object"
+      },
+      "AccountSummary": {
+        "properties": {
+          "admins": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "disabled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "password_pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "enabled",
+          "disabled",
+          "password_pending",
+          "admins"
         ],
         "type": "object"
       },
@@ -543,6 +711,108 @@
         },
         "required": [
           "version"
+        ],
+        "type": "object"
+      },
+      "BindingCreated": {
+        "properties": {
+          "created": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/BindingSkipped"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "ids",
+          "created",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "BindingSkipped": {
+        "properties": {
+          "subject_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_id",
+          "username"
+        ],
+        "type": "object"
+      },
+      "BindingUpdate": {
+        "properties": {
+          "expires_at": {
+            "description": "空串或 null 表示长期有效",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "note": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "BindingWrite": {
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "scope_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope_type": {
+            "type": "string"
+          },
+          "subject_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "subject_ids": {
+            "description": "批量授权；已有同一授权的账号会跳过",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "role",
+          "scope_type",
+          "scope_id"
         ],
         "type": "object"
       },
@@ -3048,6 +3318,14 @@
             "type": "string",
             "writeOnly": true
           },
+          "lock_minutes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_login_failures": {
+            "format": "int64",
+            "type": "integer"
+          },
           "password_min_length": {
             "format": "int64",
             "type": "integer"
@@ -3068,6 +3346,14 @@
           "initial_password_usable": {
             "type": "boolean"
           },
+          "lock_minutes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_login_failures": {
+            "format": "int64",
+            "type": "integer"
+          },
           "password_min_length": {
             "format": "int64",
             "type": "integer"
@@ -3080,6 +3366,8 @@
         "required": [
           "password_min_length",
           "session_hours",
+          "max_login_failures",
+          "lock_minutes",
           "initial_password_set",
           "initial_password_usable"
         ],
@@ -3517,6 +3805,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "batch_size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "batch_types": {
+            "items": {
+              "$ref": "#/components/schemas/RecycleTypeCount"
+            },
+            "type": "array"
+          },
           "can_restore": {
             "type": "boolean"
           },
@@ -3612,6 +3910,22 @@
         "required": [
           "type",
           "id"
+        ],
+        "type": "object"
+      },
+      "RecycleTypeCount": {
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "count"
         ],
         "type": "object"
       },
@@ -6192,6 +6506,13 @@
           },
           {
             "in": "query",
+            "name": "username",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "module",
             "schema": {
               "type": "string"
@@ -6200,6 +6521,13 @@
           {
             "in": "query",
             "name": "object_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_object_type",
             "schema": {
               "type": "string"
             }
@@ -6258,6 +6586,116 @@
           }
         ],
         "summary": "/api/audit",
+        "x-permission": "audit.view"
+      }
+    },
+    "/api/audit/export": {
+      "get": {
+        "operationId": "GET_api_audit_export",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "username",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "module",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "object_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_object_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "object_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigWorkbook"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/audit/export",
         "x-permission": "audit.view"
       }
     },
@@ -6462,8 +6900,25 @@
       },
       "post": {
         "operationId": "POST_api_bindings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindingWrite"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingCreated"
+                }
+              }
+            },
             "description": "操作成功"
           },
           "400": {
@@ -6542,6 +6997,53 @@
           },
           "409": {
             "description": "资源仍被引用"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/bindings/{id}",
+        "x-permission": "authenticated"
+      },
+      "put": {
+        "operationId": "PUT_api_bindings_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindingUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
           }
         },
         "security": [
@@ -13484,6 +13986,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "batches 按回收批次每批返回一条（批次的起始对象及关联对象统计）",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "enum": [
+                "batches"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "只返回该回收批次中的对象",
+            "in": "query",
+            "name": "batch_id",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -15920,10 +16442,32 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "账号状态；summary 不受此筛选影响",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "enabled",
+                "disabled",
+                "password_pending",
+                "never_logged_in",
+                "admin"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPage"
+                }
+              }
+            },
             "description": "操作成功"
           },
           "400": {
@@ -16304,8 +16848,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountPasswordReset"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPasswordResetResult"
+                }
+              }
+            },
             "description": "操作成功"
           },
           "400": {

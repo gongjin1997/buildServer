@@ -211,7 +211,8 @@ func Schemas() map[string]any {
 	types = append(types, erpBuildContracts()...)
 	types = append(types, ReleasePlan{}, ManifestDependency{}, ManifestDiagnostic{}, ReleaseStep{}, RollbackPreview{}, RollbackDeployment{}, ReleaseDetail{}, RenderManifestRequest{}, RenderManifestResult{}, DeploymentResume{}, DeploymentResolve{})
 	types = append(types, AccountPasswordStatus{}, AccountImportRow{}, AccountImportPreview{}, ImportedAccount{}, AccountImportResult{}, AccountCreate{}, AccountRecord{}, LiveSettingsView{}, LiveSecuritySettingsView{}, LiveSecuritySettingsUpdate{})
-	types = append(types, RecycleTarget{}, RecycleRequest{}, RecycleObject{}, RecycleCandidate{}, RecycleBlocker{}, RecyclePreview{}, RecycleRecord{}, RecyclePage{}, RecycleResult{}, RestoreRequest{}, RestorePreview{}, RestoreTargetCheck{})
+	types = append(types, AccountSummary{}, AccountListItem{}, AccountPage{}, AccountPasswordReset{}, AccountPasswordResetResult{}, BindingWrite{}, BindingSkipped{}, BindingCreated{}, BindingUpdate{})
+	types = append(types, RecycleTarget{}, RecycleRequest{}, RecycleObject{}, RecycleCandidate{}, RecycleBlocker{}, RecyclePreview{}, RecycleTypeCount{}, RecycleRecord{}, RecyclePage{}, RecycleResult{}, RestoreRequest{}, RestorePreview{}, RestoreTargetCheck{})
 	for _, v := range types {
 		t := reflect.TypeOf(v)
 		out[t.Name()] = schema(t, true)
@@ -222,6 +223,12 @@ func Schemas() map[string]any {
 	}
 	passwordProperty("LiveSecuritySettingsUpdate", "initial_password", "按当前密码策略设置默认初始密码，仅用于后续账号创建及导入")
 	passwordProperty("AccountCreate", "password", "普通账号省略或留空时使用当前默认初始密码，新增平台管理员必须填写")
+	passwordProperty("AccountPasswordReset", "password", "仅 manual 方式填写，须符合当前密码策略")
+	out["AccountPasswordReset"].(map[string]any)["properties"].(map[string]any)["mode"] = map[string]any{"type": "string", "enum": []string{"generate", "default", "manual"}, "description": "省略时：填写 password 为 manual，否则为 generate"}
+	out["AccountPasswordResetResult"].(map[string]any)["properties"].(map[string]any)["mode"] = map[string]any{"type": "string", "enum": []string{"generate", "default", "manual"}}
+	out["AccountPasswordResetResult"].(map[string]any)["properties"].(map[string]any)["password"] = map[string]any{"type": "string", "format": "password", "description": "仅 generate 方式返回一次"}
+	out["BindingWrite"].(map[string]any)["properties"].(map[string]any)["subject_ids"] = map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "maxItems": 100, "description": "批量授权；已有同一授权的账号会跳过"}
+	out["BindingUpdate"].(map[string]any)["properties"].(map[string]any)["expires_at"] = map[string]any{"type": "string", "format": "date-time", "nullable": true, "description": "空串或 null 表示长期有效"}
 	out["NamespaceCandidate"].(map[string]any)["properties"].(map[string]any)["kind"] = map[string]any{"type": "string", "enum": []string{"associated", "associate", "register"}}
 	out["EnvironmentNamespaceRegistrationWrite"].(map[string]any)["properties"].(map[string]any)["mode"] = map[string]any{"type": "string", "enum": []string{"discover", "manual"}}
 	return out

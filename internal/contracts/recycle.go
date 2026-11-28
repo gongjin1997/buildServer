@@ -37,6 +37,11 @@ type RecyclePreview struct {
 	Token      string             `json:"token"`
 }
 
+type RecycleTypeCount struct {
+	Type  string `json:"type"`
+	Count int    `json:"count"`
+}
+
 type RecycleRecord struct {
 	RecycleObject
 	BatchID     int64  `json:"batch_id"`
@@ -44,6 +49,9 @@ type RecycleRecord struct {
 	DeletedBy   string `json:"deleted_by"`
 	CanRestore  bool   `json:"can_restore"`
 	RestoreHint string `json:"restore_hint,omitempty"`
+	// Set by the batch view: objects the current account may see in this batch, and their kinds besides the root.
+	BatchSize  int                `json:"batch_size,omitempty"`
+	BatchTypes []RecycleTypeCount `json:"batch_types,omitempty"`
 }
 
 type RecyclePage struct {

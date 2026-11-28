@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -368,7 +367,7 @@ func recycleAudit(q *Request, tx *sql.Tx, object recycleObject, batch int64, res
 	}
 	fields := auditContext(store.Row{"actor_id": q.User.ID(), "object_name": object.Name, "scope_type": object.ScopeType, "scope_id": object.ScopeID, "recycle_batch_id": batch})
 	_, err := tx.ExecContext(q.Context(), "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP,$1,$2,$3,$4,$5)",
-		q.User.User["username"], action, store.String(object.ID), store.JSON(fields), q.R.RemoteAddr)
+		q.User.User["username"], action, store.String(object.ID), store.JSON(fields), auditHost(q.R.RemoteAddr))
 	return err
 }
 
@@ -378,10 +377,13 @@ func (s *Server) recycleList(q *Request) (any, error) {
 		return nil, forbidden()
 	}
 	ctx := q.Context()
-	items := []contracts.RecycleRecord{}
-	kind := q.R.URL.Query().Get("type")
+	params := q.R.URL.Query()
+	kind, view, batchFilter := params.Get("type"), params.Get("view"), q.Int("batch_id")
 	if kind != "" && recycleTypes[kind].table == "" {
 		return nil, invalid("回收对象类型无效")
+	}
+	if view != "" && view != "batches" {
+		return nil, invalid("回收站视图无效")
 	}
 	metadata, err := s.DB.Query(ctx, `SELECT i.object_type,i.object_id,i.batch_id,u.username FROM recycle_items i
 		JOIN recycle_batches b ON b.id=i.batch_id JOIN users u ON u.id=b.actor_id WHERE i.restored_at IS NULL`)
@@ -392,28 +394,38 @@ func (s *Server) recycleList(q *Request) (any, error) {
 	for _, row := range metadata {
 		index[contracts.RecycleTarget{Type: store.String(row["object_type"]), ID: store.Int(row["object_id"])}] = row
 	}
+	// Permission checks for service-owned configuration repeat the same service lookups; resolve each once.
+	type serviceScope struct {
+		namespace int64
+		found     bool
+	}
+	services := map[int64]serviceScope{}
+	namespaceOf := func(id int64) (int64, bool, error) {
+		if known, ok := services[id]; ok {
+			return known.namespace, known.found, nil
+		}
+		namespace, found, err := serviceNamespace(ctx, s.DB.SQL, id)
+		if err == nil {
+			services[id] = serviceScope{namespace, found}
+		}
+		return namespace, found, err
+	}
+	records := []contracts.RecycleRecord{}
+	objects := map[contracts.RecycleTarget]recycleObject{}
 	for _, name := range recycleOrder {
-		if kind != "" && kind != name {
+		// Batch grouping needs every type to find each batch's root object.
+		if kind != "" && kind != name && view == "" {
 			continue
 		}
 		table := recycleTypes[name]
-		rows, err := s.DB.Query(ctx, "SELECT id FROM "+table.table+" WHERE deleted_at IS NOT NULL"+table.predicate)
+		rows, err := s.DB.Query(ctx, "SELECT "+recycleColumns(name)+" FROM "+table.table+" WHERE deleted_at IS NOT NULL"+table.predicate+" ORDER BY id")
 		if err != nil {
 			return nil, err
 		}
 		for _, row := range rows {
 			ref := contracts.RecycleTarget{Type: name, ID: store.Int(row["id"])}
-			object, err := recycleRead(ctx, s.DB.SQL, ref, false)
-			if errors.Is(err, sql.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			if object.row["deleted_at"] == nil || !matchSearch(q, store.Row{"name": object.Name, "id": ref.ID, "code": object.row["code"]}, "name", "id", "code") {
-				continue
-			}
-			allowed, err := recycleAllowed(ctx, s.DB.SQL, q.User, object)
+			object := recycleObjectFrom(ref, row)
+			allowed, err := recycleAllowedWith(q.User, object, namespaceOf)
 			if err != nil {
 				return nil, err
 			}
@@ -422,8 +434,26 @@ func (s *Server) recycleList(q *Request) (any, error) {
 			}
 			meta := index[ref]
 			batch := store.Int(meta["batch_id"])
-			items = append(items, contracts.RecycleRecord{RecycleObject: object.RecycleObject, BatchID: batch,
-				DeletedAt: store.String(object.row["deleted_at"]), DeletedBy: store.String(meta["username"]), CanRestore: true})
+			if batchFilter > 0 && batch != batchFilter {
+				continue
+			}
+			objects[ref] = object
+			records = append(records, contracts.RecycleRecord{RecycleObject: object.RecycleObject, BatchID: batch,
+				DeletedAt: store.String(row["deleted_at"]), DeletedBy: store.String(meta["username"]), CanRestore: true})
+		}
+	}
+	matches := func(record contracts.RecycleRecord) bool {
+		return (kind == "" || record.Type == kind) &&
+			matchSearch(q, store.Row{"name": record.Name, "id": record.ID, "code": objects[record.RecycleTarget].row["code"]}, "name", "id", "code")
+	}
+	items := []contracts.RecycleRecord{}
+	if view == "batches" {
+		items = groupRecycleBatches(records, objects, matches)
+	} else {
+		for _, record := range records {
+			if matches(record) {
+				items = append(items, record)
+			}
 		}
 	}
 	slices.SortFunc(items, func(a, b contracts.RecycleRecord) int {
@@ -436,4 +466,60 @@ func (s *Server) recycleList(q *Request) (any, error) {
 	total := len(items)
 	offset = min(offset, total)
 	return contracts.RecyclePage{Items: items[offset:min(offset+limit, total)], Total: total}, nil
+}
+
+// groupRecycleBatches returns one record per recycle batch: the object the batch was started from, with the
+// number and kinds of objects removed with it. Records from before batches existed stand alone.
+func groupRecycleBatches(records []contracts.RecycleRecord, objects map[contracts.RecycleTarget]recycleObject, matches func(contracts.RecycleRecord) bool) []contracts.RecycleRecord {
+	members := map[int64][]contracts.RecycleRecord{}
+	var out []contracts.RecycleRecord
+	for _, record := range records {
+		if record.BatchID > 0 {
+			members[record.BatchID] = append(members[record.BatchID], record)
+		} else if matches(record) {
+			record.BatchSize = 1
+			out = append(out, record)
+		}
+	}
+	for _, batch := range members {
+		inBatch := map[contracts.RecycleTarget]bool{}
+		for _, record := range batch {
+			inBatch[record.RecycleTarget] = true
+		}
+		root := -1
+		for i, record := range batch {
+			object := objects[record.RecycleTarget]
+			parents := recycleParents(object)
+			if record.Type == "resource" {
+				if parent := store.Int(object.row["parent_id"]); parent > 0 {
+					parents = append(parents, contracts.RecycleTarget{Type: "resource", ID: parent})
+				}
+			}
+			if !slices.ContainsFunc(parents, func(parent contracts.RecycleTarget) bool { return inBatch[parent] }) &&
+				(root < 0 || compareRecycleTargets(record.RecycleTarget, batch[root].RecycleTarget) < 0) {
+				root = i
+			}
+		}
+		if root < 0 {
+			root = 0
+		}
+		if !slices.ContainsFunc(batch, matches) {
+			continue
+		}
+		head := batch[root]
+		head.BatchSize = len(batch)
+		counts := map[string]int{}
+		for i, record := range batch {
+			if i != root {
+				counts[record.Type]++
+			}
+		}
+		for _, name := range recycleOrder {
+			if counts[name] > 0 {
+				head.BatchTypes = append(head.BatchTypes, contracts.RecycleTypeCount{Type: name, Count: counts[name]})
+			}
+		}
+		out = append(out, head)
+	}
+	return out
 }

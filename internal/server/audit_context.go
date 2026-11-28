@@ -1,7 +1,9 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,7 +19,8 @@ type auditCategory struct {
 
 var auditCategories = []auditCategory{
 	{"account_import", "accounts", "账号导入", []string{"account_import."}},
-	{"account", "accounts", "账号", []string{"auth.%", "account.%", "user.%"}},
+	{"login", "accounts", "登录与会话", []string{"auth.%", "account.session_%"}},
+	{"account", "accounts", "账号", []string{"account.%", "user.%"}},
 	{"role", "accounts", "角色", []string{"role.%"}},
 	{"binding", "accounts", "授权", []string{"binding.%"}},
 	{"registry", "connections", "仓库连接", []string{"registry.%", "registries.%"}},
@@ -26,6 +29,7 @@ var auditCategories = []auditCategory{
 	{"preset", "templates", "环境预置", []string{"preset.%"}},
 	{"workload_template", "templates", "工作负载模板", []string{"workload.template%"}},
 	{"settings", "settings", "系统设置", []string{"settings.%"}},
+	{"audit", "settings", "操作审计", []string{"audit.%"}},
 	{"build", "build", "构建", []string{"build.%"}},
 	{"deployment", "release", "发布", []string{"deployment.%"}},
 	{"config_release", "release", "配置发布批次", []string{"config_release.%"}},
@@ -50,7 +54,8 @@ var auditActions = map[string]string{
 	"account.token_create": "创建 API 令牌", "account.token_revoke": "撤销 API 令牌",
 	"user.save": "保存账号", "user.create": "新增账号", "user.update": "更新账号", "user.delete": "删除账号", "user.reset_password": "重置密码",
 	"account_import.apply": "导入账号",
-	"role.save":            "保存角色", "role.delete": "删除角色", "binding.create": "授予角色", "binding.revoke": "撤销授权",
+	"role.save":            "保存角色", "role.create": "新增角色", "role.update": "更新角色", "role.delete": "删除角色",
+	"binding.create": "授予角色", "binding.update": "修改授权", "binding.revoke": "撤销授权", "audit.export": "导出操作审计",
 	"registry.save": "保存仓库连接", "registry.create": "新增仓库连接", "registry.update": "更新仓库连接", "registry.test": "测试仓库连接", "registry.test_failed": "测试仓库连接失败", "registry.delete": "删除仓库连接",
 	"cluster.save": "保存集群连接", "cluster.create": "新增集群连接", "cluster.update": "更新集群连接", "cluster.test": "测试集群连接", "cluster.test_failed": "测试集群连接失败", "cluster.delete": "删除集群连接",
 	"preset.save": "保存环境预置", "preset.delete": "删除环境预置", "workload.template.create": "新增工作负载模板",
@@ -84,7 +89,7 @@ var safeAuditField = regexp.MustCompile("^[a-z][a-z0-9_.]{0,79}$")
 
 func auditContext(fields store.Row) store.Row {
 	out := store.Row{}
-	for _, key := range []string{"object_name", "scope_name", "role", "setting_section"} {
+	for _, key := range []string{"object_name", "scope_name", "role", "setting_section", "mode"} {
 		if v, ok := fields[key].(string); ok && v != "" && len(v) <= 600 {
 			out[key] = v
 		}
@@ -92,7 +97,7 @@ func auditContext(fields store.Row) store.Row {
 	if scope := store.String(fields["scope_type"]); slices.Contains([]string{"global", "platform", "project", "environment", "namespace", "service"}, scope) {
 		out["scope_type"] = scope
 	}
-	for _, key := range []string{"scope_id", "user_id", "actor_id", "project_id", "app_id", "environment_id", "namespace_id", "build_id", "deployment_id", "config_release_id", "recycle_batch_id", "base_version", "version"} {
+	for _, key := range []string{"scope_id", "user_id", "actor_id", "project_id", "app_id", "environment_id", "namespace_id", "build_id", "deployment_id", "config_release_id", "recycle_batch_id", "base_version", "version", "count"} {
 		if n := store.Int(fields[key]); n > 0 {
 			out[key] = n
 		}
@@ -112,6 +117,52 @@ func auditContext(fields store.Row) store.Row {
 	if len(changes) > 0 && len(changes) <= 70 {
 		slices.Sort(changes)
 		out["changed_fields"] = changes
+	}
+	for _, key := range []string{"permissions_added", "permissions_removed"} {
+		var codes []string
+		for _, code := range store.Strings(fields[key]) {
+			if safeAuditField.MatchString(code) && !slices.Contains(codes, code) {
+				codes = append(codes, code)
+			}
+		}
+		if len(codes) > 0 && len(codes) <= 70 {
+			slices.Sort(codes)
+			out[key] = codes
+		}
+	}
+	if values := auditValueChanges(fields["changes"]); len(values) > 0 {
+		out["changes"] = values
+	}
+	return out
+}
+
+// auditValueChanges keeps the before/after values of non-secret fields. Writers decide which
+// fields are safe to record; this only bounds the shape and size.
+func auditValueChanges(raw any) []store.Row {
+	var items []struct {
+		Field    string `json:"field"`
+		From, To any
+	}
+	if raw == nil || json.Unmarshal([]byte(store.JSON(raw)), &items) != nil || len(items) > 30 {
+		return nil
+	}
+	value := func(v any) any {
+		switch x := v.(type) {
+		case nil, bool, float64:
+			return x
+		case string:
+			if runes := []rune(x); len(runes) > 200 {
+				return string(runes[:200]) + "…"
+			}
+			return x
+		}
+		return nil
+	}
+	out := []store.Row{}
+	for _, item := range items {
+		if safeAuditField.MatchString(item.Field) {
+			out = append(out, store.Row{"field": item.Field, "from": value(item.From), "to": value(item.To)})
+		}
 	}
 	return out
 }
@@ -139,8 +190,8 @@ func auditLabel(action string, category auditCategory) string {
 	return "其他操作"
 }
 
-func (s *Server) auditList(q *Request) (any, error) {
-	params := q.R.URL.Query()
+// auditFilter turns the audit page's query parameters into a WHERE clause shared by the list and the export.
+func auditFilter(params url.Values) (string, []any, error) {
 	where := []string{}
 	args := []any{}
 	arg := func(value any) string {
@@ -148,18 +199,21 @@ func (s *Server) auditList(q *Request) (any, error) {
 		return "$" + fmt.Sprint(len(args))
 	}
 	if text := strings.TrimSpace(params.Get("q")); text != "" {
-		n := arg("%" + text + "%")
-		where = append(where, "(action ILIKE "+n+" OR username ILIKE "+n+" OR target ILIKE "+n+" OR detail ILIKE "+n+")")
+		n := arg("%" + escapeWorkspaceSearch.Replace(text) + "%")
+		where = append(where, "(action ILIKE "+n+" ESCAPE '!' OR username ILIKE "+n+" ESCAPE '!' OR target ILIKE "+n+" ESCAPE '!' OR detail ILIKE "+n+" ESCAPE '!')")
 	}
 	if author := strings.TrimSpace(params.Get("actor")); author != "" {
-		where = append(where, "username ILIKE "+arg("%"+author+"%"))
+		where = append(where, "username ILIKE "+arg("%"+escapeWorkspaceSearch.Replace(author)+"%")+" ESCAPE '!'")
+	}
+	if username := strings.TrimSpace(params.Get("username")); username != "" {
+		where = append(where, "username="+arg(username))
 	}
 	var start, end time.Time
 	for _, boundary := range [][2]string{{"from", " >= "}, {"to", " < "}} {
 		if raw := params.Get(boundary[0]); raw != "" {
 			t, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				return nil, invalid("审计时间格式无效")
+				return "", nil, invalid("审计时间格式无效")
 			}
 			if boundary[0] == "from" {
 				start = t
@@ -170,31 +224,49 @@ func (s *Server) auditList(q *Request) (any, error) {
 		}
 	}
 	if !start.IsZero() && !end.IsZero() && !start.Before(end) {
-		return nil, invalid("结束时间必须晚于开始时间")
+		return "", nil, invalid("结束时间必须晚于开始时间")
+	}
+	categoryClause := func(match func(auditCategory) bool) string {
+		matches := []string{}
+		for _, c := range auditCategories {
+			if match(c) {
+				for _, pattern := range c.patterns {
+					prefix := escapeWorkspaceSearch.Replace(strings.TrimSuffix(pattern, "%"))
+					matches = append(matches, "action LIKE "+arg(prefix+"%")+" ESCAPE '!'")
+				}
+			}
+		}
+		if len(matches) == 0 {
+			return ""
+		}
+		return "(" + strings.Join(matches, " OR ") + ")"
 	}
 	for _, kind := range []string{"module", "object_type"} {
 		value := params.Get(kind)
 		if value == "" {
 			continue
 		}
-		matches := []string{}
-		for _, c := range auditCategories {
-			if value == "other" || kind == "module" && c.module == value || kind == "object_type" && c.object == value {
-				for _, pattern := range c.patterns {
-					prefix := escapeWorkspaceSearch.Replace(strings.TrimSuffix(pattern, "%"))
-					placeholder := arg(prefix + "%")
-					matches = append(matches, "action LIKE "+placeholder+" ESCAPE '!'")
-				}
-			}
+		clause := categoryClause(func(c auditCategory) bool {
+			return value == "other" || kind == "module" && c.module == value || kind == "object_type" && c.object == value
+		})
+		if clause == "" {
+			return "", nil, invalid("审计分类无效")
 		}
-		if len(matches) == 0 {
-			return nil, invalid("审计分类无效")
-		}
-		clause := "(" + strings.Join(matches, " OR ") + ")"
 		if value == "other" {
 			clause = "NOT " + clause
 		}
 		where = append(where, clause)
+	}
+	if raw := strings.TrimSpace(params.Get("exclude_object_type")); raw != "" {
+		excluded := strings.Split(raw, ",")
+		for _, code := range excluded {
+			if !slices.ContainsFunc(auditCategories, func(c auditCategory) bool { return c.object == strings.TrimSpace(code) }) {
+				return "", nil, invalid("审计分类无效")
+			}
+		}
+		where = append(where, "NOT "+categoryClause(func(c auditCategory) bool {
+			return slices.ContainsFunc(excluded, func(code string) bool { return strings.TrimSpace(code) == c.object })
+		}))
 	}
 	if id := params.Get("object_id"); id != "" {
 		where = append(where, "target="+arg(id))
@@ -210,11 +282,41 @@ func (s *Server) auditList(q *Request) (any, error) {
 	case "denied":
 		where = append(where, denied)
 	default:
-		return nil, invalid("审计结果无效")
+		return "", nil, invalid("审计结果无效")
 	}
-	clause := ""
-	if len(where) > 0 {
-		clause = " WHERE " + strings.Join(where, " AND ")
+	if len(where) == 0 {
+		return "", args, nil
+	}
+	return " WHERE " + strings.Join(where, " AND "), args, nil
+}
+
+func decorateAudit(row store.Row) {
+	action := store.String(row["action"])
+	category := auditKind(action)
+	detail := auditContext(store.Object(row["detail"]))
+	result := store.String(detail["result"])
+	if result == "" {
+		result = "success"
+	}
+	if strings.HasSuffix(action, "_failed") {
+		result = "failed"
+	}
+	row["module"], row["module_name"] = category.module, auditModuleNames[category.module]
+	row["object_type"], row["object_label"], row["action_label"] = category.object, category.name, auditLabel(action, category)
+	row["object_id"], row["result"], row["detail"] = row["target"], result, detail
+	if category.object == "build" {
+		row["build_id"] = store.Int(row["target"])
+	} else if category.object == "deployment" {
+		row["deployment_id"] = store.Int(row["target"])
+	} else if category.object == "config_release" {
+		row["config_release_id"] = store.Int(row["target"])
+	}
+}
+
+func (s *Server) auditList(q *Request) (any, error) {
+	clause, args, err := auditFilter(q.R.URL.Query())
+	if err != nil {
+		return nil, err
 	}
 	count, err := s.DB.One(q.Context(), "SELECT COUNT(*) AS n FROM audit_logs"+clause, args...)
 	if err != nil {
@@ -227,26 +329,7 @@ func (s *Server) auditList(q *Request) (any, error) {
 		return nil, err
 	}
 	for _, row := range rows {
-		action := store.String(row["action"])
-		category := auditKind(action)
-		detail := auditContext(store.Object(row["detail"]))
-		result := store.String(detail["result"])
-		if result == "" {
-			result = "success"
-		}
-		if strings.HasSuffix(action, "_failed") {
-			result = "failed"
-		}
-		row["module"], row["module_name"] = category.module, auditModuleNames[category.module]
-		row["object_type"], row["object_label"], row["action_label"] = category.object, category.name, auditLabel(action, category)
-		row["object_id"], row["result"], row["detail"] = row["target"], result, detail
-		if category.object == "build" {
-			row["build_id"] = store.Int(row["target"])
-		} else if category.object == "deployment" {
-			row["deployment_id"] = store.Int(row["target"])
-		} else if category.object == "config_release" {
-			row["config_release_id"] = store.Int(row["target"])
-		}
+		decorateAudit(row)
 	}
 	return store.Row{"items": rows, "total": count["n"]}, nil
 }

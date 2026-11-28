@@ -3,6 +3,8 @@ import type { PageResult, Row } from '@/api/types'
 
 export function useTable(fetcher: (params: Row, signal: AbortSignal) => Promise<PageResult>, pageSize = 20) {
   const rows = shallowRef<Row[]>([]), total = ref(0), page = ref(1), size = ref(pageSize)
+  // The latest full response, for endpoints that return more than rows and a total (such as summary counts).
+  const latest = shallowRef<PageResult>()
   const loading = ref(false), error = ref('')
   let request: AbortController | undefined
   let disposed = false
@@ -29,6 +31,7 @@ export function useTable(fetcher: (params: Row, signal: AbortSignal) => Promise<
         page.value = Math.min(at, last)
         rows.value = result.items
         total.value = result.total
+        latest.value = result
         error.value = ''
         return page.value === requestedPage ? undefined : page.value
       }
@@ -52,5 +55,5 @@ export function useTable(fetcher: (params: Row, signal: AbortSignal) => Promise<
     loading.value = false
   }
   onScopeDispose(() => { disposed = true; request?.abort() })
-  return { rows, total, page, size, loading, error, load, clear }
+  return { rows, total, page, size, loading, error, load, clear, latest }
 }

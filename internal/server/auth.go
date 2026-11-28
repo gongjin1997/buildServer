@@ -30,10 +30,10 @@ func (s *Server) Bootstrap(ctx context.Context) error {
 		}
 		p := s.Config.Server.AdminPassword
 		generated := p == ""
-		if generated {
-			p = "Aa1" + security.Random(18)
-		}
 		minimum := s.current().Security.PasswordMinLength
+		if generated {
+			p = generatePassword(max(24, minimum))
+		}
 		compat := !generated && s.Config.Server.BootstrapPasswordCompat && len(p) < minimum
 		if compat {
 			minimum = 8
@@ -253,7 +253,8 @@ func (s *Server) authRoutes() {
 			if user != nil {
 				account = &access.Principal{User: user}
 			}
-			s.audit(q.Context(), account, "auth.login_failed", store.String(user["id"]), ip)
+			// The attempted name is kept even for unknown accounts so failed sign-ins can be traced.
+			s.writeAudit(q.Context(), account, "auth.login_failed", store.String(user["id"]), ip, store.Row{"object_name": name, "result": "failed"})
 			return nil, fail(401, "AUTH_FAILED", "用户名或密码错误")
 		}
 		if !store.Bool(user["enabled"]) {
@@ -280,6 +281,9 @@ func (s *Server) authRoutes() {
 				return err
 			}
 			user = current
+			if _, err = tx.ExecContext(q.Context(), "UPDATE users SET last_login_at=CURRENT_TIMESTAMP WHERE id=$1", user["id"]); err != nil {
+				return err
+			}
 			_, err = tx.ExecContext(q.Context(), "INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,ip,user_agent) VALUES($1,$2,CURRENT_TIMESTAMP,$3,CURRENT_TIMESTAMP,$4,$5)",
 				security.HashToken(token), user["id"], until, ip, q.R.UserAgent())
 			return err
@@ -296,7 +300,7 @@ func (s *Server) authRoutes() {
 		if e != nil {
 			return nil, e
 		}
-		s.audit(q.Context(), p, "auth.login", store.String(user["id"]), ip)
+		s.writeAudit(q.Context(), p, "auth.login", store.String(user["id"]), ip, store.Row{"object_name": store.String(user["username"])})
 		return s.sessionProfile(q.Context(), p)
 	})
 	s.Handle("GET", "/api/auth/me", "authenticated", false, false, func(q *Request) (any, error) { return s.sessionProfile(q.Context(), q.User) })
@@ -321,12 +325,11 @@ func (s *Server) authRoutes() {
 		if name == "" {
 			name = store.String(q.User.User["username"])
 		}
-		if len([]rune(name)) > 120 {
-			return nil, invalid("显示名称不能超过 120 个字符")
-		}
 		email := strings.TrimSpace(store.String(m["email"]))
-		if len([]rune(email)) > 254 {
-			return nil, invalid("邮箱长度不能超过 254 个字符")
+		for _, message := range []string{displayNameError(name), emailError(email)} {
+			if message != "" {
+				return nil, invalid(message)
+			}
 		}
 		e = store.Update(q.Context(), s.DB.SQL, "users", q.User.ID(), store.Row{"display_name": name, "email": email, "updated_at": now()})
 		if e != nil {

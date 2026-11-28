@@ -49,11 +49,7 @@ func recycleRead(ctx context.Context, db store.Queryer, ref contracts.RecycleTar
 	if !ok || ref.ID <= 0 {
 		return recycleObject{}, invalid("回收对象类型或编号无效")
 	}
-	columns := "*"
-	if ref.Type == "registry" {
-		columns += ",EXISTS(SELECT 1 FROM registry_connections p WHERE p.resource_id=resources.id AND p.preset_key='legacy') AS legacy_registry"
-	}
-	query := "SELECT " + columns + " FROM " + typ.table + " WHERE id=$1" + typ.predicate
+	query := "SELECT " + recycleColumns(ref.Type) + " FROM " + typ.table + " WHERE id=$1" + typ.predicate
 	if lock {
 		query += " FOR UPDATE"
 	}
@@ -61,7 +57,20 @@ func recycleRead(ctx context.Context, db store.Queryer, ref contracts.RecycleTar
 	if err != nil {
 		return recycleObject{}, err
 	}
-	object := recycleObject{RecycleObject: contracts.RecycleObject{RecycleTarget: ref, Name: store.String(row[typ.name]), ScopeType: "global"}, row: row}
+	return recycleObjectFrom(ref, row), nil
+}
+
+// recycleColumns selects everything recycleObjectFrom needs from a recycle type's table.
+func recycleColumns(kind string) string {
+	columns := "*"
+	if kind == "registry" {
+		columns += ",EXISTS(SELECT 1 FROM registry_connections p WHERE p.resource_id=resources.id AND p.preset_key='legacy') AS legacy_registry"
+	}
+	return columns
+}
+
+func recycleObjectFrom(ref contracts.RecycleTarget, row store.Row) recycleObject {
+	object := recycleObject{RecycleObject: contracts.RecycleObject{RecycleTarget: ref, Name: store.String(row[recycleTypes[ref.Type].name]), ScopeType: "global"}, row: row}
 	switch ref.Type {
 	case "app":
 		object.ScopeType, object.ScopeID = "project", store.Int(row["project_id"])
@@ -77,10 +86,31 @@ func recycleRead(ctx context.Context, db store.Queryer, ref contracts.RecycleTar
 	if ref.Type == "parameters" {
 		object.Name = "结构参数"
 	}
-	return object, nil
+	return object
 }
 
 func recycleAllowed(ctx context.Context, db store.Queryer, user *access.Principal, object recycleObject) (bool, error) {
+	return recycleAllowedWith(user, object, func(id int64) (int64, bool, error) { return serviceNamespace(ctx, db, id) })
+}
+
+// serviceNamespace reports the namespace of a service, including recycled ones.
+func serviceNamespace(ctx context.Context, db store.Queryer, id int64) (int64, bool, error) {
+	row, err := store.One(ctx, db, "SELECT namespace_id FROM services WHERE id=$1", id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return store.Int(row["namespace_id"]), err == nil, err
+}
+
+// recycleAllowedWith takes the service lookup as a parameter so list pages can resolve it once per service.
+func recycleAllowedWith(user *access.Principal, object recycleObject, namespaceOf func(int64) (int64, bool, error)) (bool, error) {
+	serviceScope := func(id int64, permission string) (bool, error) {
+		namespace, found, err := namespaceOf(id)
+		if err != nil || !found {
+			return false, err
+		}
+		return user.In("namespace", namespace, permission), nil
+	}
 	switch object.Type {
 	case "project":
 		return user.Can("project.manage"), nil
@@ -106,11 +136,11 @@ func recycleAllowed(ctx context.Context, db store.Queryer, user *access.Principa
 	case "config_field":
 		definition := store.Object(object.row["definition"])
 		if id := store.Int(definition["owner_unit"]); id > 0 {
-			allowed, err := recycleServiceScope(ctx, db, user, id, "service.config")
+			allowed, err := serviceScope(id, "service.config")
 			if err != nil || !allowed || !store.Bool(definition["secret"]) {
 				return allowed, err
 			}
-			return recycleServiceScope(ctx, db, user, id, "secret.manage")
+			return serviceScope(id, "secret.manage")
 		}
 		return user.Can("environment.config") && (!store.Bool(definition["secret"]) || user.Can("secret.manage")), nil
 	case "config_set", "parameters":
@@ -124,7 +154,7 @@ func recycleAllowed(ctx context.Context, db store.Queryer, user *access.Principa
 		case "namespace":
 			return user.In("namespace", object.ScopeID, "environment.config"), nil
 		case "service":
-			return recycleServiceScope(ctx, db, user, object.ScopeID, "service.config")
+			return serviceScope(object.ScopeID, "service.config")
 		}
 	case "user":
 		return user.Can("user.manage"), nil
@@ -132,14 +162,6 @@ func recycleAllowed(ctx context.Context, db store.Queryer, user *access.Principa
 		return user.Can("role.manage"), nil
 	}
 	return false, nil
-}
-
-func recycleServiceScope(ctx context.Context, db store.Queryer, user *access.Principal, id int64, permission string) (bool, error) {
-	row, err := store.One(ctx, db, "SELECT namespace_id FROM services WHERE id=$1", id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return user.In("namespace", store.Int(row["namespace_id"]), permission), err
 }
 
 type ownedRecycleQuery struct {

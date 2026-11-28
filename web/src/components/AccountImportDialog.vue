@@ -83,12 +83,13 @@ async function downloadTemplate() {
     downloading.value = false
   }
 }
-function grantLocation(account?: ImportedAccount) {
-  return { path: '/bindings', query: account ? { user_id: String(account.id), user_name: account.display_name || account.username } : {} }
+function grantLocation(account: ImportedAccount) {
+  return { path: '/bindings', query: { user_id: String(account.id), user_name: account.display_name || account.username } }
 }
 async function submit() {
   if (result.value) {
-    await router.push(grantLocation(enabledAccounts.value.length === 1 ? enabledAccounts.value[0] : undefined))
+    // The grant page opens its form with the imported accounts selected (one grant request takes up to 100).
+    await router.push({ path: '/bindings', query: { grant: enabledAccounts.value.slice(0, 100).map(account => account.id).join(',') } })
     return
   }
   if (!file.value || submitting.value) return
@@ -128,7 +129,7 @@ async function submit() {
     <div class="stack">
       <template v-if="result">
         <el-alert :title="'已创建 ' + result.created + ' 个账号'" :closable="false" type="success" show-icon>
-          {{ canContinue ? '可为启用的账号分配角色与授权范围。' : '启用账号后可配置授权。' }}
+          {{ canContinue ? '点击「前往授权」可一次为启用的账号分配角色与授权范围。' : '启用账号后可配置授权。' }}
         </el-alert>
         <ul class="import-accounts" aria-label="已导入账号">
           <li v-for="account in resultRows" :key="account.id" class="import-account">

@@ -1,4 +1,38 @@
 {
+  "groups": [
+    {
+      "code": "platform",
+      "label": "平台治理"
+    },
+    {
+      "code": "account",
+      "label": "账号与角色"
+    },
+    {
+      "code": "project",
+      "label": "项目与应用"
+    },
+    {
+      "code": "build",
+      "label": "镜像构建"
+    },
+    {
+      "code": "namespace",
+      "label": "集群与命名空间"
+    },
+    {
+      "code": "service",
+      "label": "服务与发布"
+    },
+    {
+      "code": "config",
+      "label": "配置、证书与资源"
+    },
+    {
+      "code": "legacy",
+      "label": "旧版兼容"
+    }
+  ],
   "permissions": {
     "platform.admin": {
       "code": "platform.admin",

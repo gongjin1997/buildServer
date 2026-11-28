@@ -4,14 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"swr.local/swr-builder/internal/config"
 	"swr.local/swr-builder/internal/contracts"
-	"swr.local/swr-builder/internal/security"
 	"swr.local/swr-builder/internal/store"
 	"swr.local/swr-builder/internal/version"
 )
@@ -22,234 +19,8 @@ func (s *Server) systemRoutes() {
 	s.Handle("GET", "/api/info", "authenticated", false, false, func(q *Request) (any, error) {
 		return store.Row{"version": version.Version, "release": version.Release, "site_name": s.current().General.SiteName, "deploy_enabled": s.current().General.DeployEnabled}, nil
 	})
-	s.Handle("GET", "/api/system/settings", "settings.manage", false, false, func(q *Request) (any, error) {
-		saved := s.current()
-		legacy, legacyErr := s.legacyRegistryConfig(q.Context(), s.DB.Reader(q.Context()), saved.Registry)
-		if legacyErr != nil {
-			return nil, legacyErr
-		}
-		saved.Registry = legacy
-		metadata := store.Row{}
-		rows, err := s.DB.Query(q.Context(), "SELECT key,updated_at,updated_by FROM settings ORDER BY updated_at DESC,key")
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range rows {
-			section, _, _ := strings.Cut(store.String(row["key"]), ".")
-			if section == "general" || section == "build" || section == "security" {
-				if _, exists := metadata[section]; !exists {
-					metadata[section] = store.Row{"updated_at": row["updated_at"], "updated_by": row["updated_by"]}
-				}
-			}
-		}
-		policy, err := s.accountPasswordPolicy(q.Context(), s.DB.Reader(q.Context()))
-		if err != nil {
-			return nil, err
-		}
-		status := policy.status()
-		securityStatus := contracts.LiveSecuritySettingsView{
-			PasswordMinLength:     status.PasswordMinLength,
-			SessionHours:          saved.Security.SessionHours,
-			InitialPasswordSet:    status.InitialPasswordSet,
-			InitialPasswordUsable: status.InitialPasswordUsable,
-		}
-		username, masked := registryUserDisplay(saved.Registry.Username, saved.Registry.MaskUsername)
-		return store.Row{"version": saved.Version, "metadata": metadata, "general": store.Row{"site_name": saved.General.SiteName, "deploy_enabled": saved.General.DeployEnabled}, "registry": store.Row{"server": saved.Registry.Server, "organization": saved.Registry.Organization, "username": username, "username_masked": masked, "password_set": saved.Registry.Password != ""}, "build": store.Row{"max_concurrent": saved.Build.MaxConcurrent, "max_upload_mb": saved.Build.MaxUploadMB, "timeout_seconds": saved.Build.TimeoutSeconds}, "security": securityStatus}, nil
-	})
-	s.Handle("PUT", "/api/system/settings", "settings.manage", false, false, func(q *Request) (any, error) {
-		m, e := q.Body()
-		if e != nil {
-			return nil, e
-		}
-		values := store.Row{}
-		permitted := map[string]bool{"general.site_name": true, "general.deploy_enabled": true, "registry.server": true, "registry.organization": true, "registry.username": true, "registry.password": true, "build.max_concurrent": true, "build.max_upload_mb": true, "build.timeout_seconds": true, "security.password_min_length": true, "security.session_hours": true, accountPasswordSetting: true}
-		base, versioned := m["base_version"]
-		delete(m, "base_version")
-		for section, raw := range m {
-			if _, ok := raw.(map[string]any); !ok {
-				return nil, invalid("设置分类格式无效")
-			}
-			for key, value := range store.Object(raw) {
-				name := section + "." + key
-				if !permitted[name] {
-					return nil, invalid("不支持的设置字段: " + name)
-				}
-				if name == accountPasswordSetting {
-					password, ok := value.(string)
-					if !ok || len(password) > 512 {
-						return nil, invalid("默认初始密码格式无效")
-					}
-				} else if strings.HasPrefix(name, "build.") || strings.HasPrefix(name, "security.") {
-					n := store.Int(value)
-					if n < 1 || n > 102400 {
-						return nil, invalid("数值设置超出范围")
-					}
-					if name == "security.password_min_length" && (n < 8 || n > 128) {
-						return nil, invalid("密码最少长度必须为 8–128")
-					}
-					if name == "build.max_concurrent" && n > 20 {
-						return nil, invalid("最大并发范围为 1–20")
-					}
-					if name == "security.session_hours" && n > 720 {
-						return nil, invalid("会话有效期最多 720 小时")
-					}
-					if fmt.Sprint(value) != strconv.FormatInt(n, 10) {
-						return nil, invalid("请输入整数")
-					}
-					value = n
-				}
-				if name == "general.deploy_enabled" {
-					if _, ok := value.(bool); !ok {
-						return nil, invalid("部署开关必须是布尔值")
-					}
-				}
-				if strings.HasPrefix(name, "registry.") || name == "general.site_name" {
-					v, ok := value.(string)
-					if !ok || len(v) > 4096 {
-						return nil, invalid("设置值格式无效")
-					}
-					if name == "general.site_name" && strings.TrimSpace(v) == "" {
-						return nil, invalid("平台名称不能为空")
-					}
-					if name == "registry.server" && v != "" && !validRegistryHost(strings.TrimPrefix(strings.TrimPrefix(v, "https://"), "http://")) {
-						return nil, invalid("仓库地址格式无效")
-					}
-					if name == "registry.username" && strings.HasSuffix(strings.TrimSpace(v), "@****") {
-						return nil, invalid("请填写完整仓库账号")
-					}
-				}
-				if name == "registry.password" {
-					cipher, err := s.Box.Encrypt(store.String(value))
-					if err != nil {
-						return nil, err
-					}
-					value = cipher
-				}
-				values[name] = value
-			}
-		}
-		s.settingsMu.Lock()
-		defer s.settingsMu.Unlock()
-		var next liveSettings
-		e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
-			rev, err := store.One(q.Context(), tx, "SELECT version FROM settings_revision WHERE id=1 FOR UPDATE")
-			if err != nil {
-				return err
-			}
-			version := store.Int(rev["version"])
-			if versioned && version != store.Int(base) {
-				return conflict("设置已更新，请刷新后再保存")
-			}
-			previous, err := s.settingsFrom(q.Context(), tx, version)
-			if err != nil {
-				return err
-			}
-			if value, changed := values[accountPasswordSetting]; changed {
-				minimum := previous.Security.PasswordMinLength
-				if nextMinimum, changed := values["security.password_min_length"]; changed {
-					minimum = int(store.Int(nextMinimum))
-				}
-				password := store.String(value)
-				if err = security.PasswordPolicy(password, minimum); err != nil {
-					return invalid("默认初始" + err.Error())
-				}
-				values[accountPasswordSetting], err = s.Box.Encrypt(password)
-				if err != nil {
-					return err
-				}
-			}
-			if err = s.rememberRegistry(q.Context(), tx, previous); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(q.Context(), "LOCK TABLE settings IN EXCLUSIVE MODE"); err != nil {
-				return err
-			}
-			for name, value := range values {
-				rows, err := store.Query(q.Context(), tx, "SELECT key FROM settings WHERE key=$1", name)
-				if err != nil {
-					return err
-				}
-				if len(rows) == 0 {
-					_, err = tx.ExecContext(q.Context(), "INSERT INTO settings(key,value,updated_at,updated_by) VALUES($1,$2,CURRENT_TIMESTAMP,$3)", name, store.JSON(value), q.User.User["username"])
-				} else {
-					_, err = tx.ExecContext(q.Context(), "UPDATE settings SET value=$1,updated_at=CURRENT_TIMESTAMP,updated_by=$2 WHERE key=$3", store.JSON(value), q.User.User["username"], name)
-				}
-				if err != nil {
-					return err
-				}
-			}
-			next, err = s.settingsFrom(q.Context(), tx, version+1)
-			if err != nil {
-				return err
-			}
-			if section, changed := m["registry"]; changed {
-				reg, err := s.legacyRegistryConfig(q.Context(), tx, previous.Registry)
-				if err != nil {
-					return err
-				}
-				for key, value := range store.Object(section) {
-					switch key {
-					case "server":
-						reg.Server = store.String(value)
-					case "organization":
-						reg.Organization = store.String(value)
-					case "username":
-						reg.Username = store.String(value)
-					case "password":
-						reg.Password = store.String(value)
-					}
-				}
-				if reg.Server == "" {
-					reg = next.Registry
-				}
-				next.Registry = reg
-				if err = s.syncLegacyRegistry(q.Context(), tx, reg, true); err != nil {
-					return err
-				}
-			} else {
-				next.Registry, err = s.legacyRegistryConfig(q.Context(), tx, next.Registry)
-				if err != nil {
-					return err
-				}
-			}
-			if err = s.rememberRegistry(q.Context(), tx, next); err != nil {
-				return err
-			}
-			if previous.General.DeployEnabled && !next.General.DeployEnabled {
-				if _, err = tx.ExecContext(q.Context(), "UPDATE deployments d SET status=CASE WHEN "+releaseNeedsReconciliation+" THEN 'unknown' ELSE 'cancelled' END,error=CASE WHEN "+releaseNeedsReconciliation+" THEN '发布已关闭，待恢复' ELSE '发布已关闭，尚未下发' END,finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL WHERE d.status='queued'"); err != nil {
-					return err
-				}
-				if _, err = tx.ExecContext(q.Context(), "UPDATE config_releases SET status='cancelled',finished_at=CURRENT_TIMESTAMP WHERE status='running'"); err != nil {
-					return err
-				}
-				if _, err = tx.ExecContext(q.Context(), "UPDATE config_release_items SET status='skipped',message='发布已关闭' WHERE status='waiting' AND release_id IN (SELECT id FROM config_releases WHERE status='cancelled')"); err != nil {
-					return err
-				}
-			}
-			_, err = tx.ExecContext(q.Context(), "UPDATE settings_revision SET version=$1 WHERE id=1", next.Version)
-			return err
-		})
-		if e != nil {
-			return nil, e
-		}
-
-		s.settings.Store(&next)
-		changes := make([]string, 0, len(values))
-		for field := range values {
-			changes = append(changes, field)
-		}
-		sort.Strings(changes)
-		metadata := store.Row{"scope_type": "global", "version": next.Version, "base_version": next.Version - 1, "changed_fields": changes}
-		if len(changes) > 0 {
-			section, _, _ := strings.Cut(changes[0], ".")
-			last, _, _ := strings.Cut(changes[len(changes)-1], ".")
-			if section == last {
-				metadata["setting_section"] = section
-			}
-		}
-		q.AuditContext("settings.update", next.Version, metadata)
-		return store.Row{"ok": true, "restart_required": false, "version": next.Version, "message": "设置已生效"}, nil
-	})
+	s.Handle("GET", "/api/system/settings", "settings.manage", false, false, s.settingsView)
+	s.Handle("PUT", "/api/system/settings", "settings.manage", false, false, s.updateSettings)
 	s.Handle("POST", "/api/system/registry/test", "settings.manage", false, false, func(q *Request) (any, error) {
 		reg, e := s.legacyRegistryConfig(q.Context(), s.DB.Reader(q.Context()), s.current().Registry)
 		if e != nil {
@@ -260,6 +31,7 @@ func (s *Server) systemRoutes() {
 		return probeRegistry(q.Context(), cfg, "推送")
 	})
 	s.Handle("GET", "/api/audit", "audit.view", false, false, s.auditList)
+	s.Handle("GET", "/api/audit/export", "audit.view", false, false, s.auditExport)
 	s.Handle("GET", "/api/openapi.json", "authenticated", false, false, func(q *Request) (any, error) { return s.OpenAPI(), nil })
 }
 func (s *Server) OpenAPI() store.Row {
@@ -317,10 +89,18 @@ func (s *Server) OpenAPI() store.Row {
 		case "/api/users":
 			if r.Method == "POST" {
 				responseType = "AccountRecord"
+			} else {
+				responseType = "AccountPage"
+			}
+		case "/api/users/{id}/reset-password":
+			responseType = "AccountPasswordResetResult"
+		case "/api/bindings":
+			if r.Method == "POST" {
+				responseType = "BindingCreated"
 			}
 		case "/api/users/initial-password":
 			responseType = "AccountPasswordStatus"
-		case accountImportBase + "template":
+		case accountImportBase + "template", "/api/audit/export":
 			responseType = "ConfigWorkbook"
 		case accountImportBase + "preview":
 			responseType = "AccountImportPreview"
@@ -550,6 +330,15 @@ func (s *Server) OpenAPI() store.Row {
 		if r.Method == "POST" && r.Path == "/api/users" {
 			requestType = "AccountCreate"
 		}
+		if r.Method == "POST" && r.Path == "/api/users/{id}/reset-password" {
+			requestType = "AccountPasswordReset"
+		}
+		if r.Method == "POST" && r.Path == "/api/bindings" {
+			requestType = "BindingWrite"
+		}
+		if r.Method == "PUT" && r.Path == "/api/bindings/{id}" {
+			requestType = "BindingUpdate"
+		}
 		if r.Method == "POST" && strings.HasPrefix(r.Path, accountImportBase) {
 			properties := store.Row{"file": store.Row{"type": "string", "format": "binary", "description": "账号导入 .xlsx，最多 10 MiB、200 行"}}
 			required := []string{"file"}
@@ -593,6 +382,8 @@ func (s *Server) OpenAPI() store.Row {
 			for _, name := range []string{"type", "q"} {
 				parameters = append(parameters, store.Row{"in": "query", "name": name, "schema": store.Row{"type": "string"}})
 			}
+			parameters = append(parameters, store.Row{"in": "query", "name": "view", "description": "batches 按回收批次每批返回一条（批次的起始对象及关联对象统计）", "schema": store.Row{"type": "string", "enum": []string{"batches"}}},
+				store.Row{"in": "query", "name": "batch_id", "description": "只返回该回收批次中的对象", "schema": store.Row{"type": "integer", "minimum": 1}})
 		}
 		if r.Method == "GET" && r.Path == "/api/workload-templates" {
 			parameters = append(parameters, store.Row{"in": "query", "name": "environment_id", "schema": store.Row{"type": "integer"}})
@@ -649,12 +440,15 @@ func (s *Server) OpenAPI() store.Row {
 				parameters = append(parameters, store.Row{"in": "query", "name": "sort", "description": "环境目录排序", "schema": store.Row{"type": "string", "enum": []string{"stage", "name", "updated"}}})
 			case "/api/users", "/api/presets":
 				parameters = append(parameters, store.Row{"in": "query", "name": "q", "description": "按名称、标识或相关对象搜索", "schema": store.Row{"type": "string"}})
-			case "/api/roles", "/api/bindings", "/api/audit":
+				if r.Path == "/api/users" {
+					parameters = append(parameters, store.Row{"in": "query", "name": "status", "description": "账号状态；summary 不受此筛选影响", "schema": store.Row{"type": "string", "enum": []string{"enabled", "disabled", "password_pending", "never_logged_in", "admin"}}})
+				}
+			case "/api/roles", "/api/bindings", "/api/audit", "/api/audit/export":
 				fields := []string{"q", "scope_type"}
 				if r.Path == "/api/bindings" {
 					fields = append(fields, "user_id", "scope_id", "binding_id", "role", "status")
-				} else if r.Path == "/api/audit" {
-					fields = []string{"q", "actor", "module", "object_type", "object_id", "result", "from", "to"}
+				} else if strings.HasPrefix(r.Path, "/api/audit") {
+					fields = []string{"q", "actor", "username", "module", "object_type", "exclude_object_type", "object_id", "result", "from", "to"}
 				}
 				for _, name := range fields {
 					typ := "string"
@@ -826,6 +620,10 @@ func (s *Server) settingsFrom(ctx context.Context, db store.Queryer, version int
 			target.Security.PasswordMinLength, _ = strconv.Atoi(value)
 		case "security.session_hours":
 			target.Security.SessionHours, _ = strconv.Atoi(value)
+		case "security.max_login_failures":
+			target.Security.MaxLoginFailures, _ = strconv.Atoi(value)
+		case "security.lock_minutes":
+			target.Security.LockMinutes, _ = strconv.Atoi(value)
 		}
 	}
 	if ak != "" || sk != "" {

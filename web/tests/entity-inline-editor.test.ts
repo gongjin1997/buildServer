@@ -17,16 +17,15 @@ const apps = [
 ]
 const version = 'build-version-7'
 
-async function mountList(entity: 'apps' | 'roles' | 'presets', query = '') {
-  const titles = { apps: '应用', roles: '角色', presets: '环境预置' }
+async function mountList(entity: 'apps' | 'presets', query = '') {
+  const titles = { apps: '应用', presets: '环境预置' }
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/' + entity, name: entity, component: EntityList, meta: { title: titles[entity] } },
     { path: '/apps/:id', component: { template: '<div />' } },
     { path: '/presets/:id', component: { template: '<div />' } },
-    { path: '/bindings', component: { template: '<div />' } },
   ] })
   const pinia = createPinia()
-  const permissions = ['app.manage', 'app.view', 'role.manage', 'config.manage']
+  const permissions = ['app.manage', 'app.view', 'config.manage']
   useSession(pinia).apply({ permissions, global_permissions: permissions } as Session)
   await router.push('/' + entity + query)
   const view = mount(RouterView, {
@@ -90,30 +89,6 @@ it('从链接定位跨页记录，取消后重新编辑显示已保存内容', a
     await view.findAll('button').find(button => button.text() === '编辑')!.trigger('click')
     await flushPromises()
     expect(view.get<HTMLInputElement>('section[aria-label="编辑记录"] input[placeholder="请输入名称"]').element.value).toBe('结算应用')
-  } finally { view.unmount() }
-})
-
-it('按角色编码保存自定义角色，内置角色没有编辑入口', async () => {
-  const items = [
-    { id: 7, code: 'finance-viewer', name: '财务观察员', scope_type: 'project', permissions: ['app.view'], enabled: true },
-    { code: 'platform-admin', name: '平台管理员', scope_type: 'global', builtin: true, enabled: true },
-  ]
-  vi.mocked(api.get).mockResolvedValue({ items, total: items.length, permission_catalog: {
-    'app.view': { code: 'app.view', label: '查看应用', scopes: ['project'], grantable: true },
-  } })
-  const { view } = await mountList('roles')
-  try {
-    const editors = view.findAll('button').filter(button => button.text() === '编辑')
-    expect(editors).toHaveLength(1)
-    await editors[0]!.trigger('click')
-    await flushPromises()
-    const editor = view.get('section[aria-label="编辑记录"]')
-    await editor.get('input[placeholder="请输入名称"]').setValue('财务应用观察员')
-    await editor.findAll('button').find(button => button.text() === '保存')!.trigger('click')
-    await flushPromises()
-    expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/roles/finance-viewer', expect.objectContaining({
-      name: '财务应用观察员', permissions: ['app.view'], scope_type: 'project',
-    }))
   } finally { view.unmount() }
 })
 

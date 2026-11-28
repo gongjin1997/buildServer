@@ -15,6 +15,6 @@ const appSections = [
   {title:'Dockerfile 模板',description:'模板变量沿用后端构建规则。',keys:['full_template','incremental_template']},
 ]
 export function editorSections(entity:string,fields:Field[]) {
-  if(entity !== 'apps') return [{title:entity==='bindings'?'授权对象与范围':'基本信息',description:'',fields}]
+  if(entity !== 'apps') return [{title:'基本信息',description:'',fields}]
   return appSections.map(section=>({...section,fields:fields.filter(f=>section.keys.includes(f.key))})).filter(s=>s.fields.length)
 }

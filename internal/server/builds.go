@@ -292,11 +292,12 @@ func readLog(path string, offset int64) (store.Row, error) {
 	return store.Row{"text": string(b), "offset": nextOffset, "size": totalSize, "has_more": nextOffset < totalSize}, e
 }
 func (s *Server) StartWorkers(ctx context.Context) {
-	s.workerWG.Add(4)
+	s.workerWG.Add(5)
 	go func() { defer s.workerWG.Done(); s.buildWorker(ctx) }()
 	go func() { defer s.workerWG.Done(); s.preparationWorker(ctx) }()
 	go func() { defer s.workerWG.Done(); s.deploymentWorker(ctx) }()
 	go func() { defer s.workerWG.Done(); s.configReleaseWorker(ctx) }()
+	go func() { defer s.workerWG.Done(); s.settingsWorker(ctx) }()
 }
 func (s *Server) buildWorker(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)

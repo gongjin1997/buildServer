@@ -8,11 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/mail"
 	"sort"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"swr.local/swr-builder/internal/configxlsx"
 	"swr.local/swr-builder/internal/contracts"
@@ -160,7 +157,7 @@ func (s *Server) applyAccountImport(q *Request) (any, error) {
 			"changed_fields": []string{"username", "display_name", "email", "enabled"},
 		})
 		if _, err = tx.ExecContext(ctx, "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP,$1,'account_import.apply',$2,$3,$4)",
-			q.User.User["username"], store.String(id), store.JSON(detail), q.R.RemoteAddr); err != nil {
+			q.User.User["username"], store.String(id), store.JSON(detail), auditHost(q.R.RemoteAddr)); err != nil {
 			return err
 		}
 		result = contracts.AccountImportResult{ImportID: id, Created: len(accounts), Accounts: accounts}
@@ -207,13 +204,9 @@ func readAccountImport(data []byte) ([]contracts.AccountImportRow, error) {
 		if !accountName.MatchString(row.Username) {
 			row.Errors = append(row.Errors, "用户名需为 2–32 位，可包含字母、数字、下划线、点、@ 和连字符，首位为字母或数字")
 		}
-		if utf8.RuneCountInString(row.DisplayName) > 100 || strings.ContainsFunc(row.DisplayName, unicode.IsControl) {
-			row.Errors = append(row.Errors, "显示名称最多 100 字，不能包含控制字符")
-		}
-		if row.Email != "" {
-			address, err := mail.ParseAddress(row.Email)
-			if err != nil || address.Address != row.Email || len(row.Email) > 254 {
-				row.Errors = append(row.Errors, "邮箱格式无效")
+		for _, message := range []string{displayNameError(row.DisplayName), emailError(row.Email)} {
+			if message != "" {
+				row.Errors = append(row.Errors, message)
 			}
 		}
 		switch strings.ToLower(strings.TrimSpace(source.Cells["启用"])) {
