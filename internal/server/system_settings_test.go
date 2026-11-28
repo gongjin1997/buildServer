@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -379,4 +382,37 @@ func TestAuditExportWorkbookIsAudited(t *testing.T) {
 	hit(admin, 400, "/api/audit/export?from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z")
 	viewer := workspaceUser(t, s, admin, "qa-no-audit", false)
 	hit(viewer, 403, "/api/audit/export")
+}
+
+// Every audit event the server writes must have a readable label rather than the generic fallback.
+func TestAuditActionsHaveLabels(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A literal followed by "+" is completed at run time and is matched by its full codes in the label table instead.
+	literal := regexp.MustCompile(`(?:Audit|AuditContext)\("([a-z_.]+)",|(?:insertAudit|writeAudit)\([^"\n]*"([a-z_.]+)",|VALUES\(CURRENT_TIMESTAMP,\$1,'([a-z_.]+)'`)
+	seen := map[string]bool{}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range literal.FindAllStringSubmatch(string(source), -1) {
+			action := match[1] + match[2] + match[3]
+			if !strings.Contains(action, ".") || seen[action] {
+				continue
+			}
+			seen[action] = true
+			if label := auditLabel(action, auditKind(action)); label == "其他操作" {
+				t.Errorf("audit action %s has no label", action)
+			}
+		}
+	}
+	if len(seen) < 40 {
+		t.Fatalf("expected to find the server's audit actions, found %d", len(seen))
+	}
 }

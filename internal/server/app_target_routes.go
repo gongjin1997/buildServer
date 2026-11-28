@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -228,7 +229,7 @@ func (s *Server) importAppDisplayNames(q *Request) (any, error) {
 		return nil, err
 	}
 	result["applied"] = len(ids)
-	q.AuditContext("app.display_names.import", 0, store.Row{"applied": len(ids), "app_ids": ids})
+	q.AuditContext("app.display_names.import", 0, store.Row{"object_name": fmt.Sprintf("%d 个应用", len(ids)), "applied": len(ids), "app_ids": ids})
 	return result, nil
 }
 

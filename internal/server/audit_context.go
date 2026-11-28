@@ -53,8 +53,11 @@ var auditActions = map[string]string{
 	"account.password": "修改密码", "account.profile": "更新个人信息", "account.session_revoke": "撤销会话",
 	"account.token_create": "创建 API 令牌", "account.token_revoke": "撤销 API 令牌",
 	"user.save": "保存账号", "user.create": "新增账号", "user.update": "更新账号", "user.delete": "删除账号", "user.reset_password": "重置密码",
-	"account_import.apply": "导入账号",
-	"role.save":            "保存角色", "role.create": "新增角色", "role.update": "更新角色", "role.delete": "删除角色",
+	"account_import.apply":     "导入账号",
+	"app.display_names.import": "批量设置应用中文名称", "project.registry_orgs.grant": "授权项目仓库组织", "build.reconcile": "核对构建结果",
+	"cluster.snapshot": "采集集群现状快照", "namespace.snapshot": "采集命名空间现状快照", "environment.cce_baseline.apply": "铺底 CCE 环境基线",
+	"environment.config.copy": "跨环境复制配置", "environment.config.import": "导入环境配置", "environment.system_config.reveal": "读取敏感环境配置",
+	"role.save": "保存角色", "role.create": "新增角色", "role.update": "更新角色", "role.delete": "删除角色",
 	"binding.create": "授予角色", "binding.update": "修改授权", "binding.revoke": "撤销授权", "audit.export": "导出操作审计",
 	"registry.save": "保存仓库连接", "registry.create": "新增仓库连接", "registry.update": "更新仓库连接", "registry.test": "测试仓库连接", "registry.test_failed": "测试仓库连接失败", "registry.delete": "删除仓库连接",
 	"cluster.save": "保存集群连接", "cluster.create": "新增集群连接", "cluster.update": "更新集群连接", "cluster.test": "测试集群连接", "cluster.test_failed": "测试集群连接失败", "cluster.delete": "删除集群连接",
@@ -304,6 +307,10 @@ func decorateAudit(row store.Row) {
 	row["module"], row["module_name"] = category.module, auditModuleNames[category.module]
 	row["object_type"], row["object_label"], row["action_label"] = category.object, category.name, auditLabel(action, category)
 	row["object_id"], row["result"], row["detail"] = row["target"], result, detail
+	// Events about a whole collection are written with target 0; they have no single object to point at.
+	if row["target"] == "0" {
+		row["object_id"] = ""
+	}
 	if category.object == "build" {
 		row["build_id"] = store.Int(row["target"])
 	} else if category.object == "deployment" {
