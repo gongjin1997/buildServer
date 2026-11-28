@@ -163,15 +163,14 @@ const sections: { key: SectionKey; title: string; description: string; icon: typ
     rows: [
       {
         label: '密码最少长度',
-        help: '新设置的密码须满足最少长度，并同时包含字母和数字。',
+        help: '新设置的密码须满足最少长度，并同时包含字母和数字；平台基线不低于 10 位。',
         fields: [{
           key: 'password_min_length',
           kind: 'number',
-          min: 8,
+          min: 10,
           max: 128,
           unit: '位',
           presets: [
-            { label: '8 位', value: 8 },
             { label: '10 位', value: 10 },
             { label: '12 位', value: 12 },
             { label: '16 位', value: 16 },

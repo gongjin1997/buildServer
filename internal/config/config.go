@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"gopkg.in/yaml.v3"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -159,6 +161,8 @@ func Load(path string) (Config, error) {
 	if v, ok := os.LookupEnv("BUILDER_SECURE_COOKIE"); ok && v != "" {
 		if b, err := strconv.ParseBool(v); err == nil {
 			c.Server.SecureCookie = b
+		} else {
+			slog.Warn("BUILDER_SECURE_COOKIE 不是有效的布尔值，已忽略", "value", v)
 		}
 	}
 	if c.Registry.TimeoutSeconds != 0 && !ValidRegistryTimeout(c.Registry.TimeoutSeconds) {
@@ -193,12 +197,40 @@ func Load(path string) (Config, error) {
 	if c.Server.Port < 1 || c.Server.Port > 65535 || c.Build.MaxConcurrent < 1 || c.Build.MaxUploadMB < 1 || c.Security.PasswordMinLength < 8 {
 		return c, fmt.Errorf("端口、并发或安全配置无效")
 	}
+	normalizeSecurity(&c)
 	abs, e := filepath.Abs(c.DataDir)
 	if e != nil {
 		return c, e
 	}
 	c.DataDir = abs
 	return c, nil
+}
+
+var sessionCookieName = regexp.MustCompile(`^swr_v4_[A-Za-z0-9_]{1,40}$`)
+
+// normalizeSecurity keeps a mistyped value from silently switching protection off: a zero lock window or
+// failure limit disables login lockout, and a cookie outside the swr_v4_ namespace collides with v3 on the
+// same host. Such values fall back to the defaults instead of stopping an upgraded instance from starting.
+func normalizeSecurity(c *Config) {
+	for _, f := range []struct {
+		name     string
+		value    *int
+		min, max int
+		fallback int
+	}{
+		{"security.session_hours", &c.Security.SessionHours, 1, 720, 8},
+		{"security.max_login_failures", &c.Security.MaxLoginFailures, 1, 100, 5},
+		{"security.lock_minutes", &c.Security.LockMinutes, 1, 1440, 15},
+	} {
+		if *f.value < f.min || *f.value > f.max {
+			slog.Warn("安全配置超出范围，已改用默认值", "key", f.name, "value", *f.value, "default", f.fallback)
+			*f.value = f.fallback
+		}
+	}
+	if !sessionCookieName.MatchString(c.Server.SessionCookie) {
+		slog.Warn("session_cookie 须以 swr_v4_ 开头，已改用默认名称", "value", c.Server.SessionCookie)
+		c.Server.SessionCookie = "swr_v4_session"
+	}
 }
 
 // LoadSource 不应用目标库的 BUILDER_* 覆盖，避免把迁移源误指向目标库。

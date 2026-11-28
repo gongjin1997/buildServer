@@ -302,8 +302,29 @@ func ContentChecksum(m Migration) string {
 // Migrations 返回内置迁移定义。
 func Migrations() ([]Migration, error) {
 	var migrations []Migration
-	err := json.Unmarshal(migrationData, &migrations)
-	return migrations, err
+	if err := json.Unmarshal(migrationData, &migrations); err != nil {
+		return nil, err
+	}
+	return migrations, validateMigrations(migrations)
+}
+
+// validateMigrations rejects a manifest that MigrateSchema would apply partially: a gap, a reordered
+// entry or a SchemaVersion that was not bumped would otherwise be skipped silently.
+func validateMigrations(ms []Migration) error {
+	names := map[string]bool{}
+	for i, m := range ms {
+		if m.Version != i+1 {
+			return fmt.Errorf("迁移清单版本不连续：第 %d 项为 %d", i+1, m.Version)
+		}
+		if m.Name == "" || names[m.Name] || len(m.SQL) == 0 {
+			return fmt.Errorf("迁移 %d 名称重复或内容为空", m.Version)
+		}
+		names[m.Name] = true
+	}
+	if len(ms) == 0 || ms[len(ms)-1].Version != SchemaVersion {
+		return fmt.Errorf("迁移清单末版本与 SchemaVersion=%d 不一致", SchemaVersion)
+	}
+	return nil
 }
 
 func (d *DB) Migrate(ctx context.Context) error {

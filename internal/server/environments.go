@@ -244,7 +244,11 @@ func (s *Server) environmentRoutes() {
 			if e != nil {
 				return e
 			}
-			res, e := tx.ExecContext(q.Context(), "UPDATE environments SET name=$1,tier=$2,description=$3,region=$4,platform=$5,erp_base_image=$6,erp_base_registry_id=$7,arch=$8,slice=$9,docker_env=$10,config_delivery_profile=$11,version=version+1,updated_at=CURRENT_TIMESTAMP,updated_by=$12 WHERE id=$13 AND version=$14", name, tier, store.String(m["description"]), store.String(m["region"]), store.String(m["platform"]), erp["erp_base_image"], erp["erp_base_registry_id"], arch, slice, dockerEnv, deliveryProfile, q.User.ID(), q.ID(), version)
+			description, region, platform, e := environmentProfileFields(m, old)
+			if e != nil {
+				return e
+			}
+			res, e := tx.ExecContext(q.Context(), "UPDATE environments SET name=$1,tier=$2,description=$3,region=$4,platform=$5,erp_base_image=$6,erp_base_registry_id=$7,arch=$8,slice=$9,docker_env=$10,config_delivery_profile=$11,version=version+1,updated_at=CURRENT_TIMESTAMP,updated_by=$12 WHERE id=$13 AND version=$14", name, tier, description, region, platform, erp["erp_base_image"], erp["erp_base_registry_id"], arch, slice, dockerEnv, deliveryProfile, q.User.ID(), q.ID(), version)
 			if e != nil {
 				return e
 			}
@@ -742,6 +746,28 @@ var environmentDockerEnv = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,64}$`)
 
 // environmentDeliveryFields reads the XAC delivery identity of an environment. Omitted fields keep the
 // stored value on update and take XAC's defaults on create (arm64, slice 000, docker_env from the tier).
+// environmentProfileFields applies a partial update: omitted fields keep their stored values, and the
+// platform drives namespace defaults (anti-affinity, zone spread), so it must stay kubernetes or hcs.
+func environmentProfileFields(m, old store.Row) (string, string, string, error) {
+	description, region, platform := store.String(old["description"]), store.String(old["region"]), store.String(old["platform"])
+	if v, ok := m["description"]; ok {
+		description = strings.TrimSpace(store.String(v))
+	}
+	if v, ok := m["region"]; ok {
+		region = strings.TrimSpace(store.String(v))
+	}
+	if v := strings.TrimSpace(store.String(m["platform"])); v != "" {
+		platform = v
+	}
+	if platform == "" {
+		platform = "kubernetes"
+	}
+	if platform != "kubernetes" && platform != "hcs" {
+		return "", "", "", invalid("平台必须为 kubernetes 或 hcs")
+	}
+	return description, region, platform, nil
+}
+
 func environmentDeliveryFields(m, old store.Row) (arch, slice, dockerEnv, profile string, err error) {
 	pick := func(key, fallback string) string {
 		if v, ok := m[key]; ok && strings.TrimSpace(store.String(v)) != "" {

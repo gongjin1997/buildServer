@@ -33,7 +33,7 @@ var liveSettingFields = []settingField{
 	{key: "build.max_concurrent", kind: "int", min: 1, max: 20, label: "最大并发"},
 	{key: "build.max_upload_mb", kind: "int", min: 1, max: 102400, label: "上传上限"},
 	{key: "build.timeout_seconds", kind: "int", min: 30, max: 86400, label: "构建超时"},
-	{key: "security.password_min_length", kind: "int", min: 8, max: 128, label: "密码最少长度"},
+	{key: "security.password_min_length", kind: "int", min: 10, max: 128, label: "密码最少长度"},
 	{key: "security.session_hours", kind: "int", min: 1, max: 720, label: "会话有效期"},
 	{key: "security.max_login_failures", kind: "int", min: 3, max: 20, label: "登录失败锁定次数"},
 	{key: "security.lock_minutes", kind: "int", min: 1, max: 1440, label: "锁定时长"},

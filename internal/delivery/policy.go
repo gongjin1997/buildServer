@@ -55,7 +55,8 @@ func PolicyBlock(policy store.Row, now time.Time) error {
 		for _, x := range store.Array(w["days"]) {
 			days[int(store.Int(x))] = true
 		}
-		if a < b && days[day] && current >= a && current < b || a > b && (days[day] && current >= a || days[previous] && current < b) {
+		// start == end means the whole of each listed day.
+		if a == b && days[day] || a < b && days[day] && current >= a && current < b || a > b && (days[day] && current >= a || days[previous] && current < b) {
 			return nil
 		}
 	}

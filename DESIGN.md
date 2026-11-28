@@ -1,6 +1,6 @@
 # SWR v4 系统设计（产品 · 领域 · 架构 · 业务契约）
 
-> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`28` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-28（第三版：`.12`/`.13` 合入 XAC 主线收敛改动并逐项复核，涉及配置交付模式、部署单元标识、XAC 派生键、配置治理与 CAE 台账，见 §10.8、§14.2 XAC-R*；`.10`/`.11` 系统设置业务与页面重排见 §6.5）
+> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`28` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-28（第三版：`.12`/`.13` 合入 XAC 主线收敛改动并逐项复核，涉及配置交付模式、部署单元标识、XAC 派生键、配置治理与 CAE 台账，见 §10.8、§14.2 XAC-R*；`.14` 收口旧审查报告阶段 0 的剩余 P2/P3，见 §14.2 OLD-*；`.10`/`.11` 系统设置业务与页面重排见 §6.5）
 > **维护约定**：根目录 `/data/swr/DESIGN.md` 与 `/data/swr/swr-image-builder-v4/DESIGN.md` 必须逐字一致。本文与源码冲突时以源码为准并同步修订本文。未完成联调或存在已知缺陷的条目必须如实标注，不得写成已完成。
 > **状态标记**：未加标记的条目均为**已实现**，并已与源码核对。其余标记含义：**【部分】** 已实现但有边界；**【缺口】** 已确认的缺陷或缺失；**【待决策】** 需产品负责人拍板；**【规划】** 目标设计，尚未实现。
 
@@ -380,7 +380,8 @@ flowchart LR
   - `401` 会话过期与 `PASSWORD_CHANGE_REQUIRED` 首次改密门禁，在前端 `fetch` 与 `XHR upload` 两条链路上统一派发 `swr-v4:expired` / `swr-v4:password-required` 事件。
 - **CSRF**：所有浏览器 Cookie 写接口强制校验 `X-Requested-With: XMLHttpRequest`（包括 XHR 上传）；携带 Bearer 令牌的请求豁免。
 - **口令与静态加密**：
-  - 密码使用 `PBKDF2-SHA256`（`200,000` 次迭代），普通密码最短 10 位；`bootstrap_password_compat` 仅用于空库首次引导，并强制改密。
+  - 密码使用 `PBKDF2-SHA256`（`200,000` 次迭代），普通密码最短 10 位（参数设置不能调低到 10 位以下）；`bootstrap_password_compat` 仅用于空库首次引导，并强制改密。
+  - 配置文件里会悄悄关闭防护的取值，启动时回退为默认值并写告警日志：`lock_minutes`、`max_login_failures` 为 0 或超出范围（1–1440 分钟、1–100 次），`session_hours` 超出 1–720，`session_cookie` 不以 `swr_v4_` 开头（避免与同主机 v3 共用 Cookie）。`BUILDER_SECURE_COOKIE` 不是有效布尔值时忽略并告警。
   - 登录限速“先占位、再校验”：检查锁定窗口时就记入本次尝试，并发请求同样计数（账号 + IP 达 `max_login_failures`、同账号跨 IP 达 2 倍即返回 `429 ACCOUNT_LOCKED`）；同时校验口令的请求数上限为 `max(2, CPU/2)`，2 秒内拿不到名额返回 `429 RATE_LIMITED`，避免随机用户名并发耗尽 CPU。失败次数（3–20）与锁定时长（1–1440 分钟）可在参数设置中在线修改，保存后立即生效。
   - 仓库、集群、敏感配置与证书凭据用 **Fernet（`enc:v2:`，AES-128-CBC + HMAC-SHA256）** 加密落库，并兼容解密 `enc:v1:`。
   - 主密钥取自 `BUILDER_SECRET_KEY`（SHA-256 派生）或 `<data_dir>/secret.key`（32 字节 URL-safe Base64，权限 `0600`）。
@@ -408,7 +409,7 @@ flowchart LR
 
 ### 6.5 平台治理（系统设置）业务契约
 - **参数设置**（`GET` / `PUT /api/system/settings`，`settings.go`）：
-  - 字段由声明式规则表统一校验：平台名称 1–60 字；应用发布开关；最大并发 1–20；上传上限 1–102400 MiB；构建超时 30–86400 秒；密码最少长度 8–128；会话有效期 1–720 小时；登录失败锁定 3–20 次；锁定时长 1–1440 分钟；默认初始密码按当前密码策略校验后加密保存。仓库四项沿用旧连接逻辑，由基础设施页面维护。
+  - 字段由声明式规则表统一校验：平台名称 1–60 字；应用发布开关；最大并发 1–20；上传上限 1–102400 MiB；构建超时 30–86400 秒；密码最少长度 10–128；会话有效期 1–720 小时；登录失败锁定 3–20 次；锁定时长 1–1440 分钟；默认初始密码按当前密码策略校验后加密保存。仓库四项沿用旧连接逻辑，由基础设施页面维护。
   - 只写入与当前值不同的字段。全部没有变化时返回 `changed: 0`，不升版本、不写审计；`base_version` 过期返回 `409`。
   - 审计 `settings.update` 记录 `changed_fields`；普通字段另记 `changes`（修改前后的值），默认初始密码与仓库口令只记字段名。
   - 提高密码最少长度导致现有默认初始密码不再可用时，响应带 `warnings`，页面以告警条提示。
@@ -501,7 +502,7 @@ stateDiagram-v2
   - `success` / `failed` / `unknown`：返回 **`409 REVISION_CONFLICT`**。
 - **增量日志**：
   - `GET /api/jobs/{id}/log` 与 `GET /api/deployments/{id}/log` 共用 `readLog`，返回 `{text, offset, size, has_more}`。
-  - 单块上限 `256 KiB`，满块时最多回退 1–3 字节，避免截断多字节 UTF-8。
+  - 单块上限 `256 KiB`，满块时从末尾回退到最后一个字符的起始字节（最多 3 字节），只有该字符不完整时才截断，中文密集日志与 4 字节字符都不会被切开。
   - Docker 日志每个任务落盘上限 `32 MiB`，单行上限 `1 MiB`；前端只保留尾部 `512 KiB`。
 
 ### 7.4 版本规划、并发防冲突与核心限额
@@ -553,7 +554,7 @@ stateDiagram-v2
   - `LoadBalancer` Service 不论 `ingress.enabled` 是否开启，都装填环境或服务绑定的 `profile["ingress_entry"]`；规格未手写时，由 `delivery.Render()` 自动附加 `kubernetes.io/elb.class` / `kubernetes.io/elb.id` 注解。
   - `DaemonSet`：在 `NormalizeSpec` 阶段拒绝显式 `replicas` 或 `hpa.enabled`；渲染时剔除 `podAntiAffinity`、`topologySpreadConstraints` 与继承的默认副本数，改为 `updateStrategy: RollingUpdate`。
   - `node_pool_label` 默认为 `cce.cloud.com/cce-nodepool`；`node_pool` 与键名都非空时才写入 `nodeSelector`。
-  - Ingress 域名模板支持展开 `{base}` 与 `{namespace}`，并在规格校验前执行 `host_suffixes` 白名单校验；空白 `host` 与空值注解省略。
+  - Ingress 域名模板支持展开 `{base}` 与 `{namespace}`，并在规格校验前执行 `host_suffixes` 白名单校验（按域名标签边界匹配，忽略大小写与末尾的点：`example.com` 允许 `api.example.com`，不允许 `evilexample.com`）；空白 `host` 与空值注解省略。
 - **SSA 与 HPA 副本权移交**：
   - 托管对象使用 `PATCH ?fieldManager=swr-builder&force=true`（`application/apply-patch+yaml`），并带上线上 `resourceVersion` 作为前置条件。返回 `409` 时重读线上对象、重新执行 `ValidateApplyTarget` 后重试，最多 3 次；Dry-run 不重试。
   - 启用 HPA 时，期望的 Deployment 省略 `spec.replicas`。若线上 `managedFields` 显示 `swr-builder` 持有 `f:spec.f:replicas`，先以 `fieldManager=swr-builder-handover` 保持当前副本数完成移交，重读 `resourceVersion` 后再执行主 SSA，避免意外缩容。
@@ -612,7 +613,7 @@ stateDiagram-v2
   - **滚动诊断**：`verifying` 期间每 12 秒汇总一次 Pod 的等待原因（`ContainerCreating` / `PodInitializing` 除外）、非零退出与调度失败，最多 4 条，消息按字符截断到 160 字；内容变化时写入发布日志。就绪失败与超时的错误信息附带最近一次诊断。
   - **恢复对账（`unknown` → `resume`）**：`releaseStepJournal.reconcileApply` 调用 `includesReleaseFields`，避免重放已经落地的步骤。比对支持资源量语义等值（`1000m == 1`、`1024Mi == 1Gi`），并可按 `name` / `mountPath` / `containerPort` / `port` 主键乱序比对。
 - **发布窗口与不可逆保护**：
-  - 冻结期与发布窗口（`freeze` / `deploy_windows`）在 Dry-run、HPA 预删、每个对象 `Apply` 以及旧对象清理前都要检查。
+  - 冻结期与发布窗口（`freeze` / `deploy_windows`）在 Dry-run、HPA 预删、每个对象 `Apply` 以及旧对象清理前都要检查。开始与结束时间相同的窗口表示所列日期全天可发布；结束早于开始的窗口跨越午夜。
   - `allowed_registry_orgs` 与固定的镜像摘要在写入前复核（`restart` 跳过组织复核）。
   - 进入 3 秒一次的就绪轮询（`verifying`）后改用 `leaseGuard()`，只校验租约、fencing 与活跃状态，避免因跨越发布窗口而中断已下发的 rollout。
   - 轮询中发现工作负载 `UID` 变更、`deployment-id` 被覆盖、就绪失败或超时：只要已经写入过集群，一律收敛为 **`unknown`**，不置为 `failed`。
@@ -712,7 +713,7 @@ stateDiagram-v2
 
 ### 10.2 环境模型与四步工作区
 - **三级环境**：统一使用开发（`dev`）、测试（`test`）、生产（`prod`），字典由后端经 OpenAPI 生成前端选项。保留历史 `staging` 的审批约束，管理员可以转换级别。命名空间关联环境时继承其级别。
-- **交付身份字段（Schema 28）**：环境新增 `arch`（`arm64` / `amd64`，默认 `arm64`）、`slice`（XAC 切片号，默认 `000`，`^[A-Za-z0-9_-]{1,32}$`）、`docker_env`（如 `cnnc_sit1501`、`cnnc_ua02`，可空，`^[A-Za-z0-9_.-]{0,64}$`）与 `config_delivery_profile`（§10.8）。更新时未提交的字段保持原值，`arch` / `slice` 提交空值也保持原值，`docker_env` 与交付模式提交空值即清除。`docker_env` 渲染为同名运行时键（为空时取命名空间级别）；`slice` 只在 CNNC 模式下渲染为 `SLICE_ID` / `slice_id`。
+- **交付身份字段（Schema 28）**：环境新增 `arch`（`arm64` / `amd64`，默认 `arm64`）、`slice`（XAC 切片号，默认 `000`，`^[A-Za-z0-9_-]{1,32}$`）、`docker_env`（如 `cnnc_sit1501`、`cnnc_ua02`，可空，`^[A-Za-z0-9_.-]{0,64}$`）与 `config_delivery_profile`（§10.8）。更新时未提交的字段保持原值（说明、区域、平台同样如此，平台只能为 `kubernetes` 或 `hcs`），`arch` / `slice` 提交空值也保持原值，`docker_env` 与交付模式提交空值即清除。`docker_env` 渲染为同名运行时键（为空时取命名空间级别）；`slice` 只在 CNNC 模式下渲染为 `SLICE_ID` / `slice_id`。
 - **四步工作区（`EnvironmentDetail.vue`）**：
   1. **资源申请**：
      - `申请参数`（含跨环境复制）；
@@ -986,7 +987,7 @@ stateDiagram-v2
 | 27 | `cce_xac_baseline_provenance` | `environment_baselines` 保存离线基线来源、观察计划及幂等导入回执 |
 | 28 | `xac_mainline_convergence_and_seeding` | 环境 `arch` / `slice` / `docker_env` / `config_delivery_profile`；服务 `environment_id` / `origin_du` / `real_du_name` / `lifecycle_mode` / `config_delivery_profile`；应用 `display_name` / `origin_du` / `real_du_name`；资源 `category` / `source` / `check_status`；集群 `cce_negotiated_auth` / `k8s_skip_tls_verify`；绑定 `resource_order` / `resource_type`；证书 `is_common` / `default_mount_path`；环境准备租约；目录 `project_id`（唯一索引加入该列）；`config_deprecations`；内置模板「CNNC/XAC 标准工作负载」 |
 
-- **迁移防篡改**：`schema_migrations.checksum` 只对迁移名称做哈希（v2 导入要逐行比对第 1–9 版，算法保持不变）。另有 `content_checksum` 覆盖名称与全部 SQL：升级前执行过的版本首次按当前定义登记，之后严格比对，不一致时拒绝启动并提示“已发布的迁移不得修改，请新增迁移版本”。`internal/store/migrations.lock` 登记每个已发布版本的内容哈希，单测 `TestReleasedMigrationsImmutable` 在 CI 阶段拦截对已发布迁移的修改；新增版本时在末尾追加一行。
+- **迁移防篡改**：`schema_migrations.checksum` 只对迁移名称做哈希（v2 导入要逐行比对第 1–9 版，算法保持不变）。另有 `content_checksum` 覆盖名称与全部 SQL：升级前执行过的版本首次按当前定义登记，之后严格比对，不一致时拒绝启动并提示“已发布的迁移不得修改，请新增迁移版本”。`internal/store/migrations.lock` 登记每个已发布版本的内容哈希，单测 `TestReleasedMigrationsImmutable` 在 CI 阶段拦截对已发布迁移的修改；新增版本时在末尾追加一行。加载清单时还校验版本从 1 连续递增、名称唯一、SQL 非空，且末版本等于 `SchemaVersion`，否则拒绝启动，避免跳号或忘改常量导致迁移被静默跳过。
 - **v2 导入**：源库按连接用户的 `current_schema()` 读取表结构（openGauss 业务用户的表通常在同名 schema 中），第 9 版的任一表缺失即拒绝导入；每张表复制后与源库只读快照的行数核对。
 
 ### 12.2 表分类（业务表共 75 张，另有 schema_migrations 元表；按 2026-11-28 源码与隔离库核对）
@@ -1101,7 +1102,20 @@ stateDiagram-v2
 | CX-1 | P1 | CCE/XAC 铺底：括号别名混入中文名称，名称解析存在两套实现 | §10.7 | **已整改**：统一到 `internal/appnames` |
 | CX-2 | P2 | CCE/XAC 铺底：共享配置文件属性按应用重复登记 | §10.7 | **已整改（新铺底生效）**：本机已导入的存量记录未自动清理 |
 
-报告中的 P2/P3 项（共 120 余项）按模块排入第三阶段，路线可参考报告的“阶段 0–3”。
+报告中的 P2/P3 项（共 120 余项）按模块排入第三阶段，路线可参考报告的“阶段 0–3”。阶段 0 已全部收口：SEC-10 随 `.10` 的 SYS-03 整改，其余 9 项在 `.14` 整改，均补了回归测试（`internal/server/phase0_fixes_test.go`、`internal/config/security_normalize_test.go`、`internal/store/migration_manifest_test.go`）：
+
+| 编号 | 级别 | 问题 | 关联章节 | 状态 |
+| --- | --- | --- | --- | --- |
+| OLD-BLD-05 | P2 | 日志 256 KiB 分块用固定 4 字节窗口判断 UTF-8，中文密集日志在块边界被切成乱码 | §7.3 | **已整改** |
+| OLD-SEC-09 | P2 | Ingress 域名后缀用 `HasSuffix` 判断，`evilexample.com` 能通过 `example.com` 白名单 | §8.2 | **已整改**：按标签边界匹配 |
+| OLD-SEC-10 | P2 | 编辑账号未传 `enabled` 时会重新启用停用账号并清空资料 | §6.5 | **已整改（`.10` SYS-03）** |
+| OLD-ENV-05 | P2 | 环境更新不校验平台，未提交的说明、区域、平台被写成空串 | §10.2 | **已整改** |
+| OLD-FE-07 | P2 | 参数设置可把密码最少长度调到 8，低于 10 位基线 | §6.3、§6.5 | **已整改**：前后端下限 10 |
+| OLD-FE-13 | P3 | 应用部署模板保存失败时提示“加载证书版本失败” | §11.1 | **已整改** |
+| OLD-REL-16 | P3 | 开始等于结束的发布窗口永远不放行 | §8.3 | **已整改**：定义为全天窗口 |
+| OLD-BLD-10 | P3 | 取消上传后后台记 ERROR，接口返回未分类的 `context canceled` | §7.3 | **已整改**：返回 `409`，日志降为 INFO |
+| OLD-SEC-13 | P2 | `lock_minutes`、`max_login_failures` 为 0 时静默关闭登录锁定；`session_cookie` 可改名；`BUILDER_SECURE_COOKIE` 写错被静默忽略 | §6.3 | **已整改**：回退默认值并告警 |
+| OLD-OPS-08 | P2 | 迁移清单的版本连续性与 `SchemaVersion` 一致性都不校验，可能静默漏执行 | §12.1 | **已整改** |
 
 **系统设置专项复核（`.10`，2026-11-27）**：对参数设置、账号、角色、授权、审计、回收站六个页面及其接口逐项核对后整改，均有回归测试（`internal/server/system_settings_test.go`、`web/tests/system-settings.test.ts`、`web/tests/access-audit-recycle.test.ts`）。
 

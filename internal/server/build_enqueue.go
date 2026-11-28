@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -229,6 +230,9 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 		}
 	}()
 	names, err := persistBuildUploads(ctx, dir, files, artifact)
+	if errors.Is(err, context.Canceled) {
+		return nil, conflict("构建上传已取消")
+	}
 	if err != nil {
 		return nil, err
 	}

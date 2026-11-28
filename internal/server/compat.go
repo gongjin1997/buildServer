@@ -259,7 +259,7 @@ func checkNamespaceSpec(spec, profile, policy store.Row, nsNames ...string) erro
 			}
 			ok := false
 			for _, suffix := range suffixes {
-				ok = ok || strings.HasSuffix(host, suffix)
+				ok = ok || hostWithinSuffix(host, suffix)
 			}
 			if !ok {
 				return invalid("Ingress 域名不在策略允许的后缀范围内")
@@ -267,6 +267,13 @@ func checkNamespaceSpec(spec, profile, policy store.Row, nsNames ...string) erro
 		}
 	}
 	return nil
+}
+
+// hostWithinSuffix matches on label boundaries: example.com admits api.example.com but not evilexample.com.
+func hostWithinSuffix(host, suffix string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	s := strings.ToLower(strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(suffix), "."), "."))
+	return s != "" && (h == s || strings.HasSuffix(h, "."+s))
 }
 func templateValue(attrs store.Row, pattern string) string {
 	return resourcePlaceholder.ReplaceAllStringFunc(pattern, func(m string) string { return store.String(attrs[m[1:len(m)-1]]) })

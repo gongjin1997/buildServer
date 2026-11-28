@@ -159,7 +159,7 @@ async function save() {
     emit('saved')
     ElMessage.success('应用部署模板已保存')
   } catch (reason) {
-    error.value = errorMessage(reason, '加载证书版本失败')
+    error.value = errorMessage(reason, '保存应用部署模板失败')
   } finally {
     busy.value = false
   }

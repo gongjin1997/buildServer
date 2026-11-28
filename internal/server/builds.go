@@ -280,12 +280,12 @@ func readLog(path string, offset int64) (store.Row, error) {
 	b, e := io.ReadAll(io.LimitReader(f, maxChunk))
 	// 到达 256 KiB 分块上限时避免截断多字节 UTF-8 字符导致前端出现乱码。
 	if len(b) == maxChunk {
-		trim := 0
-		for trim < 4 && len(b)-trim > 0 && !utf8.Valid(b[max(0, len(b)-trim-4):len(b)-trim]) {
-			trim++
+		i := len(b) - 1
+		for back := 0; i > 0 && back < utf8.UTFMax-1 && !utf8.RuneStart(b[i]); back++ {
+			i--
 		}
-		if trim > 0 && trim < 4 {
-			b = b[:len(b)-trim]
+		if !utf8.FullRune(b[i:]) {
+			b = b[:i]
 		}
 	}
 	nextOffset := offset + int64(len(b))

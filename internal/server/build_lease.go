@@ -98,9 +98,15 @@ func (l buildLease) failed(message string) {
 	defer cancel()
 	err := l.update(ctx, `status=CASE WHEN step='push' THEN 'unknown' WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
 		error=$4,finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL`, "", message)
-	if err != nil {
-		slog.Error("记录构建结束状态失败", "job_id", l.id, "error", err)
+	if err == nil {
+		return
 	}
+	// A cancelled upload is ended by the cancel request itself; losing the lease then is expected.
+	if r, qerr := l.server.DB.One(ctx, "SELECT status FROM jobs WHERE id=$1", l.id); qerr == nil && r["status"] != "running" && r["status"] != "uploading" {
+		slog.Info("构建已由其他路径结束", "job_id", l.id, "status", r["status"])
+		return
+	}
+	slog.Error("记录构建结束状态失败", "job_id", l.id, "error", err)
 }
 
 func (s *Server) authorizeBuildExecution(ctx context.Context, job store.Row) error {
