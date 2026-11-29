@@ -153,6 +153,7 @@ func ResolvePrivate(p *Package, keys []string, lookup Lookup) (map[string]string
 	props := maps.Clone(p.Global)
 	maps.Copy(props, p.Secret)
 	resolved := map[string]string{}
+	expanded := map[string]string{}
 	totalBytes := 0
 	visiting := map[string]bool{}
 	var resolve func(string, int) (string, error)
@@ -170,12 +171,20 @@ func ResolvePrivate(p *Package, keys []string, lookup Lookup) (map[string]string
 				if !strings.Contains(v.Text, "${") {
 					return v.Text, true, nil
 				}
+				// Each looked-up value is expanded once: repeated references reuse the result, so values that
+				// reference each other several times cannot blow up exponentially.
+				if text, done := expanded[r.Key]; done {
+					return text, true, nil
+				}
 				if visiting[r.Key] {
 					return "", false, fmt.Errorf("配置引用循环涉及 %s", r.Key)
 				}
 				visiting[r.Key] = true
 				text, err := render(v.Text, depth+1)
 				delete(visiting, r.Key)
+				if err == nil {
+					expanded[r.Key] = text
+				}
 				return text, true, err
 			}
 			if has(props, r.Key) {

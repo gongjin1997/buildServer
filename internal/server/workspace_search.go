@@ -36,7 +36,7 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 		environmentQuery = `SELECT e.id,e.name,e.code,n.id AS namespace_id FROM environments e
 			JOIN namespaces n ON n.environment_id=e.id AND n.deleted_at IS NULL`
 	}
-	environmentQuery += ` WHERE e.deleted_at IS NULL AND (e.id=$1 OR e.name ILIKE $2 ESCAPE '!' OR e.code ILIKE $2 ESCAPE '!') ORDER BY CASE WHEN e.id=$1 THEN 0 ELSE 1 END, LOWER(e.name), e.id LIMIT 200`
+	environmentQuery += ` WHERE e.deleted_at IS NULL AND (e.id=$1 OR e.name ILIKE $2 ESCAPE '!' OR e.code ILIKE $2 ESCAPE '!') ORDER BY CASE WHEN e.id=$1 THEN 0 ELSE 1 END, LOWER(e.name), e.id LIMIT 200 OFFSET $3`
 
 	sources := []struct {
 		kind    contracts.WorkspaceSearchKind
@@ -45,12 +45,12 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 	}{
 		{contracts.WorkspaceSearchProject, `SELECT id,name,slug AS code FROM projects
 			WHERE deleted_at IS NULL AND (id=$1 OR name ILIKE $2 ESCAPE '!' OR slug ILIKE $2 ESCAPE '!')
-			ORDER BY CASE WHEN id=$1 THEN 0 ELSE 1 END, LOWER(name), id LIMIT 200`,
+			ORDER BY CASE WHEN id=$1 THEN 0 ELSE 1 END, LOWER(name), id LIMIT 200 OFFSET $3`,
 			func(r store.Row) bool { return q.User.In("project", store.Int(r["id"]), "project.view") }},
 		{contracts.WorkspaceSearchApp, `SELECT a.id,a.name,a.project_id,a.data,p.name AS project_name FROM apps a
 			JOIN projects p ON p.id=a.project_id AND p.deleted_at IS NULL
 			WHERE a.deleted_at IS NULL AND (a.id=$1 OR a.name ILIKE $2 ESCAPE '!' OR a.data ILIKE $2 ESCAPE '!')
-			ORDER BY CASE WHEN a.id=$1 THEN 0 ELSE 1 END, LOWER(a.name), a.id LIMIT 200`,
+			ORDER BY CASE WHEN a.id=$1 THEN 0 ELSE 1 END, LOWER(a.name), a.id LIMIT 200 OFFSET $3`,
 			func(r store.Row) bool { return q.User.In("project", store.Int(r["project_id"]), "app.view") }},
 		{contracts.WorkspaceSearchEnvironment, environmentQuery,
 			func(r store.Row) bool {
@@ -62,8 +62,8 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 			JOIN apps a ON a.id=s.app_id AND a.deleted_at IS NULL
 			JOIN namespaces n ON n.id=s.namespace_id AND n.deleted_at IS NULL
 			LEFT JOIN environments e ON e.id=n.environment_id AND e.deleted_at IS NULL
-			WHERE s.deleted_at IS NULL AND (s.id=$1 OR s.name ILIKE $2 ESCAPE '!')
-			ORDER BY CASE WHEN s.id=$1 THEN 0 ELSE 1 END, LOWER(s.name), s.id LIMIT 200`,
+			WHERE s.deleted_at IS NULL AND (n.environment_id IS NULL OR e.id IS NOT NULL) AND (s.id=$1 OR s.name ILIKE $2 ESCAPE '!')
+			ORDER BY CASE WHEN s.id=$1 THEN 0 ELSE 1 END, LOWER(s.name), s.id LIMIT 200 OFFSET $3`,
 			func(r store.Row) bool { return s.serviceAllowed(q, r, "view") }},
 	}
 	type match struct {
@@ -75,9 +75,24 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 		if source.kind == contracts.WorkspaceSearchEnvironment && !allEnvironments && !q.User.Any("namespace.view") {
 			continue
 		}
-		rows, err := s.DB.Query(q.Context(), source.query, int64(id), pattern)
-		if err != nil {
-			return nil, err
+		// Permission filtering happens after the query, so read further pages (up to 2000 rows) until enough visible
+		// matches are found; a narrow account still finds what it may see behind many invisible names (OLD-ENV-10).
+		rows := []store.Row{}
+		visibleCount := 0
+		for offset := 0; offset < 2000 && visibleCount < 50; offset += 200 {
+			page, err := s.DB.Query(q.Context(), source.query, int64(id), pattern, offset)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range page {
+				if source.visible(r) {
+					visibleCount++
+				}
+			}
+			rows = append(rows, page...)
+			if len(page) < 200 {
+				break
+			}
 		}
 		matches := make([]match, 0, len(rows))
 		seen := make(map[int64]bool, len(rows))

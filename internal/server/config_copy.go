@@ -305,9 +305,9 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 				targetEnv = env
 			}
 		}
-		previous, err := store.One(q.Context(), tx, "SELECT detail FROM audit_logs WHERE username=$1 AND action='environment.config.copy' AND target=$2 AND detail LIKE $3", q.User.User["username"], store.String(targetID), "%\"receipt\":\""+receipt+"\"%")
+		previous, err := operationReceipt(q.Context(), tx, "environment.config.copy", receipt, q.User.ID())
 		if err == nil {
-			appliedKeys = store.Strings(store.Object(previous["detail"])["keys"])
+			appliedKeys = store.Strings(previous["keys"])
 			return nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -384,6 +384,9 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 			appliedKeys = append(appliedKeys, d.Key)
 		}
 		slices.Sort(appliedKeys)
+		if err := saveOperationReceipt(q.Context(), tx, "environment.config.copy", receipt, q.User.ID(), store.String(targetID), store.Row{"keys": appliedKeys}); err != nil {
+			return err
+		}
 		return insertAudit(q.Context(), tx, q.User, "environment.config.copy", store.String(targetID), q.R.RemoteAddr, store.Row{
 			"source_environment_id": sourceID, "view": view, "mode": mode,
 			"applied": len(appliedKeys), "keys": appliedKeys, "receipt": receipt,

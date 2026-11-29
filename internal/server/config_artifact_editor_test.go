@@ -168,6 +168,9 @@ func TestArtifactEditorTemplateFilesAndVersions(t *testing.T) {
 	if file(derived, "config_global")["text"] != configartifact.SourceText(ordinary) {
 		t.Fatal("注释、编码或换行丢失")
 	}
+	if store.Int(derived["template_version"]) <= 0 {
+		t.Fatal("OLD-CFG-14: a draft derived from a registered edition keeps its template version", derived["template_version"])
+	}
 	newDraft := write(admin, path+"?source="+store.String(direct["id"]), derived, store.Row{"config_secret": nil}, 200)
 	only := register(newDraft, "v4", 200)
 	if len(store.Object(store.Object(only["manifest"])["files"])) != 1 {

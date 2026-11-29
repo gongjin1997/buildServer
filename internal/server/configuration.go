@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -282,6 +283,9 @@ func (s *Server) configurationRoutes() {
 			}
 			if !s.scopeAllowed(q.Context(), q.User, scope, sid, true) {
 				return nil, forbidden()
+			}
+			if e := s.legacyTrackFrozen(q.Context(), scope, sid); e != nil {
+				return nil, e
 			}
 			if name == "" {
 				name = kind
@@ -658,6 +662,9 @@ func (s *Server) parameterRoutes() {
 		if !s.scopeAllowed(q.Context(), q.User, scope, sid, true) {
 			return nil, forbidden()
 		}
+		if e := s.legacyTrackFrozen(q.Context(), scope, sid); e != nil {
+			return nil, e
+		}
 		entries := store.Array(m["entries"])
 		index := map[string]store.Row{}
 		for _, p := range delivery.Parameters {
@@ -680,7 +687,12 @@ func (s *Server) parameterRoutes() {
 				}
 			}
 			if kind == "integer" {
-				n := store.Int(value)
+				// Only a whole JSON number is an integer; "abc" or 1.5 must not be coerced by store.Int.
+				n, whole := jsonInteger(value)
+				if !whole {
+					return nil, invalid(key + " 必须是整数")
+				}
+				entry["value"] = n
 				limits := store.Object(field["constraints"])
 				if limits["min"] != nil && n < store.Int(limits["min"]) || limits["max"] != nil && n > store.Int(limits["max"]) {
 					return nil, invalid(key + " 超出范围")
@@ -738,4 +750,36 @@ func (s *Server) parameterRoutes() {
 	s.Handle("DELETE", "/api/parameters/{id}", "authenticated", false, false, func(q *Request) (any, error) {
 		return s.deleteBusinessObject(q, "parameters", q.ID())
 	})
+}
+
+// legacyTrackFrozen refuses legacy config-set and structural-parameter writes aimed at an environment unit: units
+// take their configuration from the environment catalog only (D-07), so such a write would have no effect. Wider
+// scopes stay writable for presets and for services not yet converted to units.
+func (s *Server) legacyTrackFrozen(ctx context.Context, scope string, id int64) error {
+	if scope != "service" {
+		return nil
+	}
+	r, err := s.DB.One(ctx, "SELECT environment_bound FROM services WHERE id=$1", id)
+	if err == nil && store.Bool(r["environment_bound"]) {
+		return conflict("部署单元的配置在环境配置中维护（单元配置），旧配置集与结构参数对部署单元不生效")
+	}
+	return nil
+}
+
+// jsonInteger reports a JSON value that is a whole number (json.Number or float64 without a fraction).
+func jsonInteger(v any) (int64, bool) {
+	switch n := v.(type) {
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
+	case float64:
+		if n == float64(int64(n)) {
+			return int64(n), true
+		}
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	}
+	return 0, false
 }

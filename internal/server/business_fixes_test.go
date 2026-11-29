@@ -295,6 +295,20 @@ func TestRevealSystemFieldUnitIDAndUnitAttributesAndLoadBalancerELB(t *testing.T
 	if !foundLB {
 		t.Fatal("rendered objects missing LoadBalancer Service")
 	}
+
+	// D-07: an environment unit takes configuration from the environment catalog only. An environment config set
+	// does not reach it, and a config set aimed at the unit itself is refused.
+	status, _, _ = call(t, s, "POST", "/api/config-sets", store.Row{"scope_type": "environment", "scope_id": eid, "kind": "env", "name": "legacy", "entries": []any{store.Row{"key": "LEGACY_ONLY", "value": "x"}}}, cookie, true)
+	if status != 200 {
+		t.Fatalf("legacy environment config set: %d", status)
+	}
+	status, eff, _ = call(t, s, "GET", "/api/services/"+strconv.FormatInt(sid, 10)+"/effective-config", nil, cookie, false)
+	if status != 200 || strings.Contains(store.JSON(eff), "LEGACY_ONLY") {
+		t.Fatalf("an environment unit ignores legacy config sets: %d %v", status, eff["env"])
+	}
+	if status, body, _ := call(t, s, "POST", "/api/config-sets", store.Row{"scope_type": "service", "scope_id": sid, "kind": "env", "name": "unit-legacy", "entries": []any{store.Row{"key": "X", "value": "1"}}}, cookie, true); status != 409 {
+		t.Fatalf("config sets aimed at a unit are refused: %d %v", status, body)
+	}
 }
 
 func TestImportAutoDetectsOrgRegistryAndEnvironmentSelections(t *testing.T) {

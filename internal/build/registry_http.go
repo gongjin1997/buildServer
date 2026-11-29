@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"swr.local/swr-builder/internal/config"
@@ -166,7 +167,14 @@ func NewRegistry(cfg config.RegistryConfig) *Registry {
 	transport.MaxConnsPerHost, transport.MaxIdleConns, transport.MaxIdleConnsPerHost = 100, 32, 20
 	transport.IdleConnTimeout = 45 * time.Second
 	transport.Proxy = registryProxyFromEnvironment()
-	transport.DialContext = (&net.Dialer{Timeout: r.timeout, KeepAlive: 30 * time.Second}).DialContext
+	timeout := r.timeout
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		d := net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
+		if control, ok := ctx.Value(dialControlKey{}).(func(string, string, syscall.RawConn) error); ok {
+			d.Control = control
+		}
+		return d.DialContext(ctx, network, addr)
+	}
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, InsecureSkipVerify: cfg.InsecureSkipTLSVerify}
 	transport.TLSHandshakeTimeout = r.timeout
 	transport.OnProxyConnectResponse = func(ctx context.Context, proxy *url.URL, _ *http.Request, response *http.Response) error {
@@ -776,4 +784,12 @@ func registryTransportError(stage string, err error) *RegistryError {
 		code = "REGISTRY_TIMEOUT"
 	}
 	return &RegistryError{Code: code, stage: stage, cause: err}
+}
+
+type dialControlKey struct{}
+
+// WithDialControl makes registry requests made with ctx check every dialed address with control (for example to
+// refuse loopback and link-local targets for registries registered by environment users).
+func WithDialControl(ctx context.Context, control func(network, address string, conn syscall.RawConn) error) context.Context {
+	return context.WithValue(ctx, dialControlKey{}, control)
 }

@@ -688,6 +688,10 @@ func (s *Server) structuralParams(ctx context.Context, svc, ns, spec, profile st
 			enabled = store.Bool(r["inherit_enabled"])
 		}
 	}
+	// Environment units take structural parameters from the environment catalog only (D-07).
+	if store.Bool(svc["environment_bound"]) {
+		enabled = false
+	}
 	if !enabled {
 		return spec, profile, s.applyWorkspaceSpecs(ctx, env, store.Int(svc["id"]), spec, profile)
 	}

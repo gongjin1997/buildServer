@@ -20,16 +20,8 @@ func seedWorkspaceSpecs(ctx context.Context, tx *sql.Tx, env int64) error {
 	for _, r := range existing {
 		used[store.String(r["key_name"])] = true
 	}
-	mapped := map[string]bool{"spec:hpa.cpu_utilization": true}
-	for _, f := range delivery.StructuralFields {
-		mapped["spec:"+f.Path] = true
-	}
-	for _, f := range delivery.Parameters {
+	for _, f := range missingWorkspaceSpecs(used) {
 		key := store.String(f["key"])
-		targets := store.Strings(f["targets"])
-		if len(targets) == 0 || mapped[targets[0]] || strings.HasPrefix(key, "naming.") || used[key] {
-			continue
-		}
 		def := store.Clone(f)
 		def["category"] = "deployment"
 		def["key"] = key
@@ -45,8 +37,29 @@ func seedWorkspaceSpecs(ctx context.Context, tx *sql.Tx, env int64) error {
 	}
 	return nil
 }
+
+// missingWorkspaceSpecs lists the deployment specifications an environment does not have yet.
+func missingWorkspaceSpecs(used map[string]bool) []store.Row {
+	mapped := map[string]bool{"spec:hpa.cpu_utilization": true}
+	for _, f := range delivery.StructuralFields {
+		mapped["spec:"+f.Path] = true
+	}
+	out := []store.Row{}
+	for _, f := range delivery.Parameters {
+		key := store.String(f["key"])
+		targets := store.Strings(f["targets"])
+		if len(targets) == 0 || mapped[targets[0]] || strings.HasPrefix(key, "naming.") || used[key] {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// ensureWorkspaceSpecs adds deployment specifications introduced by a newer release to every environment; seeding is
+// idempotent, so environments that already have some specifications receive only the missing ones (OLD-ENV-14).
 func (s *Server) ensureWorkspaceSpecs(ctx context.Context) error {
-	rows, e := s.DB.Query(ctx, "SELECT id FROM environments e WHERE deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM environment_catalog c WHERE c.environment_id=e.id AND c.category='deployment')")
+	rows, e := s.DB.Query(ctx, "SELECT id FROM environments e WHERE deleted_at IS NULL ORDER BY id")
 	if e != nil {
 		return e
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
+	"sync"
 	"time"
 )
 
@@ -183,14 +184,30 @@ func (s *Server) configImpactList(q *Request) (any, error) {
 		response = page(q, visible)
 		visible = response["items"].([]store.Row)
 	}
+	// Units are evaluated four at a time; a unit that cannot be rendered is listed with its reason instead of
+	// failing the whole list.
+	impacts := make([]store.Row, len(visible))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for i, svc := range visible {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			svc["spec"] = store.Object(svc["spec_json"])
+			row, _, err := s.configImpact(q.Context(), svc, q.User.ID())
+			if err != nil {
+				row = store.Row{"id": svc["id"], "name": svc["name"], "namespace_id": svc["namespace_id"], "namespace_name": svc["namespace_name"], "project_name": svc["project_name"], "app_name": svc["app_name"],
+					"affected": false, "error": impactError(err), "reason": "无法评估：" + impactError(err)}
+			}
+			impacts[i] = row
+		})
+	}
+	wg.Wait()
 	result := []store.Row{}
-	for _, svc := range visible {
-		svc["spec"] = store.Object(svc["spec_json"])
-		row, _, err := s.configImpact(q.Context(), svc, q.User.ID())
-		if err != nil {
-			return nil, err
-		}
-		row["can_deploy"] = store.Bool(row["affected"]) && q.User.In("namespace", store.Int(svc["namespace_id"]), "service.deploy") && env["config_policy"] == "xac-v1"
+	for i, svc := range visible {
+		row := impacts[i]
+		// Creating a configuration batch needs the global environment.config grant, so the list only offers what can be submitted.
+		row["can_deploy"] = store.Bool(row["affected"]) && q.User.Can("environment.config") && q.User.In("namespace", store.Int(svc["namespace_id"]), "service.deploy") && env["config_policy"] == "xac-v1"
 		if env["config_policy"] != "xac-v1" {
 			row["migration_required"] = true
 			if store.Bool(row["affected"]) {

@@ -30,6 +30,16 @@ func catalogDiff(ctx context.Context, db store.Queryer, env store.Row) (store.Ro
 			update = append(update, k)
 		}
 	}
+	// Deployment specifications seeded from parameters.json are part of the upgrade too.
+	deployed := map[string]bool{}
+	for _, r := range rows {
+		if r["category"] == "deployment" {
+			deployed[store.String(r["key_name"])] = true
+		}
+	}
+	for _, f := range missingWorkspaceSpecs(deployed) {
+		add = append(add, "deployment/"+store.String(f["key"]))
+	}
 	result := store.Row{"from": env["catalog_version"], "to": delivery.CatalogVersion, "added": add, "updated": update}
 	result["checksum"] = store.Digest(result)
 	return result, nil

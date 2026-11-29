@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -253,9 +254,9 @@ func (s *Server) importConfigSheet(q *Request, apply bool) (any, error) {
 	actor := store.String(q.User.User["username"])
 	if apply {
 		// Audit and edits are committed together. Retrying a confirmed upload returns its original result.
-		r, e := store.One(q.Context(), tx, "SELECT detail FROM audit_logs WHERE username=$1 AND action='environment.config.import' AND target=$2 AND detail LIKE $3", actor, store.String(q.ID()), "%\"receipt\":\""+receipt+"\"%")
+		r, e := operationReceipt(q.Context(), tx, "environment.config.import", receipt, q.User.ID())
 		if e == nil {
-			return store.Row{"applied": store.Object(r["detail"])["applied"]}, nil
+			return store.Row{"applied": r["applied"]}, nil
 		}
 		if !errors.Is(e, sql.ErrNoRows) {
 			return nil, e
@@ -318,6 +319,9 @@ func (s *Server) importConfigSheet(q *Request, apply bool) (any, error) {
 		detail := store.JSON(store.Row{"view": t.view, "unit_id": store.Int(t.unit["id"]), "applied": applied, "receipt": receipt})
 		_, err = tx.ExecContext(q.Context(), "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP,$1,'environment.config.import',$2,$3,$4)", actor, store.String(q.ID()), detail, auditHost(q.R.RemoteAddr))
 		if err != nil {
+			return nil, err
+		}
+		if err = saveOperationReceipt(q.Context(), tx, "environment.config.import", receipt, q.User.ID(), store.String(q.ID()), store.Row{"applied": applied}); err != nil {
 			return nil, err
 		}
 		if err = tx.Commit(); err != nil {
@@ -501,4 +505,19 @@ func transferCells(t transferTarget, r store.Row) map[string]string {
 		}
 	}
 	return c
+}
+
+// Confirmed imports and copies are replayed from operation_receipts (kind + receipt), keyed by the user ID so a
+// renamed account still replays and audit retention cannot change idempotency.
+func operationReceipt(ctx context.Context, db store.Queryer, kind, receipt string, user int64) (store.Row, error) {
+	r, err := store.One(ctx, db, "SELECT result FROM operation_receipts WHERE kind=$1 AND receipt=$2 AND user_id=$3", kind, receipt, user)
+	if err != nil {
+		return nil, err
+	}
+	return store.Object(r["result"]), nil
+}
+
+func saveOperationReceipt(ctx context.Context, tx *sql.Tx, kind, receipt string, user int64, target string, result store.Row) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO operation_receipts(kind,receipt,user_id,target,result,created_at) VALUES($1,$2,$3,$4,$5,CURRENT_TIMESTAMP)", kind, receipt, user, target, store.JSON(result))
+	return err
 }

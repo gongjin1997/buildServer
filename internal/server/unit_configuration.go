@@ -381,7 +381,10 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 			return nil
 		}
 		if secret && store.Bool(m["referenced"]) {
-			_, err = tx.ExecContext(ctx, "UPDATE unit_config_values SET value_text=NULL,ciphertext=NULL,enabled=TRUE,referenced=TRUE WHERE service_id=$1 AND field_id=$2", sid, field)
+			// Keep (or create) the inheriting row that records the unit's reference to the sensitive value.
+			if _, err = tx.ExecContext(ctx, "DELETE FROM unit_config_values WHERE service_id=$1 AND field_id=$2", sid, field); err == nil {
+				_, err = tx.ExecContext(ctx, "INSERT INTO unit_config_values(service_id,field_id,value_text,ciphertext,enabled,referenced) VALUES($1,$2,NULL,NULL,TRUE,TRUE)", sid, field)
+			}
 		} else {
 			_, err = tx.ExecContext(ctx, "DELETE FROM unit_config_values WHERE service_id=$1 AND field_id=$2", sid, field)
 		}

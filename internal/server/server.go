@@ -55,6 +55,15 @@ type Request struct {
 	User    *access.Principal
 	Session string
 	Server  *Server
+	// resourceAccess memoizes resource visibility by scope for one request; list endpoints check hundreds of
+	// resources that share a handful of scopes (OLD-ENV-09).
+	// Copies of a request share the cache; entries are keyed by principal as well.
+	resourceAccess *accessCache
+}
+
+type accessCache struct {
+	mu    sync.Mutex
+	items map[string]bool
 }
 
 func (q *Request) Context() context.Context { return q.R.Context() }

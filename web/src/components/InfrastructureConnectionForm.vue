@@ -25,6 +25,9 @@ const commonFields: Field[] = [
   { key: 'tiers', label: '适用环境级别', type: 'select', multiple: true, options: tiers, required: true },
   { key: 'enabled', label: '启用连接', type: 'boolean' },
 ]
+const addressChanged = computed(() => !!props.previous && (props.previous.password_set || props.previous.pull_password_set)
+  && (String(draft.value.server ?? props.previous.server ?? '') !== String(props.previous.server ?? '')
+    || String(draft.value.auth_server ?? '') !== String(props.previous.auth_server ?? '')))
 const registryEndpointFields = computed<Field[]>(() => [
   { key: 'server', label: '仓库主机', placeholder: 'registry.example.com' },
   { key: 'organization', label: '默认组织' },
@@ -35,6 +38,8 @@ const registryEndpointFields = computed<Field[]>(() => [
   { key: 'ca_pem', label: '仓库私有 CA（PEM，可选）', type: 'textarea', wide: true, disabled: draft.value.clear_ca_pem,
     placeholder: props.previous?.ca_pem_set ? '留空沿用保存的 CA' : '粘贴 PEM 格式的 CA 证书' },
   ...(props.previous?.ca_pem_set ? [{ key: 'clear_ca_pem', label: '改用系统信任的 CA', type: 'boolean' as const, wide: true }] : []),
+  // Saved credentials are never sent to a changed address: either type new ones or clear them.
+  ...(addressChanged.value ? [{ key: 'clear_credentials', label: '地址已变更：清空已保存的口令（不填写新口令时必须勾选）', type: 'boolean' as const, wide: true }] : []),
 ])
 function keyFields(prefix: string): Field[] {
   return [

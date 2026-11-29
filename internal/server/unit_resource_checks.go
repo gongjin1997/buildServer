@@ -108,13 +108,14 @@ func (s *Server) checkUnitBinding(q *Request) (any, error) {
 		if e != nil {
 			return nil, e
 		}
-		status, msg, checkKind := s.verifyRegisteredResource(q.Context(), r, v, store.Object(fixed["attributes"]), store.Array(p["chain"]))
+		status, msg, checkKind := s.verifyRegisteredResource(q.Context(), r, v, store.Object(fixed["attributes"]), store.Array(p["chain"]), func(x store.Row) bool { return s.resourceAllowed(q, x, false) })
 		_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1 WHERE id=$2 AND deleted_at IS NULL", status, rid)
 		stamp := now()
 		_, e = store.Insert(q.Context(), s.DB.SQL, "environment_checks", store.Row{"environment_id": q.ID(), "requirement": "unit/" + fmt.Sprint(svc["id"]), "target_id": rid, "target_version": fmt.Sprint(v), "status": status, "message": msg, "checked_by": q.User.ID(), "checked_at": stamp})
 		if e != nil {
 			return nil, e
 		}
+		s.pruneEnvironmentChecks(q.Context(), q.ID(), "unit/"+fmt.Sprint(svc["id"]))
 		q.Audit("environment.unit.binding.check", rid)
 		return store.Row{"status": status, "message": msg, "check_kind": checkKind, "checked_at": stamp}, nil
 	}

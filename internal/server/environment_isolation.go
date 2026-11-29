@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"swr.local/swr-builder/internal/delivery"
@@ -92,32 +93,10 @@ func (s *Server) scopedSets(ctx context.Context, nid, pid, sid int64) ([]store.R
 		return nil, err
 	}
 	if t.Bound {
-		filtered := make([]store.Row, 0, len(rows))
-		refs := requiredKeys(t.Profile, t.App, "secret_refs")
-		for k := range t.ArtifactRefs {
-			refs[k] = true
-		}
-		for k := range requiredKeys(t.Profile, t.App, "required_params") {
-			refs[k] = true
-		}
-		for _, r := range rows {
-			if (r["kind"] == "secret_env" || r["kind"] == "secret_files") && r["scope_type"] != "service" {
-				r = store.Clone(r)
-				selected := []any{}
-				for _, raw := range store.Array(r["entries"]) {
-					entry := store.Object(raw)
-					if refs[store.String(entry["key"])] || refs[store.String(r["name"])] {
-						selected = append(selected, entry)
-					}
-				}
-				if len(selected) == 0 {
-					continue
-				}
-				r["entries"] = selected
-			}
-			filtered = append(filtered, r)
-		}
-		rows = filtered
+		// An environment unit takes its configuration from the environment catalog only (D-07): legacy config
+		// sets would otherwise sit in the same precedence as catalog layers, where a service-level set outranks
+		// the unit's own overrides.
+		rows = nil
 	}
 	for _, r := range items {
 		rows = append(rows, fieldLayer(r, env, t))
@@ -171,8 +150,17 @@ func (s *Server) isolateExisting(ctx context.Context) error {
 		return err
 	}
 	for _, r := range envs {
-		if e := s.isolateOne(ctx, store.Int(r["id"])); e != nil {
-			return e
+		id := store.Int(r["id"])
+		if e := s.isolateOne(ctx, id); e != nil {
+			// A single environment that cannot be isolated waits for review (the page offers a retry) instead of
+			// stopping the whole service at startup.
+			if ctx.Err() != nil {
+				return e
+			}
+			slog.Error("环境配置隔离失败，已转为待处理", "environment_id", id, "error", e)
+			if _, err := s.DB.Exec(ctx, "UPDATE environments SET isolation_status='review',isolation_message=$2 WHERE id=$1 AND isolation_status='pending'", id, "启动时隔离失败，请在环境中重试："+impactError(e)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

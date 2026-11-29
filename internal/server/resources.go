@@ -67,7 +67,22 @@ func (s *Server) resource(ctx context.Context, id int64) (store.Row, error) {
 	return r, nil
 }
 func (s *Server) resourceAllowed(q *Request, r store.Row, write bool) bool {
-	return s.canAccessResource(q.Context(), q.User, r, write)
+	if q.resourceAccess == nil {
+		q.resourceAccess = &accessCache{items: map[string]bool{}}
+	}
+	cache := q.resourceAccess
+	key := fmt.Sprintf("%p/%v/%d/%v", q.User, r["scope_type"], store.Int(r["scope_id"]), write)
+	cache.mu.Lock()
+	v, ok := cache.items[key]
+	cache.mu.Unlock()
+	if ok {
+		return v
+	}
+	allowed := s.canAccessResource(q.Context(), q.User, r, write)
+	cache.mu.Lock()
+	cache.items[key] = allowed
+	cache.mu.Unlock()
+	return allowed
 }
 func (s *Server) canAccessResource(ctx context.Context, user *access.Principal, r store.Row, write bool) bool {
 	code := "resource.view"
@@ -406,7 +421,7 @@ func (s *Server) resourceRoutes() {
 		if e := s.allowEndpointCheck(q); e != nil {
 			return nil, e
 		}
-		status, msg, checkKind := s.verifyRegisteredResource(q.Context(), r, store.Int(r["version"]), store.Object(r["attributes"]), nil)
+		status, msg, checkKind := s.verifyRegisteredResource(q.Context(), r, store.Int(r["version"]), store.Object(r["attributes"]), nil, func(x store.Row) bool { return s.resourceAllowed(q, x, false) })
 		_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1 WHERE id=$2 AND deleted_at IS NULL", status, q.ID())
 		q.Audit("resource.check", q.ID())
 		return store.Row{"status": status, "message": msg, "check_kind": checkKind, "checked_at": now()}, nil
@@ -465,7 +480,9 @@ func (s *Server) resourceRoutes() {
 
 // verifyRegisteredResource unifies connectivity checks across /api/resources/{id}/check,
 // /api/environments/{id}/checks, and /api/environments/{id}/units/{unit}/bindings/{resource}/check.
-func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, version int64, attrs store.Row, pinnedChain []any) (status, message, checkKind string) {
+// visible decides whether the caller may see a related (parent or dependency) resource; results about a resource the
+// caller cannot see do not name it or echo its error.
+func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, version int64, attrs store.Row, pinnedChain []any, visible func(store.Row) bool) (status, message, checkKind string) {
 	rid := store.Int(r["id"])
 	typ := store.String(r["type"])
 	if typ == "swr" {
@@ -475,6 +492,11 @@ func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, vers
 				purpose = "匿名"
 			}
 			probeCtx := buildengine.WithRegistryLog(ctx, "registry_id", rid, "registry_version", version)
+			// Registries registered inside an environment or namespace get the same address rules as endpoint
+			// checks; platform infrastructure connections are managed by administrators and keep their targets.
+			if store.String(r["scope_type"]) != "platform" {
+				probeCtx = buildengine.WithDialControl(probeCtx, delivery.EndpointDialControl)
+			}
 			probe, probeErr := probeRegistry(probeCtx, cfg, purpose)
 			if probeErr != nil {
 				return "failed", probe.Message, "registry_v2"
@@ -486,7 +508,7 @@ func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, vers
 		if err := delivery.CheckEndpoint(ctx, typ, attrs); err != nil {
 			return "failed", err.Error(), "tcp_endpoint"
 		}
-		return "success", "已连通固定版本登记的服务端点", "tcp_endpoint"
+		return "success", "固定版本登记的全部服务端点均已连通", "tcp_endpoint"
 	}
 	pinnedVersions := map[int64]int64{}
 	for _, raw := range pinnedChain {
@@ -529,8 +551,15 @@ func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, vers
 		}
 		ptyp := store.String(parent["type"])
 		if delivery.HasEndpointCheck(ptyp) {
+			shown := visible == nil || visible(parent)
 			if err := delivery.CheckEndpoint(ctx, ptyp, store.Object(parent["attributes"])); err != nil {
+				if !shown {
+					return "failed", "关联基础设施未连通（无权查看该资源的详情）", "ancestor_endpoint"
+				}
 				return "failed", fmt.Sprintf("关联基础设施 %s（%s）未连通：%s", parent["name"], ptyp, err.Error()), "ancestor_endpoint"
+			}
+			if !shown {
+				return "success", "类型、作用域、固定版本及关联基础设施已核对连通", "ancestor_endpoint"
 			}
 			return "success", fmt.Sprintf("类型、作用域、固定版本及关联基础设施 %s 已核对连通", parent["name"]), "ancestor_endpoint"
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"regexp"
 	"strings"
@@ -161,7 +162,8 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 	for _, r := range selections {
 		organizations[store.String(r["requirement"])] = r["target_organization"]
 	}
-	checks, e := s.DB.Query(q.Context(), "SELECT requirement,target_id,target_version,status,message,checked_at FROM environment_checks WHERE environment_id=$1 ORDER BY id DESC", env)
+	// Only the latest check of each requirement matters (OLD-ENV-13).
+	checks, e := s.DB.Query(q.Context(), "SELECT requirement,target_id,target_version,status,message,checked_at FROM environment_checks WHERE id IN (SELECT MAX(id) FROM environment_checks WHERE environment_id=$1 GROUP BY requirement) ORDER BY id DESC", env)
 	if e != nil {
 		return nil, e
 	}
@@ -671,16 +673,25 @@ func (s *Server) requestRoutes() {
 				if err != nil {
 					return nil, err
 				}
-				status, msg, _ = s.verifyRegisteredResource(q.Context(), row, ver, store.Object(row["attributes"]), nil)
+				status, msg, _ = s.verifyRegisteredResource(q.Context(), row, ver, store.Object(row["attributes"]), nil, func(x store.Row) bool { return s.resourceAllowed(q, x, false) })
 				_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1 WHERE id=$2 AND deleted_at IS NULL", status, target["id"])
 			}
 			_, e := store.Insert(q.Context(), s.DB.SQL, "environment_checks", store.Row{"environment_id": q.ID(), "requirement": r["key"], "target_id": target["id"], "target_version": effectiveVersion, "status": status, "message": msg, "checked_by": q.User.ID(), "checked_at": now()})
 			if e != nil {
 				return nil, e
 			}
+			s.pruneEnvironmentChecks(q.Context(), q.ID(), store.String(r["key"]))
 			q.Audit("environment.resource.check", q.ID())
 			return store.Row{"status": status, "message": msg}, nil
 		}
 		return nil, invalid("选择的资源要求不存在")
 	})
+}
+
+// pruneEnvironmentChecks keeps the latest 20 checks of a requirement; older history has no reader.
+func (s *Server) pruneEnvironmentChecks(ctx context.Context, env int64, requirement string) {
+	if _, err := s.DB.Exec(ctx, `DELETE FROM environment_checks WHERE environment_id=$1 AND requirement=$2 AND id < (
+		SELECT MIN(id) FROM (SELECT id FROM environment_checks WHERE environment_id=$1 AND requirement=$2 ORDER BY id DESC LIMIT 20) recent)`, env, requirement); err != nil && ctx.Err() == nil {
+		slog.Warn("清理环境检测记录失败", "environment_id", env, "error", err)
+	}
 }

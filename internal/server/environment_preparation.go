@@ -105,6 +105,10 @@ func (s *Server) queuePreparation(q *Request, m store.Row) (store.Row, error) {
 	if len(key) < 8 || len(key) > 128 {
 		return nil, invalid("资源准备需要有效的幂等键")
 	}
+	// Preparations write to clusters and only run while releases are enabled; say so instead of queueing silently.
+	if !s.current().General.DeployEnabled {
+		return nil, conflict("发布开关已关闭，环境准备不会执行；请在参数设置中开启发布后再提交")
+	}
 	mode := store.String(m["secret_mode"])
 	secret := store.String(m["secret_name"])
 	if mode != "reference" && mode != "manage" && mode != "namespace" {
@@ -214,8 +218,11 @@ func (s *Server) preparationWorker(ctx context.Context) {
 			return
 		case <-tick.C:
 			if s.current().General.DeployEnabled {
-				if e := s.advancePreparation(ctx); e != nil && ctx.Err() == nil {
-					slog.Error("资源准备调度失败", "error", e)
+				// Up to four steps per tick, so one environment's queue does not hold the others back.
+				for range 4 {
+					if e := s.advancePreparation(ctx); e != nil && ctx.Err() == nil {
+						slog.Error("资源准备调度失败", "error", e)
+					}
 				}
 			}
 		}
@@ -241,13 +248,15 @@ func (s *Server) advancePreparation(ctx context.Context) error {
 		auth            store.Row
 	}
 	var step prepStep
+	var picked int64
 	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
-		rows, e := store.Query(ctx, tx, "SELECT * FROM environment_preparations WHERE status='queued' OR (status='running' AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")
+		rows, e := store.Query(ctx, tx, "SELECT * FROM environment_preparations WHERE status='queued' OR (status='running' AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)) ORDER BY updated_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")
 		if e != nil || len(rows) == 0 {
 			return e
 		}
 		r := rows[0]
 		id := store.Int(r["id"])
+		picked = id
 		ns, e := store.One(ctx, tx, "SELECT n.id,coalesce(pin.server,c.server) AS server,coalesce(pin.credential,c.credential_encrypted) AS credential_encrypted FROM namespaces n JOIN clusters c ON c.id=n.cluster_id LEFT JOIN environment_cluster_connections pin ON pin.environment_id=n.environment_id AND pin.cluster_id=n.cluster_id JOIN environments env ON env.id=n.environment_id WHERE n.id=$1 AND n.environment_id=$2 AND n.cluster_id=$3 AND n.name=$4 AND n.deleted_at IS NULL AND c.deleted_at IS NULL AND c.enabled=TRUE AND c.status<>'draft' AND env.deleted_at IS NULL", r["namespace_id"], r["environment_id"], r["cluster_id"], r["namespace_name"])
 		failRow := func(msg string) error {
 			return store.Update(ctx, tx, "environment_preparations", id, store.Row{"status": "failed", "message": msg, "lease_owner": "", "lease_until": nil, "updated_at": now()})
@@ -320,6 +329,10 @@ func (s *Server) advancePreparation(ctx context.Context) error {
 		}
 		return nil
 	})
+	if err != nil && picked > 0 {
+		// A database hiccup while checking a task moves it to the back of the queue instead of blocking the head.
+		_, _ = s.DB.Exec(ctx, "UPDATE environment_preparations SET message=$2,updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND status IN ('queued','running')", picked, "暂时无法检查，稍后重试")
+	}
 	if err != nil || !step.ready {
 		return err
 	}
@@ -328,14 +341,16 @@ func (s *Server) advancePreparation(ctx context.Context) error {
 	// Execute Kubernetes API I/O outside any database transaction.
 	var receipt string
 	var opErr error
-	client, opErr := s.kubeForClusterCredential(ctx, step.clusterServer, step.credential, step.legacy)
+	opCtx, opCancel := context.WithTimeout(ctx, 20*time.Second)
+	client, opErr := s.kubeForClusterCredential(opCtx, step.clusterServer, step.credential, step.legacy)
 	if opErr == nil {
 		if step.namespaceResult == "" {
-			receipt, opErr = client.EnsureNamespace(ctx, step.nsName)
+			receipt, opErr = client.EnsureNamespace(opCtx, step.nsName)
 		} else {
-			receipt, opErr = client.EnsurePullSecret(ctx, step.nsName, step.secretName, store.String(step.envID), step.auth)
+			receipt, opErr = client.EnsurePullSecret(opCtx, step.nsName, step.secretName, store.String(step.envID), step.auth)
 		}
 	}
+	opCancel()
 
 	return s.DB.Tx(ctx, func(tx *sql.Tx) error {
 		r, e := store.One(ctx, tx, "SELECT status,namespace_result,lease_owner FROM environment_preparations WHERE id=$1 FOR UPDATE", id)

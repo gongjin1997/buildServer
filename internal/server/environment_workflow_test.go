@@ -127,7 +127,13 @@ func TestCustomCatalogParameterMetadataKeepsPinnedResource(t *testing.T) {
 		strings.Contains(store.JSON(protected)+store.JSON(request), secret) || strings.Contains(store.JSON(request), "ciphertext") {
 		t.Fatal("secret classification exposed value or retained the incompatible reference")
 	}
-	hit("PUT", path, store.Row{"base_version": protected["version"], "enabled": false}, 200)
+	disabled := hit("PUT", path, store.Row{"base_version": protected["version"], "enabled": false}, 200)
+	// OLD-ENV-04: a partial update keeps what it does not mention.
+	described := hit("PUT", path, store.Row{"base_version": disabled["version"], "description": "说明"}, 200)
+	if store.Bool(described["enabled"]) || store.Bool(described["locked"]) {
+		t.Fatalf("an omitted enabled flag keeps its stored value: %v", described)
+	}
+	hit("PUT", path, store.Row{"base_version": described["version"], "enabled": "yes"}, 400)
 	request = hit("GET", base+"/resource-request", nil, 200)
 	if len(store.Array(request["entries"])) != 0 {
 		t.Fatal("disabled parameter remained active in the request")

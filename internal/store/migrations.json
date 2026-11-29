@@ -543,5 +543,13 @@
       "ALTER TABLE deployments ADD COLUMN approval_requested_at TIMESTAMPTZ",
       "ALTER TABLE deployments ADD COLUMN lease_recoveries INTEGER NOT NULL DEFAULT 0"
     ]
+  },
+  {
+    "version": 31,
+    "name": "operation_receipts_and_check_index",
+    "sql": [
+      "CREATE TABLE operation_receipts (kind TEXT NOT NULL, receipt TEXT NOT NULL, user_id BIGINT NOT NULL, target TEXT NOT NULL, result TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (kind, receipt))",
+      "CREATE INDEX idx_environment_checks_requirement ON environment_checks (environment_id, requirement, id)"
+    ]
   }
 ]

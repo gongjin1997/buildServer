@@ -385,6 +385,42 @@ func protectNamespaceDetach(ctx context.Context, db store.Queryer, id int64) err
 	if store.Bool(r["used"]) {
 		return conflict("命名空间仍被活动服务、资源申请或准备任务使用，请先处理")
 	}
+	// Resources scoped to the namespace stop belonging to the environment once it is detached, so selections and
+	// catalog bindings that point at them must be cleared first (OLD-ENV-12).
+	selected, err := store.Query(ctx, db, `SELECT es.requirement FROM environment_selections es JOIN resources res ON res.id=es.target_id AND res.scope_type='namespace' AND res.scope_id=$1
+		JOIN environments e ON e.id=es.environment_id AND e.deleted_at IS NULL ORDER BY es.requirement`, id)
+	if err != nil {
+		return err
+	}
+	keys := []string{}
+	for _, row := range selected {
+		keys = append(keys, store.String(row["requirement"]))
+	}
+	scoped, err := store.Query(ctx, db, "SELECT id FROM resources WHERE scope_type='namespace' AND scope_id=$1 AND deleted_at IS NULL", id)
+	if err != nil {
+		return err
+	}
+	inNamespace := map[int64]bool{}
+	for _, row := range scoped {
+		inNamespace[store.Int(row["id"])] = true
+	}
+	bound, err := store.Query(ctx, db, `SELECT c.key_name,c.bindings FROM environment_catalog c JOIN namespaces n ON n.environment_id=c.environment_id
+		WHERE n.id=$1 AND c.deleted_at IS NULL AND c.bindings IS NOT NULL AND c.bindings<>'[]' AND c.bindings<>''`, id)
+	if err != nil {
+		return err
+	}
+	for _, row := range bound {
+		for _, raw := range store.Array(row["bindings"]) {
+			b := store.Object(raw)
+			if b["type"] == "namespace" && store.Int(b["id"]) == id || inNamespace[store.Int(b["id"])] && b["type"] != "namespace" {
+				keys = append(keys, store.String(row["key_name"]))
+				break
+			}
+		}
+	}
+	if len(keys) > 0 {
+		return conflict("命名空间内的资源仍被环境引用，请先解除：" + strings.Join(keys, "、"))
+	}
 	return nil
 }
 func (s *Server) environmentPlan(q *Request, m store.Row) (store.Row, error) {

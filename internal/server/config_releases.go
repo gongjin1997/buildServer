@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"swr.local/swr-builder/internal/access"
 	"swr.local/swr-builder/internal/store"
+	"sync"
 )
 
 func (s *Server) configReleaseRoutes() {
@@ -118,7 +119,8 @@ func (s *Server) advanceConfigReleases(ctx context.Context) {
 					if status != "success" {
 						result = "failed"
 					}
-					s.DB.Exec(ctx, "UPDATE config_release_items i SET status=$1,message=$2,finished_at=CURRENT_TIMESTAMP WHERE i.id=$3 AND i.status='deploying' AND EXISTS(SELECT 1 FROM deployments d WHERE d.id=i.deployment_id AND d.status=$2)", result, status, item["id"])
+					message := map[string]string{"success": "已生效", "failed": "发布失败", "rejected": "审批被拒绝", "cancelled": "发布已取消"}[status]
+					s.DB.Exec(ctx, "UPDATE config_release_items i SET status=$1,message=$4,finished_at=CURRENT_TIMESTAMP WHERE i.id=$3 AND i.status='deploying' AND EXISTS(SELECT 1 FROM deployments d WHERE d.id=i.deployment_id AND d.status=$2)", result, status, item["id"], message)
 				} else {
 					active = true
 					if status == "unknown" {
@@ -196,7 +198,38 @@ func (s *Server) advanceConfigReleases(ctx context.Context) {
 					continue
 				}
 			}
+			// Only a business refusal ends the item. A database or lock hiccup keeps it waiting for the next round.
+			if !errors.As(e, &problem) && configItemRetries.retry(store.Int(waiting["id"])) {
+				if ctx.Err() == nil {
+					slog.Warn("配置生效暂时无法提交，稍后重试", "release_id", batch["id"], "item_id", waiting["id"], "error", e)
+				}
+				continue
+			}
+			if !errors.As(e, &problem) {
+				slog.Error("配置生效多次提交失败", "release_id", batch["id"], "item_id", waiting["id"], "error", e)
+			}
 			s.DB.Exec(ctx, "UPDATE config_release_items SET status='failed',message=$1,finished_at=CURRENT_TIMESTAMP WHERE id=$2 AND status='waiting'", impactError(e), waiting["id"])
 		}
 	}
+}
+
+// configItemRetries bounds how often a configuration item is retried after non-business errors (database or lock
+// hiccups) before it is failed, so a persistent fault does not retry forever.
+var configItemRetries = &retryBudget{limit: 30, seen: map[int64]int{}}
+
+type retryBudget struct {
+	mu    sync.Mutex
+	limit int
+	seen  map[int64]int
+}
+
+func (b *retryBudget) retry(id int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.seen[id]++
+	if b.seen[id] > b.limit {
+		delete(b.seen, id)
+		return false
+	}
+	return true
 }

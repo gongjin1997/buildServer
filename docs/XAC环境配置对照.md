@@ -33,20 +33,20 @@ XAC 的 35 个枚举分为 25 类基础设施、10 类应用资源。SWR 登记�
 | XAC 类型 | 类别 | XAC HCS 参数目录模式 | SWR 对象或阶段 | 参数、页面动作及交付边界 |
 |---|---|---|---|---|
 | `cce_cluster` | 基础设施 | import / load | 集群 | 单文件集群连接；环境申请选择；向集群 API 检测版本 |
-| `redis_cluster` | 基础设施 | import | redis | 按 SWR 登记地址、端口与敏感凭据；绑定、配置引用和首端点 TCP 检测 |
-| `gauss_cluster` | 基础设施 | import | gauss_cluster | 登记服务地址，检测首个端点，作为数据库的创建依赖 |
+| `redis_cluster` | 基础设施 | import | redis | 按 SWR 登记地址、端口与敏感凭据；绑定、配置引用和全部端点 TCP 检测 |
+| `gauss_cluster` | 基础设施 | import | gauss_cluster | 登记服务地址，检测全部端点，作为数据库的创建依赖 |
 | `ingress_elb` | 基础设施 | create / import / load | elb | 引用已有实例；服务绑定、命名空间选择、环境默认依次取值，渲染 Ingress 注解 |
 | `elb_certificate` | 基础设施 | create / import / load | elb_certificate | 云证书实例 ID；与 ELB 一起生成入口注解；文件证书通过独立的版本目录引用 |
-| `kafka` | 基础设施 | import / load | kafka | 登记 broker 地址、绑定和首端点 TCP 检测 |
+| `kafka` | 基础设施 | import / load | kafka | 登记 broker 地址、绑定和全部端点 TCP 检测 |
 | `iam` | 基础设施 | import | iam_endpoint | 登记已有 IAM 端点和账号，通过绑定导出应用运行参数并检查首个登记端点 |
 | `etcd` | 基础设施 | create / import | 后续 | etcd 专属集群部署与运维 |
 | `nginx` | 基础设施 | create / import | 后续 | Nginx 基础设施安装及路由配置 |
 | `log_manager` | 基础设施 | create / import | 后续 | 日志管理基础设施安装 |
 | `backend_elb` | 基础设施 | create / import / load | elb（入口用途） | 已有实例可按 SWR 入口登记；后端 ELB 的云侧创建及后端服务器编排列入后续 |
 | `frontend_elb` | 基础设施 | create / import / load | elb（入口用途） | 已有实例可按 SWR 入口登记；按前端 ELB 类型纳管与创建列入后续 |
-| `obs` | 基础设施 | import | obs | 登记对象存储端点、桶和访问凭据，供服务绑定和首端点检测 |
+| `obs` | 基础设施 | import | obs | 登记对象存储端点、桶和访问凭据，供服务绑定和全部端点检测 |
 | `swr` | 基础设施 | import | swr | 仓库主机、独立拉取账号和凭据；环境申请选用，TCP 检测，准备任务消费固定版本 |
-| `mqs` | 基础设施 | import | mqs | 登记 NameServer、访问标识与密钥，供服务绑定和首端点检测 |
+| `mqs` | 基础设施 | import | mqs | 登记 NameServer、访问标识与密钥，供服务绑定和全部端点检测 |
 | `functiongraph` | 基础设施 | import | 后续 | 函数计算平台接入与角色配置 |
 | `mrs` | 基础设施 | create / import | 后续 | 大数据 MRS 集群接入 |
 | `dgc` | 基础设施 | create / import | 后续 | 数据治理实例接入 |

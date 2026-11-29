@@ -474,7 +474,15 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 				return err
 			}
 		}
-		enabled := store.Bool(m["enabled"])
+		// A partial update keeps what it does not mention (OLD-ENV-04): enabled and locked default to their stored values.
+		enabled := store.Bool(r["enabled"])
+		if v, ok := m["enabled"]; ok {
+			b, isBool := v.(bool)
+			if !isBool {
+				return invalid("enabled 须为布尔值")
+			}
+			enabled = b
+		}
 		if r["level"] == "application" && store.Int(r["app_id"]) == 0 && enabled {
 			return invalid("请选择环境内的具体应用")
 		}
@@ -519,9 +527,12 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 				return invalid(err.Error())
 			}
 		}
-		locked := store.Bool(r["locked"]) || (r["level"] == "global" && r["category"] == "runtime")
+		locked := store.Bool(r["locked"])
 		if v, hasLocked := m["locked"]; hasLocked {
 			locked = store.Bool(v)
+			if locked && r["category"] == "request" {
+				return invalid("申请参数不能锁定")
+			}
 		}
 		changes := store.Row{"value_text": value, "ciphertext": cipher, "bindings": bindings, "enabled": enabled, "usage_scoped": r["usage_scoped"], "locked": enabled && locked, "version": store.Int(r["version"]) + 1, "updated_at": now()}
 		if rename || explain || classify {

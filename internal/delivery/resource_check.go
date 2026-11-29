@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -81,6 +82,10 @@ func CheckEndpoint(ctx context.Context, kind string, attributes store.Row) error
 			return checkEndpointIPAllowed(addr)
 		},
 	}
+	// Every registered endpoint must answer. They are dialed four at a time within one overall 8-second limit.
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	addresses := make([]string, len(values))
 	for index, rawTarget := range values {
 		target := rawTarget
 		port := defaultPort
@@ -98,19 +103,42 @@ func CheckEndpoint(ctx context.Context, kind string, attributes store.Row) error
 		} else if h, p, e := net.SplitHostPort(target); e == nil {
 			target, port = h, p
 		}
-		address := net.JoinHostPort(strings.Trim(target, "[]"), port)
-		conn, e := dialer.DialContext(ctx, "tcp", address)
-		if e != nil {
-			if errors.Is(e, errBlockedEndpoint) {
-				return errBlockedEndpoint
+		addresses[index] = net.JoinHostPort(strings.Trim(target, "[]"), port)
+	}
+	failures := make([]error, len(addresses))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for index, address := range addresses {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			conn, e := dialer.DialContext(ctx, "tcp", address)
+			if e != nil {
+				failures[index] = e
+				return
 			}
-			// Name the endpoint by position only: the message must not confirm which address answered.
-			if len(values) > 1 {
-				return fmt.Errorf("登记的第 %d 个 TCP 端点未连通", index+1)
-			}
-			return fmt.Errorf("登记的 TCP 端点未连通")
+			_ = conn.Close()
+		})
+	}
+	wg.Wait()
+	for index, e := range failures {
+		if e == nil {
+			continue
 		}
-		_ = conn.Close()
+		if errors.Is(e, errBlockedEndpoint) {
+			return errBlockedEndpoint
+		}
+		// Name the endpoint by position only: the message must not confirm which address answered.
+		if len(values) > 1 {
+			return fmt.Errorf("登记的第 %d 个 TCP 端点未连通", index+1)
+		}
+		return fmt.Errorf("登记的 TCP 端点未连通")
 	}
 	return nil
+}
+
+// EndpointDialControl applies the endpoint check's address rules (no loopback, link-local, multicast, unspecified
+// or cloud-internal service addresses) to any dial.
+func EndpointDialControl(_, address string, _ syscall.RawConn) error {
+	return checkEndpointIPAllowed(address)
 }

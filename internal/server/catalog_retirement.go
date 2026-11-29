@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"swr.local/swr-builder/internal/delivery"
@@ -142,7 +143,11 @@ func (s *Server) upgradeEnvironmentCatalogs(ctx context.Context) error {
 			}
 			return seedCatalog(ctx, tx, env)
 		}); err != nil {
-			return err
+			// One environment's catalog upgrade must not stop the whole service; it is retried at the next start.
+			if ctx.Err() != nil {
+				return err
+			}
+			slog.Error("环境目录升级失败，下次启动时重试", "environment_id", row["id"], "error", err)
 		}
 	}
 	return nil

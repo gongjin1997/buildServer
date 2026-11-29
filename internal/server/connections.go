@@ -216,8 +216,28 @@ func (s *Server) saveRegistry(ctx context.Context, tx *sql.Tx, id int64, m store
 			return 0, invalid("启用状态无效")
 		}
 	}
+	previous := cfg
+	hadPull := store.String(attrs["password"]) != ""
 	if err = s.registryFields(&cfg, attrs, m, preset == "legacy"); err != nil {
 		return 0, err
+	}
+	// Saved credentials belong to the saved target. When the host or authentication address changes, the request
+	// must bring new credentials or clear them; the old ones are never carried to a new target (OLD-ENV-03).
+	if id > 0 && preset != "legacy" && (previous.Server != cfg.Server || previous.AuthServer != cfg.AuthServer) {
+		clear := store.Bool(m["clear_credentials"])
+		if store.String(m["password"]) == "" && store.String(m["sk"]) == "" && previous.Password != "" {
+			if !clear {
+				return 0, invalid("仓库地址已变更，请重新填写推送口令，或选择清空已保存的凭据")
+			}
+			cfg.Username, cfg.Password = "", ""
+		}
+		if store.String(m["pull_password"]) == "" && store.String(m["pull_sk"]) == "" && hadPull {
+			if !clear {
+				return 0, invalid("仓库地址已变更，请重新填写拉取口令，或选择清空已保存的凭据")
+			}
+			delete(attrs, "username")
+			delete(attrs, "password")
+		}
 	}
 	if id == 0 {
 		id, err = store.Insert(ctx, tx, "resources", store.Row{"name": name, "type": "swr", "scope_type": "platform", "scope_id": 0, "created_by": nullable(actor), "created_at": now(), "updated_at": now()})

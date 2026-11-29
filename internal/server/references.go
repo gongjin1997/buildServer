@@ -9,7 +9,9 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-var bindingReference = regexp.MustCompile(`\$\{([A-Za-z][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\}`)
+// bindingReference matches ${ALIAS.attribute} with an optional Spring default (${ALIAS.attribute:fallback}).
+// Attribute names may contain hyphens so ${DB.jdbc-url} is checked instead of slipping through unresolved.
+var bindingReference = regexp.MustCompile(`\$\{([A-Za-z][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_-]*)(:[^}]*)?\}`)
 var upperAlias = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
 func (s *Server) bindingIndex(ctx context.Context, sid int64, pins []any) (store.Row, error) {
@@ -35,7 +37,23 @@ func (s *Server) bindingIndex(ctx context.Context, sid int64, pins []any) (store
 		seen := map[int64]bool{}
 		merged := store.Row{}
 		queue := []int64{store.Int(pin["resource_id"])}
-		for len(queue) > 0 {
+		// A pin with a recorded chain resolves the graph it was bound with (OLD-ENV-02): resources linked later are
+		// ignored, and resources whose link was removed later are still read at their pinned version.
+		chain := store.Array(pin["chain"])
+		frozen := len(chain) > 0
+		follow := func(next int64) bool { return next > 0 && !seen[next] && (!frozen || versions[next] > 0) }
+		for len(queue) > 0 || frozen {
+			if len(queue) == 0 {
+				for _, raw := range chain {
+					if id := store.Int(store.Object(raw)["resource_id"]); id > 0 && !seen[id] {
+						queue = append(queue, id)
+					}
+				}
+				frozen = frozen && len(queue) > 0
+				if len(queue) == 0 {
+					break
+				}
+			}
 			id := queue[0]
 			queue = queue[1:]
 			if id <= 0 || seen[id] {
@@ -71,12 +89,12 @@ func (s *Server) bindingIndex(ctx context.Context, sid int64, pins []any) (store
 			group := store.Object(types[kind])
 			group[fmt.Sprint(id)] = attrs
 			types[kind] = group
-			if pid := store.Int(r["parent_id"]); pid > 0 && !seen[pid] {
+			if pid := store.Int(r["parent_id"]); follow(pid) {
 				queue = append(queue, pid)
 			}
 			if deps, depErr := s.DB.Query(ctx, "SELECT dependency_id FROM resource_dependencies WHERE resource_id=$1 ORDER BY dependency_id", id); depErr == nil {
 				for _, dep := range deps {
-					if did := store.Int(dep["dependency_id"]); did > 0 && !seen[did] {
+					if did := store.Int(dep["dependency_id"]); follow(did) {
 						queue = append(queue, did)
 					}
 				}
@@ -99,8 +117,12 @@ func (s *Server) referenceString(value string, index store.Row, secret bool) (st
 	var err error
 	out := bindingReference.ReplaceAllStringFunc(value, func(match string) string {
 		parts := bindingReference.FindStringSubmatch(match)
-		target, key := parts[1], parts[2]
+		target, key, fallback := parts[1], parts[2], parts[3] != ""
 		attrs, ok := store.Object(index["aliases"])[target]
+		if !ok && fallback {
+			// An unknown alias with a default is left for Spring to resolve, as the artifact path does.
+			return match
+		}
 		if !ok {
 			if _, known := delivery.ResourceTypes[strings.ToLower(target)]; known {
 				group := store.Object(store.Object(index["types"])[strings.ToLower(target)])
@@ -119,6 +141,9 @@ func (s *Server) referenceString(value string, index store.Row, secret bool) (st
 			}
 		}
 		raw, ok := store.Object(attrs)[key]
+		if !ok && fallback {
+			return match
+		}
 		if !ok {
 			err = invalid("资源属性不存在: " + target + "." + key)
 			return ""
@@ -173,7 +198,7 @@ func (s *Server) resolveReferences(ctx context.Context, sid int64, pins []any, e
 				return e
 			}
 			if secret {
-				entry["binding_ref"] = store.Row{"ciphertext": entry["ciphertext"], "index": index}
+				entry["binding_ref"] = store.Row{"ciphertext": entry["ciphertext"], "index": referencedIndex(value, index)}
 				delete(entry, "ciphertext")
 			} else {
 				entry["value"] = resolved
@@ -194,4 +219,44 @@ func (s *Server) resolveReferences(ctx context.Context, sid int64, pins []any, e
 		}
 	}
 	return nil
+}
+
+// referencedIndex keeps only the binding attributes a value actually references, so a sensitive entry carries
+// those attributes (not every bound resource and secret) into manifests and snapshots.
+func referencedIndex(value string, index store.Row) store.Row {
+	aliases, types := store.Row{}, store.Row{}
+	allAliases, allTypes := store.Object(index["aliases"]), store.Object(index["types"])
+	for _, m := range bindingReference.FindAllStringSubmatch(value, -1) {
+		target, key := m[1], m[2]
+		if attrs, ok := allAliases[target]; ok {
+			kept := store.Object(aliases[target])
+			if kept == nil {
+				kept = store.Row{}
+			}
+			if v, ok := store.Object(attrs)[key]; ok {
+				kept[key] = v
+			}
+			aliases[target] = kept
+			continue
+		}
+		lower := strings.ToLower(target)
+		if group, ok := allTypes[lower]; ok {
+			kept := store.Object(types[lower])
+			if kept == nil {
+				kept = store.Row{}
+			}
+			for name, attrs := range store.Object(group) {
+				row := store.Object(kept[name])
+				if row == nil {
+					row = store.Row{}
+				}
+				if v, ok := store.Object(attrs)[key]; ok {
+					row[key] = v
+				}
+				kept[name] = row
+			}
+			types[lower] = kept
+		}
+	}
+	return store.Row{"aliases": aliases, "types": types}
 }

@@ -92,6 +92,13 @@ func (s *Server) loadArtifactDraft(ctx context.Context, app int64, source string
 				return d, err
 			}
 			d.origin = "已登记版本 " + d.pack.Version
+			// A draft derived from a registered edition keeps the draft's template version (or the current
+			// platform template's when there is no draft yet) instead of resetting it to 0.
+			if row != nil {
+				d.templateVersion = store.Int(row["template_version"])
+			} else if tpl, err := s.DB.One(ctx, "SELECT version FROM config_artifact_template WHERE id=1"); err == nil {
+				d.templateVersion = store.Int(tpl["version"])
+			}
 			return d, nil
 		}
 	} else if source != "" {
