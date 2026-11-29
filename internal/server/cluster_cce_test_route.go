@@ -161,17 +161,36 @@ func checkCCEReleaseAccess(ctx context.Context, kube *delivery.KubeClient, names
 		return check, false
 	}
 	const reviewAPI = "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews"
-	resources := []struct{ kind, group, name string }{
-		{"Deployment", "apps", "deployments"},
-		{"Service", "", "services"},
-		{"ConfigMap", "", "configmaps"},
-		{"Secret", "", "secrets"},
+	// Base release permissions decide the check. The release path also deletes retired objects, lists what still
+	// references them, writes Ingress, HPA and DaemonSet objects and reads Pods for the runtime view; those are
+	// probed too and reported without failing the check, so a missing grant shows up before an approved release.
+	resources := []struct {
+		kind, group, name string
+		verbs             []string
+		optional          bool
+	}{
+		{"Deployment", "apps", "deployments", []string{"get", "create", "patch"}, false},
+		{"Service", "", "services", []string{"get", "create", "patch"}, false},
+		{"ConfigMap", "", "configmaps", []string{"get", "create", "patch"}, false},
+		{"Secret", "", "secrets", []string{"get", "create", "patch"}, false},
+		{"Deployment", "apps", "deployments", []string{"list", "delete"}, true},
+		{"Service", "", "services", []string{"delete"}, true},
+		{"ConfigMap", "", "configmaps", []string{"delete"}, true},
+		{"Secret", "", "secrets", []string{"delete"}, true},
+		{"Ingress", "networking.k8s.io", "ingresses", []string{"get", "list", "create", "patch", "delete"}, true},
+		{"HorizontalPodAutoscaler", "autoscaling", "horizontalpodautoscalers", []string{"get", "create", "patch", "delete"}, true},
+		{"DaemonSet", "apps", "daemonsets", []string{"get", "list", "create", "patch"}, true},
+		{"Pod", "", "pods", []string{"list"}, true},
+		{"ReplicaSet", "apps", "replicasets", []string{"list"}, true},
 	}
-	type probe struct{ kind, group, name, verb string }
-	probes := make([]probe, 0, len(resources)*3)
+	type probe struct {
+		kind, group, name, verb string
+		optional                bool
+	}
+	probes := []probe{}
 	for _, resource := range resources {
-		for _, verb := range []string{"get", "create", "patch"} {
-			probes = append(probes, probe{resource.kind, resource.group, resource.name, verb})
+		for _, verb := range resource.verbs {
+			probes = append(probes, probe{resource.kind, resource.group, resource.name, verb, resource.optional})
 		}
 	}
 	type probeResult struct {
@@ -206,6 +225,9 @@ func checkCCEReleaseAccess(ctx context.Context, kube *delivery.KubeClient, names
 	}
 	wg.Wait()
 	for _, r := range results {
+		if r.err != nil && r.p.optional && !kubeAPIUnavailable(r.err) {
+			continue
+		}
 		if r.err != nil {
 			check.Message = fmt.Sprintf("无法核对 %s 的 %s 权限（%s）", r.p.kind, r.p.verb, r.err)
 			if kubeAPIUnavailable(r.err) {
@@ -219,13 +241,26 @@ func checkCCEReleaseAccess(ctx context.Context, kube *delivery.KubeClient, names
 			return check, true
 		}
 		if !r.allowed {
-			check.Capabilities = append(check.Capabilities, contracts.ClusterCapability{Resource: r.p.kind, Verb: r.p.verb, Status: "denied"})
+			status, message := "denied", ""
+			if r.p.optional {
+				status, message = "warning", "清理或扩展对象需要"
+			}
+			check.Capabilities = append(check.Capabilities, contracts.ClusterCapability{Resource: r.p.kind, Verb: r.p.verb, Status: status, Message: message})
 		}
 	}
-	if len(check.Capabilities) > 0 {
+	denied := false
+	for _, c := range check.Capabilities {
+		if c.Status == "denied" {
+			denied = true
+		}
+	}
+	switch {
+	case denied:
 		check.Message = "命名空间 " + namespace + " 缺少所列基础发布权限"
-	} else {
-		check.Status, check.Message = "passed", "已核对 "+namespace+" 内 Deployment、Service、ConfigMap、Secret 的读取、创建和更新权限"
+	case len(check.Capabilities) > 0:
+		check.Status, check.Message = "passed", "基础发布权限齐全；清理旧对象或使用 Ingress、HPA、DaemonSet 时还缺所列权限"
+	default:
+		check.Status, check.Message = "passed", "已核对 "+namespace+" 内的发布、清理与扩展对象权限"
 	}
 	return check, true
 }

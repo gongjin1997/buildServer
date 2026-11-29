@@ -77,6 +77,9 @@ func (s *Server) checkUnitBinding(q *Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	if e = s.allowEndpointCheck(q); e != nil {
+		return nil, e
+	}
 	m, e := q.Body()
 	if e != nil {
 		return nil, e

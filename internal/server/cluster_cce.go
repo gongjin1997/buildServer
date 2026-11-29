@@ -385,7 +385,11 @@ func (s *Server) kubeForCCE(ctx context.Context, server, key string, cce cceConn
 		if cce.Certificate.Server != server {
 			return nil, conflict("CCE 证书地址与固定集群不匹配")
 		}
-		cert, renewed, err := s.cceCertificates.current(ctx, key, cce)
+		// Renewals are shared by every credential of the same cluster (the connection and the snapshots pinned by
+		// earlier releases), and a certificate renewed before a restart is read back from the cluster record.
+		identity := cce.targetDigest(server)
+		s.cceCertificates.adopt(identity, s.persistedCCECertificate(ctx, cce, server))
+		cert, renewed, err := s.cceCertificates.current(ctx, identity, cce)
 		if err != nil {
 			return nil, err
 		}
@@ -419,6 +423,29 @@ func (c cceConnection) equals(other cceConnection) bool {
 	a, b := c, other
 	a.K8sSkipTLSVerify, b.K8sSkipTLSVerify = nil, nil
 	return a == b
+}
+
+// persistedCCECertificate returns the certificate saved on the cluster record for the same CCE cluster and server
+// and signed by the same CA, or a zero certificate.
+func (s *Server) persistedCCECertificate(ctx context.Context, cce cceConnection, server string) delivery.CCECertificate {
+	if s.DB == nil || s.DB.SQL == nil || cce.ClusterID == "" {
+		return delivery.CCECertificate{}
+	}
+	rows, err := s.DB.Query(ctx, "SELECT credential_encrypted FROM clusters WHERE provider='cce' AND access_mode='direct' AND cce_cluster_id=$1 AND deleted_at IS NULL", cce.ClusterID)
+	if err != nil {
+		return delivery.CCECertificate{}
+	}
+	best := delivery.CCECertificate{}
+	for _, r := range rows {
+		_, saved, err := s.openClusterCredential(store.String(r["credential_encrypted"]))
+		if err != nil || saved.Certificate.Server != server || saved.Certificate.CA != cce.Certificate.CA || saved.Endpoint != cce.Endpoint || saved.ProjectID != cce.ProjectID {
+			continue
+		}
+		if saved.Certificate.ExpiresAt.After(best.ExpiresAt) {
+			best = saved.Certificate
+		}
+	}
+	return best
 }
 
 func (s *Server) persistRenewedCCECertificate(ctx context.Context, oldEncrypted string, cce cceConnection, cert delivery.CCECertificate) {
@@ -531,6 +558,19 @@ func (cache *cceCertificateCache) valid(key string, original delivery.CCECertifi
 		return cert
 	}
 	return original
+}
+
+// adopt keeps a known-good certificate (for example one persisted before a restart) when it outlives the cache.
+func (cache *cceCertificateCache) adopt(key string, cert delivery.CCECertificate) {
+	if cert.Cert == "" || !time.Now().Before(cert.ExpiresAt) {
+		return
+	}
+	cache.mu.Lock()
+	current := cache.certificates[key]
+	cache.mu.Unlock()
+	if cert.ExpiresAt.After(current.ExpiresAt) {
+		cache.save(key, cert)
+	}
 }
 
 func (cache *cceCertificateCache) save(key string, cert delivery.CCECertificate) {

@@ -403,6 +403,9 @@ func (s *Server) resourceRoutes() {
 		if !s.resourceAllowed(q, r, false) {
 			return nil, missing()
 		}
+		if e := s.allowEndpointCheck(q); e != nil {
+			return nil, e
+		}
 		status, msg, checkKind := s.verifyRegisteredResource(q.Context(), r, store.Int(r["version"]), store.Object(r["attributes"]), nil)
 		_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1 WHERE id=$2 AND deleted_at IS NULL", status, q.ID())
 		q.Audit("resource.check", q.ID())

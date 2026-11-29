@@ -535,5 +535,13 @@
       "UPDATE services SET environment_id=(SELECT n.environment_id FROM namespaces n WHERE n.id=services.namespace_id) WHERE environment_id IS NULL AND namespace_id IS NOT NULL",
       "UPDATE services SET environment_bound=TRUE WHERE environment_bound=FALSE AND environment_id IS NOT NULL AND deleted_at IS NULL AND (NOT EXISTS (SELECT 1 FROM deployments d WHERE d.service_id=services.id AND d.status IN ('success','unknown','applying','verifying')) OR EXISTS (SELECT 1 FROM service_revisions r WHERE r.id=services.current_revision_id AND r.spec_json LIKE '%\"mode\":\"image_only\"%'))"
     ]
+  },
+  {
+    "version": 30,
+    "name": "deployment_approval_clock",
+    "sql": [
+      "ALTER TABLE deployments ADD COLUMN approval_requested_at TIMESTAMPTZ",
+      "ALTER TABLE deployments ADD COLUMN lease_recoveries INTEGER NOT NULL DEFAULT 0"
+    ]
   }
 ]

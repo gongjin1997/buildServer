@@ -603,6 +603,9 @@ func (s *Server) requestRoutes() {
 		if !q.User.Can("environment.config") {
 			return nil, forbidden()
 		}
+		if e := s.allowEndpointCheck(q); e != nil {
+			return nil, e
+		}
 		m, e := q.Body()
 		if e != nil {
 			return nil, e

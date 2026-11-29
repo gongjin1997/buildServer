@@ -77,6 +77,14 @@ func NormalizeSpec(raw store.Row) (store.Row, error) {
 		if n := store.Int(p["port"]); n < 1 || n > 65535 {
 			return nil, fmt.Errorf("端口范围为 1–65535")
 		}
+		switch store.String(p["protocol"]) {
+		case "", "TCP", "UDP", "SCTP":
+		default:
+			return nil, fmt.Errorf("端口协议仅支持 TCP、UDP 或 SCTP")
+		}
+		if n := store.Int(p["node_port"]); p["node_port"] != nil && (n < 1 || n > 65535) {
+			return nil, fmt.Errorf("节点端口范围为 1–65535")
+		}
 	}
 	for k, v := range store.Object(spec["resources"]) {
 		if v == "" {
@@ -251,7 +259,11 @@ func Render(i RenderInput) ([]store.Row, error) {
 	ports := []any{}
 	for _, v := range store.Array(service["ports"]) {
 		p := store.Object(v)
-		port := store.Row{"port": p["port"], "targetPort": p["target_port"], "protocol": "TCP"}
+		protocol := store.String(p["protocol"])
+		if protocol == "" {
+			protocol = "TCP"
+		}
+		port := store.Row{"port": p["port"], "targetPort": p["target_port"], "protocol": protocol}
 		if port["targetPort"] == nil {
 			port["targetPort"] = p["port"]
 		}
@@ -375,12 +387,26 @@ func Render(i RenderInput) ([]store.Row, error) {
 	if pool, poolLabel := store.String(schedule["node_pool"]), store.String(schedule["node_pool_label"]); pool != "" && poolLabel != "" {
 		pod["nodeSelector"] = store.Row{poolLabel: pool}
 	}
+	// Instances spread across nodes and zones when they can. Hard rules are explicit opt-ins: with required
+	// anti-affinity on a pool that has no spare node, a surge Pod has nowhere to go and the rollout never ends,
+	// so a required rule replaces one instance at a time instead.
+	requiredAntiAffinity := false
 	if kind != "DaemonSet" {
 		if store.Bool(schedule["anti_affinity"]) {
-			pod["affinity"] = store.Row{"podAntiAffinity": store.Row{"requiredDuringSchedulingIgnoredDuringExecution": []any{store.Row{"labelSelector": store.Row{"matchLabels": selector}, "topologyKey": "kubernetes.io/hostname"}}}}
+			term := store.Row{"labelSelector": store.Row{"matchLabels": selector}, "topologyKey": "kubernetes.io/hostname"}
+			if store.String(schedule["anti_affinity_mode"]) == "required" {
+				requiredAntiAffinity = true
+				pod["affinity"] = store.Row{"podAntiAffinity": store.Row{"requiredDuringSchedulingIgnoredDuringExecution": []any{term}}}
+			} else {
+				pod["affinity"] = store.Row{"podAntiAffinity": store.Row{"preferredDuringSchedulingIgnoredDuringExecution": []any{store.Row{"weight": 100, "podAffinityTerm": term}}}}
+			}
 		}
 		if store.Bool(schedule["zone_spread"]) {
-			pod["topologySpreadConstraints"] = []any{store.Row{"maxSkew": 1, "topologyKey": "topology.kubernetes.io/zone", "whenUnsatisfiable": "DoNotSchedule", "labelSelector": store.Row{"matchLabels": selector}}}
+			when := "ScheduleAnyway"
+			if store.String(schedule["zone_spread_mode"]) == "required" {
+				when = "DoNotSchedule"
+			}
+			pod["topologySpreadConstraints"] = []any{store.Row{"maxSkew": 1, "topologyKey": "topology.kubernetes.io/zone", "whenUnsatisfiable": when, "labelSelector": store.Row{"matchLabels": selector}}}
 		}
 	}
 	annotations := store.Object(spec["pod_annotations"])
@@ -405,7 +431,11 @@ func Render(i RenderInput) ([]store.Row, error) {
 		annotations["swr-builder/deployment-id"] = fmt.Sprint(i.DeploymentID)
 	}
 	dep := object("apps/v1", kind, store.String(names["deployment"]))
-	depSpec := store.Row{"selector": store.Row{"matchLabels": selector}, "strategy": store.Row{"type": "RollingUpdate"}, "template": store.Row{"metadata": store.Row{"labels": Merge(labels, selector), "annotations": annotations}, "spec": pod}}
+	strategy := store.Row{"type": "RollingUpdate"}
+	if requiredAntiAffinity {
+		strategy["rollingUpdate"] = store.Row{"maxSurge": 0, "maxUnavailable": 1}
+	}
+	depSpec := store.Row{"selector": store.Row{"matchLabels": selector}, "strategy": strategy, "template": store.Row{"metadata": store.Row{"labels": Merge(labels, selector), "annotations": annotations}, "spec": pod}}
 	hpa := store.Object(spec["hpa"])
 	if kind == "DaemonSet" {
 		delete(depSpec, "strategy")

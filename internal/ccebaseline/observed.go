@@ -95,6 +95,12 @@ func (a *analyzer) observeReferences(s *unitState, ns *namespace, w workload, c 
 	if w.TopologySpread != nil {
 		scheduling["zone_spread"] = *w.TopologySpread
 	}
+	// Snapshots taken since .19 record whether each rule is hard (required) or soft (preferred).
+	for key, mode := range map[string]string{"anti_affinity_mode": w.AntiAffinityMode, "zone_spread_mode": w.TopologyMode} {
+		if mode == "required" || mode == "preferred" {
+			scheduling[key] = mode
+		}
+	}
 	s.unit.Observed["scheduling"] = scheduling
 	files, secretKeys, cmEnv := []object{}, []object{}, []object{}
 	for _, m := range c.VolumeMounts {

@@ -189,7 +189,8 @@ func TestCheckEndpointMultiHostAndLoopbackGuard(t *testing.T) {
 	}
 
 	_ = ln2.Close()
-	if err := CheckEndpoint(context.Background(), "kafka", store.Row{"brokers": addr1 + "," + addr2}); err == nil || !strings.Contains(err.Error(), addr2) {
-		t.Fatalf("multi-host endpoint check should report failing host %s, got %v", addr2, err)
+	// OLD-REL-19: the failing endpoint is named by position, never by the dialed address.
+	if err := CheckEndpoint(context.Background(), "kafka", store.Row{"brokers": addr1 + "," + addr2}); err == nil || !strings.Contains(err.Error(), "第 2 个") || strings.Contains(err.Error(), addr2) {
+		t.Fatalf("multi-host endpoint check should report the failing endpoint by position, got %v", err)
 	}
 }

@@ -20,15 +20,17 @@ func (s *Server) publicCluster(row store.Row) store.Row {
 	encrypted := store.String(row["credential_encrypted"])
 	if row["provider"] == clusterCCE {
 		out["cce_credentials_set"] = encrypted != ""
-		if exp, ok := s.cceCertificates.expiresAt(encrypted); ok {
-			out["credential_expires_at"] = exp.UTC().Format("2006-01-02T15:04:05Z")
-		}
 	}
 	if encrypted == "" {
 		out[clusterSkipTLSVerify] = false
 	} else if credential, cce, err := s.openClusterCredential(encrypted); err == nil {
 		out[clusterSkipTLSVerify] = cce.SkipTLSVerify || store.Bool(credential[clusterSkipTLSVerify])
 		if row["provider"] == clusterCCE {
+			// An automatic renewal shows its own expiry instead of the stored certificate's.
+			if exp, ok := s.cceCertificates.expiresAt(cce.targetDigest(store.String(row["server"]))); ok && exp.After(cce.Certificate.ExpiresAt) {
+				out["credential_expires_at"] = exp.UTC().Format("2006-01-02T15:04:05Z")
+				out["credential_renewed"] = true
+			}
 			if cce.Region != "" {
 				out["cce_region"] = cce.Region
 			}

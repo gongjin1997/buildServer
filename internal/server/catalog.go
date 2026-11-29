@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"swr.local/swr-builder/internal/access"
+	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
 
@@ -314,6 +315,9 @@ func (s *Server) catalogRoutes() {
 					fields["cluster_id"] = cid
 					fields["tier"] = tier
 					if _, present := m["policy"]; present || old == nil {
+						if err := delivery.ValidatePolicy(store.Object(m["policy"])); err != nil {
+							return nil, invalid(err.Error())
+						}
 						fields["policy_json"] = store.JSON(store.Object(m["policy"]))
 					}
 					fields["environment_id"] = nullable(m["environment_id"])

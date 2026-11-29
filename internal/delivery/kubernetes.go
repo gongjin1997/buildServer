@@ -728,6 +728,7 @@ func (k *KubeClient) apply(ctx context.Context, obj store.Row, dryRun, adopt boo
 	}
 	for attempt := range maxAttempts {
 		if attempt > 0 {
+			before := store.String(liveMeta["uid"])
 			live, e = k.Do(ctx, "GET", path, nil)
 			if ke, ok := e.(*KubeError); ok && ke.Status == 404 {
 				live, e = nil, nil
@@ -741,6 +742,10 @@ func (k *KubeClient) apply(ctx context.Context, obj store.Row, dryRun, adopt boo
 					return nil, err
 				}
 				liveMeta = store.Object(live["metadata"])
+			}
+			// A conflict retry must not land on a different object created under the same name meanwhile.
+			if before != "" && before != store.String(liveMeta["uid"]) {
+				return nil, fmt.Errorf("对象在下发期间被替换，请核对集群")
 			}
 		}
 		if liveMeta != nil && liveMeta["resourceVersion"] != nil {

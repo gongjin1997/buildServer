@@ -184,7 +184,25 @@ func RolloutFailure(live store.Row) string {
 			return "工作负载副本创建失败（ReplicaFailure），请检查配额、权限或 Pod 配置"
 		}
 	}
+	// A DaemonSet that matches no node never becomes ready; say so instead of waiting for the timeout.
+	if live["kind"] == "DaemonSet" && status["desiredNumberScheduled"] != nil && store.Int(status["desiredNumberScheduled"]) == 0 {
+		return "DaemonSet 没有可调度的节点，请检查节点选择器、节点池与污点容忍"
+	}
 	return ""
+}
+
+// RolloutSummary describes a workload's rollout progress for logs and timeout messages.
+func RolloutSummary(live store.Row) string {
+	status, spec := store.Object(live["status"]), store.Object(live["spec"])
+	if live["kind"] == "DaemonSet" {
+		return fmt.Sprintf("期望 %d，已更新 %d，就绪 %d，可用 %d", store.Int(status["desiredNumberScheduled"]), store.Int(status["updatedNumberScheduled"]),
+			store.Int(status["numberReady"]), store.Int(status["numberAvailable"]))
+	}
+	want := int64(1)
+	if spec["replicas"] != nil {
+		want = store.Int(spec["replicas"])
+	}
+	return fmt.Sprintf("期望 %d，已更新 %d，就绪 %d，可用 %d", want, store.Int(status["updatedReplicas"]), store.Int(status["readyReplicas"]), store.Int(status["availableReplicas"]))
 }
 
 // Check the advertised metric names. A new workload may have no Pod samples yet.

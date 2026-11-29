@@ -81,7 +81,7 @@ func CheckEndpoint(ctx context.Context, kind string, attributes store.Row) error
 			return checkEndpointIPAllowed(addr)
 		},
 	}
-	for _, rawTarget := range values {
+	for index, rawTarget := range values {
 		target := rawTarget
 		port := defaultPort
 		if strings.Contains(target, "://") {
@@ -104,8 +104,9 @@ func CheckEndpoint(ctx context.Context, kind string, attributes store.Row) error
 			if errors.Is(e, errBlockedEndpoint) {
 				return errBlockedEndpoint
 			}
+			// Name the endpoint by position only: the message must not confirm which address answered.
 			if len(values) > 1 {
-				return fmt.Errorf("登记的 TCP 端点 %s 未连通", address)
+				return fmt.Errorf("登记的第 %d 个 TCP 端点未连通", index+1)
 			}
 			return fmt.Errorf("登记的 TCP 端点未连通")
 		}

@@ -46,6 +46,8 @@ type workload struct {
 	ImagePullSecrets []string          `json:"imagePullSecrets"`
 	AntiAffinity     *bool             `json:"has_anti_affinity"`
 	TopologySpread   *bool             `json:"has_topology_spread"`
+	AntiAffinityMode string            `json:"anti_affinity_mode"`
+	TopologyMode     string            `json:"topology_spread_mode"`
 	NodeSelector     map[string]string `json:"nodeSelector"`
 }
 

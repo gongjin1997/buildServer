@@ -147,6 +147,7 @@ type Server struct {
 	cancelBuild     map[int64]context.CancelFunc
 	cancelDeploy    map[int64]context.CancelFunc
 	WorkerID        string
+	endpointChecks  endpointCheckLimiter
 }
 
 func New(db *store.DB, box *security.Box, c config.Config) *Server {

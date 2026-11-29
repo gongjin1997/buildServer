@@ -135,10 +135,7 @@ func (s *Server) templateFieldSources(ctx context.Context, env int64, i delivery
 	for _, o := range generated {
 		lookup[objectKey(o)] = o
 	}
-	active := map[string]bool{}
-	for _, o := range out {
-		active[store.String(o["kind"])] = true
-	}
+	active := baseObjectSwitches(i, out)
 	byRole := map[string]string{"service.enabled": "Service", "hpa.enabled": "HorizontalPodAutoscaler", "ingress.enabled": "Ingress"}
 	for _, category := range []string{"structure", "deployment"} {
 		rows, e := s.resolvedFields(ctx, env, i.ServiceID, category)
@@ -399,4 +396,19 @@ func finalizeFieldSources(trace delivery.WorkloadSources, objects []store.Row) {
 			return store.JSON(a) < store.JSON(b)
 		})
 	}
+}
+
+// baseObjectSwitches reports which base objects a rendering contains. The service, HPA and ingress switches govern
+// the objects named by the profile only; extra objects a template declares, such as a headless Service, do not count.
+func baseObjectSwitches(i delivery.RenderInput, out []store.Row) map[string]bool {
+	active := map[string]bool{}
+	names := delivery.ObjectNames(i)
+	roles := map[string]string{"Service": "service", "HorizontalPodAutoscaler": "hpa", "Ingress": "ingress"}
+	for _, o := range out {
+		kind := store.String(o["kind"])
+		if role := roles[kind]; role != "" && store.String(store.Object(o["metadata"])["name"]) == store.String(names[role]) {
+			active[kind] = true
+		}
+	}
+	return active
 }

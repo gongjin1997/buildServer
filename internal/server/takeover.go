@@ -3,9 +3,12 @@ package server
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	buildengine "swr.local/swr-builder/internal/build"
@@ -190,19 +193,90 @@ func podReferences(pod store.Row) map[string]bool {
 	}
 	return refs
 }
-func siteSecretReference(key string) bool {
-	if !strings.HasPrefix(key, "Secret/") {
-		return false
+
+// optionalPodReferences returns the ConfigMaps and Secrets a Pod references only with optional: true; Kubernetes
+// runs the Pod even when such an object does not exist.
+func optionalPodReferences(pod store.Row) map[string]bool {
+	optional, required := map[string]bool{}, map[string]bool{}
+	note := func(kind string, v any, key string) {
+		ref := store.Object(v)
+		name := store.String(ref[key])
+		if name == "" {
+			return
+		}
+		if store.Bool(ref["optional"]) {
+			optional[kind+"/"+name] = true
+		} else {
+			required[kind+"/"+name] = true
+		}
 	}
-	name := strings.TrimPrefix(key, "Secret/")
-	return name == "certificate-secret" ||
-		strings.HasSuffix(name, "-configcenter") ||
-		strings.HasSuffix(name, "-key") ||
-		strings.HasSuffix(name, "-certs-secret")
+	for _, group := range []string{"initContainers", "containers"} {
+		for _, raw := range store.Array(pod[group]) {
+			c := store.Object(raw)
+			for _, raw := range store.Array(c["envFrom"]) {
+				r := store.Object(raw)
+				note("ConfigMap", r["configMapRef"], "name")
+				note("Secret", r["secretRef"], "name")
+			}
+			for _, raw := range store.Array(c["env"]) {
+				r := store.Object(store.Object(raw)["valueFrom"])
+				note("ConfigMap", r["configMapKeyRef"], "name")
+				note("Secret", r["secretKeyRef"], "name")
+			}
+		}
+	}
+	for _, raw := range store.Array(pod["volumes"]) {
+		v := store.Object(raw)
+		note("ConfigMap", v["configMap"], "name")
+		note("Secret", v["secret"], "secretName")
+		for _, raw := range store.Array(store.Object(v["projected"])["sources"]) {
+			r := store.Object(raw)
+			note("ConfigMap", r["configMap"], "name")
+			note("Secret", r["secret"], "name")
+		}
+	}
+	for key := range required {
+		delete(optional, key)
+	}
+	return optional
 }
 
-func sharedConfigReference(key string) bool {
-	return key == "ConfigMap/production-deploy-config" || key == "Secret/certificate-secret" || siteSecretReference(key)
+// Site secrets are mounted by every workload of a site and are not owned by one unit: the CNNC clusters share
+// certificate-secret (root certificates) and paas.elb (CCE ELB credentials). XAC also names per-DU secrets
+// <du>-configcenter, <du>-key, <du>-env-secret and <du>-certs-secret; those count only when the prefix is this
+// workload's own name, so business secrets such as api-key or tls-key stay with the unit.
+var siteSecretNames = map[string]bool{"certificate-secret": true, "paas.elb": true}
+var xacUnitSecretSuffixes = []string{"-configcenter", "-key", "-env-secret", "-certs-secret"}
+
+func siteSecretReference(key string, units ...string) bool {
+	name, ok := strings.CutPrefix(key, "Secret/")
+	if !ok {
+		return false
+	}
+	if siteSecretNames[name] {
+		return true
+	}
+	for _, suffix := range xacUnitSecretSuffixes {
+		if du, found := strings.CutSuffix(name, suffix); found && du != "" && slices.Contains(units, du) {
+			return true
+		}
+	}
+	return false
+}
+
+// xacUnitNames are the names XAC may use as a workload's DU prefix: the workload name, without the CNNC "-app"
+// suffix, and the service's DU identity.
+func xacUnitNames(work, svc store.Row) []string {
+	name := store.String(store.Object(work["metadata"])["name"])
+	names := []string{name, strings.TrimSuffix(name, "-app")}
+	if svc != nil {
+		names = append(names, store.String(svc["name"]), store.String(svc["origin_du"]), store.String(svc["real_du_name"]))
+	}
+	return slices.DeleteFunc(names, func(n string) bool { return n == "" })
+}
+
+func sharedConfigReference(key string, units ...string) bool {
+	return key == "ConfigMap/production-deploy-config" || siteSecretReference(key, units...)
 }
 
 func (s *Server) takeoverInventory(ctx context.Context, k *delivery.KubeClient, ns string, work store.Row, includePriorManaged ...bool) ([]store.Row, error) {
@@ -240,9 +314,10 @@ func (s *Server) takeoverInventoryWithShared(ctx context.Context, k *delivery.Ku
 	}
 	priorManaged := len(includePriorManaged) > 0 && includePriorManaged[0]
 	refs := podReferences(podSpec(work))
+	units := xacUnitNames(work, nil)
 	if !priorManaged {
 		for key := range refs {
-			if siteSecretReference(key) {
+			if siteSecretReference(key, units...) {
 				delete(refs, key)
 			} else if key == "ConfigMap/production-deploy-config" {
 				delete(refs, key)
@@ -317,6 +392,7 @@ func (s *Server) takeoverInventoryWithShared(ctx context.Context, k *delivery.Ku
 			}
 		}
 	}
+	optional := optionalPodReferences(podSpec(work))
 	for name := range refs {
 		parts := strings.SplitN(name, "/", 2)
 		obj := store.Row{"kind": parts[0], "metadata": store.Row{"namespace": ns, "name": parts[1]}}
@@ -325,6 +401,14 @@ func (s *Server) takeoverInventoryWithShared(ctx context.Context, k *delivery.Ku
 			return nil, nil, e
 		}
 		live, e := k.Do(ctx, "GET", path, nil)
+		var missing *delivery.KubeError
+		if errors.As(e, &missing) && missing.Status == http.StatusNotFound {
+			if optional[name] {
+				addShared(name, "可选引用（optional），当前不存在", "不纳入接管；对象出现后请重新分析接管")
+				continue
+			}
+			return nil, nil, conflict("工作负载引用的 " + name + " 不存在，请先修复工作负载的配置引用")
+		}
 		if e != nil {
 			return nil, nil, e
 		}
@@ -384,7 +468,7 @@ func (s *Server) checkTakeoverPins(ctx context.Context, k *delivery.KubeClient, 
 	}
 	includePriorManaged := false
 	for _, object := range objects {
-		includePriorManaged = includePriorManaged || sharedConfigReference(objectKey(object))
+		includePriorManaged = includePriorManaged || sharedConfigReference(objectKey(object), xacUnitNames(work, nil)...)
 	}
 	inventory, err := s.takeoverInventory(ctx, k, namespace, work, includePriorManaged)
 	if err != nil {
@@ -575,7 +659,7 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 		}
 	}
 	for ref := range podReferences(podSpec(work)) {
-		if siteSecretReference(ref) {
+		if siteSecretReference(ref, xacUnitNames(work, nil)...) {
 			dependencies = append(dependencies, store.Row{"object": ref, "kind": "external_shared_ref", "purpose": "XAC 配置中心、证书或根密钥挂载", "action": "首次接管沿用原挂载。改用原生敏感制品前请确认应用支持 Secret 文件。"})
 		}
 	}
@@ -596,7 +680,10 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 	}
 	spec["native_origin"] = true
 	e = s.DB.Tx(ctx, func(tx *sql.Tx) error {
-		lock, e := store.One(ctx, tx, "SELECT current_revision_id FROM services WHERE id=$1 FOR UPDATE", q.ID())
+		lock, e := store.One(ctx, tx, "SELECT current_revision_id FROM services WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", q.ID())
+		if errors.Is(e, sql.ErrNoRows) {
+			return conflict("服务已移入回收站")
+		}
 		if e != nil {
 			return e
 		}
@@ -629,7 +716,7 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 		if e != nil {
 			return e
 		}
-		if _, e = tx.ExecContext(ctx, "DELETE FROM service_takeovers WHERE service_id=$1", q.ID()); e != nil {
+		if e = dropSupersededTakeover(ctx, tx, q.ID(), store.Int(lock["current_revision_id"])); e != nil {
 			return e
 		}
 		_, e = tx.ExecContext(ctx, "INSERT INTO service_takeovers(service_id,base_revision,candidate_revision,spec,objects,live_pins,target_image,digest,plan_hash,created_by,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CURRENT_TIMESTAMP)", q.ID(), svc["current_revision_id"], rid, store.JSON(spec), bundle, store.JSON(pins), image, digest, hash, q.User.ID())
@@ -685,4 +772,26 @@ func (s *Server) takeoverAppTarget(ctx context.Context, app, ns, old store.Row, 
 	}
 	out["data"] = data
 	return out, nil
+}
+
+// dropSupersededTakeover removes a service's staged takeover plan before a new one is staged. The old plan's
+// candidate revision never took effect; it is deleted too so the revision history only shows revisions that were
+// current or released.
+func dropSupersededTakeover(ctx context.Context, tx *sql.Tx, service, current int64) error {
+	superseded, err := store.Query(ctx, tx, "SELECT candidate_revision FROM service_takeovers WHERE service_id=$1", service)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM service_takeovers WHERE service_id=$1", service); err != nil {
+		return err
+	}
+	for _, old := range superseded {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM service_revisions WHERE id=$1 AND service_id=$2 AND id<>$3
+			AND NOT EXISTS (SELECT 1 FROM deployments d WHERE d.revision_id=service_revisions.id)
+			AND NOT EXISTS (SELECT 1 FROM services sv WHERE sv.current_revision_id=service_revisions.id OR sv.deployed_revision_id=service_revisions.id)`,
+			old["candidate_revision"], service, current); err != nil {
+			return err
+		}
+	}
+	return nil
 }

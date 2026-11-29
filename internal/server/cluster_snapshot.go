@@ -324,20 +324,22 @@ func (s *Server) collectClusterSnapshot(ctx context.Context, cluster store.Row, 
 				sort.Strings(refList)
 
 				entry := store.Row{
-					"kind":                kind,
-					"name":                wName,
-					"uid":                 meta["uid"],
-					"replicas":            spec["replicas"],
-					"readyReplicas":       status["readyReplicas"],
-					"labels":              store.Object(meta["labels"]),
-					"containers":          containers,
-					"volumes":             summarizeVolumes(pod["volumes"]),
-					"imagePullSecrets":    pullSecrets,
-					"referenced_configs":  refList,
-					"nodeSelector":        store.Object(pod["nodeSelector"]),
-					"has_anti_affinity":   store.Object(store.Object(pod["affinity"])["podAntiAffinity"]) != nil && len(store.Object(store.Object(pod["affinity"])["podAntiAffinity"])) > 0,
-					"has_topology_spread": len(store.Array(pod["topologySpreadConstraints"])) > 0,
-					"management_status":   "unmanaged",
+					"kind":                 kind,
+					"name":                 wName,
+					"uid":                  meta["uid"],
+					"replicas":             spec["replicas"],
+					"readyReplicas":        status["readyReplicas"],
+					"labels":               store.Object(meta["labels"]),
+					"containers":           containers,
+					"volumes":              summarizeVolumes(pod["volumes"]),
+					"imagePullSecrets":     pullSecrets,
+					"referenced_configs":   refList,
+					"nodeSelector":         store.Object(pod["nodeSelector"]),
+					"has_anti_affinity":    store.Object(store.Object(pod["affinity"])["podAntiAffinity"]) != nil && len(store.Object(store.Object(pod["affinity"])["podAntiAffinity"])) > 0,
+					"has_topology_spread":  len(store.Array(pod["topologySpreadConstraints"])) > 0,
+					"anti_affinity_mode":   antiAffinityMode(store.Object(store.Object(pod["affinity"])["podAntiAffinity"])),
+					"topology_spread_mode": topologySpreadMode(store.Array(pod["topologySpreadConstraints"])),
+					"management_status":    "unmanaged",
 				}
 				if matched := managedLookup[nsName+"/"+kind+"/"+wName]; matched != nil {
 					for mk, mv := range matched {
@@ -557,4 +559,27 @@ func (s *Server) collectClusterSnapshot(ctx context.Context, cluster store.Row, 
 		"namespaces": nsSnapshots,
 		"warnings":   warnings,
 	}, nil
+}
+
+// antiAffinityMode reports whether pod anti-affinity is a hard (required) or soft (preferred) rule.
+func antiAffinityMode(anti store.Row) string {
+	switch {
+	case len(store.Array(anti["requiredDuringSchedulingIgnoredDuringExecution"])) > 0:
+		return "required"
+	case len(store.Array(anti["preferredDuringSchedulingIgnoredDuringExecution"])) > 0:
+		return "preferred"
+	}
+	return ""
+}
+
+// topologySpreadMode reports whether any spread constraint blocks scheduling (required) or only prefers (preferred).
+func topologySpreadMode(constraints []any) string {
+	mode := ""
+	for _, raw := range constraints {
+		if store.Object(raw)["whenUnsatisfiable"] == "DoNotSchedule" {
+			return "required"
+		}
+		mode = "preferred"
+	}
+	return mode
 }

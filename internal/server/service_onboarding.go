@@ -314,8 +314,13 @@ func workloadPods(ctx context.Context, k *delivery.KubeClient, namespace string,
 		return nil, conflict("线上工作负载缺少 UID")
 	}
 	owners := map[string]bool{uid: true}
+	// Narrow both lists by the workload's selector; ownership is still confirmed through ownerReferences.
+	query := ""
+	if selector := runtimeSelector(store.Object(store.Object(work["spec"])["selector"])); selector != "" {
+		query = "?labelSelector=" + url.QueryEscape(selector)
+	}
 	if work["kind"] == "Deployment" {
-		r, err := k.Do(ctx, "GET", "/apis/apps/v1/namespaces/"+url.PathEscape(namespace)+"/replicasets", nil)
+		r, err := k.Do(ctx, "GET", "/apis/apps/v1/namespaces/"+url.PathEscape(namespace)+"/replicasets"+query, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -326,7 +331,7 @@ func workloadPods(ctx context.Context, k *delivery.KubeClient, namespace string,
 			}
 		}
 	}
-	r, err := k.Do(ctx, "GET", "/api/v1/namespaces/"+url.PathEscape(namespace)+"/pods", nil)
+	r, err := k.Do(ctx, "GET", "/api/v1/namespaces/"+url.PathEscape(namespace)+"/pods"+query, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -445,8 +450,11 @@ func liveContainerDigest(o store.Row, pods []any, name string) (string, string, 
 		}
 		digests[digest] = true
 	}
+	if len(digests) == 0 {
+		return "", "", conflict("工作负载当前没有运行中的 Pod，无法核验运行摘要，请先扩容至少 1 个副本后重新预览")
+	}
 	if len(digests) != 1 {
-		return "", "", conflict("线上容器缺少唯一运行摘要，请等待滚动完成后重新预览")
+		return "", "", conflict("线上容器在不同 Pod 中运行着不同的镜像摘要，请等待滚动完成后重新预览")
 	}
 	for d := range digests {
 		return image, d, nil

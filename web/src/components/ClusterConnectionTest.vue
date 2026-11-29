@@ -15,7 +15,7 @@ const busy = shallowRef(false)
 const error = shallowRef('')
 const statuses = { passed: ['通过', 'success'], failed: ['失败', 'danger'], skipped: ['未验证', 'info'], unsupported: ['能力缺口', 'warning'] } as const
 const stages: Record<string, string> = { cloud: '云侧鉴权', kubernetes: 'Kubernetes 数据面', namespace: '命名空间发布权限', dry_run: '清单服务端 Dry-run' }
-const verbs: Record<string, string> = { get: '读取', create: '创建', patch: '更新' }
+const verbs: Record<string, string> = { get: '读取', create: '创建', patch: '更新', list: '列出', delete: '删除' }
 let pending: AbortController | undefined
 onScopeDispose(() => pending?.abort())
 

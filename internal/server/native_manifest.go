@@ -20,7 +20,7 @@ func adoptedSpec(work store.Row, objects []store.Row, container string) (store.R
 	names := store.Row{"deployment": meta["name"]}
 	spec := store.Row{"mode": "managed", "names": names, "selector": store.Object(store.Object(w["selector"])["matchLabels"]), "container": store.Row{"name": container}, "workload": store.Row{"kind": work["kind"]}, "probe": store.Row{"type": "none"}, "service": store.Row{"enabled": false}, "hpa": store.Row{"enabled": false}}
 	if len(store.Object(spec["selector"])) == 0 || len(store.Array(store.Object(w["selector"])["matchExpressions"])) > 0 {
-		return nil, invalid("当前选择器不能无损映射到托管规格")
+		return nil, invalid("工作负载选择器使用 matchExpressions 或为空，不能无损映射到托管规格，请继续使用镜像纳管")
 	}
 	if work["kind"] == "Deployment" {
 		spec["replicas"] = w["replicas"]
@@ -41,7 +41,7 @@ func adoptedSpec(work store.Row, objects []store.Row, container string) (store.R
 		} else if execProbe := store.Object(p["exec"]); len(execProbe) > 0 && len(store.Strings(execProbe["command"])) > 0 {
 			entry = store.Row{"type": "exec", "command": store.Strings(execProbe["command"])}
 		} else {
-			return nil, invalid("探针类型暂不能无损映射，请继续使用镜像纳管")
+			return nil, invalid(fmt.Sprintf("容器 %s 的 %s 不是 HTTP、TCP 或 exec 命令探针（例如 gRPC），暂不能无损映射，请继续使用镜像纳管", container, k))
 		}
 		for _, key := range []string{"periodSeconds", "timeoutSeconds", "failureThreshold", "initialDelaySeconds", "successThreshold"} {
 			if p[key] != nil {
@@ -78,7 +78,13 @@ func adoptedSpec(work store.Row, objects []store.Row, container string) (store.R
 				ports := []any{}
 				for _, raw := range store.Array(v["ports"]) {
 					p := store.Object(raw)
-					ports = append(ports, store.Row{"name": p["name"], "port": p["port"], "target_port": p["targetPort"]})
+					// Keep the protocol and the allocated node port: external entries (ELB back ends, firewall
+					// rules) point at the node port, and an unnamed port is matched by port and protocol.
+					port := store.Row{"name": p["name"], "port": p["port"], "target_port": p["targetPort"], "protocol": p["protocol"]}
+					if store.Int(p["nodePort"]) > 0 {
+						port["node_port"] = p["nodePort"]
+					}
+					ports = append(ports, port)
 				}
 				spec["service"] = store.Row{"enabled": true, "type": v["type"], "ports": ports}
 			}
@@ -117,7 +123,15 @@ func adoptedSpec(work store.Row, objects []store.Row, container string) (store.R
 					}
 				}
 				if key == "" || value == nil {
-					return nil, invalid("线上 HPA 包含无法映射的指标，请先调整 HPA")
+					metric := store.String(m["type"])
+					for _, section := range []string{"resource", "pods", "object", "external", "containerResource"} {
+						if name := store.String(store.Object(store.Object(m[section])["metric"])["name"]); name != "" {
+							metric += "/" + name
+						} else if name := store.String(store.Object(m[section])["name"]); name != "" {
+							metric += "/" + name
+						}
+					}
+					return nil, invalid("线上 HPA 指标 " + metric + " 无法映射到平台的 HPA 规格（仅支持 CPU、内存利用率与约定的 Pod 指标），请先调整 HPA 或继续使用镜像纳管")
 				}
 				metrics[key] = store.Row{"enabled": true, "target": value}
 			}
@@ -226,6 +240,25 @@ func (s *Server) expandNativeEnv(o store.Row, redact bool) error {
 		}
 	}
 	return nil
+}
+
+// dropRemovedNativeConfig applies key deletions to a taken-over ConfigMap. Its imported values live encrypted in
+// x-swr-native-config, so a key the takeover baseline had and the current rendering no longer has must be removed
+// there too; otherwise the imported value would be merged back when the object is materialized.
+func dropRemovedNativeConfig(live, prev, gen store.Row) {
+	if gen["kind"] != "ConfigMap" {
+		return
+	}
+	native := store.Object(live["x-swr-native-config"])
+	for _, field := range []string{"data", "binaryData"} {
+		values := store.Object(native[field])
+		kept := store.Object(gen[field])
+		for k := range store.Object(prev[field]) {
+			if _, keep := kept[k]; !keep {
+				delete(values, k)
+			}
+		}
+	}
 }
 
 // Apply only modeled changes. Named Kubernetes list members retain unrelated entries and ordering.
@@ -366,6 +399,7 @@ func (s *Server) nativeObjects(ctx context.Context, svc store.Row, generated []s
 			prev := baseline[key]
 			if prev != nil {
 				live = store.Object(nativeDelta(map[string]any(live), map[string]any(prev), map[string]any(gen)))
+				dropRemovedNativeConfig(live, prev, gen)
 			}
 			if gen["kind"] == "ConfigMap" || gen["kind"] == "Secret" {
 				for _, field := range []string{"data", "x-swr-secret-entries"} {

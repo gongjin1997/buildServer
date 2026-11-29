@@ -7,6 +7,91 @@ import (
 	_ "time/tzdata"
 )
 
+// Rollout timeouts stay inside the one-hour release context, leaving time for the preflight and the cleanup.
+const (
+	MinRolloutTimeout = 60
+	MaxRolloutTimeout = 3300
+)
+
+// RolloutTimeout returns the policy's readiness timeout in seconds, clamped to the supported range.
+func RolloutTimeout(policy store.Row) int64 {
+	n := store.Int(Policy(policy)["rollout_timeout"])
+	return min(max(n, MinRolloutTimeout), MaxRolloutTimeout)
+}
+
+// ValidatePolicy checks a namespace policy before it is stored, so one mistyped field cannot fail or stall every
+// release in the namespace at execution time.
+func ValidatePolicy(raw store.Row) error {
+	p := Policy(raw)
+	number := func(key string, lo, hi int64, label string) error {
+		v, ok := p[key]
+		if !ok || v == nil {
+			return nil
+		}
+		n := store.Int(v)
+		if fmt.Sprint(n) != fmt.Sprint(v) || n < lo || n > hi {
+			return fmt.Errorf("%s须为 %d–%d 的整数", label, lo, hi)
+		}
+		return nil
+	}
+	if err := number("rollout_timeout", MinRolloutTimeout, MaxRolloutTimeout, "就绪超时（秒）"); err != nil {
+		return err
+	}
+	if err := number("min_approvals", 1, 5, "最少审批人数"); err != nil {
+		return err
+	}
+	if err := number("max_replicas", 1, 1000, "最大副本数"); err != nil {
+		return err
+	}
+	for _, key := range []string{"require_approval", "require_admin_approval", "hpa_enabled", "require_readiness_probe"} {
+		if v, ok := p[key]; ok && v != nil {
+			if _, isBool := v.(bool); !isBool {
+				return fmt.Errorf("策略字段 %s 须为是或否", key)
+			}
+		}
+	}
+	for _, v := range store.Array(p["allowed_registry_orgs"]) {
+		if s, ok := v.(string); !ok || s == "" {
+			return fmt.Errorf("允许的镜像组织须为非空文本")
+		}
+	}
+	for _, v := range store.Array(p["service_types"]) {
+		switch v {
+		case "ClusterIP", "NodePort", "LoadBalancer":
+		default:
+			return fmt.Errorf("Service 类型仅支持 ClusterIP、NodePort 或 LoadBalancer")
+		}
+	}
+	freeze := store.Object(p["freeze"])
+	if until := store.String(freeze["until"]); until != "" {
+		if _, err := time.Parse(time.RFC3339, until); err != nil {
+			return fmt.Errorf("冻结截止时间须为 RFC3339 格式")
+		}
+	}
+	for _, v := range store.Array(p["deploy_windows"]) {
+		w := store.Object(v)
+		if _, err := time.LoadLocation(store.String(w["tz"])); err != nil || store.String(w["tz"]) == "" {
+			return fmt.Errorf("发布窗口时区无效")
+		}
+		if _, err := time.Parse("15:04", store.String(w["start"])); err != nil {
+			return fmt.Errorf("发布窗口开始时间须为 HH:MM")
+		}
+		if _, err := time.Parse("15:04", store.String(w["end"])); err != nil {
+			return fmt.Errorf("发布窗口结束时间须为 HH:MM")
+		}
+		days := store.Array(w["days"])
+		if len(days) == 0 {
+			return fmt.Errorf("发布窗口须至少选择一天")
+		}
+		for _, d := range days {
+			if n := store.Int(d); n < 1 || n > 7 {
+				return fmt.Errorf("发布窗口星期须为 1–7")
+			}
+		}
+	}
+	return nil
+}
+
 func Policy(raw store.Row) store.Row {
 	return Merge(store.Row{"require_approval": true, "require_admin_approval": false, "min_approvals": 1, "rollout_timeout": 600, "allowed_registry_orgs": []any{}, "freeze": store.Row{"enabled": false}, "deploy_windows": []any{}}, raw)
 }

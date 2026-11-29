@@ -247,7 +247,13 @@ func TestCCEDirectCertificateRenewalKeepsTarget(t *testing.T) {
 		t.Fatal("同一个固定直连快照仅应续期一次")
 	}
 	peer.differentPrivate.Store(true)
-	if _, err := s.kubeForCCE(t.Context(), private, "different-pinned-test-key", conn); err == nil || !strings.Contains(err.Error(), "私网地址已变更") || peer.otherRequests.Load() != 0 {
+	// Another pinned snapshot of the same cluster and server shares the renewal instead of issuing again (OLD-REL-17).
+	if _, err := s.kubeForCCE(t.Context(), private, "different-pinned-test-key", conn); err != nil || peer.issueRequests.Load() != 2 {
+		t.Fatal("同一集群的其他快照应共用已续期证书", err, peer.issueRequests.Load())
+	}
+	// A renewal never switches to a changed API server.
+	fresh := &Server{}
+	if _, err := fresh.kubeForCCE(t.Context(), private, "different-pinned-test-key", conn); err == nil || !strings.Contains(err.Error(), "私网地址已变更") || peer.otherRequests.Load() != 0 {
 		t.Fatal("续期不应切换到已变更的 API Server")
 	}
 }
@@ -363,5 +369,46 @@ func TestCCEDirectConnectionRoutesAndSnapshots(t *testing.T) {
 	}
 	if peer.primaryRequests.Load() <= before || peer.otherRequests.Load() != 0 {
 		t.Fatal("已排队准备任务应使用原有固定集群")
+	}
+}
+
+// OLD-REL-17: after a restart, a certificate renewed earlier and saved on the cluster record serves old snapshots
+// of the same cluster without asking CCE to issue another one.
+func TestCCEDirectRenewedCertificateSurvivesRestart(t *testing.T) {
+	peer := newCCETestPeer(t)
+	conn, cloud, err := cceInput(peer.options(), cceConnection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Mode, conn.ClusterID, conn.CertDays = cceDirect, "cluster-a", 30
+	private, err := cloud.PrivateServer(t.Context(), conn.ClusterID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conn.Certificate, err = cloud.IssueCertificate(t.Context(), conn.ClusterID, private, conn.CertDays); err != nil {
+		t.Fatal(err)
+	}
+	renewed := conn
+	stale := conn
+	stale.Certificate.ExpiresAt = time.Now().Add(-time.Hour)
+	s := testServer(t)
+	cipher, err := s.Box.Encrypt(store.JSON(renewed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Insert(t.Context(), s.DB.SQL, "clusters", store.Row{"name": "cce-restart", "provider": clusterCCE, "access_mode": cceDirect, "cce_cluster_id": "cluster-a",
+		"server": private, "auth_type": "cce_ak_sk", "credential_encrypted": cipher, "created_at": now(), "updated_at": now()}); err != nil {
+		t.Fatal(err)
+	}
+	issued := peer.issueRequests.Load()
+	kube, err := s.kubeForCCE(t.Context(), private, "snapshot-from-an-old-release", stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kube.Do(t.Context(), http.MethodGet, "/version", nil); err != nil {
+		t.Fatal("the persisted certificate opens a real mTLS connection", err)
+	}
+	if peer.issueRequests.Load() != issued {
+		t.Fatal("no new certificate is issued while the persisted renewal is valid")
 	}
 }

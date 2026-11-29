@@ -294,7 +294,12 @@ func (s *Server) serviceRoutes() {
 			if e != nil {
 				return e
 			}
-			rid, e := store.Insert(q.Context(), tx, "service_revisions", store.Row{"service_id": q.ID(), "number": store.Int(last["n"]) + 1, "spec_json": store.JSON(spec), "workload_template_version_id": r["workload_template_version_id"], "workload_parameters": store.JSON(store.Object(r["workload_parameters"])), "created_at": now(), "created_by": q.User.ID()})
+			// The template pins come from the revision locked above, not the row read before the transaction.
+			pinned, e := store.One(q.Context(), tx, "SELECT workload_template_version_id,workload_parameters FROM service_revisions WHERE id=$1", current["current_revision_id"])
+			if e != nil {
+				return e
+			}
+			rid, e := store.Insert(q.Context(), tx, "service_revisions", store.Row{"service_id": q.ID(), "number": store.Int(last["n"]) + 1, "spec_json": store.JSON(spec), "workload_template_version_id": pinned["workload_template_version_id"], "workload_parameters": store.JSON(store.Object(pinned["workload_parameters"])), "created_at": now(), "created_by": q.User.ID()})
 			if e != nil {
 				return e
 			}
@@ -975,7 +980,6 @@ func (s *Server) runtime(ctx context.Context, svc store.Row, statusOnly bool) (s
 	selector := runtimeSelector(store.Object(store.Object(dep["spec"])["selector"]))
 	reads := []listRead{
 		{key: "events", label: "工作负载事件", path: "/api/v1/namespaces/" + namespace + "/events?fieldSelector=" + url.QueryEscape("involvedObject.name="+name+",involvedObject.kind="+kind)},
-		{key: "pod_events", label: "Pod 事件", path: "/api/v1/namespaces/" + namespace + "/events?fieldSelector=" + url.QueryEscape("involvedObject.kind=Pod")},
 	}
 	if selector != "" {
 		reads = append(reads, listRead{key: "pods", label: "Pod 列表", path: "/api/v1/namespaces/" + namespace + "/pods?labelSelector=" + url.QueryEscape(selector)})
@@ -998,12 +1002,7 @@ func (s *Server) runtime(ctx context.Context, svc store.Row, statusOnly bool) (s
 		})
 	}
 	wg.Wait()
-	var podEvents []any
 	for _, read := range reads {
-		if read.key == "pod_events" {
-			podEvents = read.items
-			continue
-		}
 		out[read.key] = read.items
 		if read.err != nil {
 			problem := runtimeReadError(read.label, read.err)
@@ -1020,9 +1019,9 @@ func (s *Server) runtime(ctx context.Context, svc store.Row, statusOnly bool) (s
 			podNames[pName] = true
 		}
 	}
-	if len(podNames) > 0 && len(podEvents) > 0 {
+	if len(podNames) > 0 {
 		merged := append([]any{}, store.Array(out["events"])...)
-		for _, raw := range podEvents {
+		for _, raw := range workloadPodEvents(ctx, k, namespace, podNames) {
 			ev := store.Object(raw)
 			involved := store.Object(ev["involvedObject"])
 			if podNames[store.String(involved["name"])] {
@@ -1190,9 +1189,13 @@ func (s *Server) bindingRoutes() {
 		if rid <= 0 {
 			return nil, invalid("资源编号无效")
 		}
-		_, e = s.DB.Exec(q.Context(), "DELETE FROM service_resource_bindings WHERE service_id=$1 AND resource_id=$2", q.ID(), rid)
+		result, e := s.DB.Exec(q.Context(), "DELETE FROM service_resource_bindings WHERE service_id=$1 AND resource_id=$2", q.ID(), rid)
 		if e != nil {
 			return nil, e
+		}
+		// Unbinding a resource that is not bound is not a change; it is neither reported as done nor audited.
+		if n, err := result.RowsAffected(); err == nil && n == 0 {
+			return nil, missing()
 		}
 		q.Audit("service.resource.unbind", q.ID())
 		return nil, nil
@@ -1251,4 +1254,41 @@ func (s *Server) serviceBuildCandidates(q *Request, svc store.Row) (any, error) 
 		}
 	}
 	return store.Row{"items": rows, "total": store.Int(count["n"]), "environment_id": envID}, nil
+}
+
+// workloadPodEvents reads the events of the workload's Pods. A few Pods are queried by name, so a busy shared
+// namespace never sends all of its events; beyond that the namespace's Pod events are read once, capped at 500.
+func workloadPodEvents(ctx context.Context, k *delivery.KubeClient, namespace string, pods map[string]bool) []any {
+	base := "/api/v1/namespaces/" + namespace + "/events?fieldSelector="
+	if len(pods) > 20 {
+		row, err := k.Do(ctx, "GET", base+url.QueryEscape("involvedObject.kind=Pod")+"&limit=500", nil)
+		if err != nil {
+			return nil
+		}
+		return store.Array(row["items"])
+	}
+	names := make([]string, 0, len(pods))
+	for name := range pods {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	results := make([][]any, len(names))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for i, name := range names {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			row, err := k.Do(ctx, "GET", base+url.QueryEscape("involvedObject.kind=Pod,involvedObject.name="+name), nil)
+			if err == nil {
+				results[i] = store.Array(row["items"])
+			}
+		})
+	}
+	wg.Wait()
+	out := []any{}
+	for _, items := range results {
+		out = append(out, items...)
+	}
+	return out
 }

@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
+	"sync"
 
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
@@ -47,6 +50,60 @@ func removalPlan(ctx context.Context, db store.Queryer, service any, prev int64,
 	sort.Slice(removed, func(i, j int) bool { return objectKey(removed[i]) < objectKey(removed[j]) })
 	return removed, nil
 }
+
+// retiredReleaseTargets finds the service's earlier workload targets in the same cluster and namespace that this
+// release no longer renders — the workload was renamed or changed kind. Their objects are removed with this release
+// so the old workload does not keep running beside the new one. Targets in another cluster or namespace are left
+// alone: the objects there are not reachable through this release's connection.
+func (s *Server) retiredReleaseTargets(ctx context.Context, db store.Queryer, service any, cluster store.Row, targetKey string) ([]store.Row, error) {
+	pointers, err := store.Query(ctx, db, "SELECT target_key,deployment_id FROM deployment_active_targets WHERE service_id=$1 AND target_key<>$2 ORDER BY target_key", service, targetKey)
+	if err != nil {
+		return nil, err
+	}
+	retired := []store.Row{}
+	for _, p := range pointers {
+		manifest, err := store.One(ctx, db, "SELECT m.objects FROM deployment_manifests m JOIN deployments d ON d.id=m.deployment_id WHERE m.deployment_id=$1 AND d.service_id=$2 AND d.status='success'", p["deployment_id"], service)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		key, err := s.actualReleaseTarget(cluster, rowsFromArray(store.Array(manifest["objects"])))
+		if err != nil || key != store.String(p["target_key"]) {
+			continue
+		}
+		retired = append(retired, store.Row{"target_key": p["target_key"], "baseline": store.Int(p["deployment_id"])})
+	}
+	return retired, nil
+}
+
+// releaseRemovalPlan unions the removals from the release target's own baseline and from retired targets.
+func releaseRemovalPlan(ctx context.Context, db store.Queryer, service any, base int64, retired []store.Row, objects []store.Row) ([]store.Row, error) {
+	plan, err := removalPlan(ctx, db, service, base, objects)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, o := range plan {
+		seen[objectKey(o)] = true
+	}
+	for _, r := range retired {
+		extra, err := removalPlan(ctx, db, service, store.Int(r["baseline"]), objects)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range extra {
+			if k := objectKey(o); !seen[k] {
+				seen[k] = true
+				plan = append(plan, o)
+			}
+		}
+	}
+	sort.Slice(plan, func(i, j int) bool { return objectKey(plan[i]) < objectKey(plan[j]) })
+	return plan, nil
+}
+
 func removalReferences(pod store.Row) map[string]bool {
 	refs := podReferences(pod)
 	for _, v := range store.Array(pod["imagePullSecrets"]) {
@@ -69,6 +126,59 @@ func removedRelation(o store.Row) string {
 	}
 	return ""
 }
+
+// Cleanup checks list the namespace's controllers and Pods to find other references to an object before it is
+// deleted. Lists are paged (500 items per request, so a busy namespace never exceeds the response size limit) and
+// shared by the checks of one release phase.
+type kubeListCache struct {
+	mu    sync.Mutex
+	items map[string][]any
+}
+type kubeListCacheKey struct{}
+
+func withKubeListCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, kubeListCacheKey{}, &kubeListCache{items: map[string][]any{}})
+}
+
+const maxCleanupListItems = 50000
+
+func listNamespaced(ctx context.Context, k *delivery.KubeClient, path string) ([]any, error) {
+	cache, _ := ctx.Value(kubeListCacheKey{}).(*kubeListCache)
+	if cache != nil {
+		cache.mu.Lock()
+		cached, ok := cache.items[path]
+		cache.mu.Unlock()
+		if ok {
+			return cached, nil
+		}
+	}
+	items := []any{}
+	next := ""
+	for {
+		query := "?limit=500"
+		if next != "" {
+			query += "&continue=" + url.QueryEscape(next)
+		}
+		page, err := k.Do(ctx, "GET", path+query, nil)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, store.Array(page["items"])...)
+		if len(items) > maxCleanupListItems {
+			return nil, fmt.Errorf("命名空间中的对象超过 %d 个，无法完成清理前的引用检查", maxCleanupListItems)
+		}
+		if next = store.String(store.Object(page["metadata"])["continue"]); next == "" {
+			break
+		}
+	}
+	if cache != nil {
+		cache.mu.Lock()
+		cache.items[path] = items
+		cache.mu.Unlock()
+	}
+	return items, nil
+}
+
 func (s *Server) checkSharedRemoval(ctx context.Context, k *delivery.KubeClient, obj store.Row, desired, removed []store.Row) error {
 	kind := store.String(obj["kind"])
 	if kind != "Secret" && kind != "ConfigMap" && kind != "Service" {
@@ -108,11 +218,11 @@ func (s *Server) checkSharedRemoval(ctx context.Context, k *delivery.KubeClient,
 			}
 		}
 	}
-	rs, err := k.Do(ctx, "GET", "/apis/apps/v1/namespaces/"+ns+"/replicasets", nil)
+	rs, err := listNamespaced(ctx, k, "/apis/apps/v1/namespaces/"+ns+"/replicasets")
 	if err != nil {
 		return err
 	}
-	for _, raw := range store.Array(rs["items"]) {
+	for _, raw := range rs {
 		row := store.Object(raw)
 		if controlledBy(row, owners) {
 			owners[store.String(store.Object(row["metadata"])["uid"])] = true
@@ -124,12 +234,12 @@ func (s *Server) checkSharedRemoval(ctx context.Context, k *delivery.KubeClient,
 		replaced[objectKey(o)] = true
 	}
 	if kind == "Service" || kind == "Secret" {
-		list, e := k.Do(ctx, "GET", "/apis/networking.k8s.io/v1/namespaces/"+ns+"/ingresses", nil)
+		list, e := listNamespaced(ctx, k, "/apis/networking.k8s.io/v1/namespaces/"+ns+"/ingresses")
 		if e != nil {
 			return e
 		}
-		for _, x := range store.Array(list["items"]) {
-			ing := store.Object(x)
+		for _, x := range list {
+			ing := store.Clone(store.Object(x))
 			ing["kind"] = "Ingress"
 			if replaced[objectKey(ing)] {
 				continue
@@ -150,11 +260,11 @@ func (s *Server) checkSharedRemoval(ctx context.Context, k *delivery.KubeClient,
 		}
 	}
 	if kind == "Secret" {
-		sas, err := k.Do(ctx, "GET", "/api/v1/namespaces/"+ns+"/serviceaccounts", nil)
+		sas, err := listNamespaced(ctx, k, "/api/v1/namespaces/"+ns+"/serviceaccounts")
 		if err != nil {
 			return err
 		}
-		for _, raw := range store.Array(sas["items"]) {
+		for _, raw := range sas {
 			sa := store.Object(raw)
 			for _, field := range []string{"imagePullSecrets", "secrets"} {
 				for _, ref := range store.Array(sa[field]) {
@@ -166,12 +276,12 @@ func (s *Server) checkSharedRemoval(ctx context.Context, k *delivery.KubeClient,
 		}
 	}
 	for _, group := range []struct{ url, kind string }{{"/apis/apps/v1/namespaces/" + ns + "/deployments", "Deployment"}, {"/apis/apps/v1/namespaces/" + ns + "/daemonsets", "DaemonSet"}, {"/apis/apps/v1/namespaces/" + ns + "/statefulsets", "StatefulSet"}, {"/apis/batch/v1/namespaces/" + ns + "/jobs", "Job"}, {"/apis/batch/v1/namespaces/" + ns + "/cronjobs", "CronJob"}, {"/api/v1/namespaces/" + ns + "/pods", "Pod"}} {
-		list, e := k.Do(ctx, "GET", group.url, nil)
+		list, e := listNamespaced(ctx, k, group.url)
 		if e != nil {
 			return e
 		}
-		for _, x := range store.Array(list["items"]) {
-			o := store.Object(x)
+		for _, x := range list {
+			o := store.Clone(store.Object(x))
 			o["kind"] = group.kind
 			if replaced[objectKey(o)] {
 				continue

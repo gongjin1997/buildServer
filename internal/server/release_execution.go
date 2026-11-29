@@ -214,8 +214,11 @@ func (j *releaseStepJournal) current(ctx context.Context, k *delivery.KubeClient
 	return live, err
 }
 
-// For non-atomic requests, compare read-back with the pinned fields before reusing a receipt.
-func (j *releaseStepJournal) reconcileApply(ctx context.Context, k *delivery.KubeClient, obj store.Row) (string, bool, error) {
+// For non-atomic requests, compare read-back with the pinned fields before reusing a receipt. A write that may
+// not have completed is replayed: server-side apply is idempotent, while a read-back can only show that the
+// desired fields are present, not that keys or list items this release removes are gone. Takeover writes pin
+// the live object version and cannot be replayed, so they keep the read-back match.
+func (j *releaseStepJournal) reconcileApply(ctx context.Context, k *delivery.KubeClient, obj store.Row, pinned bool) (string, bool, error) {
 	step := j.step(obj, "apply")
 	if step == nil || step["state"] == "rejected" {
 		return "", false, nil
@@ -228,7 +231,7 @@ func (j *releaseStepJournal) reconcileApply(ctx context.Context, k *delivery.Kub
 	if old := store.String(step["uid"]); old != "" && uid != old {
 		return "", false, conflict(objectKey(obj) + " 的 UID 与下发回执不一致")
 	}
-	if uid != "" && releaseObjectMatches(live, obj) {
+	if uid != "" && (step["state"] == "applied" || pinned) && releaseObjectMatches(live, obj) {
 		return uid, true, nil
 	}
 	if step["state"] == "applied" {
@@ -299,14 +302,22 @@ func kubeItemKey(item any) (string, string) {
 	return "", ""
 }
 
+// Resource quantities (container requests/limits, HPA average values, volume sizes) compare by value, since the
+// API server normalizes them (0.5 → 500m, 1024Mi → 1Gi). Every other string compares exactly.
+var releaseQuantityKeys = map[string]bool{"requests": true, "limits": true, "averageValue": true, "storage": true}
+
 func includesReleaseFields(actual, expected any) bool {
+	return includesReleaseValue(actual, expected, false)
+}
+
+func includesReleaseValue(actual, expected any, quantity bool) bool {
 	switch want := expected.(type) {
 	case store.Row:
-		return includesReleaseFields(actual, map[string]any(want))
+		return includesReleaseValue(actual, map[string]any(want), quantity)
 	case map[string]any:
 		have := store.Object(actual)
 		for key, value := range want {
-			if !includesReleaseFields(have[key], value) {
+			if !includesReleaseValue(have[key], value, quantity || releaseQuantityKeys[key]) {
 				return false
 			}
 		}
@@ -317,7 +328,7 @@ func includesReleaseFields(actual, expected any) bool {
 			return false
 		}
 		for i, value := range want {
-			if includesReleaseFields(have[i], value) {
+			if includesReleaseValue(have[i], value, quantity) {
 				continue
 			}
 			// Fallback to keyed list matching for K8s lists reordered by controllers/admission webhooks (env, volumes, ports, mounts).
@@ -327,7 +338,7 @@ func includesReleaseFields(actual, expected any) bool {
 			}
 			matched := false
 			for _, candidate := range have {
-				if store.String(store.Object(candidate)[keyField]) == keyVal && includesReleaseFields(candidate, value) {
+				if store.String(store.Object(candidate)[keyField]) == keyVal && includesReleaseValue(candidate, value, quantity) {
 					matched = true
 					break
 				}
@@ -341,7 +352,7 @@ func includesReleaseFields(actual, expected any) bool {
 		if store.Digest(actual) == store.Digest(expected) {
 			return true
 		}
-		if aStr, aOK := actual.(string); aOK {
+		if aStr, aOK := actual.(string); aOK && quantity {
 			if eStr, eOK := expected.(string); eOK {
 				if av, okA := parseKubeQuantityValue(aStr); okA {
 					if ev, okE := parseKubeQuantityValue(eStr); okE && math.Abs(av-ev) <= 1e-6*math.Max(1, math.Abs(ev)) {
@@ -372,22 +383,34 @@ func (j *releaseStepJournal) reconcileDelete(ctx context.Context, k *delivery.Ku
 	return false, nil
 }
 
-func (j *releaseStepJournal) waitForDeletion(k *delivery.KubeClient, object store.Row, expectedUID string) error {
+// deletionAcceptGrace is how long an accepted deletion (deletionTimestamp set) is watched before it is reported as
+// accepted rather than finished.
+var deletionAcceptGrace = 10 * time.Second
+
+// waitForDeletion waits until a deleted object is gone. Objects with finalizers (CCE ELB Ingresses and
+// LoadBalancer Services) can take minutes; once the API server has accepted the deletion (deletionTimestamp set,
+// same UID) for a short while, the deletion is reported as accepted instead of failing the release.
+func (j *releaseStepJournal) waitForDeletion(k *delivery.KubeClient, object store.Row, expectedUID string) (accepted bool, err error) {
 	ctx, cancel := context.WithTimeout(j.ctx, 30*time.Second)
 	defer cancel()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	start := time.Now()
 	for {
 		live, err := j.current(ctx, k, object)
 		if err != nil || live == nil {
-			return err
+			return false, err
 		}
-		if store.Object(live["metadata"])["uid"] != expectedUID {
-			return conflict(objectKey(object) + " 在清理期间已替换")
+		meta := store.Object(live["metadata"])
+		if meta["uid"] != expectedUID {
+			return false, conflict(objectKey(object) + " 在清理期间已替换")
+		}
+		if meta["deletionTimestamp"] != nil && time.Since(start) >= deletionAcceptGrace {
+			return true, nil
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%s 删除尚未确认", objectKey(object))
+			return false, fmt.Errorf("%s 删除尚未确认", objectKey(object))
 		case <-tick.C:
 		}
 	}

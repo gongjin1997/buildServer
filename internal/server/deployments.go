@@ -507,13 +507,18 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		}
 		if kind != "adopt" && store.Object(svc["spec"])["mode"] == "managed" {
 			base := targetBaseline
-			remove, err := removalPlan(q.Context(), tx, svc["id"], base, objects)
+			retired, err := s.retiredReleaseTargets(q.Context(), tx, svc["id"], cluster, targetKey)
+			if err != nil {
+				return err
+			}
+			remove, err := releaseRemovalPlan(q.Context(), tx, svc["id"], base, retired, objects)
 			if err != nil {
 				return err
 			}
 			inputs = store.Clone(inputs)
 			inputs["removals"] = remove
 			inputs["removal_baseline"] = base
+			inputs["retired_targets"] = retired
 			var previousTemplate bool
 			if len(remove) > 0 && base > 0 {
 				history, err := store.One(q.Context(), tx, "SELECT inputs FROM deployment_manifests WHERE deployment_id=$1", base)
@@ -567,7 +572,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 				return releaseDrift()
 			}
 		}
-		id, e = store.Insert(q.Context(), tx, "deployments", store.Row{"release_target_key": targetKey, "release_baseline_id": nullable(targetBaseline), "release_phase": "planned", "project_id": svc["project_id"], "service_id": svc["id"], "namespace_id": ns["id"], "app_id": svc["app_id"], "job_id": nullable(jobID), "app_name": artifact["app_name"], "target_name": svc["name"], "target_type": "kubernetes", "environment": ns["tier"], "revision_id": revision, "kind": kind, "image": image, "digest": digest, "registry_version": registryVersion, "registry_id": nullable(artifact["registry_id"]), "source_registry_id": nullable(artifact["source_registry_id"]), "source_registry_version": artifact["source_registry_version"], "source_image": artifact["source_image"], "idempotency_key": key, "request_hash": hash, "policy_snapshot": store.JSON(policy), "status": status, "created_by": q.User.ID(), "operator": q.User.User["username"], "remark": store.String(m["remark"]), "created_at": now()})
+		id, e = store.Insert(q.Context(), tx, "deployments", store.Row{"release_target_key": targetKey, "release_baseline_id": nullable(targetBaseline), "release_phase": "planned", "approval_requested_at": now(), "project_id": svc["project_id"], "service_id": svc["id"], "namespace_id": ns["id"], "app_id": svc["app_id"], "job_id": nullable(jobID), "app_name": artifact["app_name"], "target_name": svc["name"], "target_type": "kubernetes", "environment": ns["tier"], "revision_id": revision, "kind": kind, "image": image, "digest": digest, "registry_version": registryVersion, "registry_id": nullable(artifact["registry_id"]), "source_registry_id": nullable(artifact["source_registry_id"]), "source_registry_version": artifact["source_registry_version"], "source_image": artifact["source_image"], "idempotency_key": key, "request_hash": hash, "policy_snapshot": store.JSON(policy), "status": status, "created_by": q.User.ID(), "operator": q.User.User["username"], "remark": store.String(m["remark"]), "created_at": now()})
 		if e != nil {
 			return e
 		}
@@ -663,13 +668,8 @@ func (s *Server) deploymentWorker(ctx context.Context) {
 					slog.Error("清理过期会话失败", "error", err)
 				}
 			}
-			// Auto-expire stale pending_approval deployments after 24 hours so forgotten approvals do not lock a service forever.
-			if _, err := s.DB.Exec(ctx, "UPDATE deployments SET status='cancelled',error='审批超过 24 小时未处理，已自动取消',finished_at=CURRENT_TIMESTAMP WHERE status='pending_approval' AND created_at<=CURRENT_TIMESTAMP - INTERVAL '24 hours'"); err != nil && ctx.Err() == nil {
-				slog.Error("清理超时待审批发布失败", "error", err)
-			}
-			if _, err := s.DB.Exec(ctx, "UPDATE deployments SET status='unknown',error='发布租约过期，请核对集群实际状态',finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL WHERE status IN ('applying','verifying') AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)"); err != nil && ctx.Err() == nil {
-				slog.Error("回收过期发布租约失败", "error", err)
-			}
+			s.expirePendingApprovals(ctx)
+			s.reclaimExpiredReleaseLeases(ctx)
 			if !s.current().General.DeployEnabled {
 				if _, err := s.DB.Exec(ctx, "UPDATE deployments d SET status=CASE WHEN "+releaseNeedsReconciliation+" THEN 'unknown' ELSE 'cancelled' END,"+
 					"error=CASE WHEN "+releaseNeedsReconciliation+" THEN '发布已关闭，待恢复' ELSE '发布已关闭' END,"+
@@ -761,6 +761,7 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 		defer close(hbDone)
 		tick := time.NewTicker(20 * time.Second)
 		defer tick.Stop()
+		renewed := time.Now()
 		for {
 			select {
 			case <-done:
@@ -772,29 +773,41 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 				r, e := s.DB.Exec(hbCtx, "UPDATE deployments SET lease_until=CURRENT_TIMESTAMP + INTERVAL '90 seconds' WHERE "+releaseLeasePredicate, id, s.WorkerID, token)
 				hbCancel()
 				if e != nil {
+					// A database hiccup does not end a healthy release: the 90-second lease outlasts a few failed
+					// renewals, so give up only once the lease is close to running out.
 					if ctx.Err() == nil {
-						slog.Error("续期发布租约失败", "deployment_id", id, "error", e)
+						slog.Warn("续期发布租约失败，稍后重试", "deployment_id", id, "error", e)
 					}
+					if time.Since(renewed) >= 60*time.Second {
+						slog.Error("发布租约持续无法续期，停止执行", "deployment_id", id)
+						cancel()
+						return
+					}
+					continue
+				}
+				if n, _ := r.RowsAffected(); n == 0 {
 					cancel()
 					return
 				}
-				n, _ := r.RowsAffected()
-				if n == 0 {
-					cancel()
-					return
-				}
+				renewed = time.Now()
 			}
 		}
 	}()
 	journal, err := s.releaseJournal(ctx, id, token)
 	finish := func(status, message string) {
-		if (d["release_phase"] == "recovering" || journal != nil && journal.progress()) && (status == "failed" || status == "cancelled") {
+		if (d["release_phase"] == "recovering" || journal != nil && journal.progress()) && (status == "failed" || status == "cancelled" || status == "pending_approval") {
+			// Objects were already written: the cluster is half way, so the release is reconciled first
+			// instead of being failed, cancelled or sent back for approval as if nothing had happened.
+			if status == "pending_approval" {
+				message = "审批策略或审批人权限已变化，且已有对象下发：请先核对集群状态再重新提交"
+			}
 			status = "unknown"
 		}
 		note(message)
 		finCtx, finCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer finCancel()
-		if _, err := s.DB.Exec(finCtx, "UPDATE deployments SET status=$4,error=$5,finished_at=CASE WHEN $4='pending_approval' THEN NULL ELSE CURRENT_TIMESTAMP END,lease_owner=NULL,lease_until=NULL WHERE "+releaseLeasePredicate, id, s.WorkerID, token, status, message); err != nil {
+		// Returning to approval restarts the 24-hour approval clock.
+		if _, err := s.DB.Exec(finCtx, "UPDATE deployments SET status=$4,error=$5,finished_at=CASE WHEN $4='pending_approval' THEN NULL ELSE CURRENT_TIMESTAMP END,approval_requested_at=CASE WHEN $4='pending_approval' THEN CURRENT_TIMESTAMP ELSE approval_requested_at END,lease_owner=NULL,lease_until=NULL WHERE "+releaseLeasePredicate, id, s.WorkerID, token, status, message); err != nil {
 			slog.Error("保存发布终态失败", "deployment_id", id, "status", status, "error", err)
 		}
 	}
@@ -965,7 +978,7 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 		if unchanged {
 			break
 		}
-		uid, found, err := journal.reconcileApply(ctx, k, obj)
+		uid, found, err := journal.reconcileApply(ctx, k, obj, adopt)
 		if err != nil {
 			finish("unknown", err.Error())
 			return
@@ -1004,15 +1017,16 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 		if d["release_target_key"] == "" {
 			base = store.Int(inputs["removal_baseline"])
 		}
-		currentPlan, err := removalPlan(ctx, s.DB.Reader(ctx), d["service_id"], base, objects)
+		currentPlan, err := releaseRemovalPlan(ctx, s.DB.Reader(ctx), d["service_id"], base, rowsFromArray(store.Array(inputs["retired_targets"])), objects)
 		if err != nil || store.Digest(currentPlan) != store.Digest(obsolete) {
 			finish("failed", "待删除对象与已提交的清单发生变化，请重新预览")
 			return
 		}
 	}
+	preflight := withKubeListCache(ctx)
 	for _, obj := range obsolete {
 		if e = guard(); e == nil {
-			e = s.deletePlanObject(ctx, k, obj, objects, obsolete, true)
+			e = s.deletePlanObject(preflight, k, obj, objects, obsolete, true)
 		}
 		if e != nil {
 			finish("failed", objectKey(obj)+" 删除预检失败："+e.Error())
@@ -1103,11 +1117,16 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 			if err = s.deletePlanObject(ctx, k, obj, objects, obsolete, false); err != nil {
 				return err
 			}
-			if err = journal.waitForDeletion(k, obj, uid); err != nil {
+			accepted, err := journal.waitForDeletion(k, obj, uid)
+			if err != nil {
 				return err
 			}
 			wrote = true
-			note("已删除 " + objectKey(obj))
+			if accepted {
+				note("已提交删除 " + objectKey(obj) + "，集群仍在执行清理（finalizer）")
+			} else {
+				note("已删除 " + objectKey(obj))
+			}
 			return journal.write(obj, "delete", "deleted", uid)
 		})
 	}
@@ -1178,12 +1197,18 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
 		return
 	}
-	timeout := store.Int(delivery.Policy(store.Object(ns["policy_json"]))["rollout_timeout"])
-	deadline := time.Now().Add(time.Duration(timeout) * time.Second)
+	// The timeout approved with the release applies, clamped to the release context.
+	policy := store.Object(d["policy_snapshot"])
+	if len(policy) == 0 {
+		policy = store.Object(ns["policy_json"])
+	}
+	deadline := time.Now().Add(time.Duration(delivery.RolloutTimeout(policy)) * time.Second)
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	lastDiag := ""
 	lastDiagAt := time.Time{}
+	lastStatus, lastErr := "", ""
+	missing := 0
 	for time.Now().Before(deadline) {
 		// Post-write rollout polling checks lease/cancel only (not deploy window), so a closing window cannot abort an active healthy rollout.
 		if e = leaseGuard(); e != nil {
@@ -1191,7 +1216,29 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 			return
 		}
 		live, e := k.Do(ctx, "GET", deploymentPath, nil)
+		var readErr *delivery.KubeError
+		if errors.As(e, &readErr) {
+			switch {
+			case readErr.Status == http.StatusUnauthorized || readErr.Status == http.StatusForbidden:
+				finish("unknown", "无法读取工作负载状态：集群凭据已失效或缺少读取权限，请核对集群状态")
+				return
+			case readErr.Status == http.StatusNotFound:
+				if missing++; missing >= 3 {
+					finish("unknown", "工作负载在滚动期间被删除，请核对集群状态")
+					return
+				}
+			}
+		}
+		if e != nil && e.Error() != lastErr {
+			lastErr = e.Error()
+			note("读取工作负载状态失败，继续重试：" + lastErr)
+		}
 		if e == nil {
+			missing = 0
+			if summary := delivery.RolloutSummary(live); summary != lastStatus {
+				lastStatus = summary
+				note("滚动进度：" + summary)
+			}
 			if unchanged && observedObjectState(live, workload) != observation.objects[objectKey(workload)].state {
 				finish("failed", objectKey(workload)+" 在发布核对期间发生变化，请重新预览")
 				return
@@ -1289,6 +1336,12 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 							return err
 						}
 					}
+					// The renamed workload's earlier targets were removed with this release.
+					for _, r := range rowsFromArray(store.Array(inputs["retired_targets"])) {
+						if _, err := tx.ExecContext(ctx, "DELETE FROM deployment_active_targets WHERE service_id=$1 AND target_key=$2 AND deployment_id=$3", d["service_id"], r["target_key"], r["baseline"]); err != nil {
+							return err
+						}
+					}
 					return store.Update(ctx, tx, "services", store.Int(d["service_id"]), fields)
 				})
 				if e != nil {
@@ -1314,6 +1367,9 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 		}
 	}
 	timeoutMsg := "等待工作负载就绪超时，请检查 Pod、事件与健康检查"
+	if lastStatus != "" {
+		timeoutMsg += "（最近状态：" + lastStatus + "）"
+	}
 	if lastDiag != "" {
 		timeoutMsg += "（最近诊断：" + lastDiag + "）"
 	}
@@ -1389,3 +1445,61 @@ func (s *Server) rolloutDiagnosticSummary(ctx context.Context, k *delivery.KubeC
 }
 
 var _ = url.PathEscape
+
+// expirePendingApprovals ends approvals left unhandled for 24 hours since they were last requested, so a forgotten
+// approval does not lock a service forever. A release that already wrote objects is reconciled (unknown) rather
+// than cancelled. Each expiry is written to the release log and audited.
+func (s *Server) expirePendingApprovals(ctx context.Context) {
+	rows, err := s.DB.Query(ctx, "UPDATE deployments d SET status=CASE WHEN "+releaseNeedsReconciliation+" THEN 'unknown' ELSE 'cancelled' END,"+
+		"error=CASE WHEN "+releaseNeedsReconciliation+" THEN '审批超过 24 小时未处理，且已有对象下发，请核对集群状态' ELSE '审批超过 24 小时未处理，已自动取消' END,"+
+		"finished_at=CURRENT_TIMESTAMP WHERE status='pending_approval' AND COALESCE(approval_requested_at,created_at)<=CURRENT_TIMESTAMP - INTERVAL '24 hours' RETURNING id,status,error")
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("清理超时待审批发布失败", "error", err)
+		}
+		return
+	}
+	if len(rows) > 0 {
+		_ = os.MkdirAll(filepath.Join(s.Config.DataDir, "deployments"), 0700)
+	}
+	for _, r := range rows {
+		id := store.Int(r["id"])
+		logPath := filepath.Join(s.Config.DataDir, "deployments", fmt.Sprint(id)+".log")
+		if f, openErr := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); openErr == nil {
+			_, _ = f.WriteString(now() + " " + store.String(r["error"]) + "\n")
+			_ = f.Close()
+		}
+		s.writeAudit(ctx, nil, "deployment.expire", fmt.Sprint(id), "", store.Row{"deployment_id": id, "mode": store.String(r["status"])})
+	}
+}
+
+// reclaimExpiredReleaseLeases handles releases whose executor stopped renewing its lease — the process restarted or
+// lost the database. Each release is recovered automatically once: it is queued again as recovering, so the next
+// executor reconciles the steps already written (and re-checks approvals) before it continues. A release whose
+// recovery also loses its lease, or that belongs to a configuration batch or a recycled unit, waits for a person.
+func (s *Server) reclaimExpiredReleaseLeases(ctx context.Context) {
+	expired := "status IN ('applying','verifying') AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)"
+	if s.current().General.DeployEnabled {
+		rows, err := s.DB.Query(ctx, "UPDATE deployments d SET status='queued',release_phase='recovering',error='',finished_at=NULL,lease_owner=NULL,lease_until=NULL,lease_recoveries=lease_recoveries+1 WHERE "+expired+
+			" AND lease_recoveries=0 AND NOT EXISTS (SELECT 1 FROM config_release_items i WHERE i.deployment_id=d.id)"+
+			" AND EXISTS (SELECT 1 FROM services sv WHERE sv.id=d.service_id AND sv.deleted_at IS NULL) RETURNING id")
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.Error("自动恢复过期发布失败", "error", err)
+			}
+		} else if len(rows) > 0 {
+			_ = os.MkdirAll(filepath.Join(s.Config.DataDir, "deployments"), 0700)
+			for _, r := range rows {
+				logPath := filepath.Join(s.Config.DataDir, "deployments", fmt.Sprint(store.Int(r["id"]))+".log")
+				if f, openErr := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); openErr == nil {
+					_, _ = f.WriteString(now() + " 执行租约过期（进程重启或与数据库失联），已重新排队，先核对已下发的对象再继续\n")
+					_ = f.Close()
+				}
+				slog.Info("过期发布已自动重新排队", "deployment_id", r["id"])
+			}
+		}
+	}
+	if _, err := s.DB.Exec(ctx, "UPDATE deployments SET status='unknown',error='发布租约过期，请核对集群实际状态',finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL WHERE "+expired); err != nil && ctx.Err() == nil {
+		slog.Error("回收过期发布租约失败", "error", err)
+	}
+}

@@ -69,7 +69,9 @@
       "node_pool_label": "cce.cloud.com/cce-nodepool",
       "node_pool": "",
       "anti_affinity": true,
-      "zone_spread": true
+      "anti_affinity_mode": "preferred",
+      "zone_spread": true,
+      "zone_spread_mode": "preferred"
     },
     "image_pull_secret": "default-secret",
     "log": {

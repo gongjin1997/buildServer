@@ -297,8 +297,12 @@ func TestTakeoverClassifiesSharedConfigAndCertSecretAsExternal(t *testing.T) {
 			t.Fatalf("expected %s in external_shared_refs, got %v", want, sharedKeys)
 		}
 	}
-	if !siteSecretReference("Secret/orders-certs-secret") || !siteSecretReference("Secret/certificate-secret") {
+	if !siteSecretReference("Secret/orders-certs-secret", "orders") || !siteSecretReference("Secret/certificate-secret") || !siteSecretReference("Secret/paas.elb") {
 		t.Fatal("V2 *-certs-secret and certificate-secret must be recognized as site secrets")
+	}
+	// OLD-SVC-10: a business secret that merely ends in -key stays with the unit.
+	if siteSecretReference("Secret/api-key", "orders") || siteSecretReference("Secret/tls-key") || siteSecretReference("Secret/other-certs-secret", "orders") {
+		t.Fatal("only the workload's own XAC secrets are site secrets")
 	}
 }
 
