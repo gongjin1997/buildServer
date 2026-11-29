@@ -412,6 +412,18 @@ func (r *Registry) get(ctx context.Context, path string) (*http.Response, bool, 
 		return nil, false, err
 	}
 	if resp.StatusCode == http.StatusUnauthorized && registryOriginEqual(resp.Request.URL, r.origin) {
+		// The registry rejected the credential it was sent (revoked token, rotated key): never hand the same
+		// header out of the cache again, or every request fails until the cached entry expires.
+		if auth.header != "" {
+			r.mu.Lock()
+			if cached, ok := r.authorizations[scope]; ok && cached.header == auth.header {
+				delete(r.authorizations, scope)
+			}
+			if r.basicAuthorization == auth.header {
+				r.basicAuthorization = ""
+			}
+			r.mu.Unlock()
+		}
 		challenge := resp.Header.Values("WWW-Authenticate")
 		params, basic := registryChallenges(challenge)
 		attrs := []any{"scope", scope, "basic_offered", basic, "bearer_offered", params != nil}

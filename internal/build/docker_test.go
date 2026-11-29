@@ -45,10 +45,15 @@ func TestDockerRunnerPreservesExitAndSanitizesLogs(t *testing.T) {
 
 func TestDockerRunnerKeepsMachineOutputSeparateFromRedactedLog(t *testing.T) {
 	var jobLog bytes.Buffer
-	runner := NewDockerRunner(dockerFixture(t, "printf 'linux/arm64\\n'\n"), t.TempDir(), &jobLog, nil, config.RegistryConfig{Username: "arm64", Password: "fixture-password"})
+	runner := NewDockerRunner(dockerFixture(t, "printf 'linux/arm64 cn-north-4@AKIDFIXTURE1234\\n'\n"), t.TempDir(), &jobLog, nil,
+		config.RegistryConfig{Username: "arm64", Password: "fixture-password"}, config.RegistryConfig{Username: "cn-north-4@AKIDFIXTURE1234", Password: "other-password"})
 	output, err := runner.Run(t.Context(), t.TempDir(), "", false, "image", "inspect")
-	if err != nil || DockerLastLine(output) != "linux/arm64" || strings.Contains(jobLog.String(), "arm64") {
+	if err != nil || !strings.HasPrefix(DockerLastLine(output), "linux/arm64") {
 		t.Fatal("redaction must not corrupt architecture/digest checks", err)
+	}
+	// A short robot name is an ordinary word; only the access key part of an SWR username is hidden.
+	if !strings.Contains(jobLog.String(), "linux/arm64") || strings.Contains(jobLog.String(), "AKIDFIXTURE1234") || !strings.Contains(jobLog.String(), "cn-north-4@") {
+		t.Fatalf("job log redaction: %q", jobLog.String())
 	}
 }
 

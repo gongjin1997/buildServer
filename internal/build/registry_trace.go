@@ -68,13 +68,26 @@ func registryLogSafeURL(u *url.URL) string {
 	return safe.String()
 }
 
+// redactedUsername returns the part of a registry username worth hiding. SWR usernames are
+// "<region>@<AK>": the AK identifies the credential, while the region and short robot names such as
+// "admin" or "arm64" are ordinary words whose removal would wipe out unrelated log text.
+func redactedUsername(username string) string {
+	if _, ak, ok := strings.Cut(username, "@"); ok {
+		username = ak
+	}
+	if len(username) < 8 {
+		return ""
+	}
+	return username
+}
+
 func (r *Registry) logRedactor(req *http.Request) func(string) string {
 	secrets := make([]string, 0, 5)
 	if r.password != "" {
 		secrets = append(secrets, r.password)
 	}
-	if r.username != "" {
-		secrets = append(secrets, r.username)
+	if user := redactedUsername(r.username); user != "" {
+		secrets = append(secrets, user)
 	}
 	if r.username != "" || r.password != "" {
 		secrets = append(secrets, base64.StdEncoding.EncodeToString([]byte(r.username+":"+r.password)))

@@ -483,6 +483,14 @@ async function runBuild(submit: boolean) {
       return
     }
     let data = legacyUpload
+    if (!erp.value && data) {
+      // A retried upload of the same files and inputs reuses its request key, so the server returns the first job.
+      const uploadFingerprint = JSON.stringify([fingerprint, input.remark, currentFiles.map(file => [file.name, file.size, file.lastModified])])
+      if (!previousUpload || previousUpload.fingerprint !== uploadFingerprint) {
+        previousUpload = { key: requestId(), fingerprint: uploadFingerprint }
+      }
+      data.set('request_key', previousUpload.key)
+    }
     if (erp.value) {
       if (!result.preview_token) throw new Error('构建预览未包含制品，请重新预览')
       const uploadFingerprint = JSON.stringify([fingerprint, result.preview_token, input.remark])

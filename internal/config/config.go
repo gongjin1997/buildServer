@@ -92,6 +92,7 @@ type Config struct {
 		KeepContext        bool     `yaml:"keep_context"`
 		CleanupLocalImages bool     `yaml:"cleanup_local_images"`
 		ExtraBuildArgs     []string `yaml:"extra_build_args"`
+		LogRetentionDays   int      `yaml:"log_retention_days"`
 	} `yaml:"build"`
 	Security struct {
 		PasswordMinLength int `yaml:"password_min_length"`
@@ -120,6 +121,7 @@ func Load(path string) (Config, error) {
 	c.Build.DockerBinary = "docker"
 	c.Build.MaxExtractMB = 4096
 	c.Build.CleanupLocalImages = true
+	c.Build.LogRetentionDays = 180
 	c.Security.PasswordMinLength = 10
 	c.Security.SessionHours = 8
 	c.Security.MaxLoginFailures = 5

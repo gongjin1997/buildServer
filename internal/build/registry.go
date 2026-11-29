@@ -17,6 +17,7 @@ import (
 	"strings"
 	"swr.local/swr-builder/internal/store"
 	"time"
+	"unicode"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -319,7 +320,35 @@ var ErrImageTagTaken = errors.New("镜像版本已存在或被构建任务占用
 var ErrImageNotFound = errors.New("镜像版本不存在")
 var ErrPlatformNotFound = errors.New("镜像清单中没有匹配的目标平台")
 
+// versionCore splits off a suffix that contains a letter (1.0.0-rc1, 1.0.0-arm64). Such a tag is a
+// pre-release or variant of its core version; numeric suffixes such as build numbers stay in the version.
+func versionCore(tag string) (string, bool) {
+	if i := strings.IndexByte(tag, '-'); i > 0 && strings.IndexFunc(tag[i+1:], unicode.IsLetter) >= 0 {
+		return tag[:i], true
+	}
+	return tag, false
+}
+
+func sameNumbers(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if strings.TrimLeft(a[i], "0") != strings.TrimLeft(b[i], "0") {
+			return false
+		}
+	}
+	return true
+}
+
+// VersionLess orders tags by their numeric segments. When two tags share the same core version, the one
+// with a letter suffix sorts first, as a semver pre-release does: 1.0.0-rc1 < 1.0.0.
 func VersionLess(a, b string) bool {
+	ca, sa := versionCore(a)
+	cb, sb := versionCore(b)
+	if sa != sb && sameNumbers(numberPattern.FindAllString(ca, -1), numberPattern.FindAllString(cb, -1)) {
+		return sa
+	}
 	aa, bb := numberPattern.FindAllString(a, -1), numberPattern.FindAllString(b, -1)
 	for i := 0; i < len(aa) && i < len(bb); i++ {
 		x, y := strings.TrimLeft(aa[i], "0"), strings.TrimLeft(bb[i], "0")
@@ -335,6 +364,19 @@ func VersionLess(a, b string) bool {
 	}
 	return a < b
 }
+
+// templateZone is the platform's display time zone: a build just after midnight in Beijing must not
+// take the previous day's {date} because the container runs in UTC.
+var templateZone = func() *time.Location {
+	if zone, err := time.LoadLocation("Asia/Shanghai"); err == nil {
+		return zone
+	}
+	return time.FixedZone("CST", 8*3600)
+}()
+
+// TemplateDate renders {date} for version templates in Asia/Shanghai.
+func TemplateDate(at time.Time) string { return at.In(templateZone).Format("20060102") }
+
 func NextTag(tag string, carry bool) string {
 	spans := numberPattern.FindAllStringIndex(tag, -1)
 	if len(spans) == 0 {
@@ -602,12 +644,20 @@ func planTagsWithInfo(ctx context.Context, r *Registry, app store.Row, repo, mod
 	return plan, infoByTag, err
 }
 
+// maxCreationTimeReads bounds the tags whose creation time is read for latest_strategy=time.
+const maxCreationTimeReads = 200
+
 func rankedVersionTags(ctx context.Context, r *Registry, app store.Row, repo string, tags []string, readCreationTimes bool) ([]string, map[string]store.Row, error) {
 	filtered, err := historicalTags(app, tags)
 	if err != nil {
 		return nil, nil, err
 	}
 	if readCreationTimes && app["latest_strategy"] == "time" {
+		// Reading creation times costs a manifest and a config request per tag; only the newest versions can
+		// be the latest build, so a long history is not read on every preview and enqueue.
+		if len(filtered) > maxCreationTimeReads {
+			filtered = filtered[len(filtered)-maxCreationTimeReads:]
+		}
 		group, reads := errgroup.WithContext(ctx)
 		group.SetLimit(6)
 		stamps := make([]time.Time, len(filtered))
@@ -683,7 +733,7 @@ func planRankedTags(r *Registry, app store.Row, repo, mode, tag string, tags, re
 			allTags := make([]string, 0, len(tags)+len(reserved))
 			allTags = append(allTags, tags...)
 			allTags = append(allTags, reserved...)
-			tag, e = TemplateTag(template, allTags, time.Now().Format("20060102"))
+			tag, e = TemplateTag(template, allTags, TemplateDate(time.Now()))
 			if e != nil {
 				return nil, e
 			}
@@ -765,6 +815,10 @@ func PlanWithReserved(ctx context.Context, r *Registry, app store.Row, org, mode
 		if e == nil && max > 0 && store.Int(info["layers"]) >= max {
 			mode = "full"
 			notes = append(notes, "达到层数限制，切换为全量构建")
+		} else if digest := store.String(info["digest"]); e == nil && strings.HasPrefix(digest, "sha256:") {
+			// Pin the base to what was read now: a tag rewritten before the worker runs must not change the layers.
+			baseImage = store.String(plan["image_repo"]) + "@" + digest
+			notes = append(notes, "增量基线已固定为 "+base+" 当前的摘要")
 		} else {
 			baseImage = store.String(plan["image_repo"]) + ":" + base
 		}

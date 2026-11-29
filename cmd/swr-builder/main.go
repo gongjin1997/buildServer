@@ -152,6 +152,12 @@ func run() error {
 	if command != "serve" {
 		return fmt.Errorf("不支持的数据库命令: %s", command)
 	}
+	// Uploads above 16 MiB spill to TMPDIR; keep them on the data disk rather than a tmpfs /tmp.
+	if os.Getenv("TMPDIR") == "" {
+		if tmp := filepath.Join(c.DataDir, "tmp"); os.MkdirAll(tmp, 0o700) == nil {
+			_ = os.Setenv("TMPDIR", tmp)
+		}
+	}
 	box, e := security.LoadBox(filepath.Join(c.DataDir, "secret.key"), os.Getenv("BUILDER_SECRET_KEY"))
 	if e != nil {
 		return e

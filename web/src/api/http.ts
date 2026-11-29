@@ -126,7 +126,8 @@ export function upload(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const trace = requestId();
-    xhr.open("POST", "/api/builds");
+    const appId = data.get("app_id");
+    xhr.open("POST", appId ? `/api/builds?app_id=${encodeURIComponent(String(appId))}` : "/api/builds");
     xhr.withCredentials = true;
     xhr.timeout = 1800000;
     xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");

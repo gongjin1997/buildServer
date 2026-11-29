@@ -29,12 +29,21 @@ func TestVersionIncrement(t *testing.T) {
 	if !VersionLess("1.9.0", "1.10.0") {
 		t.Fatal("版本比较不能按字符串排序")
 	}
+	// A letter suffix marks a pre-release or variant of the same core version; numeric suffixes stay newer.
+	if !VersionLess("1.0.0-rc1", "1.0.0") || VersionLess("1.0.0", "1.0.0-rc1") || !VersionLess("1.0.0-arm64", "1.0.0") ||
+		!VersionLess("1.0.0-rc1", "1.0.0-rc2") || !VersionLess("1.0.0", "1.0.0-1") || !VersionLess("1.0.0-rc1", "1.0.1") {
+		t.Fatal("pre-release ordering")
+	}
 }
 
 func TestTemplateDate(t *testing.T) {
 	got, e := TemplateTag("release-{date}.{seq}", []string{"release-20261115.9", "release-20261114.99"}, "20261115")
 	if e != nil || got != "release-20261115.10" {
 		t.Fatal(got, e)
+	}
+	// 01:30 in Beijing is still the previous day in UTC; {date} follows the platform time zone.
+	if got := TemplateDate(time.Date(2026, 11, 27, 17, 30, 0, 0, time.UTC)); got != "20261128" {
+		t.Fatalf("{date} must use Asia/Shanghai: %s", got)
 	}
 }
 
@@ -279,5 +288,33 @@ func TestPlanVersionAvoidsReservedConcurrentTags(t *testing.T) {
 	}
 	if _, err := PlanVersion(t.Context(), client, app, "team", "full", "1.0.2", []string{"1.0.2"}); err == nil {
 		t.Fatal("explicitly requesting an in-flight reserved tag must fail")
+	}
+}
+
+func TestTimeStrategyReadsOnlyRecentVersions(t *testing.T) {
+	var reads atomic.Int64
+	tags := make([]string, 0, 260)
+	for i := 1; i <= 260; i++ {
+		tags = append(tags, fmt.Sprintf("1.0.%d", i))
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch {
+		case strings.HasSuffix(req.URL.Path, "/tags/list"):
+			fmt.Fprintf(w, `{"tags":%s}`, store.JSON(tags))
+		case strings.Contains(req.URL.Path, "/manifests/"):
+			reads.Add(1)
+			ref := strings.TrimPrefix(req.URL.Path, "/v2/team/orders/manifests/")
+			fmt.Fprintf(w, `{"config":{"digest":%q},"layers":[]}`, ref)
+		default:
+			fmt.Fprint(w, `{"os":"linux","architecture":"arm64","created":"2026-05-01T00:00:00Z"}`)
+		}
+	}))
+	defer server.Close()
+	app := store.Row{"repository": "orders", "platform": "linux/arm64", "latest_strategy": "time"}
+	if _, err := PlanVersion(t.Context(), NewRegistry(config.RegistryConfig{Server: server.URL}), app, "team", "full", "2.0.0", nil); err != nil {
+		t.Fatal(err)
+	}
+	if reads.Load() > maxCreationTimeReads {
+		t.Fatalf("a long tag history must not be read in full on every preview: %d manifest reads", reads.Load())
 	}
 }

@@ -34,6 +34,16 @@ func findBuildRequest(ctx context.Context, db store.Queryer, actor any, key, has
 func (s *Server) enqueueBuild(q *Request) (any, error) {
 	ctx := q.Context()
 	uploadLimit := s.current().Build.MaxUploadMB << 20
+	// Authorize against the application named in the query before accepting up to the upload limit.
+	if raw := q.R.URL.Query().Get("app_id"); raw != "" {
+		target, err := s.get(ctx, "apps", store.Int(raw))
+		if err != nil {
+			return nil, err
+		}
+		if !q.User.In("project", store.Int(target["project_id"]), "build.run") {
+			return nil, forbidden()
+		}
+	}
 	// 配额限制制品字节；multipart 边界和预览参数不计入制品大小。
 	q.R.Body = http.MaxBytesReader(q.W, q.R.Body, uploadLimit+(1<<20))
 	if err := q.R.ParseMultipartForm(16 << 20); err != nil {
@@ -42,6 +52,9 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 	defer q.R.MultipartForm.RemoveAll()
 	form := q.R.MultipartForm.Value
 	aid := store.Int(q.R.FormValue("app_id"))
+	if raw := q.R.URL.Query().Get("app_id"); raw != "" && store.Int(raw) != aid {
+		return nil, invalid("上传的应用与请求地址不一致")
+	}
 	app, err := s.get(ctx, "apps", aid)
 	if err != nil {
 		return nil, err
@@ -76,6 +89,9 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 	if requestKey == "" {
 		requestKey = q.R.FormValue("request_key")
 	}
+	if requestKey != "" && (len(requestKey) < 8 || len(requestKey) > 128) {
+		return nil, invalid("构建请求标识无效")
+	}
 	var requestHash string
 	if erp {
 		if len(q.R.MultipartForm.File) != 1 {
@@ -87,9 +103,6 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 		}
 		selection["artifact"] = artifact
 		token := q.R.FormValue("preview_token")
-		if requestKey != "" && (len(requestKey) < 8 || len(requestKey) > 128) {
-			return nil, invalid("构建请求标识无效")
-		}
 		requestHash = store.Digest([]any{aid, selection, token, q.R.FormValue("remark")})
 		if id, err := findBuildRequest(ctx, s.DB.SQL, q.User.ID(), requestKey, requestHash); id > 0 || err != nil {
 			return store.Row{"id": id}, err
@@ -112,11 +125,20 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 			return nil, buildPlanChanged()
 		}
 	} else {
+		// Legacy uploads are idempotent too: the same key with the same files returns the first job instead of
+		// planning a second version (BLD-07).
+		uploads := []any{}
+		for _, file := range files {
+			uploads = append(uploads, []any{file.Filename, file.Size})
+		}
+		requestHash = store.Digest([]any{aid, selection, uploads, q.R.FormValue("remark"), q.R.FormValue("extract_zip")})
+		if id, err := findBuildRequest(ctx, s.DB.SQL, q.User.ID(), requestKey, requestHash); id > 0 || err != nil {
+			return store.Row{"id": id}, err
+		}
 		plan, err = s.buildPlan(ctx, app, selection)
 		if err != nil {
 			return nil, err
 		}
-		requestKey = ""
 	}
 
 	var id int64
@@ -191,9 +213,9 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 				fields[name] = plan[name]
 			}
 			fields["base_registry_id"] = nullable(plan["base_registry_id"])
-			if requestKey != "" {
-				fields["request_key"], fields["request_hash"] = requestKey, requestHash
-			}
+		}
+		if requestKey != "" {
+			fields["request_key"], fields["request_hash"] = requestKey, requestHash
 		}
 		id, err = store.Insert(ctx, tx, "jobs", fields)
 		if err == nil {

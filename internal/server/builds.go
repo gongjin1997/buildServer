@@ -302,11 +302,18 @@ func (s *Server) StartWorkers(ctx context.Context) {
 func (s *Server) buildWorker(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	swept := time.Time{}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if time.Since(swept) >= 10*time.Minute {
+				swept = time.Now()
+				if err := s.sweepWorkDirs(ctx); err != nil && ctx.Err() == nil {
+					slog.Warn("清理过期构建与发布目录失败", "error", err)
+				}
+			}
 			if err := s.recoverExpiredBuilds(ctx); err != nil {
 				slog.Error("核对构建租约失败", "error", err)
 				continue
@@ -322,6 +329,46 @@ func (s *Server) buildWorker(ctx context.Context) {
 		}
 	}
 }
+
+// sweepWorkDirs removes the files of builds and releases that ended more than build.log_retention_days
+// ago (default 180, 0 keeps everything), so data_dir does not grow with every run. Rows stay for history;
+// a build awaiting reconciliation keeps its directory.
+func (s *Server) sweepWorkDirs(ctx context.Context) error {
+	days := s.current().Build.LogRetentionDays
+	if days <= 0 {
+		return nil
+	}
+	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC()
+	jobs, err := s.DB.Query(ctx, "SELECT id FROM jobs WHERE status IN ('success','failed','cancelled') AND finished_at<$1 ORDER BY id LIMIT 500", cutoff)
+	if err != nil {
+		return err
+	}
+	for _, row := range jobs {
+		if err := os.RemoveAll(filepath.Join(s.Config.DataDir, "jobs", fmt.Sprint(store.Int(row["id"])))); err != nil {
+			return err
+		}
+	}
+	releases, err := s.DB.Query(ctx, "SELECT id FROM deployments WHERE status IN ('success','failed','cancelled','rejected') AND finished_at<$1 ORDER BY id LIMIT 500", cutoff)
+	if err != nil {
+		return err
+	}
+	for _, row := range releases {
+		if err := os.Remove(filepath.Join(s.Config.DataDir, "deployments", fmt.Sprint(store.Int(row["id"]))+".log")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	// Multipart spill files left by uploads that a crash interrupted (only in the platform's own TMPDIR).
+	tmp := filepath.Join(s.Config.DataDir, "tmp")
+	if entries, err := os.ReadDir(tmp); err == nil {
+		for _, entry := range entries {
+			if info, err := entry.Info(); err == nil && strings.HasPrefix(entry.Name(), "multipart-") && time.Since(info.ModTime()) > 24*time.Hour {
+				_ = os.Remove(filepath.Join(tmp, entry.Name()))
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Server) claimBuild(ctx context.Context) (store.Row, error) {
 	// 空闲队列先做轻量只读探查，避免每秒无意义地获取表级排他锁阻塞心跳和入队。
 	queued, err := s.DB.Query(ctx, "SELECT 1 FROM jobs WHERE status='queued' AND cancel_requested=FALSE LIMIT 1")

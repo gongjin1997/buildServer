@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -365,5 +366,36 @@ func TestRegistrySlowTagBodyKeepsMakingProgress(t *testing.T) {
 	tags, err := c.Tags(t.Context(), "team/demo")
 	if err != nil || strings.Join(tags, ",") != "v1,v2,v3" {
 		t.Fatalf("tags=%v error=%v", tags, err)
+	}
+}
+
+func TestRegistryRenewsRejectedBearerToken(t *testing.T) {
+	var issued atomic.Int32
+	var revoked atomic.Bool
+	var fixture *httptest.Server
+	fixture = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/team/demo/tags/list":
+			token := r.Header.Get("Authorization")
+			if token == "" || token == "Bearer token-1" && revoked.Load() {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="`+fixture.URL+`/auth",service="dockyard"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			io.WriteString(w, `{"tags":["1"]}`)
+		case "/auth":
+			io.WriteString(w, fmt.Sprintf(`{"token":"token-%d","expires_in":3600}`, issued.Add(1)))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer fixture.Close()
+	client := NewRegistry(config.RegistryConfig{Server: fixture.URL, Username: "robot", Password: "fixture-key", CAPEM: registryTestCA(fixture)})
+	if _, err := client.Tags(t.Context(), "team/demo"); err != nil {
+		t.Fatal(err)
+	}
+	revoked.Store(true)
+	if tags, err := client.Tags(t.Context(), "team/demo"); err != nil || len(tags) != 1 || issued.Load() != 2 {
+		t.Fatalf("a token the registry rejects must be exchanged again instead of served from the cache: %v %v issued=%d", tags, err, issued.Load())
 	}
 }

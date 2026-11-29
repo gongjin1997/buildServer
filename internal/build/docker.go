@@ -59,7 +59,7 @@ func NewDockerRunner(binary, directory string, output io.Writer, logger *slog.Lo
 		if registry.Username == "" && registry.Password == "" {
 			continue
 		}
-		for _, value := range []string{registry.Password, registry.Username, base64.StdEncoding.EncodeToString([]byte(registry.Username + ":" + registry.Password))} {
+		for _, value := range []string{registry.Password, redactedUsername(registry.Username), base64.StdEncoding.EncodeToString([]byte(registry.Username + ":" + registry.Password))} {
 			if value != "" {
 				r.secrets = append(r.secrets, value, url.QueryEscape(value))
 			}
