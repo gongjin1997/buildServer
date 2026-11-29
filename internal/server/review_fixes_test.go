@@ -301,11 +301,7 @@ func TestNamespaceSecretViewLimitedToConsumedFields(t *testing.T) {
 	ns := hit(admin, "POST", "/api/namespaces", store.Row{"cluster_id": cluster["id"], "environment_id": env["id"], "name": "secret-scope-ns", "tier": "test"}, 200)
 	hit(admin, "POST", "/api/projects/"+store.String(proj["id"])+"/namespaces", store.Row{"namespace_id": ns["id"]}, 200)
 	hit(admin, "PUT", "/api/namespaces/"+store.String(ns["id"])+"/profile", store.Row{"profile": store.Row{"defaults": store.Row{"replicas": 1}}}, 200)
-	svc := hit(admin, "POST", "/api/services", store.Row{"project_id": proj["id"], "app_id": app["id"], "namespace_id": ns["id"], "name": "scope-svc", "spec": store.Row{"mode": "managed", "replicas": 1}}, 200)
-	sid := store.Int(svc["id"])
-	if _, err := s.DB.Exec(ctx, "UPDATE services SET environment_bound=TRUE WHERE id=$1", sid); err != nil {
-		t.Fatal(err)
-	}
+	sid := createEnvironmentUnit(t, s, admin, eid, store.Row{"project_id": proj["id"], "app_id": app["id"], "namespace_id": ns["id"], "name": "scope-svc"}, store.Row{"mode": "managed", "replicas": 1})
 	used := hit(admin, "POST", "/api/environments/"+eid+"/system-config", store.Row{"key": "USED_TOKEN", "kind": "secret_env", "value": "used-secret", "enabled": true}, 200)
 	other := hit(admin, "POST", "/api/environments/"+eid+"/system-config", store.Row{"key": "OTHER_TOKEN", "kind": "secret_env", "value": "other-secret", "enabled": true}, 200)
 	page := hit(admin, "GET", "/api/environments/"+eid+"/system-config?view=sensitive&unit_id="+strconv.FormatInt(sid, 10)+"&key=USED_TOKEN", nil, 200)

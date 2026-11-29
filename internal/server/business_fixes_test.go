@@ -180,22 +180,12 @@ func TestRevealSystemFieldUnitIDAndUnitAttributesAndLoadBalancerELB(t *testing.T
 	if status != 200 {
 		t.Fatalf("save namespace profile failed: %d", status)
 	}
-	status, svc, _ := call(t, s, "POST", "/api/services", store.Row{
-		"project_id": proj["id"], "app_id": app["id"], "namespace_id": ns["id"], "name": "orders-svc",
-		"spec": store.Row{
-			"mode":     "managed",
-			"replicas": 1,
-			"service":  store.Row{"enabled": true, "type": "LoadBalancer", "port": 8080, "target_port": 8080},
-			"ingress":  store.Row{"enabled": false},
-		},
-	}, cookie, true)
-	if status != 200 {
-		t.Fatalf("create service failed: %d %v", status, svc)
-	}
-	sid := store.Int(svc["id"])
-	if _, err := s.DB.Exec(ctx, "UPDATE services SET environment_bound=TRUE WHERE id=$1", sid); err != nil {
-		t.Fatal(err)
-	}
+	sid := createEnvironmentUnit(t, s, cookie, eid, store.Row{"project_id": proj["id"], "app_id": app["id"], "namespace_id": ns["id"], "name": "orders-svc"}, store.Row{
+		"mode":     "managed",
+		"replicas": 1,
+		"service":  store.Row{"enabled": true, "type": "LoadBalancer", "port": 8080, "target_port": 8080},
+		"ingress":  store.Row{"enabled": false},
+	})
 
 	// 1. Unit attributes whitelist supports serviceCode & containerType, rejects invalid containerType, and projects SERVICE_CODE
 	unitURL := "/api/environments/" + strconv.FormatInt(eid, 10) + "/units/" + strconv.FormatInt(sid, 10)

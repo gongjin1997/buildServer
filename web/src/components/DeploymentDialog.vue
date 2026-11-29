@@ -237,7 +237,7 @@ async function submit() {
                 <el-button v-if="record?.app_id && session?.scoped('project', record.project_id, 'app.manage')" link type="primary"
                   @click="jumpToConfig('/apps/' + record.app_id + '/edit')">去应用配置分环境组织</el-button>
                 <el-button v-if="record?.environment_id && session?.global('environment.config')" link type="primary"
-                  @click="jumpToConfig({ path: '/environments/' + record.environment_id, query: { tab: 'resources', panel: 'slots', focus_slot: 'swr' } })">去环境配置目标组织</el-button>
+                  @click="jumpToConfig({ path: '/environments/' + record.environment_id, query: { tab: 'infra', panel: 'registry', focus_slot: 'swr' } })">去环境配置目标组织</el-button>
               </div>
               <div v-if="messageCode === 'IMAGE_NOT_IN_TARGET' && record?.project_id && session?.scoped('project', record.project_id, 'build.run')" class="org-fix-links">
                 <el-button link type="primary"

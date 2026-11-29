@@ -58,6 +58,10 @@
 }
 .environment-steps button[aria-selected='true'] { color: var(--el-color-primary); font-weight: 600; }
 .environment-steps button[aria-selected='true'] .step-index { background: var(--el-color-primary); border-color: var(--el-color-primary); color: white; }
+.step-index.is-home { font-size: 14px; }
+.env-more { flex: none; margin-inline-start: auto; }
+.env-more .el-button { padding-inline: 6px; }
+.tool-close { flex: none; white-space: nowrap; font-size: 13px; }
 .environment-steps button:hover .step-name { color: var(--el-color-primary); }
 .env-work-surface {
   flex: 1 0 auto;

@@ -55,7 +55,7 @@ const session = useSession(),
 const { clean } = useDraft(draft);
 const ready=ref(false), loading=ref(false), environmentName=ref("");
 const listRoute=computed(()=>props.environmentId
-  ? {path:'/environments/'+props.environmentId,query:{...route.query,tab:'system',panel:'sets'}}
+  ? {path:'/environments/'+props.environmentId,query:{...route.query,tab:'tools',panel:'sets'}}
   : {path:'/configs',query:route.query})
 function edit(row?:Row) {
   const base=props.environmentId?'/environments/'+props.environmentId+'/config-sets/':'/configs/'

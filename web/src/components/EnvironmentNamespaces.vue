@@ -75,7 +75,7 @@ function assignedNames(namespaceId: number) {
 }
 const filteredProject = computed(() => workspace.data.value.projects.find((p) => p.id === Number(route.query.project_id)))
 const bindingLink = computed(() => ({
-  query: { tab: 'bindings', project_id: route.query.project_id, app_id: route.query.app_id },
+  query: { tab: 'units', panel: 'units', project_id: route.query.project_id, app_id: route.query.app_id },
 }))
 const nsOpen = ref(false),
   ns = ref<Row>({}),
@@ -268,7 +268,7 @@ async function removeRegistration(id = ns.value.id) {
       <template #cell-projects="{ row }">{{ assignedNames(row.id).join('、') || '尚未分配' }}</template>
       <template #operations>
         <el-button v-if="session.global('environment.config')" type="primary" :disabled="busy || allocationBusy" @click="openNs">登记或关联命名空间</el-button>
-        <RouterLink v-if="session.can('namespace.view', 'environment.config')" :to="{ query: { ...route.query, tab: 'application-resources', panel: 'preparations' } }">环境准备</RouterLink>
+        <RouterLink v-if="session.can('namespace.view', 'environment.config')" :to="{ query: { ...route.query, tab: 'infra', panel: 'preparations' } }">环境准备</RouterLink>
       </template>
       <template #actions="{ row }">
         <template v-if="registrationId === row.id">

@@ -62,16 +62,28 @@ export const environmentExtendedFields: Field[] = [
 export const descriptionField: Field = { key: 'description', label: '说明', wide: true }
 
 const legacyPanels: Record<string, [string, string?]> = {
-  '/configs': ['system', 'sets'],
-  '/resources': ['resources', 'catalog'],
-  '/parameters': ['system', 'global'],
-  '/namespaces': ['resources', 'namespaces'],
-  '/certificates': ['system', 'certificates'],
+  '/configs': ['tools', 'sets'],
+  '/resources': ['infra', 'resources'],
+  '/parameters': ['config', 'global'],
+  '/namespaces': ['infra', 'namespaces'],
+  '/certificates': ['infra', 'certificates'],
 }
-const legacyEnvironmentTabs: Record<string, [string, string?]> = {
-  request: ['resources', 'request'],
-  application: ['resources', 'namespaces'],
-  releases: ['application-resources', 'releases'],
+// The environment page follows the delivery main line (overview → infra → units → config → release).
+// Links written for the earlier step layout are rewritten here, before the page loads.
+const legacyEnvironmentLocations: Record<string, [string, string?]> = {
+  'resources/request': ['infra', 'request'], 'resources/catalog': ['infra', 'resources'], 'resources/slots': ['infra', 'registry'],
+  'resources/namespaces': ['infra', 'namespaces'], 'resources/bindings': ['units', 'units'], resources: ['infra'],
+  'bindings/applications': ['units', 'units'], bindings: ['units', 'units'],
+  'system/global': ['config', 'global'], 'system/control': ['config', 'control'], 'system/unit': ['config', 'unit'],
+  'system/sensitive': ['config', 'sensitive'], 'system/certificates': ['infra', 'certificates'], 'system/directory': ['config', 'directory'],
+  'system/governance': ['config', 'governance'], 'system/sets': ['tools', 'sets'], 'system/sources': ['tools', 'sources'],
+  'system/cce-baseline': ['tools', 'cce-baseline'], 'system/releases': ['release', 'releases'], system: ['config'],
+  'application-resources/preparations': ['infra', 'preparations'], 'application-resources/manifests': ['units', 'manifests'],
+  'application-resources/templates': ['units', 'templates'], 'application-resources/releases': ['release', 'releases'],
+  'application-resources': ['units'],
+  // Even older single-page tabs.
+  request: ['infra', 'request'], application: ['infra', 'namespaces'], releases: ['release', 'releases'],
+  'config/sets': ['tools', 'sets'], 'config/sources': ['tools', 'sources'], 'config/parameters': ['config', 'global'],
 }
 const environmentNumber = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d*$/.test(value)
 
@@ -88,17 +100,10 @@ export function environmentRedirect(path: string, query: LocationQuery) {
       return { path: mode === 'create' ? '/services/new' : '/services/import',
         query: { ...context, environment_id: environmentId, from: 'bindings' } }
     }
-    let destination = legacyEnvironmentTabs[String(query.tab)]
-    if (query.tab === 'resources' && query.panel === 'bindings') destination = ['bindings']
-    if (query.tab === 'system' && query.panel === 'releases') destination = ['application-resources', 'releases']
-    if (query.tab === 'config') {
-      const panel = typeof query.panel === 'string' && ['directory', 'sets', 'sources'].includes(query.panel)
-        ? query.panel : 'global'
-      destination = ['system', panel]
-    }
+    const destination = legacyEnvironmentLocations[`${query.tab}/${query.panel}`] || legacyEnvironmentLocations[String(query.tab)]
     if (destination) {
       const { tab, panel, ...filters } = query
-      const structureFilter = query.tab === 'config' && panel === 'parameters' ? { system_global_category: 'structure' } : {}
+      const structureFilter = tab === 'config' && panel === 'parameters' ? { system_global_category: 'structure' } : {}
       return { path, query: { ...filters, ...structureFilter, tab: destination[0], ...(destination[1] && { panel: destination[1] }) } }
     }
   }

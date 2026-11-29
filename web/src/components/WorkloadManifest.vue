@@ -180,7 +180,7 @@ function download() {
       <el-alert v-if="current.render_error" title="对象渲染失败" type="error" :closable="false" show-icon>{{ current.render_error }}</el-alert>
       <el-alert v-else-if="current.ready === false && current.missing?.length" title="发布前需补齐配置" type="warning" :closable="false" show-icon>
         <p v-if="current.missing.filter((s:string)=>!s.startsWith('制品引用 · ')).length">{{current.missing.filter((s:string)=>!s.startsWith('制品引用 · ')).join('、')}}</p>
-        <div class="gap-links"><RouterLink v-for="gap in current.missing_fields" :key="gap.key" :to="{path:'/environments/'+environmentId,query:{...route.query,project_id:unit.project_id,app_id:unit.app_id,tab:'system', panel:gap.secret?'sensitive':'unit',unit_id:unit.id, ['system_'+(gap.secret?'sensitive':'unit')+'_key']:gap.key, artifact_key:gap.key}}">{{gap.key}}</RouterLink></div>
+        <div class="gap-links"><RouterLink v-for="gap in current.missing_fields" :key="gap.key" :to="{path:'/environments/'+environmentId,query:{...route.query,project_id:unit.project_id,app_id:unit.app_id,tab:'config', panel:gap.secret?'sensitive':'unit',unit_id:unit.id, ['system_'+(gap.secret?'sensitive':'unit')+'_key']:gap.key, artifact_key:gap.key}}">{{gap.key}}</RouterLink></div>
       </el-alert>
       <div v-if="upgradeOpen" class="stack upgrade">
         <h3>切换模板版本</h3>

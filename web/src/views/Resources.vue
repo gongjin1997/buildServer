@@ -305,7 +305,7 @@ async function remove(row: Row) {
       </template>
     </template>
     <template #cell-bound_services="{row}"><div class="binding-links">
-      <RouterLink v-for="svc in row.bound_services || []" :key="svc.id" :to="environmentId ? { path: '/environments/' + environmentId, query: { tab: 'bindings', project_id: svc.project_id, app_id: svc.app_id, unit_id: svc.id } } : { path: '/services/' + svc.id, query: { tab: 'bindings' } }">{{ svc.name }} · {{ svc.environment_name || svc.namespace_name }}</RouterLink>
+      <RouterLink v-for="svc in row.bound_services || []" :key="svc.id" :to="environmentId ? { path: '/environments/' + environmentId, query: { tab: 'units', panel: 'units', project_id: svc.project_id, app_id: svc.app_id, unit_id: svc.id } } : { path: '/services/' + svc.id, query: { tab: 'bindings' } }">{{ svc.name }} · {{ svc.environment_name || svc.namespace_name }}</RouterLink>
       <span v-if="!row.bound_services?.length" class="muted">{{ environmentId ? '—' : '当前范围内无服务绑定' }}</span>
     </div></template>
     <template #operations>

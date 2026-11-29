@@ -366,6 +366,7 @@ func (s *Server) environmentRoutes() {
 	s.environmentCatalogRoutes()
 	s.environmentGovernanceRoutes()
 	s.configGovernanceRoutes()
+	s.Handle("GET", "/api/environments/{id}/overview", "authenticated", false, false, s.environmentOverview)
 	s.requestRoutes()
 	s.preparationRoutes()
 	s.presetRoutes()

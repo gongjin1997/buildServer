@@ -295,7 +295,7 @@ function audit(row: Row) {
 function usageLink(row: Row) {
   if (!row.id) return
   if (row.type === 'project' && session.scoped('project', row.id, 'project.view')) return '/projects/' + row.id
-  if (row.type === 'environment' && session.can('environment.config', 'namespace.view')) return { path: '/environments/' + row.id, query: { tab: 'resources', panel: 'slots' } }
+  if (row.type === 'environment' && session.can('environment.config', 'namespace.view')) return { path: '/environments/' + row.id, query: { tab: 'infra', panel: 'registry' } }
   if (row.type === 'namespace' && session.scoped('namespace', row.id, 'namespace.view')) return '/namespaces/' + row.id
   if (row.type === 'build' && session.can('job.view')) return '/jobs/' + row.id
   if (row.type === 'deployment' && session.user?.deploy_enabled && session.can('deploy.view')) return '/releases/' + row.id

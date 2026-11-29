@@ -17,7 +17,7 @@ const selected = computed(() => sections.value.find(({ key }) => key === route.q
 const environmentReturn = computed(() => {
   const { return_environment, return_panel, project_id, app_id } = route.query
   if (!/^[1-9]\d*$/.test(String(return_environment))) return
-  return { path: '/environments/' + return_environment, query: { tab: 'resources', panel: return_panel==='slots'||return_panel==='catalog'?return_panel:'namespaces', project_id, app_id } }
+  return { path: '/environments/' + return_environment, query: { tab: 'infra', panel: return_panel==='slots' ? 'registry' : return_panel==='catalog' ? 'resources' : 'namespaces', project_id, app_id } }
 })
 function select(key: 'registry' | 'clusters') {
   if (key === selected.value?.key) return

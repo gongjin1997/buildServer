@@ -376,7 +376,7 @@ async function renderEnvironment(globalPermissions: string[], permissions = glob
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/cce-baseline')
     ? { baseline: null } : { id: 7, name: '测试环境', code: 'test', platform: 'cce', tier: 'test' }) as typeof api.get)
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/environments/:id', component: EnvironmentDetail }] })
-  await router.push({ path: '/environments/7', query: { tab: 'system', panel: selectedPanel } })
+  await router.push({ path: '/environments/7', query: { tab: selectedPanel === 'cce-baseline' ? 'tools' : 'config', panel: selectedPanel } })
   const view = mount(EnvironmentDetail, {
     attachTo: document.body,
     global: { plugins: [ElementPlus, pinia, router], stubs: {
@@ -388,16 +388,17 @@ async function renderEnvironment(globalPermissions: string[], permissions = glob
   return { view, router, session }
 }
 
-it('父页面仅在系统配置的配置工具显示入口，真实点击进入并在applied后刷新环境', async () => {
+it('父页面只在“更多”菜单显示铺底入口，真实点击进入并在 applied 后刷新环境', async () => {
   const { view, router } = await renderEnvironment(['platform.admin', 'environment.config'], undefined, 'global')
+  expect(router.currentRoute.value.query).toMatchObject({ tab: 'config', panel: 'global' })
   expect(view.find('input[type=file]').exists()).toBe(false)
-  expect(view.get('[aria-label="环境工作流程"]').text()).not.toContain('CCE / XAC')
-  await view.get('button[aria-label="配置工具"]').trigger('click')
+  expect(view.get('[aria-label="环境交付主线"]').text()).not.toContain('CCE / XAC')
+  await view.get('button[aria-label="更多环境操作"]').trigger('click')
   await flushPromises()
   const menu = new DOMWrapper(document.body)
   await menu.findAll('[role=menuitem]').find(item => item.text() === 'CCE / XAC 铺底')!.trigger('click')
   await flushPromises()
-  expect(router.currentRoute.value.query).toMatchObject({ tab: 'system', panel: 'cce-baseline' })
+  expect(router.currentRoute.value.query).toMatchObject({ tab: 'tools', panel: 'cce-baseline' })
   await vi.waitFor(() => expect(view.find('input[type=file]').exists()).toBe(true))
   const panel = view.getComponent(CCEBaselinePanel)
   await choose(panel)
@@ -410,18 +411,21 @@ it('父页面仅在系统配置的配置工具显示入口，真实点击进入�
 
 it.each([{ globalPermissions: [] }, { globalPermissions: ['environment.config'] }])('没有platform.admin全局权限时隐藏入口，手工URL也不加载基线 ($globalPermissions)', async ({ globalPermissions }) => {
   const { view } = await renderEnvironment(globalPermissions, ['environment.config', 'platform.admin'])
-  await view.get('button[aria-label="配置工具"]').trigger('click')
-  await flushPromises()
+  const more = view.find('button[aria-label="更多环境操作"]')
+  if (more.exists()) {
+    await more.trigger('click')
+    await flushPromises()
+  }
   expect(new DOMWrapper(document.body).findAll('[role=menuitem]').some(item => item.text() === 'CCE / XAC 铺底')).toBe(false)
   expect(view.find('input[type=file]').exists()).toBe(false)
   expect(api.get).not.toHaveBeenCalledWith(endpoint, expect.anything(), expect.anything())
 })
 
-it('仅持有platform.admin也可进入系统配置工具，权限撤销后卸载面板', async () => {
-  const { view, session } = await renderEnvironment(['platform.admin'])
+it('仅持有platform.admin也可进入铺底工具，权限撤销后卸载面板', async () => {
+  const { view, router, session } = await renderEnvironment(['platform.admin'])
+  expect(router.currentRoute.value.query).toMatchObject({ tab: 'tools', panel: 'cce-baseline' })
   await vi.waitFor(() => expect(view.find('input[type=file]').exists()).toBe(true))
-  expect(view.get('[aria-label="环境工作流程"]').text()).toContain('系统配置')
-  expect(view.find('button[aria-label="配置工具"]').exists()).toBe(true)
+  expect(view.find('button[aria-label="更多环境操作"]').exists()).toBe(true)
   session.apply({ global_permissions: [], permissions: [], projects: [], namespaces: [] } as unknown as Session)
   await flushPromises()
   expect(view.find('input[type=file]').exists()).toBe(false)

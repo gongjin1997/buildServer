@@ -14,31 +14,32 @@ it('环境配置仅有一个主导航入口，公共工具保留各自的路由�
 it('旧配置链接带入环境和筛选条件，无环境时先进入环境列表', () => {
   expect(environmentRedirect('/configs', { environment_id: '9', level: 'service' })).toEqual({
     path: '/environments/9',
-    query: { tab: 'system', panel: 'sets', level: 'service' },
+    query: { tab: 'tools', panel: 'sets', level: 'service' },
   })
   expect(environmentRedirect('/configs/3', { environment_id: '9' })).toEqual({
     path: '/environments/9/config-sets/3', query: {},
   })
   expect(environmentRedirect('/parameters', { scope_type: 'environment', scope_id: '12' })).toEqual({
     path: '/environments/12',
-    query: { tab: 'system', panel: 'global', system_global_category: 'structure' },
+    query: { tab: 'config', panel: 'global', system_global_category: 'structure' },
   })
   expect(environmentRedirect('/resources', { type: 'endpoint' })).toEqual({
     path: '/environments',
-    query: { type: 'endpoint', tab: 'resources', panel: 'catalog' },
+    query: { type: 'endpoint', tab: 'infra', panel: 'resources' },
   })
   expect(environmentRedirect('/parameters', { scope_type: 'platform' })).toEqual({
     path: '/environments',
-    query: { tab: 'system', panel: 'global', system_global_category: 'structure' },
+    query: { tab: 'config', panel: 'global', system_global_category: 'structure' },
   })
   expect(environmentRedirect('/resources', { scope_type: 'platform' })).toBeUndefined()
   expect(environmentRedirect('/configs', { scope_type: 'project', scope_id: '4' })).toBeUndefined()
   expect(environmentRedirect('/environments/1', { tab: 'application' })).toEqual({
     path: '/environments/1',
-    query: { tab: 'resources', panel: 'namespaces' },
+    query: { tab: 'infra', panel: 'namespaces' },
   })
+  expect(environmentRedirect('/environments/1', { tab: 'config', panel: 'global' })).toBeUndefined()
   expect(environmentRedirect('/environments/1', { tab: 'system', panel: 'releases', unit_id: '5' })).toEqual({
-    path: '/environments/1', query: { tab: 'application-resources', panel: 'releases', unit_id: '5' },
+    path: '/environments/1', query: { tab: 'release', panel: 'releases', unit_id: '5' },
   })
 })
 it('旧纳管和新增入口固定已选环境，旧预置与集群移到系统设置', () => {
@@ -50,7 +51,7 @@ it('旧纳管和新增入口固定已选环境，旧预置与集群移到系统�
     expect(environmentRedirect(path!, { project_id: '4' })).toBeUndefined()
   }
   expect(environmentRedirect('/environments/9', { tab: 'resources', panel: 'bindings', app_id: '4' })).toEqual({
-    path: '/environments/9', query: { tab: 'bindings', app_id: '4' },
+    path: '/environments/9', query: { tab: 'units', panel: 'units', app_id: '4' },
   })
   expect(platformRedirect('/presets', { q: 'Kubernetes' })).toEqual({
     path: '/templates', query: { tab: 'presets', q: 'Kubernetes' },

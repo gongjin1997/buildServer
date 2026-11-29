@@ -123,7 +123,7 @@ const projects = computed(() => catalog.value?.projects || scope.value?.projects
 const apps = computed(() => (catalog.value?.apps || scope.value?.apps || []).filter(app => app.project_id === form.value.project_id))
 const selectedApp = computed(() => apps.value.find(app => app.id === form.value.app_id))
 const { summary: template, loading: templateLoading, error: templateError, retry: retryTemplate } = useServiceTemplate(computed(() => environments.value.find(env => env.id === environmentId.value)?.id), computed(() => selectedApp.value?.id), importing)
-const templateLink = computed(() => ({path: '/environments/' + environmentId.value, query: { tab: 'application-resources', panel: 'templates', app_id: form.value.app_id }}))
+const templateLink = computed(() => ({path: '/environments/' + environmentId.value, query: { tab: 'units', panel: 'templates', app_id: form.value.app_id }}))
 const declaredConfig = computed(() => [
   { label: '必需参数', values: template.value?.parameters || [] },
   { label: '敏感引用', values: template.value?.secrets || [] },
@@ -318,7 +318,7 @@ async function load() {
 void loadScope()
 watch([environmentId, scope], load)
 onScopeDispose(() => { scopeController?.abort(); loadController?.abort() })
-function workspaceLink(tab: 'bindings' | 'resources', panel?: string, unitId?: number) {
+function workspaceLink(tab: 'units' | 'infra', panel?: string, unitId?: number) {
   return {
     path: '/environments/' + environmentId.value,
     query: {
@@ -474,7 +474,7 @@ async function save() {
     if (!active) return
     clean()
     invalidateWorkspace()
-    await router.push(fromBindings.value ? workspaceLink('bindings', undefined, unitId) : '/services/' + unitId)
+    await router.push(fromBindings.value ? workspaceLink('units', 'units', unitId) : '/services/' + unitId)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '保存失败'
   } finally {
@@ -484,7 +484,7 @@ async function save() {
 
 function leave() {
   if (busy.value) return
-  void router.push(fromBindings.value && environmentId.value ? workspaceLink('bindings') : { path: '/services', query: {
+  void router.push(fromBindings.value && environmentId.value ? workspaceLink('units', 'units') : { path: '/services', query: {
     project_id: route.query.project_id, app_id: route.query.app_id, environment_id: route.query.environment_id, namespace_id: route.query.namespace_id,
   } })
 }
@@ -502,7 +502,7 @@ function leave() {
       <span v-else>环境尚未绑定{{ item.requirement === 'cluster' ? '集群' : '目标镜像仓库' }}{{ item.target_name ? '（' + item.target_name + '）' : '' }}</span>
       <el-tag v-if="item.done" size="small" type="success" effect="light">已完成</el-tag>
       <el-button v-else-if="item.type === 'environment_slot' && item.allowed" link type="primary"
-        @click="router.push({ path: '/environments/' + item.environment_id, query: { tab: 'resources', panel: 'slots' } })">去环境预制资源</el-button>
+        @click="router.push({ path: '/environments/' + item.environment_id, query: { tab: 'infra', panel: 'registry' } })">去环境镜像仓库</el-button>
       <el-button v-else-if="item.allowed" type="primary" plain size="small" :loading="busy" @click="applySuggestion(item)">{{ item.type === 'project_registry_grant' ? '授权' : '应用' }}</el-button>
       <small v-else class="muted">需要{{ item.type === 'app_tier_target' ? '应用管理' : item.type === 'project_registry_grant' ? '项目管理' : '环境配置' }}权限</small>
     </div>
@@ -556,7 +556,7 @@ function leave() {
           </el-form>
           <p v-if="!scopeLoading && !scopeError && !environments.length" class="empty-target">暂无可接入服务的环境。<RouterLink to="/environments">查看环境</RouterLink></p>
           <p v-else-if="unavailableTarget && !environmentId && !scopeError" class="empty-target">原先选定的环境不可用，请重新选择目标环境。</p>
-          <p v-else-if="catalog && form.project_id && !namespaces.length" class="empty-target">当前项目在该环境中没有可创建服务的命名空间。<RouterLink :to="workspaceLink('resources', 'namespaces')">查看命名空间分配</RouterLink></p>
+          <p v-else-if="catalog && form.project_id && !namespaces.length" class="empty-target">当前项目在该环境中没有可创建服务的命名空间。<RouterLink :to="workspaceLink('infra', 'namespaces')">查看命名空间分配</RouterLink></p>
           <p v-if="!scopeLoading && !scopeError && !projects.length" class="empty-target">当前账号没有可选项目。</p>
           <p v-else-if="!scopeLoading && form.project_id && !apps.length" class="empty-target">该项目尚无可选应用。<RouterLink :to="{path: '/products', query:{ project_id:form.project_id }}">查看应用管理</RouterLink></p>
           <template v-if="!importing">
@@ -663,7 +663,7 @@ function leave() {
             <el-tag v-if="binding.version" size="small" type="info">v{{ binding.version }}</el-tag>
           </li>
         </ul>
-        <p v-else class="muted no-bindings">该命名空间暂无默认资源绑定。<RouterLink :to="workspaceLink('resources', 'catalog')">查看资源台账</RouterLink></p>
+        <p v-else class="muted no-bindings">该命名空间暂无默认资源绑定。<RouterLink :to="workspaceLink('infra', 'resources')">查看资源台账</RouterLink></p>
         </template>
 
         <template v-else-if="step === 3">

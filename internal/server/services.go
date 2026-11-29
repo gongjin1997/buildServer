@@ -163,15 +163,20 @@ func (s *Server) serviceRoutes() {
 		if store.Bool(spec["native_origin"]) {
 			return nil, invalid("请通过接管流程建立原始清单")
 		}
+		ns, e := s.get(q.Context(), "namespaces", nid)
+		if e != nil {
+			return nil, e
+		}
 		if spec["mode"] == "managed" {
+			// Every managed workload in an environment is a deployment unit with one creation path, so it gets the
+			// environment's templates, bindings and configuration checks like any other unit.
+			if store.Int(ns["environment_id"]) > 0 {
+				return nil, conflict("该命名空间属于环境，请在环境的部署单元中新建托管单元")
+			}
 			if _, e = s.DB.One(q.Context(), "SELECT namespace_id FROM environment_profiles WHERE namespace_id=$1", nid); e != nil {
 				return nil, invalid("请先保存命名空间部署档案")
 			}
 		} else {
-			ns, err := s.get(q.Context(), "namespaces", nid)
-			if err != nil {
-				return nil, err
-			}
 			target, err := s.bindLiveTarget(q.Context(), ns, store.Object(spec["target"]))
 			if err != nil {
 				return nil, err
@@ -196,7 +201,7 @@ func (s *Server) serviceRoutes() {
 				return err
 			}
 			var e error
-			id, e = store.Insert(q.Context(), tx, "services", store.Row{"name": name, "project_id": pid, "namespace_id": nid, "environment_id": nullable(store.Int(scope["environment_id"])), "app_id": aid, "origin_du": originDU, "real_du_name": realDU, "config_delivery_profile": deliveryProfile, "created_at": now(), "updated_at": now()})
+			id, e = store.Insert(q.Context(), tx, "services", store.Row{"name": name, "project_id": pid, "namespace_id": nid, "environment_id": nullable(store.Int(scope["environment_id"])), "environment_bound": store.Int(scope["environment_id"]) > 0, "app_id": aid, "origin_du": originDU, "real_du_name": realDU, "config_delivery_profile": deliveryProfile, "created_at": now(), "updated_at": now()})
 			if e != nil {
 				return e
 			}

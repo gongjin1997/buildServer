@@ -181,7 +181,13 @@ func (s *Server) importRoutes() {
 				if !dnsName.MatchString(serviceName) || len(serviceName) > 63 {
 					return invalid("服务名称无效")
 				}
-				serviceID, e = store.Insert(q.Context(), tx, "services", store.Row{"name": serviceName, "project_id": app["project_id"], "namespace_id": q.ID(), "app_id": app["id"], "created_at": now(), "updated_at": now()})
+				scope, e := store.One(q.Context(), tx, "SELECT environment_id FROM namespaces WHERE id=$1", q.ID())
+				if e != nil {
+					return e
+				}
+				// A workload taken into an environment's namespace is one of that environment's units.
+				envID := store.Int(scope["environment_id"])
+				serviceID, e = store.Insert(q.Context(), tx, "services", store.Row{"name": serviceName, "project_id": app["project_id"], "namespace_id": q.ID(), "environment_id": nullable(envID), "environment_bound": envID > 0, "app_id": app["id"], "created_at": now(), "updated_at": now()})
 				if e != nil {
 					return e
 				}

@@ -1,0 +1,106 @@
+package server
+
+import (
+	"slices"
+	"time"
+
+	"swr.local/swr-builder/internal/store"
+)
+
+// environmentOverview summarizes one environment along the delivery main line — infrastructure readiness,
+// deployment units, configuration, resources, certificates and recent changes — so the overview tab shows
+// what is missing before a release without visiting every sub-page.
+func (s *Server) environmentOverview(q *Request) (any, error) {
+	if !s.envVisible(q.Context(), q.User, q.ID()) {
+		return nil, missing()
+	}
+	ctx := q.Context()
+	env := q.ID()
+	state, err := s.requestState(q)
+	if err != nil {
+		return nil, err
+	}
+	readiness := []store.Row{}
+	for _, raw := range store.Array(state["items"]) {
+		item := store.Object(raw)
+		target := store.Object(item["target"])
+		readiness = append(readiness, store.Row{"key": item["key"], "type": item["type"], "label": item["label"], "required": item["required"],
+			"status": item["status"], "reason": item["reason"], "check_status": item["check_status"], "target": target["name"]})
+	}
+	namespaces, err := s.DB.Query(ctx, `SELECT n.id,n.name,c.name AS cluster_name,
+		(SELECT COUNT(*) FROM project_namespaces pn WHERE pn.namespace_id=n.id) AS projects
+		FROM namespaces n JOIN clusters c ON c.id=n.cluster_id WHERE n.environment_id=$1 AND n.deleted_at IS NULL ORDER BY n.name`, env)
+	if err != nil {
+		return nil, err
+	}
+	units, err := s.DB.Query(ctx, `SELECT s.id,s.lifecycle_mode,s.active_deployment_id,r.spec_json,
+		(SELECT d.status FROM deployments d WHERE d.service_id=s.id ORDER BY d.id DESC LIMIT 1) AS last_status
+		FROM services s JOIN namespaces n ON n.id=s.namespace_id LEFT JOIN service_revisions r ON r.id=s.current_revision_id
+		WHERE n.environment_id=$1 AND s.deleted_at IS NULL AND n.deleted_at IS NULL`, env)
+	if err != nil {
+		return nil, err
+	}
+	unitSummary := store.Row{"total": len(units), "managed": 0, "image_only": 0, "inventory": 0, "deployed": 0, "in_flight": 0, "attention": 0}
+	bump := func(key string) { unitSummary[key] = store.Int(unitSummary[key]) + 1 }
+	for _, u := range units {
+		u["spec"] = store.Object(u["spec_json"])
+		bump(serviceLifecycleMode(u))
+		if store.Int(u["active_deployment_id"]) > 0 {
+			bump("deployed")
+		}
+		switch status := store.String(u["last_status"]); {
+		case slices.Contains([]string{"pending_approval", "queued", "applying", "verifying"}, status):
+			bump("in_flight")
+		case status == "unknown" || status == "failed":
+			bump("attention")
+		}
+	}
+	config, err := s.DB.One(ctx, `SELECT
+		COUNT(CASE WHEN enabled=TRUE THEN 1 END) AS enabled,
+		COUNT(CASE WHEN enabled=TRUE AND locked=TRUE THEN 1 END) AS locked,
+		COUNT(CASE WHEN definition LIKE '%"secret":true%' THEN 1 END) AS sensitive,
+		COUNT(CASE WHEN enabled=TRUE AND definition LIKE '%"secret":true%' AND (ciphertext IS NULL OR ciphertext='') THEN 1 END) AS sensitive_pending
+		FROM environment_catalog WHERE environment_id=$1 AND deleted_at IS NULL AND category='runtime'`, env)
+	if err != nil {
+		return nil, err
+	}
+	resources, err := s.DB.One(ctx, `SELECT COUNT(*) AS total,
+		COUNT(CASE WHEN check_status='failed' THEN 1 END) AS failed,
+		COUNT(CASE WHEN check_status='' OR check_status IS NULL THEN 1 END) AS unchecked
+		FROM resources WHERE deleted_at IS NULL AND (scope_type='environment' AND scope_id=$1
+		OR scope_type='platform' AND id IN (SELECT target_id FROM environment_selections WHERE environment_id=$1))`, env)
+	if err != nil {
+		return nil, err
+	}
+	certificates, err := s.DB.One(ctx, `SELECT COUNT(*) AS total,
+		COUNT(CASE WHEN v.not_after IS NOT NULL AND v.not_after<$2 THEN 1 END) AS expiring
+		FROM certificates c LEFT JOIN certificate_versions v ON v.id=c.current_version_id
+		WHERE c.environment_id=$1 AND c.deleted_at IS NULL`, env, time.Now().Add(30*24*time.Hour).UTC())
+	if err != nil {
+		return nil, err
+	}
+	releases, err := s.DB.Query(ctx, "SELECT id,status,remark,created_at,finished_at FROM config_releases WHERE environment_id=$1 ORDER BY id DESC LIMIT 5", env)
+	if err != nil {
+		return nil, err
+	}
+	recent, err := s.DB.Query(ctx, `SELECT d.id,d.kind,d.status,d.created_at,d.namespace_id,s.id AS service_id,s.name AS service_name
+		FROM deployments d JOIN services s ON s.id=d.service_id JOIN namespaces n ON n.id=d.namespace_id
+		WHERE n.environment_id=$1 ORDER BY d.id DESC LIMIT 20`, env)
+	if err != nil {
+		return nil, err
+	}
+	deployments := []store.Row{}
+	for _, d := range recent {
+		if len(deployments) < 5 && q.User.In("namespace", store.Int(d["namespace_id"]), "deploy.view") {
+			delete(d, "namespace_id")
+			deployments = append(deployments, d)
+		}
+	}
+	return store.Row{
+		"readiness": readiness, "namespaces": namespaces, "units": unitSummary,
+		"config":          store.Row{"enabled": store.Int(config["enabled"]), "locked": store.Int(config["locked"]), "sensitive": store.Int(config["sensitive"]), "sensitive_pending": store.Int(config["sensitive_pending"])},
+		"resources":       store.Row{"total": store.Int(resources["total"]), "failed": store.Int(resources["failed"]), "unchecked": store.Int(resources["unchecked"])},
+		"certificates":    store.Row{"total": store.Int(certificates["total"]), "expiring": store.Int(certificates["expiring"])},
+		"config_releases": releases, "deployments": deployments,
+	}, nil
+}

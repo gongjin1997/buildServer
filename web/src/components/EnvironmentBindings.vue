@@ -153,16 +153,16 @@ async function choose(project: Row, app?: Row, unit?: Row) {
   if (busy.value) return
   if (dirty.value && !(await allowed())) return
   treeOpen.value = false
-  void router.replace({ query: { ...route.query, tab: 'bindings', project_id: project.id, app_id: app?.id, unit_id: unit?.id } })
+  void router.replace({ query: { ...route.query, tab: 'units', panel: 'units', project_id: project.id, app_id: app?.id, unit_id: unit?.id } })
 }
 function flow(mode: 'create' | 'import') {
   return { path: mode === 'create' ? '/services/new' : '/services/import', query: { from: 'bindings', environment_id: props.environmentId, project_id: selectedProject.value?.id, app_id: selectedApp.value?.id } }
 }
 const namespacesLink = computed(() => ({
-  query: { ...route.query, tab: 'resources', panel: 'namespaces', project_id: selectedProject.value?.id, app_id: selectedApp.value?.id },
+  query: { ...route.query, tab: 'infra', panel: 'namespaces', project_id: selectedProject.value?.id, app_id: selectedApp.value?.id },
 }))
 const systemLink = (row: Row) => ({
-  query: { tab: 'system', panel: 'unit', project_id: row.project_id, app_id: row.app_id, unit_id: row.id },
+  query: { tab: 'config', panel: 'unit', project_id: row.project_id, app_id: row.app_id, unit_id: row.id },
 })
 
 function unitAction(action: 'config' | 'objects' | 'detail') {
@@ -170,7 +170,7 @@ function unitAction(action: 'config' | 'objects' | 'detail') {
   if (!unit) return
   if (action === 'config') void router.push(systemLink(unit))
   else if (action === 'detail') void router.push('/environments/' + props.environmentId + '/services/' + unit.id)
-  else void router.push({ query: { tab: 'application-resources', panel: 'manifests', project_id: unit.project_id, app_id: unit.app_id, unit_id: unit.id } })
+  else void router.push({ query: { tab: 'units', panel: 'manifests', project_id: unit.project_id, app_id: unit.app_id, unit_id: unit.id } })
 }
 const candidates = computed(() => (catalog.value?.resources || []).filter((r) =>
   r.scope_type !== 'namespace' || r.scope_id === editor.value?.namespace_id,
@@ -423,7 +423,7 @@ async function save() {
             <section class="unit-associations">
               <div class="panel-heading"><h3>部署单元关联资源</h3>
                 <el-button v-if="writable && candidates.length" :disabled="busy" :icon="Plus" @click="addBinding">添加资源</el-button>
-                <RouterLink v-else-if="!candidates.length && session.can('resource.view')" :to="{ query: { ...route.query, tab:'resources',panel:'catalog' } }">前往资源管理</RouterLink>
+                <RouterLink v-else-if="!candidates.length && session.can('resource.view')" :to="{ query: { ...route.query, tab: 'infra', panel: 'resources' } }">前往资源管理</RouterLink>
               </div>
               <div class="env-sheet-scroll"><table class="env-sheet binding-sheet">
                 <thead><tr><th scope="col">资源名称</th><th scope="col">资源类型</th><th scope="col">用途 / 别名</th><th scope="col">固定版本</th><th scope="col">检测结果</th><th v-if="writable" scope="col" class="action-column">操作</th></tr></thead>

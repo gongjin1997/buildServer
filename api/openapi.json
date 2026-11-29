@@ -11500,6 +11500,45 @@
         "x-permission": "environment.config"
       }
     },
+    "/api/environments/{id}/overview": {
+      "get": {
+        "operationId": "GET_api_environments_id_overview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/overview",
+        "x-permission": "authenticated"
+      }
+    },
     "/api/environments/{id}/pending-services": {
       "get": {
         "operationId": "GET_api_environments_id_pending-services",

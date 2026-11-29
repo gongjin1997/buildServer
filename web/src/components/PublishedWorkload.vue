@@ -98,7 +98,7 @@ function render() {
 function configLink(gap?: Row) {
   const panel = gap?.secret ? 'sensitive' : 'unit'
   return { path: '/environments/' + env.value, query: {
-    tab: 'system', panel, unit_id: unit.value, ...(gap?.key && { ['system_' + panel + '_key']:gap.key, artifact_key:gap.key }),
+    tab: 'config', panel, unit_id: unit.value, ...(gap?.key && { ['system_' + panel + '_key']:gap.key, artifact_key:gap.key }),
   } }
 }
 </script>
@@ -135,7 +135,7 @@ function configLink(gap?: Row) {
       <el-alert v-if="error || workspace.error.value" type="error" :closable="false" :title="error || workspace.error.value">
         <el-button link @click="retry++; reload++; workspace.load()">重试</el-button>
       </el-alert>
-      <p v-else-if="env && !finding && !units.length" class="muted">当前环境暂无可预览的部署单元。<RouterLink :to="{path:'/environments/'+env,query:{tab:'bindings'}}">前往资源绑定</RouterLink></p>
+      <p v-else-if="env && !finding && !units.length" class="muted">当前环境暂无可预览的部署单元。<RouterLink :to="{path:'/environments/'+env,query:{tab:'units',panel:'units'}}">前往部署单元</RouterLink></p>
       <p v-else-if="!env" class="muted">选择环境后可查看部署单元。</p>
       <section v-if="result?.mode==='image_only'" class="render-target-info">
         <strong>镜像纳管</strong>

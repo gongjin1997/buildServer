@@ -101,7 +101,7 @@ const canEditSpec = computed(() => !boundUnit.value && !imageOnly.value && can('
 const workloadKind = computed(() => imageOnly.value ? record.value?.spec?.target?.kind : record.value?.spec?.workload?.kind || 'Deployment')
 const unavailableResources = computed(() => unit.value?.ready === false);
 const missingRequirements = computed(() => [...new Set<string>(unit.value?.missing || [])].join('、'));
-function environmentLink(tab: 'bindings' | 'system', panel?: string) {
+function environmentLink(tab: 'units' | 'config', panel?: string) {
   return {
     path: '/environments/' + record.value?.environment_id,
     query: { tab, panel, project_id: record.value?.project_id, app_id: record.value?.app_id, unit_id: id.value },
@@ -398,7 +398,7 @@ async function abortRollout(deploymentId: number) {
 }
 function configs() {
   if (boundUnit.value) {
-    void router.push(environmentLink('system', 'unit'));
+    void router.push(environmentLink('config', 'unit'));
     return;
   }
   void router.push({
@@ -442,7 +442,7 @@ function configs() {
             </p>
           </div>
           <div class="table-actions">
-            <el-button v-if="route.params.environmentId" @click="router.push(environmentLink('bindings'))">返回所属环境</el-button>
+            <el-button v-if="route.params.environmentId" @click="router.push(environmentLink('units', 'units'))">返回所属环境</el-button>
             <el-button v-else @click="returnToList">返回服务列表</el-button>
             <el-button v-if="record.mode==='image_only' && session.scoped('namespace',record.namespace_id,'service.create')" plain @click="router.push('/services/'+id+'/takeover')">整套配置接管</el-button>
             <el-button
@@ -457,7 +457,7 @@ function configs() {
         <el-alert v-if="inventoryOnly" title="CAE 部署单元仅登记台账，平台不向 Kubernetes 发布。" type="info" show-icon :closable="false" />
         <el-alert v-if="unavailableResources" title="补齐所需资源与配置后才可发布。" type="warning" show-icon :closable="false">
           <p>{{ missingRequirements }}</p>
-          <RouterLink :to="environmentLink('bindings')">查看环境资源绑定</RouterLink>
+          <RouterLink :to="environmentLink('units', 'units')">查看环境资源绑定</RouterLink>
         </el-alert>
         <ContextTrail :record="record" :environment-context="!!route.params.environmentId" />
       </section>
@@ -568,7 +568,7 @@ function configs() {
                 <div class="spec-intro">
                   <div><h3 class="detail-section-title">{{ imageOnly ? '镜像纳管范围' : '部署规格' }}</h3>
                     <p>{{ imageOnly ? '此修订记录发布所指向的集群对象和容器。' : boundUnit ? '这里展示当前修订。可在部署单元查看参数来源和继承值，最终下发内容可在工作负载与清单核对。' : '这里展示当前修订。修改后保存为新修订，发布成功后应用到集群。' }}</p></div>
-                  <RouterLink v-if="boundUnit && canReadRuntime" :to="environmentLink('system', 'unit')">查看部署单元参数与来源</RouterLink>
+                  <RouterLink v-if="boundUnit && canReadRuntime" :to="environmentLink('config', 'unit')">查看部署单元参数与来源</RouterLink>
                   <el-button v-else-if="canEditSpec && !editingSpec" @click="editingSpec=true">编辑规格</el-button>
                   <el-button v-else-if="imageOnly && canReadRuntime" @click="tab='runtime'">查看运行状态</el-button>
                 </div>
@@ -657,7 +657,7 @@ function configs() {
                 <button type="button" :aria-current="configSub === 'effective' ? 'true' : undefined" @click="configSub = 'effective'">有效配置</button>
               </nav>
               <template v-if="configSub === 'bindings'">
-                <RouterLink v-if="boundUnit" :to="environmentLink('bindings')">前往环境资源绑定</RouterLink>
+                <RouterLink v-if="boundUnit" :to="environmentLink('units', 'units')">前往环境资源绑定</RouterLink>
                 <el-alert v-else
                   title="只允许绑定平台共享资源，或当前环境、命名空间的资源。使用别名可在配置中通过 ${别名.属性} 引用。"
                   type="info"

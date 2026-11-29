@@ -220,7 +220,7 @@ async function check(key: string) {
         <div class="flex gap-8"><h2>预制资源</h2><span v-if="ready" class="muted">待配置 {{ pendingSlots }} 项</span></div>
         <div class="table-actions">
           <el-button v-if="boundClusterSlot && session.global('cluster.manage')" @click="snapshotOpen = true">采集集群现状</el-button>
-          <RouterLink :to="{ query: { ...$route.query, tab: 'resources', panel: 'catalog' } }">查看资源台账</RouterLink>
+          <RouterLink :to="{ query: { ...$route.query, tab: 'infra', panel: 'resources' } }">查看资源台账</RouterLink>
           <el-button v-if="writable" type="primary" :disabled="!ready || busy || changingEditor || editing === 'resources' && !focused" @click="edit('resources')">选择已有资源</el-button>
         </div>
       </div>
@@ -290,7 +290,7 @@ async function check(key: string) {
             <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
             <EnvironmentResourceSelection v-if="editing === 'resources'" :environment-id="environmentId" :items="state.items"
               v-model:selections="requestDraft.selections" v-model:organization="requestDraft.target_organization" v-model:refresh="requestDraft.refresh_versions" />
-            <RouterLink v-if="editing === 'resources' && ready" class="resource-summary-link" :to="{ query: { ...$route.query, tab: 'resources', panel: 'slots' } }">预制资源 · {{ pendingSlots ? pendingSlots + ' 项待配置' : '均已关联' }}</RouterLink>
+            <RouterLink v-if="editing === 'resources' && ready" class="resource-summary-link" :to="{ query: { ...$route.query, tab: 'infra', panel: 'registry' } }">预制资源 · {{ pendingSlots ? pendingSlots + ' 项待配置' : '均已关联' }}</RouterLink>
             <div v-for="(entry, index) in entries" :key="entry.id" class="request-entry">
               <el-input v-model="entry.key" aria-label="申请参数名称" placeholder="参数名" :maxlength="128" />
               <el-checkbox v-model="entry.secret" :disabled="!writeSecret" @change="entry.value = ''">敏感</el-checkbox>

@@ -61,7 +61,7 @@ function reset() {
 }
 function environmentLink(id: number, tab?: string, panel?: string) {
   const { env_q, env_tier, env_sort, env_page, env_size, ...context } = route.query
-  const query = tab ? { tab, panel } : route.query.tab ? context : { tab: 'resources', panel: 'request' }
+  const query = tab ? { tab, panel } : route.query.tab ? context : {}
   return { path: '/environments/' + id, query, state: { environmentList: route.fullPath } }
 }
 async function remove(id: number) {
@@ -167,21 +167,21 @@ async function remove(id: number) {
             }}
           </p>
           <footer>
-            <RouterLink :to="environmentLink(env.id, 'resources')"
-              >资源申请 <el-icon><ArrowRight /></el-icon
+            <RouterLink :to="environmentLink(env.id, 'infra')"
+              >基础设施 <el-icon><ArrowRight /></el-icon
             ></RouterLink>
             <RouterLink
               v-if="session.can('namespace.view', 'app.view', 'service.create', 'service.config')"
-              :to="environmentLink(env.id, 'bindings')"
-              >资源绑定</RouterLink
+              :to="environmentLink(env.id, 'units')"
+              >部署单元</RouterLink
             >
             <RouterLink
               v-if="session.can('environment.config', 'config.manage', 'namespace.view', 'service.config', 'certificate.view')"
-              :to="environmentLink(env.id, 'system')"
-              >系统配置</RouterLink
+              :to="environmentLink(env.id, 'config')"
+              >配置</RouterLink
             >
             <RouterLink v-if="session.can('namespace.view', 'app.view', 'environment.config', 'service.config', 'deploy.view')"
-              :to="environmentLink(env.id, 'application-resources')">应用资源</RouterLink>
+              :to="environmentLink(env.id, 'release')">发布</RouterLink>
           </footer>
         </article>
       </div>

@@ -116,7 +116,7 @@ async function saveEnvironmentTemplate() {
       </section>
       <WorkloadManifest v-if="unit" :key="unit.id + '/' + updated" :environment-id="environmentId" :unit="unit" />
       <EmptyState v-else-if="!loading"  :title="route.query.unit_id ? '所选部署单元已失效或无权访问' : '当前范围尚无可预览的部署单元'">
-        <RouterLink :to="{ query: { ...route.query, tab: 'bindings', panel: undefined } }">前往资源绑定</RouterLink>
+        <RouterLink :to="{ query: { ...route.query, tab: 'units', panel: 'units' } }">前往部署单元</RouterLink>
       </EmptyState>
     </template>
     <template v-else>

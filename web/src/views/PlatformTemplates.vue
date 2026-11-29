@@ -21,7 +21,7 @@ const tab = computed(() => sections.value.find((item) => item.key === route.quer
 const environmentReturn = computed(() => {
   const { return_environment, project_id, app_id } = route.query
   if (!/^[1-9]\d*$/.test(String(return_environment))) return
-  return { path: '/environments/' + return_environment, query: { tab: 'application-resources', panel: 'templates', project_id, app_id } }
+  return { path: '/environments/' + return_environment, query: { tab: 'units', panel: 'templates', project_id, app_id } }
 })
 function select(key: string) {
   if (key === tab.value) return

@@ -202,7 +202,7 @@ const copyDialogOpen = shallowRef(false)
 const canCopyFromEnv = computed(() => !!copyView.value && globalWrite.value && (props.view !== 'sensitive' || session.global('secret.manage')))
 const canEffectConfig = computed(() => !!session.user?.deploy_enabled && session.global('environment.config'))
 function openConfigEffect() {
-  void router.push({ query: { ...route.query, tab: 'application-resources', panel: 'releases', open_preview: '1' } })
+  void router.push({ query: { ...route.query, tab: 'release', panel: 'releases', open_preview: '1' } })
 }
 const selectedUnitLabel = computed(() => unitOptions.value.find((item) => item.value === unitId.value)?.label)
 const transferTarget = computed(() => {
@@ -641,11 +641,11 @@ async function recycleField(row: Row) {
           v-else-if="!unitLoading"
           :title="unitId ? '该部署单元不在此环境或不可访问' : units.length ? '选择部署单元查看配置' : '当前环境暂无部署单元'"
         >
-          <RouterLink v-if="!units.length" :to="{ query: { ...route.query, tab: 'bindings', panel: undefined } }">前往资源绑定</RouterLink>
+          <RouterLink v-if="!units.length" :to="{ query: { ...route.query, tab: 'units', panel: 'units' } }">前往部署单元</RouterLink>
         </EmptyState>
       </template>
       <template #operations>
-        <RouterLink v-if="route.query.artifact_key && unitId" :to="{path:'/environments/'+environmentId,query:{...route.query,tab:'application-resources',panel:'manifests',unit_id:unitId,artifact_key:undefined}}">返回对象预览</RouterLink>
+        <RouterLink v-if="route.query.artifact_key && unitId" :to="{path:'/environments/'+environmentId,query:{...route.query,tab:'units',panel:'manifests',unit_id:unitId,artifact_key:undefined}}">返回对象预览</RouterLink>
         <div v-if="addable || canBatch" class="env-tool-group" role="group" aria-label="配置修改">
           <el-button v-if="addable" type="primary" :disabled="batchBusy" @click="open()">新增配置项</el-button>
           <el-button v-if="canBatch && !batchMode" :disabled="!!selected" @click="batchMode = true">批量修改</el-button>

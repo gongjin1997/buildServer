@@ -118,7 +118,7 @@ it('生成已有预置的托管清单，并可幂等重试登记待补服务', a
   expect(vi.mocked(api.post).mock.calls[2]).toEqual(vi.mocked(api.post).mock.calls[1])
   expect(push).toHaveBeenCalledWith({
     path: '/environments/8',
-    query: { tab: 'bindings', panel: undefined, project_id: 11, app_id: 21, unit_id: 66 },
+    query: { tab: 'units', panel: 'units', project_id: 11, app_id: 21, unit_id: 66 },
   })
 })
 
@@ -130,7 +130,7 @@ it('项目暂无可创建目标时，可前往环境内的命名空间分配', a
     .find(component => component.text() === '查看命名空间分配')
   expect(link?.props('to')).toMatchObject({
     path: '/environments/8',
-    query: { tab: 'resources', panel: 'namespaces', project_id: 11, app_id: 21 },
+    query: { tab: 'infra', panel: 'namespaces', project_id: 11, app_id: 21 },
   })
   expect(api.post).not.toHaveBeenCalled()
 })
@@ -169,7 +169,7 @@ it('选择同名的不同工作负载类型时，纳管只提交选定容器', a
   })
   expect(push).toHaveBeenCalledWith({
     path: '/environments/8',
-    query: { tab: 'bindings', panel: undefined, project_id: 11, app_id: 21, unit_id: 81 },
+    query: { tab: 'units', panel: 'units', project_id: 11, app_id: 21, unit_id: 81 },
   })
 })
 
