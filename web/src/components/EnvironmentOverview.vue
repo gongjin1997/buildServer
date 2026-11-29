@@ -46,7 +46,8 @@ const metrics = computed(() => {
   const units = d.units || {}, config = d.config || {}, resources = d.resources || {}, certs = d.certificates || {}
   return [
     { key: 'units', label: '部署单元', value: units.total ?? 0, icon: Box, tone: 'indigo', to: at('units', 'units'),
-      detail: `托管 ${units.managed ?? 0} · 纳管 ${units.image_only ?? 0}${units.attention ? ` · 待处理 ${units.attention}` : ''}`, alert: !!units.attention },
+      detail: `托管 ${units.managed ?? 0} · 纳管 ${units.image_only ?? 0}${units.draft ? ` · 待核验 ${units.draft}` : ''}${units.attention ? ` · 待处理 ${units.attention}` : ''}`,
+      alert: !!units.attention || !!units.draft },
     { key: 'config', label: '已启用配置', value: config.enabled ?? 0, icon: Tickets, tone: 'teal', to: at('config', config.sensitive_pending ? 'sensitive' : 'global'),
       detail: `锁定 ${config.locked ?? 0}${config.sensitive_pending ? ` · 敏感待补 ${config.sensitive_pending}` : ''}`, alert: !!config.sensitive_pending },
     { key: 'resources', label: '中间件资源', value: resources.total ?? 0, icon: Connection, tone: 'blue', to: at('infra', 'resources'),

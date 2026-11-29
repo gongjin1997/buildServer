@@ -202,9 +202,10 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		}
 		return existing[0], nil
 	}
-	// CAE units are registered for inventory only; rendering them as a Kubernetes workload would target the wrong runtime.
-	if serviceLifecycleMode(svc) == "inventory" {
-		return nil, conflict("CAE 部署单元仅登记台账，平台不向 Kubernetes 发布")
+	// CAE units are registered for inventory only; rendering them as a Kubernetes workload would target the wrong
+	// runtime. Snapshot drafts have not been confirmed against the live workload yet.
+	if e := unitReleaseBlock(svc); e != nil {
+		return nil, e
 	}
 	var plan *imageReleasePlan
 	if kind == "rollback" && store.String(m["preview_token"]) == "" {

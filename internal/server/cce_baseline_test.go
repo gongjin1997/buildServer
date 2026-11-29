@@ -76,8 +76,10 @@ func TestCCEBaselinePreviewApplyPreservesConfigurationAndReplays(t *testing.T) {
 	if err != nil || property["value_text"] != "https://example.com/shared" || store.Bool(property["enabled"]) || !store.Bool(store.Object(property["definition"])["snapshot_file_property"]) {
 		t.Fatal("file property lost its inactive file provenance", err, property)
 	}
-	if count("services") != 0 || count("deployments") != 0 || count("workload_targets") != 0 {
-		t.Fatal("offline baseline fabricated live ownership or release")
+	// Observed workloads become draft units: reserved so nobody registers them twice, never released offline.
+	drafts, err := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM services WHERE lifecycle_mode='draft' AND environment_bound=TRUE AND environment_id=$1", env["id"])
+	if err != nil || count("deployments") != 0 || count("services") == 0 || store.Int(drafts["n"]) != count("services") || count("workload_targets") != count("services") {
+		t.Fatal("offline baseline must register draft units without releases", err, drafts, count("services"), count("workload_targets"))
 	}
 	if count("namespaces") != 1 || count("project_namespaces") != 1 {
 		t.Fatal("namespace registration or project assignment missing")

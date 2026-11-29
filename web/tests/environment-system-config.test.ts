@@ -379,3 +379,26 @@ it('先暂存普通配置修改，再提交带版本的批次', async () => {
     wrapper.unmount()
   }
 })
+
+it('embedded on a unit page, the unit is fixed: no unit pickers, and filters keep the unit out of the query', async () => {
+  const rows = [{ id: 1, key: 'SERVER_PORT', kind: 'env', source: 'default', has_value: true, value: '9080', enabled: true, base_version: '5:3' }]
+  vi.mocked(api.get).mockImplementation((async (path: string) =>
+    path.endsWith('/app-bindings') ? { projects, apps, units, namespaces } : { items: rows, total: rows.length }
+  ) as typeof api.get)
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'unit', fixedUnit: 5 }) })
+  const wrapper = await render(component, { tab: 'config', sub: 'values' })
+  try {
+    expect(wrapper.text()).toContain('SERVER_PORT')
+    expect(api.get).toHaveBeenCalledWith(environmentConfigPath, expect.objectContaining({ view: 'unit', unit_id: 5 }), expect.any(AbortSignal))
+    expect(wrapper.find('#config-unit').exists()).toBe(false)
+    expect(wrapper.find('#config-app').exists()).toBe(false)
+    await wrapper.get('#config-q').setValue('PORT')
+    await wrapper.get('form[aria-label="配置查询条件"]').trigger('submit')
+    await flushPromises()
+    const router = (wrapper.vm as unknown as { $router: ReturnType<typeof createRouter> }).$router
+    expect(router.currentRoute.value.query).toMatchObject({ tab: 'config', sub: 'values', system_unit_q: 'PORT' })
+    expect(router.currentRoute.value.query.unit_id).toBeUndefined()
+  } finally {
+    wrapper.unmount()
+  }
+})

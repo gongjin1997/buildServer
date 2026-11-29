@@ -448,6 +448,9 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 	if store.Bool(old["native_origin"]) {
 		return nil, conflict("服务已经完成整套接管")
 	}
+	if serviceLifecycleMode(svc) == lifecycleDraft {
+		return nil, fail(409, "UNIT_DRAFT", "部署单元来自离线快照，请先在线核验工作负载，再发起整套接管")
+	}
 	target := store.Object(old["target"])
 	t, e := s.DB.Query(ctx, "SELECT name,container,uid FROM workload_targets WHERE service_id=$1", q.ID())
 	if e != nil {

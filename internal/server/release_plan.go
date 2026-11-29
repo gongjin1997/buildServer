@@ -149,6 +149,9 @@ func (s *Server) prepareImageRelease(ctx context.Context, service, jobID int64, 
 	if err != nil {
 		return nil, err
 	}
+	if err = unitReleaseBlock(svc); err != nil {
+		return nil, err
+	}
 	ns, err := s.get(ctx, "namespaces", store.Int(svc["namespace_id"]))
 	if err != nil {
 		return nil, err

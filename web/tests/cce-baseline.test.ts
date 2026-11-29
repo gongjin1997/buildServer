@@ -103,7 +103,7 @@ it('上传原始快照与名称映射，预览前30动作后携带同一输入�
   await preview(view)
   const input = { snapshot, display_names: 'orders 订单应用\n', repository_aliases: { 'org/orders': 'orders' }, project_names: { 'orders-project': '订单项目' } }
   expect(api.post).toHaveBeenCalledExactlyOnceWith(endpoint + '/preview', input, undefined, expect.any(AbortSignal))
-  expect(view.get('[aria-label="预览汇总"]').text()).toContain('新增8更新1保留2待处理1待接入工作负载1')
+  expect(view.get('[aria-label="预览汇总"]').text()).toContain('新增8更新1保留2待处理1快照工作负载1')
   expect(view.get('table[aria-label="预览动作"]').findAll('tbody tr')).toHaveLength(30)
   expect(view.text()).toContain('有工作负载尚未接入')
   expect(view.text()).not.toContain('动作30')
@@ -210,13 +210,13 @@ it('GET已有基线展示来源与离线状态，所有长清单分页，字段�
   expect(view.text()).toContain('2026/11/27 08:00')
   expect(view.text()).toContain('input-identity-sha256')
   expect(view.text()).toContain('snapshot-sha256')
-  expect(view.text()).toContain('离线基线 · 待接入')
+  expect(view.text()).toContain('离线快照 · 待核验')
   expect(view.text()).toContain('configmap:settings-0')
   expect(view.text()).toContain('待配置')
   for (const forbidden of ['field-secret-sentinel', 'ordinary-value-sentinel', 'resource-secret-sentinel', 'observed-secret-sentinel']) {
     expect(view.html()).not.toContain(forbidden)
   }
-  for (const name of ['应用清单', '待接入工作负载', '字段清单']) {
+  for (const name of ['应用清单', '快照工作负载', '字段清单']) {
     const section = view.get(`section[aria-label="${name}"]`)
     expect(section.findAll('tbody tr')).toHaveLength(20)
     await section.get('button.btn-next').trigger('click')
@@ -380,7 +380,7 @@ async function renderEnvironment(globalPermissions: string[], permissions = glob
   const view = mount(EnvironmentDetail, {
     attachTo: document.body,
     global: { plugins: [ElementPlus, pinia, router], stubs: {
-      EnvironmentSystemConfig: true, EnvironmentBindings: true, EnvironmentRequest: true,
+      EnvironmentSystemConfig: true, EnvironmentUnits: true, EnvironmentRequest: true,
       EnvironmentInfoEditor: true, EnvironmentCatalog: true, EditorDialog: true, DataTable: true,
     } },
   })

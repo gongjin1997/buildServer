@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { useRoute } from 'vue-router'
-const route = useRoute()
 import { computed, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
@@ -47,6 +45,12 @@ const writable = computed(() => !!(current.value?.permissions || props.unit.perm
 const canValidate = computed(() => writable.value && current.value?.can_validate !== false && current.value?.ready)
 const changeLabel: Record<string, string> = { added: '新增', changed: '有变更', unchanged: '未变更', removed: '移除' }
 function objectKey(row: Row) { return [row.namespace, row.kind, row.name].join('/') }
+// A missing value is filled in on the unit's own configuration view.
+function gapLink(gap: Row) {
+  const view = gap.secret ? 'sensitive' : 'unit'
+  return { path: '/environments/' + props.environmentId + '/services/' + props.unit.id,
+    query: { tab: 'config', sub: gap.secret ? 'sensitive' : 'values', ['system_' + view + '_key']: gap.key, artifact_key: gap.key } }
+}
 
 watch([base, updated], async ([path], _, onCleanup) => {
   const controller = new AbortController()
@@ -180,7 +184,7 @@ function download() {
       <el-alert v-if="current.render_error" title="对象渲染失败" type="error" :closable="false" show-icon>{{ current.render_error }}</el-alert>
       <el-alert v-else-if="current.ready === false && current.missing?.length" title="发布前需补齐配置" type="warning" :closable="false" show-icon>
         <p v-if="current.missing.filter((s:string)=>!s.startsWith('制品引用 · ')).length">{{current.missing.filter((s:string)=>!s.startsWith('制品引用 · ')).join('、')}}</p>
-        <div class="gap-links"><RouterLink v-for="gap in current.missing_fields" :key="gap.key" :to="{path:'/environments/'+environmentId,query:{...route.query,project_id:unit.project_id,app_id:unit.app_id,tab:'config', panel:gap.secret?'sensitive':'unit',unit_id:unit.id, ['system_'+(gap.secret?'sensitive':'unit')+'_key']:gap.key, artifact_key:gap.key}}">{{gap.key}}</RouterLink></div>
+        <div class="gap-links"><RouterLink v-for="gap in current.missing_fields" :key="gap.key" :to="gapLink(gap)">{{gap.key}}</RouterLink></div>
       </el-alert>
       <div v-if="upgradeOpen" class="stack upgrade">
         <h3>切换模板版本</h3>

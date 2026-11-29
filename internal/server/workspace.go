@@ -122,7 +122,8 @@ func (s *Server) visibleServices(q *Request) ([]store.Row, error) {
 		}
 		r["spec"] = store.Object(r["spec_json"])
 		delete(r, "spec_json")
-		r["config_pending"] = store.Int(r["current_revision_id"]) != store.Int(r["deployed_revision_id"])
+		// Only a released unit can have unreleased changes; a unit never released simply has no release yet.
+		r["config_pending"] = store.Int(r["deployed_revision_id"]) > 0 && store.Int(r["current_revision_id"]) != store.Int(r["deployed_revision_id"])
 		out = append(out, s.serviceView(q, r))
 	}
 	return out, nil

@@ -305,7 +305,7 @@ async function applyBaseline() {
     )
     if (controller.signal.aborted || operationController !== controller) return
     preview.value = undefined
-    ElMessage.success(result.already_applied ? '该快照已铺底，正在刷新基线。' : '离线基线已保存，工作负载仍待接入。')
+    ElMessage.success(result.already_applied ? '该快照已铺底，正在刷新基线。' : '离线基线已保存，快照工作负载已登记为待核验部署单元。')
     await loadBaseline()
     if (!controller.signal.aborted && operationController === controller) emit('applied')
   } catch (reason) {
@@ -371,7 +371,7 @@ async function showExisting() {
       <p class="digest">快照摘要：{{ preview.result.plan.source_digest }}</p>
       <dl class="baseline-counts" aria-label="预览汇总">
         <div v-for="item in actionCounts" :key="item.action"><dt>{{ label(item.action) }}</dt><dd>{{ item.count }}</dd></div>
-        <div><dt>待接入工作负载</dt><dd>{{ preview.result.plan.units?.length || 0 }}</dd></div>
+        <div><dt>快照工作负载</dt><dd>{{ preview.result.plan.units?.length || 0 }}</dd></div>
       </dl>
       <details v-if="Object.keys(preview.result.counts).length"><summary>服务端计数明细</summary>
         <dl class="baseline-counts"><div v-for="(count, key) in preview.result.counts" :key="key"><dt>{{ label(key) }}</dt><dd>{{ count }}</dd></div></dl>
@@ -465,16 +465,16 @@ async function showExisting() {
         <p v-if="!applications.length" class="muted">没有匹配的应用。</p>
         <ListPager v-model:page="appPage" v-model:size="appSize" :total="applications.length" />
       </section>
-      <section class="hi-card" aria-label="待接入工作负载">
-        <h3>待接入工作负载</h3>
-        <p class="muted">以下仅为采集时的离线记录，不代表当前运行状态或纳管成功；实际接入情况请到“应用与部署单元”核对。</p>
-        <table class="baseline-table" aria-label="待接入工作负载">
+      <section class="hi-card" aria-label="快照工作负载">
+        <h3>快照工作负载</h3>
+        <p class="muted">铺底会把这些工作负载登记为待核验的部署单元；在线核验确认线上对象后才能发布。实际状态请在环境的“部署单元”中核对。</p>
+        <table class="baseline-table" aria-label="快照工作负载">
           <thead><tr><th scope="col">工作负载</th><th scope="col">命名空间 / 应用</th><th scope="col">容器 / 镜像</th><th scope="col">基线状态</th></tr></thead>
           <tbody><tr v-for="unit in visibleUnits" :key="unit.key">
             <td data-label="工作负载">{{ unit.name }}<span class="baseline-secondary">{{ unit.kind }}</span></td>
             <td data-label="命名空间 / 应用">{{ unit.namespace }}<span class="baseline-secondary">{{ appNames.get(unit.app_key) || unit.app_key }}</span></td>
             <td data-label="容器 / 镜像">{{ unit.container || '—' }}<span class="baseline-secondary">{{ unit.image || '—' }}</span></td>
-            <td data-label="基线状态">离线基线 · 待接入</td>
+            <td data-label="基线状态">离线快照 · 待核验</td>
           </tr></tbody>
         </table>
         <p v-if="!units.length" class="muted">没有匹配的工作负载。</p>

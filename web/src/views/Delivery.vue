@@ -124,7 +124,7 @@ onMounted(poll.start)
           ><el-button v-if="row.permissions?.['service.deploy']" link type="primary" @click="target = row.id"
             >选择版本发布</el-button
           ><el-button link type="primary" @click="router.push(`/services/${row.id}`)"
-            >服务详情</el-button
+            >部署单元</el-button
           ></template
         ><template v-else
           ><el-button link type="primary" @click="router.push(`/releases/${row.id}`)">发布详情</el-button

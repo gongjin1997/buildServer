@@ -4,17 +4,21 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createPinia } from 'pinia'
-import ElementPlus from 'element-plus'
-import { api } from '../src/api/http'
+import ElementPlus, { ElMessageBox } from 'element-plus'
+import { api, ApiError } from '../src/api/http'
 import type { Row, Session } from '../src/api/types'
 import { useSession } from '../src/stores/session'
-import EnvironmentBindings from '../src/components/EnvironmentBindings.vue'
+import EnvironmentUnits from '../src/components/EnvironmentUnits.vue'
+import UnitBindingsEditor from '../src/components/UnitBindingsEditor.vue'
 import EnvironmentCatalog from '../src/components/EnvironmentCatalog.vue'
 import EnvironmentRequest from '../src/components/EnvironmentRequest.vue'
 import EnvironmentNamespaces from '../src/components/EnvironmentNamespaces.vue'
 import EnvironmentApplicationTemplate from '../src/components/EnvironmentApplicationTemplate.vue'
 
-vi.mock('../src/api/http', () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }))
+vi.mock('../src/api/http', async (original) => ({
+  ...(await original<typeof import('../src/api/http')>()),
+  api: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
+}))
 const editor = defineComponent({
   props: ['modelValue', 'title'],
   emits: ['save'],
@@ -30,7 +34,7 @@ const namespace = { id: 15, name: 'qa' }
 const catalog = {
   projects: [project], apps, namespaces: [namespace], resources: [],
   project_namespaces: [{ project_id: project.id, namespace_id: namespace.id }],
-  units: [{ id: 16, name: '审计单元', mode: 'managed', project_id: project.id, app_id: 14, namespace_id: namespace.id }],
+  units: [{ id: 16, name: '审计单元', mode: 'managed', lifecycle_mode: 'managed', project_id: project.id, app_id: 14, namespace_id: namespace.id, namespace_name: 'qa', ready: false, missing: ['数据库'] }],
 }
 afterEach(() => { vi.clearAllMocks(); localStorage.clear() })
 
@@ -38,7 +42,7 @@ async function setup(component: ReturnType<typeof defineComponent>, query: Row, 
   const pinia = createPinia()
   const permissions = ['app.view', 'environment.config', 'project.manage', 'service.create', ...extraPermissions]
   useSession(pinia).apply({ global_permissions: permissions, permissions } as Session)
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/environments/:id', component }, { path: '/services/:method(new|import)', component: {template:'<div/>'} }, { path: '/environments/:id/namespaces/:namespaceId', component: { template: '<div />' } }] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/environments/:id', component }, { path: '/environments/:environmentId/services/:id', component: { template: '<div />' } }, { path: '/services/:method(new|import)', component: {template:'<div/>'} }, { path: '/environments/:id/namespaces/:namespaceId', component: { template: '<div />' } }] })
   await router.push({ path: '/environments/5', query })
   const wrapper = mount(RouterView, {
     global: { plugins: [pinia, router, ElementPlus], stubs: { EditorDialog: editor } },
@@ -46,22 +50,38 @@ async function setup(component: ReturnType<typeof defineComponent>, query: Row, 
   await flushPromises()
   return { wrapper, router }
 }
+function mockUnits(snapshot: Row = { items: [], create: 0, creatable: 0, plan_hash: 'h0' }, units: Row[] = catalog.units) {
+  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? snapshot : { ...catalog, units }) as typeof api.get)
+}
 
-it('在首条应用绑定前可定位该应用并进入当前环境的创建流程', async () => {
-  vi.mocked(api.get).mockResolvedValue(catalog)
-  const component = defineComponent({ render: () => h(EnvironmentBindings, { environmentId: 5 }) })
-  const { wrapper, router } = await setup(component, { tab: 'bindings' })
+it('按项目 / 应用 / 实例列出单元，打开单元页，并为未部署的应用进入当前环境的创建流程', async () => {
+  mockUnits()
+  const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
+  const { wrapper, router } = await setup(component, { tab: 'units', panel: 'units' })
   try {
-    expect(wrapper.get('button[aria-current="page"]').text()).toContain('审计单元')
-    await wrapper.get('input[aria-label="搜索项目、应用或部署单元"]').setValue('订单')
-    await flushPromises()
-    await wrapper.findAll('button').find((element) => element.text() === '订单')!.trigger('click')
-    await flushPromises()
-    expect(wrapper.text()).toContain('此应用尚未绑定到当前环境')
-    expect(wrapper.get('.binding-details').text()).not.toContain('审计单元')
     expect(api.get).toHaveBeenCalledWith(base + '/app-bindings', {}, expect.any(AbortSignal))
-    const create = wrapper.findAll('a').find((element) => element.text() === '托管')!
-    await create.trigger('click')
+    const sheet = wrapper.get('table.units-sheet')
+    expect(sheet.get('.project-row').text()).toContain('订单项目')
+    expect(sheet.get('.app-row').text()).toContain('审计')
+    expect(sheet.get('.unit-row').text()).toContain('审计单元')
+    expect(sheet.get('.unit-row').text()).toContain('待补 1 项')
+    expect(sheet.text()).not.toContain('订单单元')
+    await sheet.get('.unit-row a').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/environments/5/services/16')
+    await router.push({ path: '/environments/5', query: { tab: 'units', panel: 'units' } })
+    await flushPromises()
+    expect(wrapper.get('.el-checkbox').text()).toContain('显示未部署的应用（1）')
+    await wrapper.get<HTMLInputElement>('.el-checkbox input').setValue(true)
+    await flushPromises()
+    expect(router.currentRoute.value.query.units_all).toBe('1')
+    const orders = wrapper.findAll('.app-row').find((row) => row.text().includes('订单'))!
+    expect(wrapper.text()).toContain('尚未部署到此环境')
+    const trigger = orders.findAll('button').find((element) => element.text().startsWith('新增实例'))!
+    await trigger.trigger('click')
+    await flushPromises()
+    const menu = document.getElementById(trigger.attributes('aria-controls')!)!
+    ;[...menu.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')].find((element) => element.textContent?.startsWith('托管'))!.click()
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/services/new')
     expect(router.currentRoute.value.query).toMatchObject({ environment_id: '5', from: 'bindings', project_id: '12', app_id: '13' })
@@ -70,24 +90,43 @@ it('在首条应用绑定前可定位该应用并进入当前环境的创建流�
   }
 })
 
-it('首选已有单元并恢复最近一次选择，包括尚未绑定的应用', async () => {
-  vi.mocked(api.get).mockResolvedValue(catalog)
-  const component = defineComponent({ render: () => h(EnvironmentBindings, { environmentId: 5 }) })
-  const { wrapper, router } = await setup(component, { tab: 'bindings' })
+it('把快照中的工作负载登记为待核验单元，并对待核验单元在线核验（线上重建时先确认）', async () => {
+  const snapshot = { create: 1, creatable: 1, plan_hash: 'plan-1', items: [
+    { name: 'cnnc-orders-sit1501-app', namespace: 'qa', app_name: '订单', action: 'create', reason: '登记为待核验部署单元' },
+    { name: 'cnnc-orders-db', namespace: 'qa', app_name: '订单', action: 'pending', reason: '工作负载类型需逐单元确认' },
+  ] }
+  const draft = { id: 21, name: 'cnnc-audit-sit1501-app', mode: 'image_only', lifecycle_mode: 'draft', project_id: 12, app_id: 14, namespace_id: 15, namespace_name: 'qa', observed_image: 'swr.example.com/org/audit:1.0.0' }
+  mockUnits(snapshot, [draft])
+  vi.mocked(api.post).mockResolvedValueOnce({ created: 1, service_ids: [22] })
+  const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
+  const { wrapper } = await setup(component, { tab: 'units', panel: 'units' })
   try {
-    expect(wrapper.get('button[aria-current="page"]').text()).toBe('审计单元')
-    await wrapper.findAll('button').find((item) => item.text() === '订单')!.trigger('click')
+    expect(wrapper.text()).toContain('集群快照中有 1 个工作负载尚未登记为部署单元')
+    expect(wrapper.get('.unit-row').text()).toContain('待核验')
+    expect(wrapper.get('.unit-row').text()).toContain('audit:1.0.0')
+    await wrapper.findAll('button').find((element) => element.text().startsWith('登记快照工作负载'))!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('.binding-details h2').text()).toBe('订单')
-    await router.replace({ query: { tab: 'bindings' } })
+    expect(document.body.textContent).toContain('工作负载类型需逐单元确认')
+    ;[...document.body.querySelectorAll<HTMLButtonElement>('.el-dialog button')].find((b) => b.textContent?.includes('登记 1 个部署单元'))!.click()
     await flushPromises()
-    expect(wrapper.get('.binding-details h2').text()).toBe('订单')
+    expect(api.post).toHaveBeenCalledWith(base + '/snapshot-units', { plan_hash: 'plan-1' })
+    vi.mocked(api.post).mockReset()
+    vi.mocked(api.post)
+      .mockRejectedValueOnce(new ApiError(409, '线上工作负载已重建或正在删除', 'UNIT_WORKLOAD_REPLACED'))
+      .mockResolvedValueOnce({ id: 21, lifecycle_mode: 'image_only' })
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+    await wrapper.get('.unit-row').findAll('button').find((element) => element.text() === '在线核验')!.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(api.post).toHaveBeenNthCalledWith(1, base + '/units/21/verify', {})
+    expect(api.post).toHaveBeenNthCalledWith(2, base + '/units/21/verify', { accept_replaced: true })
+    confirm.mockRestore()
   } finally {
     wrapper.unmount()
   }
 })
 
-function mockBindingChecks() {
+function mountBindings() {
   const resources = [
     { id: 31, name: '数据库', type: 'endpoint', version: 3 },
     { id: 32, name: '缓存', type: 'endpoint', version: 5 },
@@ -100,20 +139,17 @@ function mockBindingChecks() {
     { resource_id: 33, name: '入口', version: 1, alias: 'GATEWAY', architecture: true, check_status: 'failed', check_message: '入口固定版本不存在', has_check_permission: false },
     { resource_id: 34, name: '归档', version: 4, alias: 'ARCHIVE', architecture: true, check_status: 'untested', has_check_permission: true },
   ]
-  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/app-bindings')
-    ? { ...catalog, resources } : { ...catalog.units[0], bindings, permissions: { 'service.config': true }, own_attributes: { appId: 'saved-app' } }) as typeof api.get)
-  const component = defineComponent({ render: () => h(EnvironmentBindings, { environmentId: 5 }) })
-  return setup(component, { tab: 'bindings', unit_id: '16' })
+  const unit = { ...catalog.units[0], version: 7, bindings, permissions: { 'service.config': true } }
+  const component = defineComponent({ render: () => h(UnitBindingsEditor, { environmentId: 5, unit, resources }) })
+  return setup(component, { tab: 'resources' })
 }
 
-it('检测只提交固定资源版本并更新该行，保留其它未提交的属性与绑定编辑', async () => {
+it('检测只提交固定资源版本并更新该行，保留其它未提交的绑定编辑', async () => {
   vi.mocked(api.post).mockResolvedValue({ status: 'failed', message: '数据库未配置地址', checked_at: '2026-11-20T06:00:00Z' })
-  const { wrapper } = await mockBindingChecks()
+  const { wrapper } = await mountBindings()
   try {
-    const attrs = wrapper.get<HTMLInputElement>('input[placeholder="请输入应用标识"]')
     await wrapper.get('button[aria-label="编辑绑定 缓存"]').trigger('click')
     const alias = wrapper.get<HTMLInputElement>('input[aria-label="资源用途或别名"]')
-    await attrs.setValue('unsaved-app')
     await alias.setValue('UNSAVED_CACHE')
     expect(wrapper.get('[aria-label="缓存 v5检测状态"]').text()).toContain('待保存')
     expect(wrapper.find('button[aria-label="检测资源 缓存（v5）"]').exists()).toBe(false)
@@ -124,15 +160,19 @@ it('检测只提交固定资源版本并更新该行，保留其它未提交的�
     expect(api.post).toHaveBeenCalledExactlyOnceWith(base + '/units/16/bindings/31/check', { version: 2 })
     expect(wrapper.get('[aria-label="数据库 v2检测状态"]').text()).toContain('数据库未配置地址')
     expect(wrapper.get('[aria-label="数据库 v2检测状态"] time').attributes('datetime')).toBe('2026-11-20T06:00:00Z')
-    expect(attrs.element.value).toBe('unsaved-app')
     expect(alias.element.value).toBe('UNSAVED_CACHE')
-    expect(wrapper.get('[aria-label="入口 v1检测状态"]').text()).toContain('入口固定版本不存在')
     vi.mocked(api.post).mockResolvedValueOnce({ status: 'success', message: '归档固定版本已连通' })
     await wrapper.get('button[aria-label="检测资源 归档（v4）"]').trigger('click')
     await flushPromises()
     expect(api.post).toHaveBeenLastCalledWith(base + '/units/16/bindings/34/check', { version: 4 })
     expect(wrapper.get('[aria-label="归档 v4检测状态"]').text()).toContain('归档固定版本已连通')
     expect(api.put).not.toHaveBeenCalled()
+    vi.mocked(api.put).mockResolvedValueOnce({ version: 8, bindings: [] })
+    await wrapper.findAll('button').find((element) => element.text() === '保存绑定')!.trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith(base + '/units/16', { base_version: 7, bindings: [
+      { resource_id: 31, alias: 'DB', version: 2 }, { resource_id: 32, alias: 'UNSAVED_CACHE', version: 5 },
+    ] })
   } finally {
     wrapper.unmount()
   }
@@ -141,7 +181,7 @@ it('检测只提交固定资源版本并更新该行，保留其它未提交的�
 it('更改固定版本后，不向新版本展示异步到达的旧检测结果', async () => {
   let finish!: (result: Row) => void
   vi.mocked(api.post).mockReturnValue(new Promise((resolve) => { finish = resolve }))
-  const { wrapper } = await mockBindingChecks()
+  const { wrapper } = await mountBindings()
   try {
     await wrapper.get('button[aria-label="检测资源 数据库（v2）"]').trigger('click')
     await wrapper.findAll('button').find((item) => item.text() === '更新版本')!.trigger('click')
@@ -154,6 +194,7 @@ it('更改固定版本后，不向新版本展示异步到达的旧检测结果'
     wrapper.unmount()
   }
 })
+
 
 it('固定申请参数目录分类，搜索后可填入待维护的定义', async () => {
   const field = { id: 18, key: 'REGION', category: 'request', groups: ['资源申请'], level: 'global',

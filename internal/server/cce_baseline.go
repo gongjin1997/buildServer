@@ -152,7 +152,7 @@ func (s *Server) cceBaseline(q *Request, apply bool) (any, error) {
 		}
 		// All data used to make a preserve/create decision remains stable until commit. Other writers never
 		// take an advisory lock, so only table locks keep concurrent edits out of this rare, short apply.
-		if _, e := tx.ExecContext(q.Context(), "LOCK TABLE projects,apps,clusters,namespaces,resources,resource_versions,environment_catalog,environment_selections,environment_app_templates,project_namespaces,project_registry_orgs,app_config_artifact_drafts IN SHARE ROW EXCLUSIVE MODE"); e != nil {
+		if _, e := tx.ExecContext(q.Context(), "LOCK TABLE projects,apps,clusters,namespaces,resources,resource_versions,environment_catalog,environment_selections,environment_app_templates,project_namespaces,project_registry_orgs,app_config_artifact_drafts,services,workload_targets IN SHARE ROW EXCLUSIVE MODE"); e != nil {
 			return e
 		}
 		if old, e := previous(tx); e == nil {
@@ -203,6 +203,9 @@ func loadCCEBaselineState(ctx context.Context, db store.Queryer, env int64) (sto
 		{"templates", "SELECT app_id,version,spec FROM environment_app_templates WHERE environment_id=$1 ORDER BY app_id", []any{env}},
 		{"project_namespaces", "SELECT project_id,namespace_id FROM project_namespaces ORDER BY project_id,namespace_id", nil},
 		{"artifact_drafts", "SELECT app_id,version FROM app_config_artifact_drafts ORDER BY app_id", nil},
+		{"units", `SELECT s.id,s.name,s.namespace_id,t.kind AS target_kind,t.name AS target_name FROM services s
+			JOIN namespaces n ON n.id=s.namespace_id LEFT JOIN workload_targets t ON t.service_id=s.id
+			WHERE n.environment_id=$1 AND s.deleted_at IS NULL ORDER BY s.id`, []any{env}},
 	}
 	for _, x := range queries {
 		rows, e := store.Query(ctx, db, x.sql, x.args...)
@@ -414,6 +417,7 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 	for _, r := range baselineRows(state, "project_namespaces") {
 		assigned[fmt.Sprint(r["project_id"], "/", r["namespace_id"])] = true
 	}
+	existingUnits := baselineRows(state, "units")
 	for _, u := range plan.Units {
 		pid, nid := projects[u.ProjectKey], namespaces[u.Namespace]
 		key := fmt.Sprint(pid, "/", nid)
@@ -426,7 +430,22 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			assigned[key] = true
 			add("namespace_assignment", u.ProjectKey+"/"+u.Namespace, u.Namespace, "create", "按快照归属分配命名空间")
 		}
-		add("unit", u.Key, u.Name, "pending", "离线工作负载基线；在线纳管或接管后才能下发配置")
+		// Every observed workload becomes a unit of the environment, pending an online check.
+		w := snapshotWorkload{Namespace: u.Namespace, Kind: u.Kind, Name: u.Name, Container: u.Container, UID: u.UID, Image: u.Image,
+			NamespaceID: nid, ProjectID: pid, AppID: apps[u.AppKey]}
+		action, reason := unitDraftDecision(w, assigned, existingUnits)
+		if action == "create" {
+			// A workload with several containers yields one unit; the first container that maps to an application wins.
+			id := temporary()
+			if apply {
+				var e error
+				if id, e = s.insertDraftUnit(ctx, tx, q.User.ID(), q.ID(), w); e != nil {
+					return nil, e
+				}
+			}
+			existingUnits = append(existingUnits, store.Row{"id": id, "name": w.Name, "namespace_id": nid, "target_kind": w.Kind, "target_name": w.Name})
+		}
+		add("unit", u.Key, u.Name, action, reason)
 	}
 	existingELBIDs := map[string]bool{}
 	for _, x := range baselineRows(state, "resources") {
@@ -535,7 +554,7 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			} else if kind != u.Kind {
 				kind = "mixed"
 			}
-			observations = append(observations, store.Row{"unit_key": u.Key, "namespace": u.Namespace, "name": u.Name, "uid": u.UID, "container": u.Container, "secret_refs": u.SecretRefs, "certificate_refs": u.CertificateRefs})
+			observations = append(observations, store.Row{"unit_key": u.Key, "namespace": u.Namespace, "name": u.Name, "uid": u.UID, "container": u.Container, "image": u.Image, "secret_refs": u.SecretRefs, "certificate_refs": u.CertificateRefs})
 		}
 		for _, f := range plan.Fields {
 			if f.AppKey == app.Key && f.Secret && !seenSecret[f.Key] {

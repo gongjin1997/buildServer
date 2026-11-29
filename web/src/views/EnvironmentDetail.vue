@@ -24,7 +24,7 @@ const EnvironmentNamespaces = defineAsyncComponent(() => import('@/components/En
 const EnvironmentReleases = defineAsyncComponent(() => import('@/components/EnvironmentReleases.vue'))
 const EnvironmentPreparations = defineAsyncComponent(() => import('@/components/EnvironmentPreparations.vue'))
 const EnvironmentApplicationResources = defineAsyncComponent(() => import('@/components/EnvironmentApplicationResources.vue'))
-const EnvironmentBindings = defineAsyncComponent(() => import('@/components/EnvironmentBindings.vue'))
+const EnvironmentUnits = defineAsyncComponent(() => import('@/components/EnvironmentUnits.vue'))
 const EnvironmentSystemConfig = defineAsyncComponent(() => import('@/components/EnvironmentSystemConfig.vue'))
 const EnvironmentConfigGovernance = defineAsyncComponent(() => import('@/components/EnvironmentConfigGovernance.vue'))
 const CCEBaselinePanel = defineAsyncComponent(() => import('@/components/CCEBaselinePanel.vue'))
@@ -79,7 +79,6 @@ const sections = computed(() =>
       panels: [
         { key: 'units', label: '单元', show: canViewUnits.value },
         { key: 'templates', label: '应用预置', show: canViewUnits.value || profiles.value },
-        { key: 'manifests', label: '对象预览', show: canViewUnits.value },
       ],
     },
     {
@@ -382,9 +381,8 @@ function namespacesUpdated() {
         <Resources v-else-if="panel === 'resources'" :environment-id="id" />
         <EnvironmentPreparations v-else-if="panel === 'preparations'" :key="id" :environment="env" @updated="load" />
         <EnvironmentRequest v-else-if="panel === 'request'" :key="id + '/parameters'" ref="requests" :environment-id="id" @saved="load" />
-        <EnvironmentBindings v-else-if="panel === 'units'" :key="id" ref="bindings" :environment-id="id" />
-        <EnvironmentApplicationResources v-else-if="panel === 'manifests' || panel === 'templates'" :key="id" ref="applicationResources"
-          :environment-id="id" :view="panel" />
+        <EnvironmentUnits v-else-if="panel === 'units'" :key="id" ref="bindings" :environment-id="id" />
+        <EnvironmentApplicationResources v-else-if="panel === 'templates'" :key="id" ref="applicationResources" :environment-id="id" />
         <EnvironmentSystemConfig v-else-if="systemView" :key="id" ref="system" :environment-id="id" :view="systemView" />
         <EnvironmentCatalog ref="directory" v-else-if="panel === 'directory'" :environment-id="id" />
         <EnvironmentConfigGovernance v-else-if="panel === 'governance'" :key="id" :environment-id="id" />

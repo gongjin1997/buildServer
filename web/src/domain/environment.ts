@@ -23,7 +23,19 @@ export function lifecycleModeLabel(value?: string) {
     managed: '平台托管',
     image_only: '仅镜像纳管',
     inventory: '仅登记（CAE）',
+    draft: '待在线核验（来自快照）',
   } as Record<string, string>)[value || ''] || value || '—'
+}
+// A unit's lifecycle: draft (snapshot, not verified) → image-only (image releases) → managed (all objects);
+// CAE units are inventory only.
+export const unitLifecycles: Record<string, { label: string; type: 'primary' | 'info' | 'warning' | 'success' }> = {
+  managed: { label: '托管', type: 'primary' },
+  image_only: { label: '纳管', type: 'info' },
+  inventory: { label: 'CAE 台账', type: 'info' },
+  draft: { label: '待核验', type: 'warning' },
+}
+export function unitLifecycle(value?: string) {
+  return unitLifecycles[value || ''] || { label: value || '—', type: 'info' as const }
 }
 export const environmentFields: Field[] = [
   { key: 'name', label: '环境名称', required: true },
@@ -78,7 +90,7 @@ const legacyEnvironmentLocations: Record<string, [string, string?]> = {
   'system/sensitive': ['config', 'sensitive'], 'system/certificates': ['infra', 'certificates'], 'system/directory': ['config', 'directory'],
   'system/governance': ['config', 'governance'], 'system/sets': ['tools', 'sets'], 'system/sources': ['tools', 'sources'],
   'system/cce-baseline': ['tools', 'cce-baseline'], 'system/releases': ['release', 'releases'], system: ['config'],
-  'application-resources/preparations': ['infra', 'preparations'], 'application-resources/manifests': ['units', 'manifests'],
+  'application-resources/preparations': ['infra', 'preparations'], 'application-resources/manifests': ['units', 'units'], 'units/manifests': ['units', 'units'],
   'application-resources/templates': ['units', 'templates'], 'application-resources/releases': ['release', 'releases'],
   'application-resources': ['units'],
   // Even older single-page tabs.
@@ -99,6 +111,10 @@ export function environmentRedirect(path: string, query: LocationQuery) {
       const { tab, panel, mode, unit_id, ...context } = query
       return { path: mode === 'create' ? '/services/new' : '/services/import',
         query: { ...context, environment_id: environmentId, from: 'bindings' } }
+    }
+    // Object previews moved onto each unit's page.
+    if (environmentId && ['units/manifests', 'application-resources/manifests'].includes(`${query.tab}/${query.panel}`) && environmentNumber(query.unit_id)) {
+      return { path: '/environments/' + environmentId + '/services/' + query.unit_id, query: { tab: 'workload', sub: 'manifest' } }
     }
     const destination = legacyEnvironmentLocations[`${query.tab}/${query.panel}`] || legacyEnvironmentLocations[String(query.tab)]
     if (destination) {

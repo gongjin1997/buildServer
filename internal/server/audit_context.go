@@ -45,7 +45,7 @@ var auditCategories = []auditCategory{
 
 var auditModuleNames = map[string]string{
 	"accounts": "访问控制", "connections": "基础设施连接", "templates": "配置模板", "settings": "系统设置",
-	"build": "镜像构建", "release": "发布中心", "applications": "应用与服务", "environment": "环境配置", "other": "其他",
+	"build": "镜像构建", "release": "发布中心", "applications": "应用与部署单元", "environment": "环境", "other": "其他",
 }
 
 var auditActions = map[string]string{
@@ -75,6 +75,7 @@ var auditActions = map[string]string{
 	"environment.create": "新增环境", "environment.update": "更新环境", "environment.delete": "删除环境",
 	"environment.application.bind": "绑定应用部署单元", "environment.application.template": "保存应用模板",
 	"environment.unit.update": "保存部署单元配置", "environment.unit.resources": "更新部署单元资源",
+	"environment.units.register": "登记快照部署单元", "environment.unit.verify": "在线核验部署单元",
 	"environment.unit.binding.check": "检测部署单元资源", "environment.workload.template": "设置环境工作负载模板",
 	"environment.unit.workload.template": "设置部署单元工作负载模板", "environment.namespace.add": "分配环境命名空间",
 	"environment.namespace.remove": "移除环境命名空间", "environment.preset.apply": "应用环境预置",

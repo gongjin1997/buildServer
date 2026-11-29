@@ -17,6 +17,14 @@ func (s *Server) deploymentWorkspaceRoutes() {
 	s.Handle("GET", root+"/app-bindings/{app}/template", "authenticated", false, false, s.applicationTemplate)
 	s.Handle("PUT", root+"/app-bindings/{app}/template", "environment.config", false, false, s.applicationTemplate)
 	s.Handle("GET", root+"/app-bindings", "authenticated", false, false, s.bindingWorkspace)
+	// The resources a unit of this environment may bind, without the full unit workspace.
+	s.Handle("GET", root+"/binding-resources", "authenticated", false, false, func(q *Request) (any, error) {
+		if _, e := s.workspaceEnv(q); e != nil {
+			return nil, e
+		}
+		rows, e := s.bindingResources(q)
+		return store.Row{"items": rows}, e
+	})
 	s.Handle("POST", root+"/app-bindings/preview", "service.create", false, false, s.bindApplication)
 	s.Handle("POST", root+"/app-bindings", "service.create", false, false, s.bindApplication)
 	s.Handle("GET", root+"/units/{unit}", "authenticated", false, false, s.unitDetail)
@@ -181,8 +189,14 @@ func (s *Server) bindingWorkspace(q *Request) (any, error) {
 		r["spec"] = store.Object(r["spec_json"])
 		v := s.serviceView(q, r)
 		out := store.Row{"service_id": r["id"]}
-		for _, k := range []string{"id", "name", "project_id", "app_id", "app_name", "namespace_id", "namespace_name", "project_name", "permissions", "mode"} {
+		for _, k := range []string{"id", "name", "project_id", "app_id", "app_name", "namespace_id", "namespace_name", "project_name", "permissions", "mode",
+			"lifecycle_mode", "cluster_name", "revision", "deployed_revision", "latest_deployment_id", "deployment_status", "latest_image", "active_deployment_id"} {
 			out[k] = v[k]
+		}
+		spec := store.Object(r["spec"])
+		out["workload_kind"] = delivery.WorkloadKind(spec)
+		if target := store.Object(spec["target"]); len(target) > 0 {
+			out["workload_name"], out["container"], out["observed_image"] = target["name"], target["container"], target["image"]
 		}
 		if v["mode"] != "image_only" && store.Bool(r["environment_bound"]) {
 			preview, err := s.unitPreview(ctx, r)
@@ -452,6 +466,9 @@ func (s *Server) unitRecord(q *Request, id int64) (store.Row, error) {
 		"origin_du": originDU, "real_du_name": realDU, "lifecycle_mode": serviceLifecycleMode(svc),
 		"config_delivery_profile": store.String(svc["config_delivery_profile"]),
 		"ready":                   true, "missing": []string{},
+		// Stored overrides next to the resolved values, so the unit page can show what it inherits.
+		"own_origin_du": store.String(svc["origin_du"]), "own_real_du_name": store.String(svc["real_du_name"]),
+		"env_config_delivery_profile": store.String(svc["env_config_delivery_profile"]),
 	}
 	pins, e := s.serviceBindingPins(q.Context(), id)
 	if e != nil {
@@ -557,6 +574,10 @@ func (s *Server) editUnit(q *Request) (any, error) {
 			}
 			if v, ok := m["lifecycle_mode"]; ok {
 				// Managed versus image-only follows the workload spec; only CAE inventory units are stored.
+				// A draft leaves its lifecycle only through the online check.
+				if store.String(svc["lifecycle_mode"]) == lifecycleDraft {
+					return conflict("待核验部署单元请先在线核验")
+				}
 				switch lm := strings.TrimSpace(store.String(v)); lm {
 				case "", "managed", "inventory":
 					duPatch["lifecycle_mode"] = firstNonEmpty(lm, "managed")
@@ -725,10 +746,11 @@ func deliveryProfileInput(raw any) (string, error) {
 	return profile, nil
 }
 
-// serviceLifecycleMode reports image-only versus managed from the workload spec; CAE units are inventory-only.
+// serviceLifecycleMode reports image-only versus managed from the workload spec. Two lifecycles are stored:
+// CAE units are inventory-only, and drafts are snapshot workloads that have not been verified online.
 func serviceLifecycleMode(svc store.Row) string {
-	if store.String(svc["lifecycle_mode"]) == "inventory" {
-		return "inventory"
+	if mode := store.String(svc["lifecycle_mode"]); mode == "inventory" || mode == lifecycleDraft {
+		return mode
 	}
 	if store.Object(svc["spec"])["mode"] == "image_only" {
 		return "image_only"

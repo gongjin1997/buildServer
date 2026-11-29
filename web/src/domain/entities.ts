@@ -147,7 +147,7 @@ export const entities: Record<string, Entity> = {
       { key: "app_id", label: "应用", type: "select", required: true },
     ],
     columns: [
-      { field: "name", title: "服务名称" },
+      { field: "name", title: "部署单元" },
       { field: "app_name", title: "应用" },
       { field: "namespace_name", title: "命名空间" },
       { field: "mode", title: "管理方式" },

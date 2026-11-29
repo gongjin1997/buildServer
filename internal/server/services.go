@@ -111,8 +111,13 @@ func (s *Server) serviceRoutes() {
 		}
 		return k.Do(q.Context(), "GET", "/apis/apps/v1/namespaces/"+url.PathEscape(store.String(ns["name"]))+"/deployments", nil)
 	})
+	// The published platform workload templates (environment templates are listed by each environment).
 	s.Handle("GET", "/api/services/templates", "authenticated", false, false, func(q *Request) (any, error) {
-		return store.Row{"items": []any{store.Row{"code": "web", "name": "Web 服务", "version": 1}}, "defaults": delivery.Defaults.Spec}, nil
+		rows, e := s.DB.Query(q.Context(), "SELECT id,name,version,builtin FROM workload_templates WHERE environment_id IS NULL AND version>0 ORDER BY builtin DESC,name,id")
+		if e != nil {
+			return nil, e
+		}
+		return store.Row{"items": rows, "defaults": delivery.Defaults.Spec}, nil
 	})
 	s.Handle("GET", "/api/services", "authenticated", false, false, func(q *Request) (any, error) {
 		rows, e := s.visibleServices(q)
@@ -242,6 +247,9 @@ func (s *Server) serviceRoutes() {
 		spec, e := delivery.NormalizeSpec(store.Object(m["spec"]))
 		if e != nil {
 			return nil, invalid(e.Error())
+		}
+		if serviceLifecycleMode(r) == lifecycleDraft {
+			return nil, conflict("待核验部署单元请先在线核验")
 		}
 		old := store.Object(r["spec"])
 		if old["mode"] != spec["mode"] {

@@ -40,7 +40,7 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	unitSummary := store.Row{"total": len(units), "managed": 0, "image_only": 0, "inventory": 0, "deployed": 0, "in_flight": 0, "attention": 0}
+	unitSummary := store.Row{"total": len(units), "managed": 0, "image_only": 0, "inventory": 0, "draft": 0, "deployed": 0, "in_flight": 0, "attention": 0}
 	bump := func(key string) { unitSummary[key] = store.Int(unitSummary[key]) + 1 }
 	for _, u := range units {
 		u["spec"] = store.Object(u["spec_json"])

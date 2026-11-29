@@ -162,7 +162,7 @@ onMounted(load)
             <el-button
               v-if="app && session.can('service.create')"
               @click="router.push({ path: '/services/new', query: filters })"
-              >新增托管服务</el-button
+              >新增部署单元</el-button
             >
             <el-button
               v-if="app && session.scoped('project', selected.id, 'build.run')"

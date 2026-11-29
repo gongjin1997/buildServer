@@ -15,6 +15,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { validateRepositoryName } from "@/domain/build";
 import { errorMessage } from "@/domain/format";
 import { entities } from "@/domain/entities";
+import { unitLifecycle } from "@/domain/environment";
 import { useSession } from "@/stores/session";
 import StatusTag from '@/components/StatusTag.vue';
 import ListSearch from "@/components/ListSearch.vue";
@@ -39,7 +40,7 @@ const canEdit = (permission?: string) => !!permission && (['presets', 'projects'
   ? session.global(permission) : session.can(permission))
 const contextual=computed(()=>['projects','apps','services','jobs','namespaces'].includes(key.value));
 const filterFields=computed(()=>key.value==='projects'?['environment_id']:key.value==='apps'?['project_id','environment_id']:key.value==='jobs'?['project_id','environment_id','app_id']:key.value==='namespaces'?['project_id','environment_id']:['project_id','environment_id','app_id','namespace_id']);
-const columns=computed(()=>key.value==='apps'?[{field:'name',title:'应用名称'},{field:'display_name',title:'中文名称'},{field:'project_name',title:'所属项目'},{field:'repository',title:'镜像仓库'},{field:'platform',title:'架构'},{field:'default_mode',title:'构建方式'}]:key.value==='services'?[{field:'name',title:'服务名称'},{field:'project_name',title:'项目'},{field:'app_name',title:'应用'},{field:'environment_name',title:'环境'},{field:'namespace_name',title:'命名空间'},{field:'latest_image',title:'最近镜像版本'},{field:'deployment_status',title:'最近发布'}]:key.value==='jobs'?[{field:'id',title:'构建编号'},{field:'app_name',title:'应用'},{field:'project_name',title:'项目'},{field:'new_tag',title:'版本'},{field:'status',title:'状态'},{field:'created_at',title:'创建时间'}]:definition.value.columns);
+const columns=computed(()=>key.value==='apps'?[{field:'name',title:'应用名称'},{field:'display_name',title:'中文名称'},{field:'project_name',title:'所属项目'},{field:'repository',title:'镜像仓库'},{field:'platform',title:'架构'},{field:'default_mode',title:'构建方式'}]:key.value==='services'?[{field:'name',title:'部署单元',minWidth:230},{field:'app_name',title:'应用',minWidth:150},{field:'environment_name',title:'环境'},{field:'namespace_name',title:'命名空间',minWidth:140},{field:'lifecycle_mode',title:'生命周期'},{field:'latest_image',title:'最近镜像版本'},{field:'deployment_status',title:'最近发布'}]:key.value==='jobs'?[{field:'id',title:'构建编号'},{field:'app_name',title:'应用'},{field:'project_name',title:'项目'},{field:'new_tag',title:'版本'},{field:'status',title:'状态'},{field:'created_at',title:'创建时间'}]:definition.value.columns);
 const registryOptions=ref<Row[]>([])
 const table = ref<InstanceType<typeof DataTable>>(),
   query = ref(String(route.query.q || "")),
@@ -283,11 +284,11 @@ defineExpose({ reload: () => table.value?.reload() });
 <template>
   <div class="stack" :class="{ 'collection-page': !entity }"><PageHeader v-if="!entity" :title="title" :refresh="()=>table?.reload()"/> 
     <DataTable :key="key" ref="table" :current-page="list.page.value" :page-size="list.size.value" :editing-row-key="editingRowKey" @paginate="list.paginate"
-      :mobile-fields="key === 'services' ? ['name', 'environment_name', 'latest_image', 'deployment_status'] : undefined" :empty-title="key === 'jobs' ? '暂无构建记录' : key === 'services' ? '暂无服务' : '暂无'+title+'记录'" :actions="!!definition.detail || canEdit(definition.permission)" :endpoint="definition.endpoint" :columns="columns" :params="{...context,q:route.query.q,status:route.query.status}">
+      :mobile-fields="key === 'services' ? ['name', 'environment_name', 'latest_image', 'deployment_status'] : undefined" :empty-title="key === 'jobs' ? '暂无构建记录' : key === 'services' ? '暂无部署单元' : '暂无'+title+'记录'" :actions="!!definition.detail || canEdit(definition.permission)" :endpoint="definition.endpoint" :columns="columns" :params="{...context,q:route.query.q,status:route.query.status}">
       
       <template #operations>
-        <el-button v-if="key==='services'&&session.can('service.create')" @click="router.push({path:'/services/import',query:context})">纳管已有服务</el-button>
-        <el-button v-if="canEdit(definition.permission)" :icon="Plus" type="primary" :disabled="!!editing || saving" @click="edit()">{{key==='services'?'新增托管服务':'新增'+title}}</el-button>
+        <el-button v-if="key==='services'&&session.can('service.create')" @click="router.push({path:'/services/import',query:context})">纳管已有工作负载</el-button>
+        <el-button v-if="canEdit(definition.permission)" :icon="Plus" type="primary" :disabled="!!editing || saving" @click="edit()">{{key==='services'?'新增部署单元':'新增'+title}}</el-button>
         <el-button v-if="key==='jobs'&&session.can('build.run')" type="primary" @click="router.push({ path: '/build', query: context })">构建镜像</el-button>
       </template>
       <template #toolbar><WorkspaceFilters v-if="contextual" :fields="filterFields" :pinned-fields="key === 'services' ? ['project_id','environment_id'] : []" :statuses="key==='jobs'?['active','queued','running','success','failed','unknown','cancelled']:[]" :placeholder="key==='jobs'?'应用、版本、镜像或操作人':'名称或编码'"/><ListSearch v-else v-model="query" label="搜索记录" :placeholder="searchHint" @submit="queryRecords()" @reset="queryRecords(true)" />
@@ -297,12 +298,13 @@ defineExpose({ reload: () => table.value?.reload() });
         <RouterLink class="record-name" v-if="definition.detail" :to="detailLink(row)">{{row.name}}</RouterLink>
         <span v-else>{{row.name}}</span>
       </template>
-      <template #cell-app_name="{row}"><RouterLink v-if="session.scoped('project',row.project_id,'app.view')" :to="`/apps/${row.app_id}`">{{row.app_name}}</RouterLink><span v-else>{{row.app_name}}</span><small v-if="row.app_display_name" class="app-cn">{{row.app_display_name}}</small></template>
+      <template #cell-app_name="{row}"><RouterLink v-if="session.scoped('project',row.project_id,'app.view')" :to="`/apps/${row.app_id}`">{{row.app_name}}</RouterLink><span v-else>{{row.app_name}}</span><small v-if="row.app_display_name" class="app-cn" :title="row.app_display_name">{{row.app_display_name}}</small></template>
       <template #cell-project_name="{row}"><RouterLink v-if="session.scoped('project',row.project_id,'project.view')" :to="`/projects/${row.project_id}`">{{row.project_name}}</RouterLink><span v-else>{{row.project_name}}</span></template>
+      <template #cell-lifecycle_mode="{row}"><el-tag size="small" effect="light" :type="unitLifecycle(row.lifecycle_mode).type">{{ unitLifecycle(row.lifecycle_mode).label }}</el-tag></template>
       <template #cell-latest_image="{row}"><span :title="row.latest_image || ''">{{ imageVersion(row.latest_image) }}</span></template>
       <template #cell-deployment_status="{row}"><StatusTag v-if="row.deployment_status" :status="row.deployment_status"/><span v-else>尚未发布</span><div v-if="row.config_pending" class="muted">配置待发布</div></template>
       <template #actions="{row}"><el-button v-if="definition.detail" link type="primary" @click="router.push(detailLink(row))">详情</el-button><RouterLink v-if="key==='services' && row.mode !== 'image_only' && row.environment_id && row.permissions?.['service.config']"
-        :to="{ path: '/environments/' + row.environment_id, query: { tab: 'config', panel: 'unit', project_id: row.project_id, app_id: row.app_id, unit_id: row.id } }">单元配置</RouterLink><el-button v-if="key==='clusters'" link type="primary" :loading="testingClusterId === row.id" :disabled="!!editing" @click="testCluster(row)">测试连接</el-button><el-button v-if="canEditRow(row)" link type="primary" :aria-expanded="rowKey(row) === editingRowKey" :disabled="!!editing || saving" @click="edit(row, $event)">编辑</el-button><el-dropdown v-if="canRecycle(row)" trigger="click" :disabled="!!editing">
+        :to="{ path: '/services/' + row.id, query: { tab: 'config' } }">配置</RouterLink><el-button v-if="key==='clusters'" link type="primary" :loading="testingClusterId === row.id" :disabled="!!editing" @click="testCluster(row)">测试连接</el-button><el-button v-if="canEditRow(row)" link type="primary" :aria-expanded="rowKey(row) === editingRowKey" :disabled="!!editing || saving" @click="edit(row, $event)">编辑</el-button><el-dropdown v-if="canRecycle(row)" trigger="click" :disabled="!!editing">
         <el-button link :aria-label="'更多 ' + (row.name || row.username || row.code) + ' 操作'">更多</el-button>
         <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除</el-dropdown-item></el-dropdown-menu></template>
       </el-dropdown></template>
@@ -333,5 +335,5 @@ defineExpose({ reload: () => table.value?.reload() });
 .entity-row-editor { display: grid; gap: 12px; }
 .entity-row-editor > :is(h3, p) { margin: 0; }
 .entity-row-editor :deep(.form-section) { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 0; }
-.app-cn { display: block; color: var(--hi-text-3); font-size: 12px; }
+.app-cn { display: block; color: var(--hi-text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

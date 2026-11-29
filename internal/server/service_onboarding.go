@@ -355,7 +355,7 @@ func (s *Server) bindLiveTarget(ctx context.Context, ns, target store.Row) (stor
 	meta := store.Object(live["metadata"])
 	uid := store.String(meta["uid"])
 	if uid == "" || meta["deletionTimestamp"] != nil || (store.String(target["uid"]) != "" && target["uid"] != uid) {
-		return nil, conflict("工作负载已替换或正在删除，请重新分析")
+		return nil, fail(409, "WORKLOAD_REPLACED", "工作负载已替换或正在删除，请重新分析")
 	}
 	liveContainer := targetContainer(live, store.String(target["container"]))
 	if liveContainer == nil {
@@ -394,10 +394,21 @@ func (s *Server) onboardingRoutes() {
 		if e != nil || spec["mode"] != "managed" || store.Bool(spec["native_origin"]) {
 			return nil, invalid("托管服务规格无效")
 		}
-		m["spec"] = spec
-		m["id"] = 0
-		m["current_revision_id"] = 0
-		objects, _, e := s.render(q.Context(), m, "registry.invalid/preview/app:preview", 0)
+		ns, e := s.get(q.Context(), "namespaces", nid)
+		if e != nil {
+			return nil, e
+		}
+		if store.Int(ns["environment_id"]) > 0 {
+			return nil, conflict("该命名空间属于环境，请在环境的部署单元中预览托管单元")
+		}
+		// Only the fields a caller may choose reach the renderer; internal columns (environment binding,
+		// pinned artifact or template versions) come from the platform, never from the request.
+		name := strings.TrimSpace(store.String(m["name"]))
+		if name == "" || len(name) > 63 || !dnsName.MatchString(name) {
+			return nil, invalid("请填写 1–63 位小写 DNS 服务名")
+		}
+		svc := store.Row{"id": 0, "current_revision_id": 0, "name": name, "project_id": pid, "app_id": store.Int(m["app_id"]), "namespace_id": nid, "spec": spec}
+		objects, _, e := s.render(q.Context(), svc, "registry.invalid/preview/app:preview", 0)
 		if e != nil {
 			return nil, e
 		}

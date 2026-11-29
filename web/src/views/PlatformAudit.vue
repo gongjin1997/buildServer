@@ -27,7 +27,7 @@ const columns = [
 ]
 const modules: Record<string, string> = {
   accounts: '访问控制', connections: '基础设施', templates: '配置模板', settings: '系统设置',
-  applications: '应用与服务', environment: '环境配置', build: '镜像构建', release: '发布中心', other: '其他',
+  applications: '应用与部署单元', environment: '环境', build: '镜像构建', release: '发布中心', other: '其他',
 }
 const objects: Record<string, string> = {
   login: '登录与会话', account: '账号', account_import: '账号导入', role: '角色', binding: '授权', registry: '仓库连接', cluster: '集群连接',

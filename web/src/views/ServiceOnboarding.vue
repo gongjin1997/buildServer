@@ -83,7 +83,7 @@ function routeId(value: unknown) {
 }
 
 const importing = computed(() => route.params.method === 'import')
-const title = computed(() => importing.value ? '纳管已有服务' : '新增托管服务')
+const title = computed(() => importing.value ? '纳管已有工作负载' : '新增部署单元')
 const fromBindings = computed(() => route.query.from === 'bindings')
 const environmentId = shallowRef(routeId(route.query.environment_id))
 const step = shallowRef(0)
@@ -507,7 +507,7 @@ function leave() {
       <small v-else class="muted">需要{{ item.type === 'app_tier_target' ? '应用管理' : item.type === 'project_registry_grant' ? '项目管理' : '环境配置' }}权限</small>
     </div>
     <div class="table-actions">
-      <el-button type="primary" @click="router.push('/services/' + importedServiceId)">进入服务详情</el-button>
+      <el-button type="primary" @click="router.push('/services/' + importedServiceId)">打开部署单元</el-button>
     </div>
   </section>
   <TaskWizard v-else class="service-wizard" :title="title" :steps="steps" :step="step" :busy="busy" :disabled="!canAdvance"
@@ -521,7 +521,7 @@ function leave() {
           <div role="radiogroup" aria-label="服务接入方式" class="method-options">
             <label v-for="method in [
               { value: 'new' as const, name: '托管新服务', detail: '按环境和应用模板创建工作负载及配套资源。' },
-              { value: 'import' as const, name: '纳管已有服务', detail: '关联集群中的工作负载，发布时更新指定容器镜像。' },
+              { value: 'import' as const, name: '纳管已有工作负载', detail: '关联集群中的工作负载，发布时更新指定容器镜像。' },
             ]" :key="method.value" :class="{ selected: importing === (method.value === 'import') }">
               <input type="radio" name="access-method" :checked="importing === (method.value === 'import')" @change="changeMode(method.value)" />
               <span><strong>{{ method.name }}</strong><small>{{ method.detail }}</small></span>

@@ -41,7 +41,8 @@ export function useDraft(value: Ref<unknown>, options?: {
         to.query.mode !== from.query.mode || to.query.unit_id !== from.query.unit_id ||
         to.query.app_id !== from.query.app_id || to.query.project_id !== from.query.project_id))
       return canLeave()
-    if (['settings', 'account', 'services-detail', 'environment-service', 'jobs-detail', 'releases-detail', 'namespaces-detail', 'environment-namespace'].includes(String(from.name || '')) && to.query.tab !== from.query.tab)
+    if (['settings', 'account', 'services-detail', 'environment-service', 'jobs-detail', 'releases-detail', 'namespaces-detail', 'environment-namespace'].includes(String(from.name || ''))
+      && (to.query.tab !== from.query.tab || to.params.id !== from.params.id))
       return canLeave()
   })
   const unload = (e: BeforeUnloadEvent) => { if (dirty.value) { e.preventDefault(); e.returnValue = '' } }

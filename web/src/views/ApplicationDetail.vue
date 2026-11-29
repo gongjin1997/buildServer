@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { unitLifecycle } from "@/domain/environment";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
@@ -88,7 +89,8 @@ watch(
   },
 );
 const tab = computed({
-  get: () => String(route.query.tab || "overview"),
+  // "units" is the deployment-instance tab's name in links from unit pages.
+  get: () => { const raw = String(route.query.tab || "overview"); return raw === "units" ? "services" : raw },
   set: (value: string) => {
     void router.replace({ query: { ...route.query, tab: value } });
   },
@@ -275,7 +277,7 @@ const tierOrgEntries = computed(() => {
             label="应用目录"
             name="apps" /><el-tab-pane
             v-if="!project" label="配置制品" name="config-artifacts" /><el-tab-pane
-            label="环境服务"
+            :label="project ? '部署单元' : '部署实例'"
             name="services" /><el-tab-pane
             v-if="session.can('job.view')"
             label="构建记录"
@@ -401,7 +403,7 @@ const tierOrgEntries = computed(() => {
 
             <div class="table-actions">
               <AppBuildMigration v-if="!erp && session.scoped('project', record.project_id, 'app.manage')" :app="record" @migrated="load" />
-              <el-button @click="tab = 'services'">查看各环境服务</el-button
+              <el-button @click="tab = 'services'">查看各环境部署实例</el-button
               ><el-button
                 v-if="session.can('service.create')"
                 @click="go('/services/new')"
@@ -456,14 +458,15 @@ const tierOrgEntries = computed(() => {
       <DataTable
         v-if="tab === 'services'"
         :key="`services-${refreshKey}`"
-        title="环境中的服务实例"
+        title="各环境中的部署单元"
         endpoint="/api/services"
         :params="filtered"
         :columns="[
-          { field: 'name', title: '服务' },
-          { field: 'app_name', title: '应用' },
+          { field: 'name', title: '部署单元', minWidth: 240 },
+          ...(project ? [{ field: 'app_name', title: '应用' }] : []),
           { field: 'environment_name', title: '环境' },
           { field: 'namespace_name', title: '命名空间' },
+          { field: 'lifecycle_mode', title: '生命周期' },
           { field: 'deployment_status', title: '最近发布' },
         ]"
         ><template #operations
@@ -475,8 +478,10 @@ const tierOrgEntries = computed(() => {
                 environment_id: route.query.environment_id,
               })
             "
-            >创建服务</el-button
+            >新增部署单元</el-button
           ></template
+        ><template #cell-lifecycle_mode="{ row }"
+          ><el-tag size="small" effect="light" :type="unitLifecycle(row.lifecycle_mode).type">{{ unitLifecycle(row.lifecycle_mode).label }}</el-tag></template
         ><template #cell-deployment_status="{ row }"
           ><StatusTag
             v-if="row.deployment_status"
@@ -486,12 +491,12 @@ const tierOrgEntries = computed(() => {
           ><el-button
             link
             type="primary"
-            @click="router.push(`/services/${row.id}`)"
-            >服务详情</el-button
+            @click="router.push(row.environment_id ? `/environments/${row.environment_id}/services/${row.id}` : `/services/${row.id}`)"
+            >打开</el-button
           ><el-button
             v-if="
               row.permissions?.['service.deploy'] &&
-              session.user?.deploy_enabled
+              session.user?.deploy_enabled && !['draft', 'inventory'].includes(row.lifecycle_mode)
             "
             link
             type="primary"
@@ -558,14 +563,14 @@ const tierOrgEntries = computed(() => {
       <DataTable
         v-if="tab === 'resources'"
         :key="`resources-${refreshKey}`"
-        title="服务已绑定的资源"
+        title="部署单元已绑定的资源"
         endpoint="/api/resources"
         :params="filtered"
         :columns="[
           { field: 'name', title: '资源' },
           { field: 'type', title: '类型' },
           { field: 'scope_name', title: '资源范围' },
-          { field: 'bound_services', title: '关联服务', minWidth: 240 },
+          { field: 'bound_services', title: '关联部署单元', minWidth: 240 },
         ]"
         ><template #cell-bound_services="{ row }"
           ><div class="table-actions">

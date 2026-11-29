@@ -23,6 +23,8 @@ import Certificates from '@/views/Certificates.vue'
 const props = defineProps<{
   environmentId: number
   view: 'global' | 'control' | 'unit' | 'sensitive' | 'certificates'
+  // Embedded in a deployment unit's page: the unit is fixed and the unit pickers are hidden.
+  fixedUnit?: number
 }>()
 const session = useSession()
 const route = useRoute()
@@ -48,7 +50,8 @@ const stateChoices = [
   { value: 'pending', label: '待配置' }, { value: 'required', label: '必需项' },
   { value: 'overridden', label: '已覆盖' },
 ]
-const unitId = computed(() => props.view === 'global' || props.view === 'control' ? undefined : Number(route.query.unit_id) || undefined)
+const unitId = computed(() => props.view === 'global' || props.view === 'control' ? undefined
+  : props.fixedUnit || Number(route.query.unit_id) || undefined)
 const unitDraft = ref<number>()
 const appDraft = ref<number>()
 
@@ -111,7 +114,7 @@ async function applyFilters(reset = false) {
     const enabled = !(props.view === 'sensitive' && key === 'value')
     next[prefix + key] = enabled && !reset ? filters.value[key]?.trim() || undefined : undefined
   }
-  if (props.view !== 'global' && props.view !== 'control') {
+  if (props.view !== 'global' && props.view !== 'control' && !props.fixedUnit) {
     if (reset) {
       if (props.view === 'sensitive') next.unit_id = undefined
     } else {
@@ -202,7 +205,8 @@ const copyDialogOpen = shallowRef(false)
 const canCopyFromEnv = computed(() => !!copyView.value && globalWrite.value && (props.view !== 'sensitive' || session.global('secret.manage')))
 const canEffectConfig = computed(() => !!session.user?.deploy_enabled && session.global('environment.config'))
 function openConfigEffect() {
-  void router.push({ query: { ...route.query, tab: 'release', panel: 'releases', open_preview: '1' } })
+  if (props.fixedUnit) void router.push({ path: '/environments/' + props.environmentId, query: { tab: 'release', panel: 'releases', open_preview: '1' } })
+  else void router.push({ query: { ...route.query, tab: 'release', panel: 'releases', open_preview: '1' } })
 }
 const selectedUnitLabel = computed(() => unitOptions.value.find((item) => item.value === unitId.value)?.label)
 const transferTarget = computed(() => {
@@ -587,13 +591,13 @@ async function recycleField(row: Row) {
         <SearchForm v-if="view !== 'unit' || units.length || unitLoading" label="配置查询条件"
           :expandable="validView && !imageOnly" :applied-advanced="activeAdvanced" :filled-advanced="filledAdvanced"
           @submit="applyFilters()" @reset="applyFilters(true)" v-slot="{ expanded }">
-          <div v-if="view === 'unit'">
+          <div v-if="view === 'unit' && !fixedUnit">
             <label for="config-app">应用</label>
             <el-select id="config-app" v-model="appDraft" placeholder="全部应用" clearable filterable :loading="unitLoading" @change="changeApp">
               <el-option v-for="app in appOptions" :key="app.value" :value="app.value" :label="app.label" />
             </el-select>
           </div>
-          <EnvironmentUnitPicker v-if="view === 'unit'" id="config-unit" :value="unitDraft" :units="eligibleUnits"
+          <EnvironmentUnitPicker v-if="view === 'unit' && !fixedUnit" id="config-unit" :value="unitDraft" :units="eligibleUnits"
             placeholder="选择部署单元" :loading="unitLoading" @change="unitDraft = $event" />
           <template v-if="view !== 'unit' || validView && !imageOnly">
             <div class="search-keyword">
@@ -606,7 +610,7 @@ async function recycleField(row: Row) {
                 <el-option v-for="item in kindChoices" :key="item.value" :value="item.value" :label="item.label" />
               </el-select>
             </div>
-            <EnvironmentUnitPicker v-if="view === 'sensitive'" id="config-unit" :value="unitDraft" :units="unitOptions"
+            <EnvironmentUnitPicker v-if="view === 'sensitive' && !fixedUnit" id="config-unit" :value="unitDraft" :units="unitOptions"
               placeholder="查看整个环境" :loading="unitLoading" @change="unitDraft = $event" />
             <div v-if="view === 'global' || expanded && (view === 'unit' || filters.category)">
               <label for="config-category">配置分类</label>
@@ -636,16 +640,16 @@ async function recycleField(row: Row) {
         <el-alert v-if="unitError" :title="unitError" type="error" :closable="false" show-icon>
           <el-button link type="primary" @click="unitReload++">重试</el-button>
         </el-alert>
-        <el-alert v-else-if="imageOnly" title="此部署单元已纳管镜像。可在服务详情发起整套配置接管。" type="info" :closable="false" show-icon />
+        <el-alert v-else-if="imageOnly" title="此部署单元已纳管镜像。可在部署单元页发起整套配置接管。" type="info" :closable="false" show-icon />
         <EmptyState
           v-else-if="!unitLoading"
           :title="unitId ? '该部署单元不在此环境或不可访问' : units.length ? '选择部署单元查看配置' : '当前环境暂无部署单元'"
         >
-          <RouterLink v-if="!units.length" :to="{ query: { ...route.query, tab: 'units', panel: 'units' } }">前往部署单元</RouterLink>
+          <RouterLink v-if="!units.length && !fixedUnit" :to="{ query: { ...route.query, tab: 'units', panel: 'units' } }">前往部署单元</RouterLink>
         </EmptyState>
       </template>
       <template #operations>
-        <RouterLink v-if="route.query.artifact_key && unitId" :to="{path:'/environments/'+environmentId,query:{...route.query,tab:'units',panel:'manifests',unit_id:unitId,artifact_key:undefined}}">返回对象预览</RouterLink>
+        <RouterLink v-if="route.query.artifact_key && unitId" :to="{path:'/environments/'+environmentId+'/services/'+unitId,query:{tab:'workload',sub:'manifest'}}">返回对象预览</RouterLink>
         <div v-if="addable || canBatch" class="env-tool-group" role="group" aria-label="配置修改">
           <el-button v-if="addable" type="primary" :disabled="batchBusy" @click="open()">新增配置项</el-button>
           <el-button v-if="canBatch && !batchMode" :disabled="!!selected" @click="batchMode = true">批量修改</el-button>

@@ -44,10 +44,10 @@ for (const entity of [
     path: `/${entity}/:id`,
     name: `${entity}-detail`,
     component: entity === "environments" ? () => import("@/views/EnvironmentDetail.vue") : entity === "services" ? () => import("@/views/ServiceDetail.vue") : ["projects","apps"].includes(entity) ? () => import("@/views/ApplicationDetail.vue") : () => import("@/views/Detail.vue"),
-    meta: { title: ({environments:"环境详情",services:"服务详情",projects:"项目详情",apps:"应用详情",jobs:"构建任务",releases:"发布详情",namespaces:"命名空间档案",presets:"环境预置"} as Record<string,string>)[entity], hideInMenu:true },
+    meta: { title: ({environments:"环境详情",services:"部署单元",projects:"项目详情",apps:"应用详情",jobs:"构建任务",releases:"发布详情",namespaces:"命名空间档案",presets:"环境预置"} as Record<string,string>)[entity], hideInMenu:true },
   });
 children.push(
- {path:'/services/:method(new|import)',name:'service-onboarding',component:()=>import('@/views/ServiceOnboarding.vue'),meta:{title:'服务接入',permissions:['service.create']}},
+ {path:'/services/:method(new|import)',name:'service-onboarding',component:()=>import('@/views/ServiceOnboarding.vue'),meta:{title:'新增部署单元',permissions:['service.create']}},
  {path:'/services/:id(\\d+)/takeover',name:'service-takeover',component:()=>import('@/views/ServiceTakeover.vue'),meta:{title:'整套配置接管',permissions:['service.create']}},
   { path: "/environments/new", name: "environment-create", component: () => import("@/views/EnvironmentCreate.vue"),
     meta: { title:"新增环境", editor:true, globalPermission:"environment.config" } },
@@ -61,7 +61,7 @@ children.push(
   { path: "/apps/:id(\\d+)/edit", name:"app-edit", component: () => import("@/views/AppEditor.vue"),
     meta: {title:"编辑应用", editor:true, permissions:["app.manage"]} },
   { path: "/environments/:environmentId(\\d+)/services/:id(\\d+)", name:"environment-service",
-    component: () => import("@/views/ServiceDetail.vue"), meta:{title:"服务配置",permissions:["namespace.view","app.view"]} },
+    component: () => import("@/views/ServiceDetail.vue"), meta:{title:"部署单元",permissions:["namespace.view","app.view"]} },
   { path: "/environments/:environmentId(\\d+)/namespaces/:id(\\d+)", name:"environment-namespace",
     component: () => import("@/views/Detail.vue"), meta:{title:"命名空间部署档案",permissions:["namespace.view"]} },
   {
@@ -101,7 +101,7 @@ export const router = createRouter({
 });
 router.beforeEach(async (to) => {
   const session = useSession();
-  const title = to.name === "service-onboarding" ? (to.params.method === "import" ? "纳管已有服务" : "新增托管服务") : to.meta.title
+  const title = to.name === "service-onboarding" ? (to.params.method === "import" ? "纳管已有工作负载" : "新增部署单元") : to.meta.title
   const setTitle = () => { document.title = `${title || "SWR"} · ${session.siteName || "SWR 镜像构建平台"}`; }
   setTitle();
   const translated =

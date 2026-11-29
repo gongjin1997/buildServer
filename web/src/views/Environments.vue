@@ -73,7 +73,7 @@ async function remove(id: number) {
 </script>
 <template>
   <div class="stack collection-page environment-directory">
-    <PageHeader title="环境配置" :refresh="reload" />
+    <PageHeader title="环境" :refresh="reload" />
     <div class="directory-toolbar">
       <el-radio-group :model-value="tier" class="tier-filters" aria-label="环境级别" @update:model-value="filter({ tier: String($event) || undefined })">
         <el-radio-button v-for="t in [{value: '', label: '全部环境'}, ...tiers]" :key="t.value" :value="t.value">{{ t.label }}</el-radio-button>
