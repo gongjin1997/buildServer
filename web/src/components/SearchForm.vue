@@ -11,7 +11,7 @@ watch(() => props.appliedAdvanced, count => { if (count) expanded.value = true }
 
 <template>
   <form class="search-form" role="search" :aria-label="label" @submit.prevent="emit('submit')">
-    <div class="search-layout">
+    <div class="search-layout" :data-compact="expandable && !expanded">
       <div class="search-fields"><slot :expanded="expanded" /></div>
       <div class="search-actions">
         <button v-if="expandable" type="button" class="search-more" :aria-expanded="expanded" @click="expanded = !expanded">
@@ -55,6 +55,7 @@ watch(() => props.appliedAdvanced, count => { if (count) expanded.value = true }
   .search-actions .el-button { min-width: 54px; padding-inline: 10px; }
 }
 @container search (max-width: 470px) {
+  .search-layout[data-compact="true"] .search-fields > :deep([data-secondary]:not([data-active="true"])) { display: none; }
   .search-layout { grid-template-columns: minmax(0, 1fr); }
   .search-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .search-fields :deep(.search-keyword) { grid-column: 1/-1; }

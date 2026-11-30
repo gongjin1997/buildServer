@@ -49,13 +49,13 @@ const emit = defineEmits<{ submit: []; reset: []; changeApp: [] }>()
       </div>
       <EnvironmentUnitPicker v-if="view === 'sensitive' && !fixedUnit" id="config-unit" :value="unitDraft" :units="unitOptions"
         placeholder="查看整个环境" :loading="unitLoading" @change="unitDraft = $event" />
-      <div v-if="view === 'global' || expanded && (view === 'unit' || filters.category)">
+      <div v-if="view === 'global' || expanded && (view === 'unit' || filters.category)" data-secondary :data-active="!!filters.category">
         <label for="config-category">配置分类</label>
         <el-select id="config-category" v-model="filters.category" placeholder="全部分类" clearable>
           <el-option v-for="item in configCategories" :key="item.value" :value="item.value" :label="item.label" />
         </el-select>
       </div>
-      <div v-if="view === 'global' || expanded">
+      <div v-if="view === 'global' || expanded" data-secondary :data-active="!!filters.state">
         <label for="config-state">配置状态</label>
         <el-select id="config-state" v-model="filters.state" placeholder="全部状态" clearable>
           <el-option v-for="state in configStateChoices" :key="state.value" :value="state.value" :label="state.label" />

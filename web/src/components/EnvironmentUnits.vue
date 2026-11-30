@@ -232,7 +232,7 @@ function canVerify(unit: CatalogUnit) {
       <div v-else class="unit-layout">
         <aside aria-label="产品与部署单元" class="unit-tree">
           <h2>产品与部署单元</h2>
-          <el-tree ref="tree" :data="nodes" node-key="id" default-expand-all highlight-current
+          <el-tree ref="tree" class="unit-navigation-tree" aria-label="产品与部署单元" :data="nodes" node-key="id" default-expand-all highlight-current
             :current-node-key="activeNode?.id" :expand-on-click-node="false" @node-click="selectNode">
             <template #default="{ data }"><span :title="data.label">{{ data.label }}</span><small v-if="data.children" class="num">{{ data.children.length }}</small></template>
           </el-tree>
@@ -294,8 +294,18 @@ function canVerify(unit: CatalogUnit) {
 .unit-pane { display:grid; gap:16px; }
 .unit-pane-head p { margin:0; color:var(--hi-text-2); }
 .unit-create label { display:grid; gap:4px; min-width:160px; }
+.unit-navigation-tree {
+  max-height: min(62vh, 40rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.unit-navigation-tree :deep(.el-tree-node:focus-visible > .el-tree-node__content) {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
 @container environment (max-width: 720px) {
   .unit-layout { grid-template-columns:minmax(0,1fr); }
-  .unit-tree { max-height:260px; overflow:auto; }
+  .unit-navigation-tree { max-height: min(34vh, 16rem); }
 }
 </style>

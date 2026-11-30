@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import { useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
+import ListPager from './ListPager.vue'
 import EditorDialog from './EditorDialog.vue'
 const props = defineProps<{ serviceId: number }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -15,7 +16,8 @@ const { clean, allowed } = useDraft(computed(() => ({ selected: selected.value, 
 const selectedRow = computed(() => state.value?.versions?.find(v => v.id === selected.value))
 const active = computed(() => state.value?.versions?.find(v => v.id === state.value?.config_artifact_version_id))
 const references = computed<string[]>(() => (selectedRow.value?.manifest?.ordinary_refs || []).filter((k:string) => k.toLowerCase().includes(filter.value.trim().toLowerCase())))
-const visible = computed(() => references.value.slice((page.value-1)*10,page.value*10))
+const pageSize = ref(10)
+const visible = computed(() => references.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
 watch([filter,selected], () => {page.value=1})
 watch([endpoint,reload],async ([url],_,cleanup) => {
   const c = new AbortController();cleanup(()=>c.abort());state.value=undefined;error.value='';editing.value=false
@@ -52,7 +54,7 @@ async function save(){
       <el-select :model-value="sources[key] || ''" :aria-label="key+' 取值来源'" @change="setSource(key,$event)">
        <el-option label="环境或绑定资源" value=""/><el-option label="应用运行期" value="app"/><el-option label="镜像内置" value="image"/><el-option label="外部配置中心" value="external"/>
       </el-select></div>
-     <el-pagination v-if="references.length>10" v-model:current-page="page" :total="references.length" :page-size="10" layout="prev, pager, next"/>
+     <ListPager v-model:page="page" v-model:size="pageSize" :page-sizes="[10, 20, 50]" :total="references.length" />
     </template>
    </el-form>
   </EditorDialog>

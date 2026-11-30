@@ -6,6 +6,7 @@ import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import WorkspaceFilters from '@/components/WorkspaceFilters.vue'
 import ApprovalDialog from '@/components/ApprovalDialog.vue'
+import { useListLocation } from '@/composables/useListLocation'
 import PageHeader from '@/components/PageHeader.vue'
 import { useContextQuery } from '@/composables/useWorkspace'
 import { usePolling } from '@/composables/workflow'
@@ -19,6 +20,7 @@ const tabs = [
   { name: 'reviewed', label: '我已处理' },
   { name: 'exceptions', label: '交付异常' },
 ]
+const list = useListLocation()
 const tab = computed(() =>
   tabs.some((t) => t.name === route.query.attention) ? String(route.query.attention) : 'approvals',
 )
@@ -43,6 +45,7 @@ function close() {
 
     <!-- @vue-generic {DeploymentRecord} -->
     <DataTable
+      :current-page="list.page.value" :page-size="list.size.value" @paginate="list.paginate"
       ref="table"
       :endpoint="'/api/deployments'"
       :params="params"
@@ -65,6 +68,7 @@ function close() {
                 query: {
                   ...route.query,
                   attention: String($event),
+                  page: undefined,
                   status: undefined,
                   review: undefined,
                 },

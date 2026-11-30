@@ -3,25 +3,31 @@ import type { ConfigArtifactInfo, ConfigArtifactPage } from '@/api/generated'
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
+import ListPager from './ListPager.vue'
 import ArtifactSourceEditor from './ArtifactSourceEditor.vue'
 import { errorMessage, formatValue } from '@/domain/format'
 
 const props = defineProps<{ appId: number; writable: boolean }>()
 const editor = ref<InstanceType<typeof ArtifactSourceEditor>>()
 function registered() { page.value = 1; refresh.value++ }
-const rows = ref<ConfigArtifactInfo[]>([]), total = ref(0), page = ref(1)
+const rows = ref<ConfigArtifactInfo[]>([]), total = ref(0), page = ref(1), pageSize = ref(12)
 const zipOpen = ref(false)
 const file = ref<File>(), uploading = ref(false), loading = ref(false), error = ref(''), refresh = ref(0)
 const input = ref<HTMLInputElement>()
 const endpoint = computed(() => '/api/apps/' + props.appId + '/config-artifacts')
 watch(() => props.appId, () => { file.value = undefined; zipOpen.value = false; rows.value = []; total.value = 0; page.value = 1 })
-watch([endpoint, page, refresh], async ([url], _, cleanup) => {
+watch([endpoint, page, pageSize, refresh], async ([url, requestedPage, limit], _, cleanup) => {
   const controller = new AbortController()
   cleanup(() => controller.abort())
   loading.value = true; error.value = ''
   try {
-    const result = await api.get<ConfigArtifactPage>(url, { offset: (page.value - 1) * 12, limit: 12 }, controller.signal)
-    if (!controller.signal.aborted) { rows.value = result.items; total.value = result.total }
+    const result = await api.get<ConfigArtifactPage>(url, { offset: (requestedPage - 1) * limit, limit }, controller.signal)
+    if (!controller.signal.aborted) {
+      total.value = result.total
+      const last = Math.max(1, Math.ceil(result.total / limit))
+      if (requestedPage > last) page.value = last
+      else rows.value = result.items
+    }
   } catch (reason) { if (!controller.signal.aborted) error.value = errorMessage(reason, '加载配置制品失败') }
   finally { if (!controller.signal.aborted) loading.value = false }
 }, { immediate: true })
@@ -76,7 +82,7 @@ async function upload() {
       </article>
       <p v-if="!rows.length && !loading" class="muted">尚未登记配置制品</p>
     </div>
-    <el-pagination v-if="total > 12" v-model:current-page="page" :page-size="12" :total="total" layout="prev, pager, next"/>
+    <ListPager sticky v-model:page="page" v-model:size="pageSize" :page-sizes="[12, 20, 50]" :total="total" />
   </section>
 </template>
 <style scoped>

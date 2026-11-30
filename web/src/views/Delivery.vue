@@ -7,6 +7,7 @@ import { usePolling } from '@/composables/workflow'
 import { useSession } from '@/stores/session'
 import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
+import { useListLocation } from '@/composables/useListLocation'
 import PageHeader from '@/components/PageHeader.vue'
 import WorkspaceFilters from '@/components/WorkspaceFilters.vue'
 import DeploymentDialog from '@/components/DeploymentDialog.vue'
@@ -18,6 +19,7 @@ const route = useRoute(),
   context = useContextQuery(),
   table = ref<TableHandle>(),
   target = ref<number>()
+const list = useListLocation()
 const tab = computed(() => (route.query.tab === 'history' ? 'history' : 'services'))
 const params = computed(() => ({
   ...context.value,
@@ -55,6 +57,7 @@ onMounted(poll.start)
     <PageHeader title="发布中心" :refresh="() => table?.reload()" />
     <!-- @vue-generic {DeliveryListRow} -->
     <DataTable
+      :current-page="list.page.value" :page-size="list.size.value" @paginate="list.paginate"
       :key="tab"
       ref="table"
       :empty-title="tab === 'services' ? '暂无可发布的服务' : '暂无发布记录'"
@@ -75,7 +78,7 @@ onMounted(poll.start)
             :model-value="tab"
             @update:model-value="
               router.replace({
-                query: { ...route.query, tab: String($event), status: undefined },
+                query: { ...route.query, tab: String($event), status: undefined, page: undefined },
               })
             "
             ><el-tab-pane label="发布服务" name="services" /><el-tab-pane

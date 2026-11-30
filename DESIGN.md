@@ -976,11 +976,12 @@ stateDiagram-v2
 | `<= 1100px` | 构建页改为上下布局 |
 | `768–1050px` | 顶栏隐藏次级面包屑与用户名，搜索框收缩到 `140–225px` |
 | `768–1023px` | 平板默认收起侧栏，状态记在 `localStorage['swr-v4:tablet-collapsed']` |
-| `<= 767px` | 移动端抽屉导航、`44×44` 搜索按钮；表格转为卡片记录（行内编辑表除外）；表单单列 |
+| `<= 767px` | 移动端抽屉导航、`44×44` 搜索按钮；表格转为卡片记录；环境配置可在卡片中编辑和保存，表单单列 |
 
   容器查询：`search`（`780/470/455/280px`）、`environment`（`870/650px`）、`.table-results`（`100cqi`）。
 - **列表与轮询**：
-  - 列表统一使用 `DataTable` + `SearchForm` / `ListSearch` + `ListPager`，以 URL 查询参数作为筛选的事实源，筛选变化时回到第 1 页。
+  - 列表使用 `DataTable`、`SearchForm` / `ListSearch` 和 `ListPager`。长列表的分页栏停靠在可视区域底部，显示总数和桌面记录区间，窄栏可输入页码或选择每页条数。筛选和更改每页条数回到第 1 页。
+  - 环境公共配置、模板输入、发布中心及待办中心将页码保存在 URL。公共配置和模板输入还分别保留搜索条件与输出文件，刷新或返回可恢复查看位置。部署单元导航树独立滚动，窄屏上方选择单元、下方查看详情。
   - 后台定时轮询的页面（`Inbox` 15s、`Delivery`、`EnvironmentPreparations`、`EnvironmentReleases`）静默刷新，不闪烁遮罩；网络瞬断时只显示告警条。
   - 对象增删改与恢复后调用 `invalidateWorkspace()`，刷新 `30s` TTL 的 `/api/workspace/context` 缓存。
 - **请求超时（`web/src/api/http.ts` 的 `timeouts`）**：读取默认 `20s`；写操作默认 `90s`（集群预检、纳管分析与登记、接管预览等需要逐个访问集群）；集群类读取（发布预检 `release-target?validate=true`、集群命名空间发现）显式使用 `90s`；表单上传 `120s`，构建上传 `30m`。写操作超时提示“请求等待超时，结果未知，请刷新核对后再操作”，避免盲目重复提交。

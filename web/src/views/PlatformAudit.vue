@@ -203,11 +203,11 @@ function related(row: AuditEvent): { text: string; to?: RouteLocationRaw }[] {
           <SearchForm label="审计筛选" expandable :applied-advanced="activeAdvanced" :filled-advanced="filledAdvanced"
             @submit="filter()" @reset="filter(true)" v-slot="{ expanded }">
             <label class="search-keyword"><span>关键词</span><el-input v-model="draft.q" placeholder="事件码、对象或账号" clearable /></label>
-            <label>操作者<el-input v-model="draft.actor" placeholder="输入账号" clearable /></label>
-            <label>业务模块<el-select v-model="draft.module" placeholder="全部模块" clearable>
+            <label data-secondary :data-active="!!draft.actor">操作者<el-input v-model="draft.actor" placeholder="输入账号" clearable /></label>
+            <label data-secondary :data-active="!!draft.module">业务模块<el-select v-model="draft.module" placeholder="全部模块" clearable>
               <el-option v-for="(name, code) in modules" :key="code" :label="name" :value="code" />
             </el-select></label>
-            <label>结果<el-select v-model="draft.result" placeholder="全部结果" clearable>
+            <label data-secondary :data-active="!!draft.result">结果<el-select v-model="draft.result" placeholder="全部结果" clearable>
               <el-option v-for="(name, code) in results" :key="code" :label="name" :value="code" />
             </el-select></label>
             <template v-if="customRange">

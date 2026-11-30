@@ -184,7 +184,7 @@ async function remove(id: number) {
         <el-button v-else-if="session.global('environment.config')" type="primary" :icon="Plus"
           @click="router.push({ path: '/environments/new', query: route.query })">新增环境</el-button>
       </EmptyState>
-      <ListPager v-model:page="page" v-model:size="size" :total="total" @change="list.paginate(page, size)" />
+      <ListPager sticky v-model:page="page" v-model:size="size" :total="total" @change="list.paginate(page, size)" />
     </section>
   </div>
 </template>

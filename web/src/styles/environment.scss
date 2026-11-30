@@ -120,7 +120,6 @@
 .env-tool-group .el-button + .el-button, .env-row-actions .el-button + .el-button { margin-left: 0; }
 .env-row-actions { gap: 6px 14px; }
 .env-row-actions .el-button.is-link { min-height: 27px; padding: 1px 0; }
-.env-table .list-pager { justify-content: flex-end; padding-top: 13px; }
 :root :is(.environment-panel, .page-editor-body) .el-table { --el-table-border-color: var(--env-line, var(--hi-border)); }
 .env-table .el-table td.el-table__cell, .env-table .el-table th.el-table__cell { padding-block: 6px; }
 .env-table .el-table .cell { padding-inline: 12px; }
@@ -214,7 +213,6 @@
 .binding-links { gap: 5px 14px; }
 @media (max-width: 767px) { .row-icons :is(a, .el-button) { min-width: 44px; min-height: 44px; } }
 .config-tools .config-tools-symbol { display: none; }
-.environment-panel .env-table .list-pager { justify-content: flex-end; gap: 16px; }
 .page-editor { flex: 1 0 auto; }
 .page-editor > .editor-footer { position: sticky; bottom: 0; z-index: 3; background: var(--hi-bg-card); border-radius: 0 0 var(--hi-radius) var(--hi-radius); margin-block-start: auto; }
 @container environment (max-width: 650px) {
@@ -251,9 +249,15 @@
 
 .config-scope { display:flex; align-items:center; gap:10px 18px; flex-wrap:wrap; padding-bottom:12px; border-bottom:1px solid var(--hi-border-light); }
 .config-scope label { display:flex; gap:8px; align-items:center; color:var(--hi-text-2); }
-.config-scope select { background:var(--hi-bg-card); color:var(--hi-text); border:1px solid var(--hi-border); border-radius:4px; padding:6px 8px; }
+.config-scope select { background:var(--hi-bg-card); color:var(--hi-text-1); border:1px solid var(--hi-border); border-radius:4px; padding:6px 8px; }
 .config-scope > a { margin-inline-start:auto; }
 
 .config-range { display:inline-flex; border:1px solid var(--hi-border); border-radius:4px; overflow:hidden; }
 .config-range button { border:0; padding:7px 11px; background:var(--hi-bg-card); color:var(--hi-text-2); cursor:pointer; }
 .config-range button[aria-pressed=true] { background:var(--el-color-primary-light-9); color:var(--el-color-primary); font-weight:600; }
+
+@container environment (max-width: 500px) {
+  .config-scope { gap: 6px 12px; }
+  .config-range { width: 100%; }
+  .config-range button { flex: 1; min-height: 36px; }
+}

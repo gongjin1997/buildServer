@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="T extends object">
 import { computed, inject, onMounted, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
+import type { TableInstance } from 'element-plus'
 import type { PageResult, Query } from '@/api/types'
 import { api } from '@/api/http'
 import { environmentIdentityKey } from '@/composables/environmentIdentity'
@@ -102,9 +103,10 @@ const filtered = computed(() => filterKeys.some(key => {
 const empty = computed(() => (filtered.value ? '没有匹配的记录' : props.emptyTitle || '暂无记录'))
 const media = window.matchMedia('(max-width: 767px)'),
   mobile = ref(media.matches)
-const mobileRecords = computed(() => mobile.value && !props.inlineEdit)
 const panelElement = ref<HTMLElement>()
 const resultsElement = ref<HTMLElement>()
+const desktopTable = ref<TableInstance>()
+watch([page, size], () => desktopTable.value?.setScrollTop(0), { flush: 'post' })
 const sheetHeight = ref<number>()
 watchPostEffect((cleanup) => {
   const panel = panelElement.value
@@ -168,10 +170,11 @@ defineExpose({ reload, findRowPage })
         ><el-button link type="primary" @click="reload()">重试</el-button></el-alert
       >
       <div ref="resultsElement" class="table-results" v-loading="loading" :aria-busy="loading">
-      <div v-if="mobileRecords && rows.length" class="mobile-records">
-        <article v-for="row in rows" :key="getRowKey(row)" class="mobile-record">
+      <div v-if="mobile && rows.length" class="mobile-records">
+        <article v-for="row in rows" :key="getRowKey(row)" class="mobile-record"
+          :class="{ 'editing-record': isEditing(row) }">
           <dl>
-            <div v-for="col in mobileColumns" :key="col.field">
+            <div v-for="col in mobileColumns" :key="col.field" :data-field="col.field">
               <dt>{{ col.title }}</dt>
               <dd>
                 <slot :name="cellSlot(col.field)" :row="row" :value="field(row, col.field)"
@@ -187,7 +190,7 @@ defineExpose({ reload, findRowPage })
         </article>
       </div>
       <el-table
-        v-if="!mobileRecords"
+        v-if="!mobile" ref="desktopTable"
         :class="{ 'table-head-only': !rows.length, 'inline-edit-table': inlineEdit }"
         :stripe="environmentList" :max-height="sheetHeight"
         :data="rows"
@@ -226,11 +229,12 @@ defineExpose({ reload, findRowPage })
       <EmptyState v-if="!rows.length && !loading" :title="empty"><slot name="empty" /></EmptyState>
     </div>
     </template>
-    <ListPager v-if="!inactive && (!error || rows.length)" v-model:page="page" v-model:size="size" :total="total" :show-controls="environmentList && !mobile" @change="paginate" />
+    <ListPager sticky v-if="!inactive && (!error || rows.length)" v-model:page="page" v-model:size="size" :total="total" @change="paginate" />
   </section>
 </template>
 <style scoped>
 .table-panel {
+  container: record-list / inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -288,7 +292,7 @@ defineExpose({ reload, findRowPage })
 .table-panel :deep(.record-expander) { padding: 0; pointer-events: none; }
 .table-panel :deep(.record-expander .cell) { display: none; }
 .table-panel :deep(.editing-record > td.el-table__cell) { background: var(--hi-bg-hover); }
-.inline-edit-table :deep(.row-actions) { flex-wrap: nowrap; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+.inline-edit-table :deep(.row-actions) { flex-wrap: wrap; justify-content: flex-end; gap: 6px; white-space: nowrap; }
 .inline-edit-table :deep(.row-actions > .el-button) { margin-inline-start: 0; }
 .table-panel :deep(td.el-table__expanded-cell) { padding: 0; background: var(--hi-bg-soft); }
 .table-record-editor {
@@ -301,4 +305,24 @@ defineExpose({ reload, findRowPage })
   .table-results { container-type: inline-size; }
   .table-record-editor { --editor-surface-width: 100cqi; }
 }
+
+/* A wide action group moves below the filters before individual fields become cramped. */
+.table-panel .table-toolbar { flex-wrap: wrap; }
+.table-panel .table-toolbar > .table-filters { flex: 1 1 min(100%, 27rem); }
+.table-panel .table-toolbar > .table-actions { flex: 0 1 auto; flex-wrap: wrap; }
+@container record-list (max-width: 800px) {
+  .table-toolbar:has(.table-filters) > .table-actions { margin-inline-start: 0; }
+}
+@container record-list (max-width: 580px) {
+  .table-panel .table-toolbar > .table-filters { flex-basis: 100%; }
+  .table-actions { justify-content: flex-start; }
+}
+.mobile-record.editing-record {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--hi-bg-hover);
+}
+.mobile-record.editing-record dl > div,
+.mobile-record [data-field="value"] { grid-column: 1 / -1; }
+.mobile-record dd :deep(.el-input),
+.mobile-record dd :deep(.el-select) { min-width: 0; max-width: 100%; }
 </style>
