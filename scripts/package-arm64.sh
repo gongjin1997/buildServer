@@ -46,7 +46,9 @@ trap cleanup EXIT
 release="$work/context/release"
 mkdir -p "$release"/{bin,scripts,web/dist} "$work/frontend"
 export CGO_ENABLED=0
-build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# Both transports must install the same binaries and yield one manifest identity for the next upgrade.
+commit_epoch=$(git show -s --format=%ct "${commit%-dirty}")
+build_time=$(date -u -d "@$commit_epoch" +%Y-%m-%dT%H:%M:%SZ)
 ldflags="-s -w -X swr.local/swr-builder/internal/version.Release=$version -X swr.local/swr-builder/internal/version.BuildTime=$build_time -X swr.local/swr-builder/internal/version.Commit=$commit"
 for cmd in swr-builder swrctl; do
     GOOS=linux GOARCH=arm64 go build -buildvcs=false -mod=readonly -trimpath -ldflags="$ldflags" -o "$release/bin/$cmd" "./cmd/$cmd"
