@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { PageResult } from '@/api/types'
@@ -22,6 +23,7 @@ const busy = ref(false)
 const error = ref('')
 const draft = ref<{ key_name: string; prompt: string; ddl_time: string | null; status: string }>({ key_name: '', prompt: '', ddl_time: '', status: 'active' })
 
+const route = useRoute()
 const refKey = ref('')
 const refLoading = ref(false)
 const refError = ref('')
@@ -115,6 +117,9 @@ const sourceTypeLabels: Record<string, string> = {
 }
 
 defineExpose({ reload: loadDeprecations })
+watch(() => [props.environmentId, route?.query.reference_key] as const, ([, key]) => {
+  if (typeof key === 'string' && key) { refKey.value = key; void lookupReferences() }
+}, { immediate: true })
 </script>
 
 <template>

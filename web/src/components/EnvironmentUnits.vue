@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { ProductApp } from '@/api/generated'
 import type { CatalogUnit } from '@/api/models'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Plus, Search } from '@element-plus/icons-vue'
+import { Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, ApiError } from '@/api/http'
 import { useSession } from '@/stores/session'
@@ -11,11 +11,11 @@ import { useEnvironmentUnits } from '@/composables/useEnvironmentUnits'
 import { unitLifecycle, unitLifecycles } from '@/domain/environment'
 import { errorMessage } from '@/domain/format'
 import EmptyState from './EmptyState.vue'
-import StatusTag from './StatusTag.vue'
+import UnitIdentity from './UnitIdentity.vue'
+import UnitBindingsEditor from './UnitBindingsEditor.vue'
+import type { DeploymentUnit } from '@/api/services'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
 
-// The units of one environment, grouped project → application → instance, matching how the cluster runs them
-// (cnnc-<app>-<instance>-app). Each unit opens its own page; workloads seen in a snapshot are registered here.
 const props = defineProps<{ environmentId: number }>()
 const route = useRoute(), router = useRouter(), session = useSession()
 const { catalog, loading, error, reload: reloadUnits } = useEnvironmentUnits(() => props.environmentId)
@@ -38,7 +38,7 @@ async function loadSnapshot() {
   }
 }
 async function reload() {
-  await Promise.all([reloadUnits(), loadSnapshot()])
+  await Promise.all([reloadUnits(), loadSnapshot(), loadDetail()])
 }
 watch(() => props.environmentId, () => { snapshot.value = undefined; void loadSnapshot() }, { immediate: true })
 defineExpose({ reload })
@@ -103,11 +103,6 @@ function createLink(app: ProductApp, mode: 'new' | 'import') {
 function unitLink(unit: CatalogUnit) {
   return { path: '/environments/' + props.environmentId + '/services/' + unit.id }
 }
-function shortImage(image?: string) {
-  if (!image) return '—'
-  const tail = image.split('/').pop() || image
-  return tail.length > 48 ? tail.slice(0, 45) + '…' : tail
-}
 function readiness(unit: CatalogUnit) {
   const mode = unit.lifecycle_mode || 'managed'
   if (mode === 'draft') return { label: '核验后可发布', type: 'warning' as const, title: '在线核验确认线上对象后可发布镜像' }
@@ -116,6 +111,47 @@ function readiness(unit: CatalogUnit) {
   if (unit.ready === false) return { label: '待补 ' + new Set(unit.missing || []).size + ' 项', type: 'danger' as const, title: [...new Set(unit.missing || [])].join('、') }
   return { label: '就绪', type: 'success' as const, title: '' }
 }
+interface UnitNode { id: string; label: string; projectId: number; unit?: CatalogUnit; children?: UnitNode[] }
+const tree = ref<{ setCurrentKey: (value: string) => void }>()
+const nodes = computed<UnitNode[]>(() => groups.value.map(({ project, apps }) => ({
+  id: 'product-' + project.id, label: project.name, projectId: project.id,
+  children: apps.flatMap(entry => entry.units.map(unit => ({ id: 'du-' + unit.id, label: unit.name, projectId: project.id, unit }))),
+})))
+const activeNode = computed(() => {
+  const key = Number(route.query.unit_id), product = Number(route.query.project_id)
+  const group = nodes.value.find(n => n.projectId === product)
+  return nodes.value.flatMap(n => n.children || []).find(n => n.unit?.id === key)
+    || (route.query.tree_product === '1' && group ? group : group?.children?.[0] || nodes.value[0]?.children?.[0] || nodes.value[0])
+})
+const activeUnit = computed(() => activeNode.value?.unit)
+const productApps = computed(() => (catalog.value?.apps || []).filter(app => app.project_id === activeNode.value?.projectId && canCreate(app)))
+const selectedApp = ref<number>()
+watch(productApps, apps => { if (!apps.some(a => a.id === selectedApp.value)) selectedApp.value = apps[0]?.id })
+const createApp = computed(() => productApps.value.find(a => a.id === selectedApp.value))
+async function selectNode(node: UnitNode) {
+  await router.push({ query: { ...route.query, project_id: String(node.projectId), app_id: node.unit ? String(node.unit.app_id) : undefined,
+    unit_id: node.unit ? String(node.unit.id) : undefined, tree_product: node.unit ? undefined : '1' } })
+  await nextTick()
+  if (activeNode.value) tree.value?.setCurrentKey(activeNode.value.id)
+}
+const detail = shallowRef<DeploymentUnit>(), detailError = ref('')
+let detailRequest: AbortController | undefined
+async function loadDetail() {
+  detailRequest?.abort()
+  const unit = activeUnit.value
+  detail.value = undefined
+  detailError.value = ''
+  if (!unit) return
+  const request = new AbortController()
+  detailRequest = request
+  try {
+    const value = await api.get<DeploymentUnit>('/api/environments/' + props.environmentId + '/units/' + unit.id, {}, request.signal)
+    if (!request.signal.aborted) detail.value = value
+  } catch (e) { if (!request.signal.aborted) detailError.value = errorMessage(e, '加载部署单元失败') }
+}
+watch([() => props.environmentId, () => activeUnit.value?.id], loadDetail, { immediate: true })
+onScopeDispose(() => { detailRequest?.abort(); clearTimeout(searchTimer) })
+async function saved() { await Promise.all([loadDetail(), reloadUnits()]) }
 const canRegister = computed(() => (snapshot.value?.creatable || 0) > 0)
 const pendingSnapshot = computed(() => (snapshot.value?.items || []).filter(i => i.action !== 'keep'))
 const actionText: Record<string, string> = { create: '将登记', keep: '已登记', pending: '需确认' }
@@ -183,7 +219,7 @@ function canVerify(unit: CatalogUnit) {
       </div>
       <el-alert v-if="canRegister" type="warning" show-icon :closable="false"
         :title="`集群快照中有 ${snapshot?.creatable} 个工作负载尚未登记为部署单元`">
-        <p>登记后按“项目 / 应用 / 实例”出现在下表，状态为待核验；在线核验确认线上对象后即可发布镜像，再按需整套接管。</p>
+        <p>登记后可在产品树中选择对应部署单元，再核验工作负载。</p>
       </el-alert>
       <div class="unit-summary" aria-label="生命周期统计">
         <span>共 <b>{{ units.length }}</b> 个部署单元</span>
@@ -193,46 +229,37 @@ function canVerify(unit: CatalogUnit) {
         <el-button v-if="term || lifecycleFilter" link type="primary" @click="search = ''; lifecycleFilter = ''">清除筛选</el-button>
         <el-button v-else-if="emptyApps" link type="primary" @click="showEmptyApps = true">选择应用新增部署单元</el-button>
       </EmptyState>
-      <div v-else class="env-sheet-scroll">
-        <table class="env-sheet units-sheet">
-          <thead><tr><th scope="col">部署单元</th><th scope="col">命名空间</th><th scope="col">生命周期</th><th scope="col">发布条件</th><th scope="col">镜像</th><th scope="col">最近发布</th><th scope="col" class="action-column">操作</th></tr></thead>
-          <tbody v-for="{ project, apps, total } in groups" :key="project.id">
-            <tr class="project-row"><th colspan="7" scope="rowgroup">{{ project.name }}<small class="muted">{{ total }} 个单元</small></th></tr>
-            <template v-for="{ app, units: rows } in apps" :key="app.id">
-              <tr class="app-row">
-                <th colspan="7" scope="rowgroup">
-                  <span class="app-name">{{ app.name }}<small v-if="app.display_name" class="muted">{{ app.display_name }}</small></span>
-                  <span v-if="canCreate(app)" class="app-actions">
-                    <el-dropdown trigger="click">
-                      <el-button link type="primary" :icon="Plus">新增实例<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
-                      <template #dropdown><el-dropdown-menu>
-                        <el-dropdown-item @click="router.push(createLink(app, 'new'))">托管：由平台渲染全部对象</el-dropdown-item>
-                        <el-dropdown-item @click="router.push(createLink(app, 'import'))">纳管：登记集群中已有工作负载</el-dropdown-item>
-                      </el-dropdown-menu></template>
-                    </el-dropdown>
-                  </span>
-                </th>
-              </tr>
-              <tr v-if="!rows.length" class="empty-app"><td colspan="7" class="muted">尚未部署到此环境</td></tr>
-              <tr v-for="unit in rows" :key="unit.id" class="unit-row">
-                <th scope="row"><RouterLink :to="unitLink(unit)" class="unit-link">{{ unit.name }}</RouterLink>
-                  <small v-if="unit.workload_name && unit.workload_name !== unit.name" class="muted">{{ unit.workload_kind }} / {{ unit.workload_name }}</small></th>
-                <td data-label="命名空间" class="mono">{{ unit.namespace_name }}</td>
-                <td data-label="生命周期"><el-tag size="small" effect="light" :type="unitLifecycle(unit.lifecycle_mode).type">{{ unitLifecycle(unit.lifecycle_mode).label }}</el-tag></td>
-                <td data-label="发布条件"><el-tag size="small" effect="plain" :type="readiness(unit).type" :title="readiness(unit).title">{{ readiness(unit).label }}</el-tag></td>
-                <td data-label="镜像" class="mono" :title="unit.latest_image || unit.observed_image">{{ shortImage(unit.latest_image || unit.observed_image) }}</td>
-                <td data-label="最近发布">
-                  <template v-if="unit.latest_deployment_id"><RouterLink :to="'/releases/' + unit.latest_deployment_id">#{{ unit.latest_deployment_id }}</RouterLink> <StatusTag :status="unit.deployment_status || undefined" /></template>
-                  <span v-else class="muted">尚未发布</span>
-                </td>
-                <td data-label="操作" class="row-actions">
-                  <el-button v-if="canVerify(unit)" link type="primary" :loading="verifying === unit.id" :disabled="!!verifying" @click="verify(unit)">在线核验</el-button>
-                  <RouterLink :to="unitLink(unit)">打开</RouterLink>
-                </td>
-              </tr>
+      <div v-else class="unit-layout">
+        <aside aria-label="产品与部署单元" class="unit-tree">
+          <h2>产品与部署单元</h2>
+          <el-tree ref="tree" :data="nodes" node-key="id" default-expand-all highlight-current
+            :current-node-key="activeNode?.id" :expand-on-click-node="false" @node-click="selectNode">
+            <template #default="{ data }"><span :title="data.label">{{ data.label }}</span><small v-if="data.children" class="num">{{ data.children.length }}</small></template>
+          </el-tree>
+        </aside>
+        <section class="unit-pane" :aria-label="activeNode?.label">
+          <template v-if="activeUnit">
+            <header class="unit-pane-head"><div><h2>{{ activeUnit.name }}</h2><p>{{ activeUnit.app_name }} · {{ activeUnit.namespace_name }}</p></div>
+              <div class="table-actions"><el-tag :type="unitLifecycle(activeUnit.lifecycle_mode).type" size="small">{{ unitLifecycle(activeUnit.lifecycle_mode).label }}</el-tag>
+                <RouterLink :to="unitLink(activeUnit)">打开单元详情</RouterLink></div></header>
+            <div class="unit-state"><small v-if="activeUnit.latest_image || activeUnit.observed_image" class="mono">{{ activeUnit.latest_image || activeUnit.observed_image }}</small><span :title="readiness(activeUnit).title">{{ readiness(activeUnit).label }}</span>
+              <el-button v-if="canVerify(activeUnit)" link type="primary" :loading="verifying === activeUnit.id" @click="verify(activeUnit)">在线核验</el-button>
+              <RouterLink :to="{ query: { ...route.query, tab: 'config', panel: 'unit', unit_id: String(activeUnit.id) } }">配置覆盖</RouterLink>
+            </div>
+            <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"><el-button link @click="loadDetail">重试</el-button></el-alert>
+            <template v-if="detail" :key="activeUnit.id">
+              <UnitIdentity :environment-id="environmentId" :unit="detail" :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
+              <UnitBindingsEditor :environment-id="environmentId" :unit="detail" :resources="catalog.resources" @saved="saved" />
             </template>
-          </tbody>
-        </table>
+          </template>
+          <template v-else-if="activeNode"><h2>{{ activeNode.label }}</h2>
+            <p class="muted">{{ activeNode.children?.length ? '在树中选择部署单元，查看属性和资源绑定。' : '本产品暂未登记部署单元。' }}</p>
+            <div v-if="productApps.length" class="unit-create"><label>所属应用
+              <el-select v-model="selectedApp" filterable aria-label="新增部署单元的应用"><el-option v-for="app in productApps" :key="app.id" :label="app.display_name || app.name" :value="app.id" /></el-select></label>
+              <template v-if="createApp"><RouterLink :to="createLink(createApp,'new')">新增托管单元</RouterLink><RouterLink :to="createLink(createApp,'import')">登记已有工作负载</RouterLink></template>
+            </div>
+          </template>
+        </section>
       </div>
     </template>
     <el-dialog v-model="registerOpen" title="登记快照工作负载" width="min(760px, 94vw)" append-to-body>
@@ -256,33 +283,19 @@ function canVerify(unit: CatalogUnit) {
 </template>
 
 <style scoped>
-.units-toolbar { margin: 0; }
-.units-toolbar .el-input { width: min(100%, 290px); }
-.units-toolbar .el-select { width: 170px; }
-.environment-units .el-alert p { margin: 4px 0 0; }
-.unit-summary { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 13px; color: var(--hi-text-2); }
-.unit-summary b { color: var(--hi-text-1); }
-.units-sheet .project-row th { background: var(--hi-bg-soft); font-size: 14px; font-weight: 600; color: var(--hi-text-1); }
-.units-sheet .project-row small, .app-name small { margin-inline-start: 10px; font-weight: 400; }
-.units-sheet .app-row th { font-weight: 600; padding-inline-start: 22px; background: var(--hi-bg-card); }
-.units-sheet .app-row th { position: relative; }
-.app-name { display: inline-flex; align-items: baseline; flex-wrap: wrap; }
-.app-actions { float: right; }
-.units-sheet tbody tr.app-row:hover, .units-sheet tbody tr.project-row:hover { background: inherit; }
-.units-sheet .unit-row th { padding-inline-start: 36px; font-weight: 500; }
-.units-sheet .unit-row th small { display: block; margin-top: 2px; font-weight: 400; }
-.units-sheet .empty-app td { padding-inline-start: 36px; font-size: 12px; }
-.unit-link { overflow-wrap: anywhere; }
-.row-actions { white-space: nowrap; }
-.row-actions > * + * { margin-inline-start: 12px; }
-.reason { display: block; margin-top: 2px; }
-@media (max-width: 767px) {
-  .units-toolbar .el-select, .units-toolbar .el-input { width: 100%; }
-  .units-sheet tbody { margin-top: 12px; }
-  .units-sheet tbody tr.project-row, .units-sheet tbody tr.app-row, .units-sheet tbody tr.empty-app { display: block; padding: 6px 2px; border: 0; background: none; }
-  .units-sheet .app-row th, .units-sheet .unit-row th, .units-sheet .empty-app td { padding-inline-start: 0; }
-  .app-actions { float: none; display: block; margin-top: 4px; }
-  .units-sheet td.row-actions { grid-column: 1 / -1; }
-  .units-sheet td.row-actions::before { display: none; }
+.units-toolbar, .unit-summary, .unit-pane-head, .unit-state, .unit-create { display:flex; gap:10px 16px; align-items:center; flex-wrap:wrap; }
+.units-toolbar, .unit-pane-head { justify-content:space-between; }
+.unit-layout { display:grid; grid-template-columns:minmax(175px,25%) minmax(0,1fr); align-items:start; gap:16px; }
+.unit-tree,.unit-pane { min-width:0; border:1px solid var(--hi-border); border-radius:var(--hi-radius-sm); padding:14px; }
+.unit-tree h2,.unit-pane h2 { margin:0 0 8px; font-size:16px; overflow-wrap:anywhere; }
+.unit-tree :deep(.el-tree-node__content) { min-height:36px; }
+.unit-tree :deep(.el-tree-node__content > span) { overflow:hidden; text-overflow:ellipsis; }
+.unit-tree small { color:var(--hi-text-2); margin-left:6px; }
+.unit-pane { display:grid; gap:16px; }
+.unit-pane-head p { margin:0; color:var(--hi-text-2); }
+.unit-create label { display:grid; gap:4px; min-width:160px; }
+@container environment (max-width: 720px) {
+  .unit-layout { grid-template-columns:minmax(0,1fr); }
+  .unit-tree { max-height:260px; overflow:auto; }
 }
 </style>

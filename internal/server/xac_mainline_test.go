@@ -492,26 +492,17 @@ func TestConfigDeliveryProfileRendering(t *testing.T) {
 		return files, env
 	}
 
-	files, env := project(delivery.ConfigProfileSpringSecret, "orders")
-	if !files["application-global.properties"] || !files["log4j2-std.xml"] || !files["application-secret.properties"] || !strings.Contains(env["JAVA_OPTS"], "-Dlog4j.configurationFile=") || env["ADS_GRAY"] != "" {
-		t.Fatalf("default profile shape changed: files=%v env=%v", files, env)
+	for _, profile := range []string{"", delivery.ConfigProfileSpringSecret, delivery.ConfigProfileCNNCShared, "old-unknown"} {
+		files, env := project(profile, "orders")
+		if !files["application-global.properties"] || !files["application-iac.properties"] || !files["application-custom.properties"] || !files["application-secret.properties"] || files["log4j2-std.xml"] || strings.Contains(env["JAVA_OPTS"], "log4j") || env["ADS_GRAY"] != "pro" || env["hae.config.enabled"] != "false" {
+			t.Fatalf("profile %q did not use shared CCE defaults: %v %v", profile, files, env)
+		}
 	}
-
-	// CNNC CCE workloads: application-iac/global/custom with no log4j2-std.xml, gray tag "pro", HAE client off.
-	files, env = project(delivery.ConfigProfileCNNCShared, "orders")
-	if !files["application-global.properties"] || files["application-iac.properties"] || files["log4j2-std.xml"] {
-		t.Fatalf("cce-cnnc-shared must keep application-global.properties and mount no log4j2-std.xml: %v", files)
+	baseConfig["env"] = append(store.Array(baseConfig["env"]), store.Row{"key": "image.log4j2.mount.enabled", "value": "true"})
+	files, env := project(delivery.ConfigProfileCNNCShared, "orders")
+	if !files["log4j2-std.xml"] || strings.Count(env["JAVA_OPTS"], cceLogOption) != 1 {
+		t.Fatal("explicit logging switch not honored", files, env)
 	}
-	if env["hae.config.enabled"] != "false" || env["ADS_GRAY"] != "pro" || strings.Contains(env["JAVA_OPTS"], "log4j") || env["REAL_DU_NAME"] != "" {
-		t.Fatalf("cce-cnnc-shared runtime env mismatch: %v", env)
-	}
-
-	// A profile without a renderer (XAC J2C is not implemented) falls back to the default shape.
-	files, _ = project("xac-v2-j2c", "orders")
-	if !files["log4j2-std.xml"] || files["configcenter.json"] {
-		t.Fatalf("unsupported profile must render the default shape: %v", files)
-	}
-
 	// pcloud_subapp_name is XAC's realDuName: standardDuToRealDuMap of the origin DU.
 	if _, env = project(delivery.ConfigProfileSpringSecret, "hprod-item"); env["pcloud_subapp_name"] != "S_ITEM" || env["ORIGIN_DU_NAME"] != "hprod-item" {
 		t.Fatalf("XAC DU identity not applied: %v", env)

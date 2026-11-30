@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { LegacyFields } from '@/api/legacy'
@@ -12,6 +13,7 @@ import DataTable from './DataTable.vue'
 import EditorDialog from './EditorDialog.vue'
 const props = defineProps<{ environment: LegacyFields }>(),
   emit = defineEmits<{ updated: [] }>()
+const route = useRoute()
 const session = useSession(),
   table = ref<TableHandle>(),
   open = ref(false),
@@ -144,12 +146,15 @@ async function retry(row: LegacyFields) {
 </script>
 <template>
   <div class="stack">
+    <p class="field-help">每次选择一个命名空间，核对或创建 Namespace、引用或写入镜像拉取 Secret。执行结果会显示在下方。
+      <RouterLink v-if="!environment.namespaces?.length" :to="{ query: { ...route.query, tab: 'infra', panel: 'namespaces' } }">先关联命名空间</RouterLink>
+    </p>
     <el-alert v-if="error && !open" :title="error" type="error" :closable="false" />
     <!-- @vue-generic {LegacyFields} -->
     <DataTable
       ref="table"
       :endpoint="path"
-      title="应用资源准备记录"
+      title="集群准备记录"
       :columns="[
         { field: 'namespace_name', title: '命名空间' },
         { field: 'secret_name', title: '拉取 Secret' },
@@ -161,7 +166,7 @@ async function retry(row: LegacyFields) {
     >
       <template #operations
         ><el-button @click="table?.reload()">刷新记录</el-button
-        ><el-button v-if="canPrepare" type="primary" @click="edit">准备应用资源</el-button></template
+        ><el-button v-if="canPrepare" type="primary" :disabled="!environment.namespaces?.length" @click="edit">准备命名空间或拉取凭据</el-button></template
       >
       <template #actions="{ row }"
         ><el-button v-if="canPrepare && row.status === 'failed'" link type="primary" @click="retry(row)"
@@ -171,7 +176,7 @@ async function retry(row: LegacyFields) {
     </DataTable>
     <EditorDialog
       v-model="open"
-      title="准备应用资源"
+      title="准备命名空间或拉取凭据"
       size="small"
       :before-close="allowed"
       :error="error"

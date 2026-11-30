@@ -12,6 +12,7 @@ import { useSession } from '../src/stores/session'
 import EnvironmentUnits from '../src/components/EnvironmentUnits.vue'
 import UnitBindingsEditor from '../src/components/UnitBindingsEditor.vue'
 import EnvironmentCatalog from '../src/components/EnvironmentCatalog.vue'
+import EnvironmentBaseline from '../src/components/EnvironmentBaseline.vue'
 import EnvironmentRequest from '../src/components/EnvironmentRequest.vue'
 import EnvironmentNamespaces from '../src/components/EnvironmentNamespaces.vue'
 import EnvironmentApplicationTemplate from '../src/components/EnvironmentApplicationTemplate.vue'
@@ -56,7 +57,7 @@ async function setup(component: ReturnType<typeof defineComponent>, query: Legac
   return { wrapper, router }
 }
 function mockUnits(snapshot: LegacyFields = { items: [], create: 0, creatable: 0, plan_hash: 'h0' }, units: LegacyFields[] = catalog.units) {
-  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? snapshot : { ...catalog, units }) as typeof api.get)
+  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? snapshot : /\/units\/\d+$/.test(path) ? {...units.find(u=>u.id===Number(path.split('/').at(-1))), bindings:[]} : { ...catalog, units }) as typeof api.get)
 }
 
 it('按项目 / 应用 / 实例列出单元，打开单元页，并为未部署的应用进入当前环境的创建流程', async () => {
@@ -65,28 +66,19 @@ it('按项目 / 应用 / 实例列出单元，打开单元页，并为未部署�
   const { wrapper, router } = await setup(component, { tab: 'units', panel: 'units' })
   try {
     expect(api.get).toHaveBeenCalledWith(base + '/app-bindings', {}, expect.any(AbortSignal))
-    const sheet = wrapper.get('table.units-sheet')
-    expect(sheet.get('.project-row').text()).toContain('订单项目')
-    expect(sheet.get('.app-row').text()).toContain('审计')
-    expect(sheet.get('.unit-row').text()).toContain('审计单元')
-    expect(sheet.get('.unit-row').text()).toContain('待补 1 项')
-    expect(sheet.text()).not.toContain('订单单元')
-    await sheet.get('.unit-row a').trigger('click')
+    const tree = wrapper.get('[role="tree"]')
+    expect(tree.text()).toContain('订单项目')
+    expect(tree.text()).toContain('审计单元')
+    expect(wrapper.get('.unit-pane').text()).toContain('待补 1 项')
+    await wrapper.get('.unit-pane-head a').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/environments/5/services/16')
-    await router.push({ path: '/environments/5', query: { tab: 'units', panel: 'units' } })
+    await router.push({ path:'/environments/5', query:{tab:'units',panel:'units'} })
     await flushPromises()
-    expect(wrapper.get('.el-checkbox').text()).toContain('显示未部署的应用（1）')
-    await wrapper.get<HTMLInputElement>('.el-checkbox input').setValue(true)
+    await wrapper.findAll('.el-tree-node__content').find(n => n.text().includes('订单项目'))!.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.query.units_all).toBe('1')
-    const orders = wrapper.findAll('.app-row').find((row) => row.text().includes('订单'))!
-    expect(wrapper.text()).toContain('尚未部署到此环境')
-    const trigger = orders.findAll('button').find((element) => element.text().startsWith('新增实例'))!
-    await trigger.trigger('click')
-    await flushPromises()
-    const menu = document.getElementById(trigger.attributes('aria-controls')!)!
-    ;[...menu.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')].find((element) => element.textContent?.startsWith('托管'))!.click()
+    expect(wrapper.get('.unit-create').text()).toContain('所属应用')
+    await wrapper.get('.unit-create a').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/services/new')
     expect(router.currentRoute.value.query).toMatchObject({ environment_id: '5', from: 'bindings', project_id: '12', app_id: '13' })
@@ -107,8 +99,8 @@ it('把快照中的工作负载登记为待核验单元，并对待核验单元�
   const { wrapper } = await setup(component, { tab: 'units', panel: 'units' })
   try {
     expect(wrapper.text()).toContain('集群快照中有 1 个工作负载尚未登记为部署单元')
-    expect(wrapper.get('.unit-row').text()).toContain('待核验')
-    expect(wrapper.get('.unit-row').text()).toContain('audit:1.0.0')
+    expect(wrapper.get('.unit-pane').text()).toContain('待核验')
+    expect(wrapper.get('.unit-pane').text()).toContain('audit:1.0.0')
     await wrapper.findAll('button').find((element) => element.text().startsWith('登记快照工作负载'))!.trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('工作负载类型需逐单元确认')
@@ -120,7 +112,7 @@ it('把快照中的工作负载登记为待核验单元，并对待核验单元�
       .mockRejectedValueOnce(new ApiError(409, '线上工作负载已重建或正在删除', 'UNIT_WORKLOAD_REPLACED'))
       .mockResolvedValueOnce({ id: 21, lifecycle_mode: 'image_only' })
     const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
-    await wrapper.get('.unit-row').findAll('button').find((element) => element.text() === '在线核验')!.trigger('click')
+    await wrapper.get('.unit-pane').findAll('button').find((element) => element.text() === '在线核验')!.trigger('click')
     await flushPromises()
     expect(confirm).toHaveBeenCalledOnce()
     expect(api.post).toHaveBeenNthCalledWith(1, base + '/units/21/verify', {})
@@ -276,8 +268,9 @@ it('在搜索同行新增申请参数，验证参数名并保留已有敏感参�
   try {
     const toolbar = wrapper.get('.table-toolbar')
     expect(toolbar.get('form').attributes('aria-label')).toBe('配置目录查询条件')
-    for (const action of ['新增自定义申请参数', '选择资源', '导入', '导出'])
+    for (const action of ['新增自定义申请参数', '导入', '导出'])
       expect(toolbar.findAll('button').some(button => button.text() === action)).toBe(true)
+    expect(toolbar.findAll('button').some(button => button.text() === '选择资源')).toBe(false)
     await toolbar.findAll('button').find(button => button.text() === '新增自定义申请参数')!.trigger('click')
     await flushPromises()
     const editor = wrapper.get('section[aria-label="新增自定义申请参数"]')
@@ -369,4 +362,35 @@ it('保存当前环境下应用模板的版本和各类显式声明', async () =
   } finally {
     wrapper.unmount()
   }
+})
+
+it('铺底清单按环境关联判断必需项，引导缺少实例的条目登记，保留普通查看权限', async () => {
+  const slots = [
+    { id: 1, key: 'namespace', type: 'namespace', required: true, candidates: [],
+      readiness: { label: '环境命名空间', namespace_count: 2, status: 'configured', reason: '已关联 2 个' } },
+    { id: 2, key: 'image_secret', type: 'image_secret', required: true, candidates: [],
+      readiness: { label: '镜像拉取 Secret', status: 'missing', reason: '1 / 2 个命名空间已有有效准备回执' } },
+    { id: 3, key: 'redis/cache', type: 'redis', required: false, candidates: [], source: '环境自定义',
+      readiness: { label: 'Redis · cache', status: 'optional' } },
+  ]
+  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/resource-slots')
+    ? { items: slots, total: slots.length } : path === '/api/resource-types' ? { types: {} } : { items: [], selections: {}, version: 1, entries: [] }) as typeof api.get)
+  const component = defineComponent({ render: () => h(EnvironmentBaseline, { environmentId: 5 }) })
+  const { wrapper } = await setup(component, { tab: 'infra', panel: 'baseline' })
+  try {
+    const session = useSession()
+    const user = session.user!
+    session.apply({ ...user, permissions: ['namespace.view', 'resource.manage', 'environment.config'], global_permissions: ['environment.config', 'resource.manage'] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('还有 1 项必需资源待处理')
+    expect(wrapper.get('section[aria-label="必需项"]').text()).toContain('已关联 2 个')
+    expect(wrapper.get('section[aria-label="必需项"]').text()).toContain('1 / 2')
+    expect(new URL(wrapper.get('section[aria-label="按需项"]').findAll('a').find(a=>a.text()==='登记实例')!.attributes('href') || '', 'http://localhost').searchParams.get('for_slot')).toBe('redis/cache')
+    expect(wrapper.findAll('button').some(b => b.text() === '添加资源项')).toBe(true)
+    session.apply({ ...user, permissions: ['namespace.view'], global_permissions: [] })
+    await flushPromises()
+    expect(wrapper.findAll('button').some(b => b.text() === '添加资源项' || b.text() === '移除')).toBe(false)
+    expect(wrapper.get('section[aria-label="按需项"]').findAll('a').map(a=>a.text())).toEqual(['application-iac.properties'])
+    expect(wrapper.text()).toContain('已关联 2 个')
+  } finally { wrapper.unmount() }
 })

@@ -89,7 +89,7 @@ func TestAnalyticsRetirementProtectsLocalAndDeclaredValues(t *testing.T) {
 		}
 	}
 	row, err := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM environment_catalog WHERE environment_id=$1", eid)
-	if err != nil || store.Int(row["n"]) != 63 {
+	if err != nil || store.Int(row["n"]) != 71 {
 		t.Fatal(row, err)
 	}
 }

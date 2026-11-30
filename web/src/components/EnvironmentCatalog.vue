@@ -13,10 +13,10 @@ import type { TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
 import EnvironmentConfigValueField from './EnvironmentConfigValueField.vue'
-const props = defineProps<{ environmentId: number; fixedCategory?: 'request'; editingRequest?: boolean }>(),
+const props = defineProps<{ environmentId: number; fixedCategory?: 'request' | 'architecture'; editingRequest?: boolean }>(),
   session = useSession()
 const tables = {
-  request: '资源申请',
+  request: '初始化参数',
   runtime: '应用运行',
   structure: 'Kubernetes 部署',
   architecture: '部署架构',

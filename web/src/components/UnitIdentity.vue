@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { DeploymentUnit } from "@/api/services"
 import { useDraft } from '@/composables/workflow'
-import { configDeliveryProfileLabel, configDeliveryProfiles } from '@/domain/environment'
+import { configDeliveryLabel } from '@/domain/environment'
 import { errorMessage } from '@/domain/format'
 
 // The XAC identity of one deployment unit: DU naming, the five DU attributes, configuration delivery and the
@@ -29,7 +29,6 @@ function initial(unit: IdentityRecord) {
   const own = unit.own_attributes || {}
   return {
     origin_du: unit.own_origin_du || '', real_du_name: unit.own_real_du_name || '',
-    config_delivery_profile: unit.config_delivery_profile || '',
     lifecycle_mode: unit.lifecycle_mode === 'inventory' ? 'inventory' : 'managed',
     attributes: Object.fromEntries(attributes.map(({ key }) => [key, own[key] ?? ''])),
   }
@@ -42,9 +41,6 @@ watch(() => props.unit, (unit) => {
 }, { immediate: true })
 const managedOnly = computed(() => props.unit.mode !== 'image_only')
 const inheritedAttribute = (key: string) => props.unit.own_attributes?.[key] ? '' : props.unit.attributes?.[key]
-const deliveryLabel = computed(() => props.unit.config_delivery_profile
-  ? configDeliveryProfileLabel(props.unit.config_delivery_profile)
-  : '沿用环境 · ' + configDeliveryProfileLabel(props.unit.env_config_delivery_profile))
 async function cancel() {
   if (!(await allowed())) return
   draft.value = initial(props.unit)
@@ -56,8 +52,8 @@ async function save() {
   busy.value = true
   error.value = ''
   const before = initial(props.unit)
-  const body: {base_version?: number; origin_du?: string; real_du_name?: string; config_delivery_profile?: string; lifecycle_mode?: string; attributes?: Record<string,string>} = { base_version: props.unit.base_version ?? props.unit.version }
-  for (const key of ['origin_du', 'real_du_name', 'config_delivery_profile', 'lifecycle_mode'] as const) {
+  const body: {base_version?: number; origin_du?: string; real_du_name?: string; lifecycle_mode?: string; attributes?: Record<string,string>} = { base_version: props.unit.base_version ?? props.unit.version }
+  for (const key of ['origin_du', 'real_du_name', 'lifecycle_mode'] as const) {
     if (draft.value[key] !== before[key]) body[key] = String(draft.value[key] ?? '').trim()
   }
   if (JSON.stringify(draft.value.attributes) !== JSON.stringify(before.attributes)) {
@@ -97,7 +93,7 @@ async function save() {
       <div><dt>部署单元名</dt><dd class="mono">{{ unit.name }}</dd></div>
       <div><dt>XAC 标准部署单元</dt><dd class="mono">{{ unit.origin_du || '—' }}<small v-if="!unit.own_origin_du" class="muted">按应用推导</small></dd></div>
       <div><dt>实际部署单元名</dt><dd class="mono">{{ unit.real_du_name || '—' }}<small v-if="!unit.own_real_du_name" class="muted">按映射推导</small></dd></div>
-      <div><dt>配置交付模式</dt><dd>{{ deliveryLabel }}</dd></div>
+      <div><dt>配置交付模式</dt><dd>{{ configDeliveryLabel }}</dd></div>
       <div v-for="field in attributes" :key="field.key">
         <dt>{{ field.label }}</dt>
         <dd class="mono">{{ unit.attributes?.[field.key] || '—' }}<small v-if="inheritedAttribute(field.key)" class="muted">沿用应用部署架构</small></dd>
@@ -109,12 +105,6 @@ async function save() {
       </el-form-item>
       <el-form-item label="实际部署单元名">
         <el-input v-model="draft.real_du_name" :placeholder="unit.own_real_du_name ? '' : unit.real_du_name || '按映射推导'" maxlength="128" aria-label="实际部署单元名" />
-      </el-form-item>
-      <el-form-item label="配置交付模式">
-        <el-select v-model="draft.config_delivery_profile" aria-label="配置交付模式">
-          <el-option value="" :label="'沿用环境 · ' + configDeliveryProfileLabel(unit.env_config_delivery_profile)" />
-          <el-option v-for="p in configDeliveryProfiles" :key="p.value" :value="p.value" :label="p.label" />
-        </el-select>
       </el-form-item>
       <el-form-item label="运行平台">
         <el-select v-model="draft.lifecycle_mode" aria-label="运行平台">

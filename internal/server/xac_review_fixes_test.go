@@ -79,7 +79,7 @@ func TestEnvironmentDeliveryIdentityDefaultsAndValidation(t *testing.T) {
 	s := testServer(t)
 	cookie := loginTest(t, s)
 	status, env, _ := call(t, s, "POST", "/api/environments", store.Row{"name": "交付身份", "code": "id-env", "tier": "test"}, cookie, true)
-	if status != 200 || env["arch"] != "arm64" || env["slice"] != "000" || env["config_delivery_profile"] != "" {
+	if status != 200 || env["arch"] != "arm64" || env["slice"] != "000" || env["config_delivery_profile"] != "cce-cnnc-shared" {
 		t.Fatalf("XAC defaults expected (arm64, slice 000, default profile): %d %v", status, env)
 	}
 	for _, bad := range []store.Row{

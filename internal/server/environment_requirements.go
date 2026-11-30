@@ -25,6 +25,31 @@ type requirement struct {
 
 var requestKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
 
+var resourceTypeAliases = map[string]string{"cce_cluster": "cluster", "registry": "swr", "ingress_elb": "elb", "redis_cluster": "redis", "iam": "iam_endpoint"}
+
+func resourceDeclaration(raw any) (typ, name string) {
+	if value, ok := raw.(string); ok {
+		typ = value
+	} else {
+		row := store.Object(raw)
+		typ, name = store.String(row["type"]), store.String(row["name"])
+		if typ == "" {
+			typ, name = name, ""
+		}
+	}
+	if alias := resourceTypeAliases[typ]; alias != "" {
+		typ = alias
+	}
+	return typ, name
+}
+
+func resourceRequirementKey(typ, name string) string {
+	if name != "" {
+		return typ + "/" + name
+	}
+	return typ
+}
+
 func requirements(raw any, platform string) []requirement {
 	labels := map[string]string{"cluster": "目标集群", "namespace": "命名空间", "swr": "镜像拉取仓库", "image_secret": "镜像拉取 Secret", "elb": "入口 ELB", "elb_certificate": "入口 ELB 证书"}
 	hints := map[string]string{"elb": "通用 IngressClass 在命名空间部署档案中设置。", "elb_certificate": "已有云负载均衡实例使用此证书标识。"}
@@ -33,17 +58,13 @@ func requirements(raw any, platform string) []requirement {
 		hints["elb"] = "HCS 入口使用 ELB 实例 ID 和类型。"
 		hints["elb_certificate"] = "渲染入口时使用云证书实例 ID。"
 	}
-	aliases := map[string]string{"cce_cluster": "cluster", "registry": "swr", "ingress_elb": "elb", "redis_cluster": "redis", "iam": "iam_endpoint"}
 	result := []requirement{}
 	index := map[string]int{}
 	add := func(typ, name string, required bool) {
-		if canonical := aliases[typ]; canonical != "" {
-			typ = canonical
-		}
 		if typ == "" {
 			return
 		}
-		key := typ
+		key := resourceRequirementKey(typ, name)
 		label := labels[typ]
 		if label == "" {
 			label = store.String(delivery.ResourceTypes[typ]["label"])
@@ -55,7 +76,6 @@ func requirements(raw any, platform string) []requirement {
 			label = "默认检测命名空间"
 		}
 		if name != "" {
-			key += "/" + name
 			label += " · " + name
 		}
 		if i, ok := index[key]; ok {
@@ -65,22 +85,13 @@ func requirements(raw any, platform string) []requirement {
 		index[key] = len(result)
 		result = append(result, requirement{Key: key, Type: typ, Name: name, Label: label, Required: required, Hint: hints[typ], Actions: resourceActions(typ)})
 	}
-	for _, t := range []string{"cluster", "namespace", "swr", "image_secret", "elb", "elb_certificate"} {
+	for _, t := range []string{"cluster", "namespace", "swr", "image_secret", "elb", "elb_certificate", "nginx"} {
 		add(t, "", t == "cluster" || t == "namespace" || t == "image_secret")
 	}
 	for _, item := range store.Array(raw) {
-		if typ, ok := item.(string); ok {
-			add(typ, "", true)
-			continue
-		}
-		m := store.Object(item)
-		typ := store.String(m["type"])
-		name := store.String(m["name"])
-		if typ == "" {
-			typ = name
-			name = ""
-		}
-		add(typ, name, m["required"] == nil || store.Bool(m["required"]))
+		typ, name := resourceDeclaration(item)
+		required := store.Object(item)["required"]
+		add(typ, name, required == nil || store.Bool(required))
 	}
 	return result
 }
@@ -459,26 +470,39 @@ func (s *Server) saveEnvironmentRequest(q *Request, tx *sql.Tx, env int64, m, pl
 	for _, r := range oldSelections {
 		previousSelections[store.String(r["requirement"])] = r
 	}
-	if _, e = tx.ExecContext(ctx, "DELETE FROM environment_selections WHERE environment_id=$1", env); e != nil {
-		return e
+	targets := map[string]store.Row{}
+	for _, raw := range store.Array(plan["items"]) {
+		row := store.Object(raw)
+		targets[store.String(row["key"])] = store.Object(row["target"])
+	}
+	// An inaccessible old reference should be repairable independently of other
+	// slots and INIT parameters. Preserve only its exact existing association.
+	keep := map[string]bool{}
+	for key, prev := range previousSelections {
+		id := store.Int(selected[key])
+		sameTarget := id > 0 && id == store.Int(prev["target_id"])
+		sameCluster := store.Int(selected["cluster"]) == store.Int(previousSelections["cluster"]["target_id"])
+		organization, hasOrganization := m["target_organization"]
+		sameOrg := !hasOrganization || store.String(organization) == store.String(prev["target_organization"])
+		if sameTarget && allowed[key] != "" && store.Int(targets[key]["id"]) != id &&
+			(allowed[key] != "namespace" || sameCluster) && (key != "swr" || sameOrg) {
+			keep[key] = true
+			continue
+		}
+		if _, e = tx.ExecContext(ctx, "DELETE FROM environment_selections WHERE environment_id=$1 AND requirement=$2", env, key); e != nil {
+			return e
+		}
 	}
 	for key, val := range selected {
 		id := store.Int(val)
-		if id == 0 {
+		if id == 0 || keep[key] {
 			continue
 		}
 		typ := allowed[key]
 		if typ == "" || typ == "image_secret" {
 			return invalid("资源要求无效")
 		}
-		var target store.Row
-		for _, v := range store.Array(plan["items"]) {
-			r := store.Object(v)
-			if r["key"] == key {
-				target = store.Object(r["target"])
-				break
-			}
-		}
+		target := targets[key]
 		if store.Int(target["id"]) != id {
 			return invalid("资源已不可选，请重新预览")
 		}

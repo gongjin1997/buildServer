@@ -7,17 +7,7 @@ export const defaultERPBaseImage = 'swr.ndc302-region-1.huaweicloud.cnnc.cn/meta
 export function platformName(value: string) {
   return ({ kubernetes: 'Kubernetes', hcs: '华为云 Stack' } as Record<string,string>)[value] || value || '—'
 }
-// XAC's J2C envelope is not implemented, so there is no J2C option (DESIGN §10.8).
-export const configDeliveryProfiles = [
-  { label: 'SWR 原生 Spring Secret（默认）', shortLabel: 'Spring Secret', value: 'swr-spring-secret' },
-  { label: '中核 CCE 共享配置包（不挂载 log4j2，ADS_GRAY=pro）', shortLabel: 'CCE 共享配置', value: 'cce-cnnc-shared' },
-]
-export function configDeliveryProfileLabel(value?: string) {
-  return configDeliveryProfiles.find((item) => item.value === value)?.label || (value ? value : 'SWR 原生 Spring Secret（默认）')
-}
-export function configDeliveryProfileShortLabel(value?: string) {
-  return configDeliveryProfiles.find((item) => item.value === value)?.shortLabel || (value ? value : 'Spring Secret')
-}
+export const configDeliveryLabel = 'CCE 共享配置包'
 export function lifecycleModeLabel(value?: string) {
   return ({
     managed: '平台托管',
@@ -53,13 +43,6 @@ export const environmentFields: Field[] = [
 ]
 export const environmentExtendedFields: Field[] = [
   {
-    key: 'config_delivery_profile',
-    label: '配置交付模式',
-    type: 'select',
-    options: configDeliveryProfiles,
-    help: '控制配置制品渲染成 Kubernetes 对象的形态；服务可单独覆盖。',
-  },
-  {
     key: 'arch',
     label: 'CPU 架构',
     type: 'select',
@@ -83,7 +66,7 @@ const legacyPanels: Record<string, [string, string?]> = {
 // The environment page follows the delivery main line (overview → infra → units → config → release).
 // Links written for the earlier step layout are rewritten here, before the page loads.
 const legacyEnvironmentLocations: Record<string, [string, string?]> = {
-  'resources/request': ['infra', 'request'], 'resources/catalog': ['infra', 'resources'], 'resources/slots': ['infra', 'registry'],
+  'resources/request': ['infra', 'request'], 'resources/catalog': ['infra', 'resources'], 'resources/slots': ['infra', 'baseline'], 'infra/registry': ['infra', 'baseline'],
   'resources/namespaces': ['infra', 'namespaces'], 'resources/bindings': ['units', 'units'], resources: ['infra'],
   'bindings/applications': ['units', 'units'], bindings: ['units', 'units'],
   'system/global': ['config', 'global'], 'system/control': ['config', 'control'], 'system/unit': ['config', 'unit'],
@@ -115,6 +98,12 @@ export function environmentRedirect(path: string, query: LocationQuery) {
     // Object previews moved onto each unit's page.
     if (environmentId && ['units/manifests', 'application-resources/manifests'].includes(`${query.tab}/${query.panel}`) && environmentNumber(query.unit_id)) {
       return { path: '/environments/' + environmentId + '/services/' + query.unit_id, query: { tab: 'workload', sub: 'manifest' } }
+    }
+    if (['config/directory', 'system/directory'].includes(`${query.tab}/${query.panel}`)) {
+      const { tab, panel, catalog_category, catalog_q, ...rest } = query
+      if (catalog_category === 'architecture') return { path, query: { ...rest, tab: 'units', panel: 'architecture', catalog_q } }
+      if (catalog_category === 'request') return { path, query: { ...rest, tab: 'infra', panel: 'request', catalog_q } }
+      return { path, query: { ...rest, tab: 'config', panel: 'global', scope_view: 'all', system_global_q: catalog_q } }
     }
     const destination = legacyEnvironmentLocations[`${query.tab}/${query.panel}`] || legacyEnvironmentLocations[String(query.tab)]
     if (destination) {

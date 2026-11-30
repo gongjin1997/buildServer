@@ -62,6 +62,10 @@ export type ClusterCheck = { "capabilities"?: Array<ClusterCapability>; "message
 export type ClusterTestResult = { "checks"?: Array<ClusterCheck>; "message": string; "ok": boolean; "status": string };
 export type ClusterTestWrite = { "namespace"?: string };
 export type ClusterWrite = { "access_mode"?: string; "base_version"?: number | null; "cce_ak"?: string; "cce_auth_algorithm"?: string; "cce_cluster_id"?: string; "cce_domain_id"?: string; "cce_endpoint"?: string; "cce_endpoint_ca"?: string | null; "cce_project_id"?: string; "cce_region"?: string; "cce_sk"?: string; "cert_duration_days"?: number | null; "enabled"?: boolean | null; "insecure_skip_tls_verify"?: boolean | null; "kubeconfig"?: string; "name"?: string; "provider"?: string; "tiers"?: Array<string> };
+export type CommonRenderKey = { "category": string; "default_value": string | null; "field_id": number | null; "inherited": boolean; "key_name": string; "label": string; "level"?: string; "output_file": string; "target_path": string; "value_type": string; "version": number };
+export type CommonRenderKeyPage = { "items": Array<CommonRenderKey>; "total": number };
+export type CommonRenderKeySaved = { "key": string };
+export type CommonRenderKeyWrite = { "base_version": number; "value": string };
 export type ConfigArtifactInfo = { "app_id": number; "created_at": string; "created_by": number; "digest": string; "id": number; "manifest": ArtifactManifest; "version": string };
 export type ConfigArtifactPage = { "items": Array<ConfigArtifactInfo>; "total": number };
 export type ConfigBatchWrite = { "preview_tokens": Record<string, string>; "remark"?: string; "service_ids": Array<number> };
@@ -88,7 +92,7 @@ export type ERPBaseConnections = { "items": Array<ERPBaseConnection> };
 export type EnqueuedBuild = { "id": number };
 export type Environment = { "arch"?: string; "catalog_version"?: number; "code": string; "config_delivery_profile"?: string; "config_policy": string; "created_at"?: string; "description": string; "docker_env"?: string; "erp_base_image": string; "erp_base_registry_id": number | null; "erp_base_registry_version": number | null; "id": number; "isolation_message"?: string; "isolation_status"?: string; "name": string; "namespace_count"?: number; "namespaces"?: Array<EnvironmentNamespace>; "platform": string; "preset_id": number | null; "preset_version": number | null; "region": string; "slice"?: string; "tier": string; "updated_at"?: string; "version": number };
 export type EnvironmentCreate = { "catalog_version"?: number; "code": string; "description"?: string; "entries"?: Array<RequestParameter>; "erp_base_image"?: string; "erp_base_registry_id"?: number | null; "erp_base_registry_version"?: number | null; "name": string; "platform"?: string; "preset_id"?: number | null; "preset_version"?: number | null; "region"?: string; "selections"?: Record<string, number>; "target_organization"?: string; "tier": string };
-export type EnvironmentFieldWrite = { "base_version"?: unknown; "description"?: string; "enabled"?: boolean | null; "filename"?: string; "inherit"?: boolean; "key"?: string; "kind"?: string; "locked"?: boolean | null; "mount_path"?: string; "referenced"?: boolean | null; "unit_id"?: number; "value"?: string | null };
+export type EnvironmentFieldWrite = { "base_version"?: unknown; "description"?: string; "enabled"?: boolean | null; "filename"?: string; "inherit"?: boolean; "inherit_common"?: boolean; "key"?: string; "kind"?: string; "locked"?: boolean | null; "mount_path"?: string; "referenced"?: boolean | null; "unit_id"?: number; "value"?: string | null };
 export type EnvironmentNamespace = { "cluster_id": number; "id": number; "name": string; "tier": string };
 export type EnvironmentNamespaceBatch = { "cluster_id": number; "items": Array<NamespaceBindingTarget> };
 export type EnvironmentNamespaceBatchResult = { "associated": number };
@@ -96,6 +100,7 @@ export type EnvironmentNamespaceCandidates = { "cluster_id": number; "discovery_
 export type EnvironmentNamespaceRegistration = { "cluster_id": number; "environment_id": number; "id": number; "name": string; "tier": string };
 export type EnvironmentNamespaceRegistrationWrite = { "cluster_id": number; "mode": "discover" | "manual"; "name": string };
 export type EnvironmentRequestWrite = { "base_version": number; "entries": Array<RequestParameter>; "refresh_versions"?: Record<string, boolean>; "selections": Record<string, number>; "target_organization"?: string };
+export type EnvironmentTemplateInputs = { "artifact_version"?: string; "files": Array<TemplateFile>; "missing"?: Array<string>; "mode"?: string; "profile": string; "ready"?: boolean | null; "unit_name"?: string; "workload_template"?: string };
 export type EnvironmentTemplateSelection = { "template": Record<string, unknown>; "template_version_id": number; "version": number };
 export type EnvironmentUnitManifest = { "can_observe"?: boolean; "config_artifact"?: Record<string, unknown>; "dependencies"?: Array<ManifestDependency>; "image"?: string; "input_version"?: string; "missing": Array<string>; "missing_fields"?: Array<Record<string, unknown>>; "mode": string; "name": string; "object_conditions"?: Array<WorkloadObjectCondition>; "objects": Array<Record<string, unknown>>; "parameters": Record<string, unknown>; "permissions": Record<string, boolean>; "placeholder"?: boolean; "preview_token"?: string; "previous_image"?: string; "ready": boolean; "render_error"?: string; "resources": Array<ManifestResource>; "target"?: Record<string, unknown>; "template"?: Record<string, unknown>; "template_version_id"?: number; "version": number };
 export type EnvironmentUpdate = { "arch"?: string; "base_version"?: number | null; "config_delivery_profile"?: string; "description"?: string; "docker_env"?: string; "erp_base_image"?: string; "erp_base_registry_id"?: number | null; "erp_base_registry_version"?: number | null; "name": string; "platform"?: string; "region"?: string; "slice"?: string; "tier": string; "version"?: number | null };
@@ -136,7 +141,9 @@ export type RenderManifestRequest = { "dry_run"?: boolean; "image": string };
 export type RenderManifestResult = { "baseline_id"?: number | null; "config_warnings"?: Array<string>; "dependencies": Array<ManifestDependency>; "diagnostics"?: Array<ManifestDiagnostic>; "image_changed"?: boolean | null; "inputs": Record<string, unknown>; "message"?: string; "objects": Array<Record<string, unknown>>; "release_effect"?: "no_change" | "update" | "unknown"; "release_effect_message"?: string; "resources": Array<ManifestResource>; "steps"?: Array<ReleaseStep>; "validated": boolean };
 export type RequestParameter = { "description"?: string; "keep"?: boolean; "key": string; "secret"?: boolean; "value"?: string | null };
 export type ResourceCheck = { "requirement": string };
+export type ResourceSlotChange = { "key": string };
 export type ResourceSlotPage = { "items": Array<Record<string, unknown>>; "total": number };
+export type ResourceSlotWrite = { "name"?: string; "required": boolean; "type": string };
 export type RestorePreview = { "blockers": Array<RecycleBlocker>; "can_apply": boolean; "items": Array<RecycleObject>; "online_checks": Array<RestoreTargetCheck>; "token": string };
 export type RestoreRequest = { "batch_id": number; "items": Array<RecycleTarget>; "preview_token"?: string };
 export type RestoreTargetCheck = { "message": string; "state": string; "target": RecycleTarget };
@@ -148,6 +155,8 @@ export type SubmitImageDeployment = { "config_artifact_version_id"?: number | nu
 export type SystemFieldsBatch = { "items": Array<Record<string, unknown>> };
 export type SystemFieldsSaved = { "saved": number };
 export type TakeoverConfirmation = { "plan_hash": string };
+export type TemplateFile = { "inputs": Array<TemplateInput>; "name": string; "object": string };
+export type TemplateInput = { "editable"?: boolean; "key": string; "missing"?: boolean; "path"?: string; "sensitive"?: boolean; "source": string };
 export type UnitBinding = { "alias"?: string; "resource_id": number; "version"?: number };
 export type UnitCertificate = { "certificate_id": number; "mount_path": string; "version": number };
 export type UnitCertificatesWrite = { "base_version": number; "certificates"?: Array<UnitCertificate>; "inherit"?: boolean };
@@ -188,7 +197,9 @@ export interface ApiEndpointResponses {
     [path: `/api/environments/${number}/config-transfer/export`]: ConfigWorkbook
     [path: `/api/environments/${number}/config-transfer/template`]: ConfigWorkbook
     [path: `/api/environments/${number}/namespace-candidates`]: EnvironmentNamespaceCandidates
+    [path: `/api/environments/${number}/render-keys`]: CommonRenderKeyPage
     [path: `/api/environments/${number}/resource-slots`]: ResourceSlotPage
+    [path: `/api/environments/${number}/template-inputs`]: EnvironmentTemplateInputs
     [path: `/api/environments/${number}/units/${number}/manifest`]: EnvironmentUnitManifest
     [path: `/api/environments/${number}/workload-template`]: EnvironmentTemplateSelection
     "/api/environments/erp-base-connections": ERPBaseConnections
@@ -238,6 +249,7 @@ export interface ApiEndpointResponses {
     [path: `/api/environments/${number}/config-transfer/preview`]: ConfigImportPreview
     [path: `/api/environments/${number}/namespace-registrations`]: EnvironmentNamespaceRegistration
     [path: `/api/environments/${number}/namespaces/batch`]: EnvironmentNamespaceBatchResult
+    [path: `/api/environments/${number}/resource-slots`]: ResourceSlotChange
     [path: `/api/environments/${number}/units/${number}/workload-template/preview`]: EnvironmentUnitManifest
     "/api/recycle/apply": RecycleResult
     "/api/recycle/preview": RecyclePreview

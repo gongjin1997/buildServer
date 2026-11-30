@@ -81,31 +81,16 @@ var StandardDuToRealDu = map[string]string{
 	"renter-m":                        "xsc-rm-service",
 }
 
-// Config delivery profiles select how artifact configuration is rendered into Kubernetes objects.
-// XAC's J2C envelope (xac-deploy-meta J2cVO via the Huawei codec) is not implemented, so there is no J2C profile.
-const (
-	ConfigProfileSpringSecret = "swr-spring-secret"
-	ConfigProfileCNNCShared   = "cce-cnnc-shared"
-)
+// Existing clients can submit the former profile name when editing old records.
+const ConfigProfileCNNCShared = "cce-cnnc-shared"
+const ConfigProfileSpringSecret = "swr-spring-secret"
 
 func ValidConfigDeliveryProfile(profile string) bool {
 	switch strings.TrimSpace(profile) {
 	case "", ConfigProfileSpringSecret, ConfigProfileCNNCShared:
 		return true
-	default:
-		return false
 	}
-}
-
-// EffectiveConfigDeliveryProfile prefers the service profile, then the environment profile.
-// Unknown stored values fall back to the default instead of selecting an unsupported renderer.
-func EffectiveConfigDeliveryProfile(serviceProfile, envProfile string) string {
-	for _, p := range []string{serviceProfile, envProfile} {
-		if p = strings.TrimSpace(p); p != "" && ValidConfigDeliveryProfile(p) {
-			return p
-		}
-	}
-	return ConfigProfileSpringSecret
+	return false
 }
 
 // ResolveOriginDU returns the explicit origin (baseline) DU, defaulting to the DU name.

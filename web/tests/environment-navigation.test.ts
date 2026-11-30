@@ -130,3 +130,11 @@ it('系统设置按授权范围暴露有权访问的分区和默认入口', () =
   expect(allowed([], ['service.delete'])?.pages.map((page) => page.path)).toEqual(['/recycle'])
   expect(allowed([])).toBeUndefined()
 })
+
+it('原镜像仓库和预制资源书签保留原项与环境上下文', () => {
+  for (const [tab, panel] of [['infra', 'registry'], ['resources', 'slots']]) {
+    expect(environmentRedirect('/environments/7', { tab, panel, focus_slot: 'cluster', project_id: '3' })).toEqual({
+      path: '/environments/7', query: { tab: 'infra', panel: 'baseline', focus_slot: 'cluster', project_id: '3' },
+    })
+  }
+})

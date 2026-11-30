@@ -21,13 +21,12 @@ const { clean, allowed } = useDraft(draft)
 function edit() {
   const {
     id, version, name, tier, platform, region, description,
-    arch, slice, docker_env, config_delivery_profile,
+    arch, slice, docker_env,
     erp_base_image, erp_base_registry_id, erp_base_registry_version,
   } = props.environment
   draft.value = {
     id, base_version: version, name, tier, platform, region, description,
     arch: arch || '', slice: slice || '', docker_env: docker_env || '',
-    config_delivery_profile: config_delivery_profile || 'swr-spring-secret',
     erp_base_image, erp_base_registry_id, erp_base_registry_version,
   }
   error.value = ''

@@ -35,7 +35,7 @@ func seedWorkspaceSpecs(ctx context.Context, tx *sql.Tx, env int64) error {
 			return err
 		}
 	}
-	return nil
+	return seedCommonRenderReferences(ctx, tx, env)
 }
 
 // missingWorkspaceSpecs lists the deployment specifications an environment does not have yet.

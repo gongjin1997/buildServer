@@ -19,12 +19,12 @@ import type { TableHandle } from '@/components/dataTable'
 import DataTable from "@/components/DataTable.vue";
 import WorkspaceFilters from "@/components/WorkspaceFilters.vue";
 import { environmentOwnsScope, useWorkspaceContext, useContextQuery } from "@/composables/useWorkspace";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import ListSearch from "@/components/ListSearch.vue";
 import EnvironmentConfigTransfer from "@/components/EnvironmentConfigTransfer.vue";
 import { useListLocation } from "@/composables/useListLocation";
 const props = defineProps<{environmentId?: number}>();
-const route = useRoute(), context = useContextQuery(), workspace = useWorkspaceContext();
+const route = useRoute(), router = useRouter(), context = useContextQuery(), workspace = useWorkspaceContext();
 const location = useListLocation();
 const platformOnly = computed(() => !props.environmentId && route.query.scope_type === 'platform');
 const fixedScope = computed(() => props.environmentId ? {environment_id:props.environmentId} : platformOnly.value ? {scope_type:'platform',scope_id:0} : {});
@@ -117,6 +117,12 @@ const { clean, allowed } = useDraft(draft, {
 const opening = ref(false)
 let editorRequest: AbortController | undefined
 onScopeDispose(() => editorRequest?.abort())
+function dismissRegistration() {
+  closeEditor()
+  if (slotRegistration.value && props.environmentId) {
+    void router.replace({ path: '/environments/' + props.environmentId, query: { tab: 'infra', panel: 'baseline', project_id: route.query.project_id, app_id: route.query.app_id } })
+  }
+}
 function closeEditor() {
   editorRequest?.abort()
   visible.value = false
@@ -181,7 +187,16 @@ watch(
   },
   { immediate: true },
 );
-async function edit(row?: LegacyFields) {
+const slotRegistration = computed(() => {
+  const key = route.query.for_slot, type = route.query.type
+  if (!props.environmentId || typeof key !== 'string' || typeof type !== 'string' || !types.value[type]) return
+  if (key === type) return { key, type, name: '' }
+  if (key.startsWith(type + '/')) return { key, type, name: key.slice(type.length + 1) }
+})
+watch([slotRegistration, canCreate], ([slot, can]) => {
+  if (slot && can) void edit(undefined, slot.name)
+}, { immediate: true, flush: 'post' })
+async function edit(row?: LegacyFields, name = '') {
   if (busy.value || opening.value) return
   opening.value = true
   const request = new AbortController()
@@ -193,7 +208,7 @@ async function edit(row?: LegacyFields) {
     const detail = row ? await api.get<LegacyFields>('/api/resources/' + row.id, {}, request.signal) : undefined
     const data: LegacyFields = row
       ? { ...clone(row), ...detail, dependency_ids: (detail?.dependencies || []).map((item: LegacyFields) => item.id) }
-      : { name: '', type: route.query.type || 'gauss_db', scope_type: props.environmentId ? 'environment' : 'platform',
+      : { name, type: route.query.type || 'gauss_db', scope_type: props.environmentId ? 'environment' : 'platform',
           scope_id: props.environmentId || 0, attributes: {}, dependency_ids: [] }
     const type = types.value[data.type]
     data.attributes = { ...(data.attributes || {}) }
@@ -260,12 +275,21 @@ async function save() {
         dependency_ids: d.dependency_ids,
         base_version: editing.value?.version || 0,
       };
+    const slot = !editing.value && slotRegistration.value
+    let created: { id: number } | undefined
     if (editing.value) await api.put(`/api/resources/${editing.value.id}`, body);
-    else await api.post("/api/resources", body);
+    else created = await api.post<{ id: number }>("/api/resources", body);
     closeEditor();
     useWorkspaceStore().invalidate();
-    await table.value?.reload();
-    message.success("资源已保存");
+    if (slot && created?.id && props.environmentId && session.global('environment.config')) {
+      busy.value = false
+      await router.replace({ path: '/environments/' + props.environmentId, query: { tab: 'infra', panel: 'baseline',
+        focus_slot: slot.key, choose_resource: String(created.id), project_id: route.query.project_id, app_id: route.query.app_id } })
+      message.success('实例已登记，请确认铺底项的关联')
+    } else {
+      await table.value?.reload()
+      message.success("资源已保存")
+    }
   } catch (e) {
     error.value = errorMessage(e, "保存失败");
   } finally {
@@ -344,8 +368,8 @@ async function remove(row: LegacyFields) {
     </template>
   </DataTable>
   <EditorDialog :model-value="visible && !editing" title="登记资源" size="large" :busy="busy" :error="error"
-    :can-save="canCreate && !platformRegistryDraft" :before-close="allowed" @update:model-value="open => { if (!open) closeEditor() }" @save="save">
-    <ResourceEntryFields v-model="draft" :editing="editing" :environment-id="environmentId" :platform-only="platformOnly"
+    :can-save="canCreate && !platformRegistryDraft" :before-close="allowed" @update:model-value="open => { if (!open) dismissRegistration() }" @save="save">
+    <ResourceEntryFields v-model="draft" :slot-registration="slotRegistration" :editing="editing" :environment-id="environmentId" :platform-only="platformOnly"
         :busy="busy" :can-create="canCreate" :platform-registry-draft="platformRegistryDraft" :types="types" :parents="parents"
         :creation-dependencies="creationDependencies" :attr-fields="attrFields" :writable="writable" />
   </EditorDialog>

@@ -34,6 +34,7 @@ import Certificates from '@/views/Certificates.vue'
 // batch edits are staged by useConfigBatch; this component keeps the row editor.
 const props = defineProps<{
   environmentId: number
+  localOnly?: boolean
   view: SystemConfigView
   // Embedded in a deployment unit's page: the unit is fixed and the unit pickers are hidden.
   fixedUnit?: number
@@ -337,6 +338,16 @@ async function persist(inherit = false) {
     busy.value = false
   }
 }
+async function restoreCommon(row: SystemConfigRow) {
+  if (busy.value || !globalWrite.value || !row.has_common || !await confirmAction('恢复公共默认值？', row.key)) return
+  busy.value = true
+  try { await api.put(endpoint.value + '/' + row.id, { base_version: row.base_version, inherit_common: true }); await table.value?.reload(); ElMessage.success('已恢复公共默认值') }
+  catch (e) { error.value = errorMessage(e, '恢复公共默认失败') }
+  finally { busy.value = false }
+}
+function canCopyRow(row: SystemConfigRow) {
+  return canBatch.value && !batch.busy.value && !secretRow(row) && !row.locked && !row.read_only_source && row.support !== 'inventory' && row.category !== 'structure' && ['file','env'].includes(row.kind)
+}
 async function restore() {
   const title = isReference.value ? '恢复环境敏感引用？' : '恢复环境继承？'
   if (await confirmAction(title, '将移除该部署单元对此项的覆盖。')) await persist(true)
@@ -392,7 +403,7 @@ async function recycleField(row: SystemConfigRow) {
       ref="table"
       :aria-label="label"
       :endpoint="endpoint"
-      :params="params"
+      :params="{ ...params, scope_view: localOnly ? 'local' : undefined }"
       :columns="columns"
       :action-width="view !== 'global' && unitId ? 208 : 144"
       :inactive="!validView || imageOnly"
@@ -535,12 +546,13 @@ async function recycleField(row: SystemConfigRow) {
           {{ isReference ? maySetUnitSecret && row.required ? '设置敏感值' : '设置引用' : '编辑' }}
         </el-button>
         <span v-else-if="canWriteConfig" class="muted">{{ isReference && row.required ? '预置要求引用' : row.support === 'inventory' ? '仅供登记' : '环境已锁定' }}</span>
-        <el-button v-if="selected?.id !== row.id && canBatch && !batchBusy && !secretRow(row) && !row.locked && !row.read_only_source && row.support !== 'inventory' && row.category !== 'structure' && ['file', 'env'].includes(row.kind)"
-          link type="primary" @click="copy(row)">复制</el-button>
-        <el-dropdown v-if="selected?.id !== row.id && row.can_recycle && !batchMode" trigger="click">
+        <el-dropdown v-if="selected?.id !== row.id && !batchMode && !row.read_only_source && (canCopyRow(row) || row.can_recycle || !unitId && globalWrite && editableRow(row))" trigger="click">
           <el-button link :aria-label="'更多 ' + row.key + ' 操作'">更多</el-button>
           <template #dropdown><el-dropdown-menu>
-            <el-dropdown-item class="danger-item" @click="recycleField(row)">删除配置项</el-dropdown-item>
+            <el-dropdown-item @click="router.push({path:'/environments/'+environmentId,query:{tab:'config',panel:'governance',reference_key:row.key}})">查看引用与废弃规则</el-dropdown-item>
+            <el-dropdown-item v-if="canCopyRow(row)" @click="copy(row)">复制配置项</el-dropdown-item>
+            <el-dropdown-item v-if="!unitId && globalWrite && row.has_common && !row.inherits_common" @click="restoreCommon(row)">恢复公共默认</el-dropdown-item>
+            <el-dropdown-item v-if="row.can_recycle" divided class="danger-item" @click="recycleField(row)">删除配置项</el-dropdown-item>
           </el-dropdown-menu></template>
         </el-dropdown>
       </template>

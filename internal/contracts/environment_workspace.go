@@ -49,18 +49,19 @@ type AppTemplateWrite struct {
 	CertificateRefs           []UnitCertificate `json:"certificate_refs"`
 }
 type EnvironmentFieldWrite struct {
-	UnitID      int64   `json:"unit_id,omitempty"`
-	BaseVersion any     `json:"base_version,omitempty"`
-	Value       *string `json:"value,omitempty"`
-	Enabled     *bool   `json:"enabled,omitempty"`
-	Locked      *bool   `json:"locked,omitempty"`
-	Inherit     bool    `json:"inherit,omitempty"`
-	Referenced  *bool   `json:"referenced,omitempty"`
-	Key         string  `json:"key,omitempty"`
-	Kind        string  `json:"kind,omitempty"`
-	Description string  `json:"description,omitempty"`
-	Filename    string  `json:"filename,omitempty"`
-	MountPath   string  `json:"mount_path,omitempty"`
+	InheritCommon bool    `json:"inherit_common,omitempty"`
+	UnitID        int64   `json:"unit_id,omitempty"`
+	BaseVersion   any     `json:"base_version,omitempty"`
+	Value         *string `json:"value,omitempty"`
+	Enabled       *bool   `json:"enabled,omitempty"`
+	Locked        *bool   `json:"locked,omitempty"`
+	Inherit       bool    `json:"inherit,omitempty"`
+	Referenced    *bool   `json:"referenced,omitempty"`
+	Key           string  `json:"key,omitempty"`
+	Kind          string  `json:"kind,omitempty"`
+	Description   string  `json:"description,omitempty"`
+	Filename      string  `json:"filename,omitempty"`
+	MountPath     string  `json:"mount_path,omitempty"`
 }
 
 type ConfigWorkbook struct {
@@ -268,6 +269,64 @@ type SystemFieldsBatch struct {
 
 type SystemFieldsSaved struct {
 	Saved int `json:"saved"`
+}
+
+type CommonRenderKey struct {
+	KeyName      string  `json:"key_name"`
+	Category     string  `json:"category"`
+	Level        string  `json:"level,omitempty"`
+	ValueType    string  `json:"value_type"`
+	Label        string  `json:"label"`
+	DefaultValue *string `json:"default_value"`
+	OutputFile   string  `json:"output_file"`
+	TargetPath   string  `json:"target_path"`
+	Version      int64   `json:"version"`
+	FieldID      *int64  `json:"field_id"`
+	Inherited    bool    `json:"inherited"`
+}
+type CommonRenderKeyPage struct {
+	Items []CommonRenderKey `json:"items"`
+	Total int               `json:"total"`
+}
+type CommonRenderKeyWrite struct {
+	BaseVersion int64  `json:"base_version"`
+	Value       string `json:"value"`
+}
+type CommonRenderKeySaved struct {
+	Key string `json:"key"`
+}
+type TemplateInput struct {
+	Key       string `json:"key"`
+	Source    string `json:"source"`
+	Path      string `json:"path,omitempty"`
+	Sensitive bool   `json:"sensitive,omitempty"`
+	Missing   bool   `json:"missing,omitempty"`
+	Editable  bool   `json:"editable,omitempty"`
+}
+type TemplateFile struct {
+	Name   string          `json:"name"`
+	Object string          `json:"object"`
+	Inputs []TemplateInput `json:"inputs"`
+}
+type EnvironmentTemplateInputs struct {
+	Ready            *bool          `json:"ready,omitempty"`
+	Files            []TemplateFile `json:"files"`
+	Profile          string         `json:"profile"`
+	Mode             string         `json:"mode,omitempty"`
+	UnitName         string         `json:"unit_name,omitempty"`
+	WorkloadTemplate string         `json:"workload_template,omitempty"`
+	ArtifactVersion  string         `json:"artifact_version,omitempty"`
+	Missing          []string       `json:"missing,omitempty"`
+}
+
+type ResourceSlotWrite struct {
+	Type     string `json:"type"`
+	Name     string `json:"name,omitempty"`
+	Required bool   `json:"required"`
+}
+
+type ResourceSlotChange struct {
+	Key string `json:"key"`
 }
 
 type ResourceSlotPage struct {

@@ -1,0 +1,129 @@
+<script setup lang="ts">
+import { computed, onScopeDispose, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { api } from '@/api/http'
+import { errorMessage } from '@/domain/format'
+import { useEnvironmentUnits } from '@/composables/useEnvironmentUnits'
+import { useDraft } from '@/composables/workflow'
+import { useSession } from '@/stores/session'
+
+import type { CommonRenderKey as CommonKey, CommonRenderKeyPage, EnvironmentTemplateInputs as Report } from '@/api/generated'
+const props = defineProps<{ environmentId: number; view: 'common' | 'inputs' }>()
+const route = useRoute(), session = useSession()
+const catalog = useEnvironmentUnits(() => props.view === 'inputs' ? props.environmentId : undefined)
+const units = catalog.unitOptions
+const unit = computed(() => Number(route.query.unit_id) || undefined)
+const keys = ref<CommonKey[]>([]), report = ref<Report>(), search = ref(''), file = ref('')
+const error = ref(''), busy = ref(false), editing = ref<CommonKey>(), value = ref(''), loading = ref(false)
+const { clean, allowed } = useDraft(value, { canNavigate: () => !busy.value })
+const base = computed(() => '/api/environments/' + props.environmentId)
+let request: AbortController | undefined
+onScopeDispose(() => request?.abort())
+async function reload() {
+  request?.abort()
+  const read = new AbortController()
+  request = read
+  error.value = ''
+  loading.value = true
+  try {
+    if (props.view === 'common') {
+      const data = await api.get<CommonRenderKeyPage>(base.value + '/render-keys', {}, read.signal)
+      if (!read.signal.aborted) keys.value = data.items
+    } else {
+      const data = await api.get<Report>(base.value + '/template-inputs', { unit_id: unit.value }, read.signal)
+      if (!read.signal.aborted) {
+        report.value = data
+        if (typeof route.query.output_file === 'string' && data.files.some(f => f.name === route.query.output_file)) file.value = route.query.output_file
+        else if (!data.files.some(f => f.name === file.value)) file.value = data.files[0]?.name || ''
+      }
+    }
+  } catch (e) { if (!read.signal.aborted) error.value = errorMessage(e, '读取渲染配置失败') }
+  finally { if (!read.signal.aborted) loading.value = false }
+}
+defineExpose({ reload })
+watch([base, () => props.view, unit], () => { editing.value = undefined; value.value = ''; clean(); report.value = undefined; keys.value = []; void reload() }, { immediate: true })
+const includes = (text: string) => text.toLowerCase().includes(search.value.trim().toLowerCase())
+const visibleKeys = computed(() => keys.value.filter(k => (!file.value || k.output_file === file.value) && includes(k.key_name + ' ' + k.label)))
+const files = computed(() => report.value?.files || [])
+const selectedFile = computed(() => files.value.find(f => f.name === file.value))
+const outputFiles = computed(() => [...new Set(keys.value.map(k => k.output_file))])
+async function edit(row: CommonKey) {
+  if (busy.value || editing.value && !await allowed()) return
+  editing.value = row; value.value = row.default_value ?? ''; error.value = ''; clean()
+}
+async function cancel() { if (await allowed()) { editing.value = undefined; error.value = '' } }
+async function save() {
+  const row = editing.value
+  if (!row || busy.value) return
+  busy.value = true; error.value = ''
+  try {
+    await api.put('/api/common-render-keys/' + encodeURIComponent(row.key_name), { base_version: row.version, value: value.value })
+    clean(); editing.value = undefined; await reload(); ElMessage.success('公共默认值已更新')
+  } catch (e) { error.value = errorMessage(e, '保存公共默认失败') }
+  finally { busy.value = false }
+}
+function local(key: string, sensitive = false) {
+  const panel = sensitive ? 'sensitive' : props.view === 'inputs' && unit.value ? 'unit' : 'global'
+  return { path: '/environments/' + props.environmentId, query: { tab: 'config', panel, scope_view: 'all', unit_id: props.view === 'inputs' && unit.value ? String(unit.value) : undefined,
+    ['system_' + panel + '_key']: key, artifact_key: key } }
+}
+</script>
+<template>
+  <section class="render-workspace" :aria-busy="loading">
+    <el-alert v-if="error" :title="error" type="error" :closable="false"><el-button link @click="reload">刷新</el-button></el-alert>
+    <template v-if="view === 'common'">
+      <h2>公共配置</h2><p class="muted">多个环境共用这里的默认值。环境或部署单元有单独设置时，按该范围的配置生效。</p>
+      <div class="render-filters"><el-input v-model="search" clearable aria-label="搜索公共配置键" placeholder="搜索配置键或名称" />
+        <el-select v-model="file" clearable aria-label="筛选输出文件" placeholder="全部输出文件"><el-option v-for="f in outputFiles" :key="f" :label="f" :value="f" /></el-select></div>
+      <div class="env-sheet-scroll"><table class="env-sheet"><thead><tr><th>公共配置键</th><th>默认值</th><th>渲染到</th><th>操作</th></tr></thead>
+        <tbody><tr v-for="row in visibleKeys" :key="row.key_name"><th scope="row"><code>{{ row.key_name }}</code><small>{{ row.label }}</small></th>
+          <td data-label="默认值"><template v-if="editing?.key_name === row.key_name">
+            <el-switch v-if="row.value_type === 'boolean'" v-model="value" active-value="true" inactive-value="false" :aria-label="row.label" />
+            <el-input v-else v-model="value" :type="row.key_name.endsWith('.xml')?'textarea':'text'" aria-label="公共默认值" /></template>
+            <span v-else>{{ row.default_value === null ? '未设置' : row.default_value || '空字符串' }}</span></td>
+          <td data-label="渲染到">{{ row.output_file }}</td><td data-label="操作"><div class="render-actions">
+            <template v-if="editing?.key_name === row.key_name"><el-button link :disabled="busy" @click="cancel">取消</el-button><el-button link type="primary" :loading="busy" @click="save">保存</el-button></template>
+            <template v-else><el-button v-if="session.global('config.manage')" link type="primary" @click="edit(row)">编辑默认</el-button>
+              <RouterLink v-if="row.field_id && session.global('environment.config')" :to="local(row.key_name)">环境覆盖</RouterLink></template>
+          </div></td></tr></tbody></table></div>
+    </template>
+    <template v-else>
+      <h2>渲染模板与配置项</h2>
+      <div class="render-filters"><label>部署单元
+        <select aria-label="查看部署单元的模板输入" :value="unit || ''" @change="$router.push({query:{ ...$route.query, unit_id: ($event.target as HTMLSelectElement).value || undefined }})">
+          <option value="">环境共享配置</option><option v-for="u in units" :key="u.value" :value="u.value">{{ u.label }}</option>
+        </select></label><el-input v-model="search" placeholder="搜索当前文件的键" aria-label="搜索模板输入" clearable /></div>
+      <p v-if="unit && report?.mode && report.mode !== 'managed'" class="muted">{{ report.mode === 'inventory' ? '此单元只登记台账。' : '此单元当前沿用集群已有配置，整套接管后可预览渲染输入。' }}</p>
+      <p v-else-if="unit" class="muted">{{ report?.artifact_version ? '配置制品 ' + report.artifact_version : '此单元尚未选择配置制品' }}<template v-if="report?.workload_template"> · {{ report.workload_template }}</template></p>
+      <p v-if="report?.ready === false && report.missing?.length" role="status" class="muted">预览待补充 · {{ report.missing.join('、') }}</p>
+      <div v-if="report && files.length" class="render-files">
+        <nav aria-label="输出文件"><button v-for="f in files" :key="f.name" type="button" :aria-current="file === f.name ? 'page' : undefined" @click="file=f.name">{{ f.name }}</button></nav>
+        <section v-if="selectedFile"><h3>{{ selectedFile.name }}</h3><p class="muted">{{ selectedFile.object }}</p>
+          <p v-if="!selectedFile.inputs.length" class="muted">{{ file === 'application-iac.properties' ? '关联环境基础设施后，这里显示可导出的普通连接键。' : '当前范围没有此文件的额外输入。' }}</p>
+          <ul class="render-keys"><li v-for="k in selectedFile.inputs.filter(i=>includes(i.key+' '+(i.path||'')))" :key="k.key+' '+k.path">
+            <div><code>{{ k.key }}</code><small>{{ k.source }}<template v-if="k.path"> · {{ k.path }}</template></small></div>
+            <span v-if="k.missing">待填写</span><span v-if="k.sensitive">敏感</span>
+            <RouterLink v-if="k.editable" :to="local(k.key, k.sensitive)">查看配置</RouterLink>
+          </li></ul>
+        </section>
+      </div>
+    </template>
+  </section>
+</template>
+<style scoped>
+.render-workspace { min-width:0; }
+.render-workspace h2,.render-workspace h3 { margin:0; font-size:17px; overflow-wrap:anywhere; }
+.render-workspace p { margin:5px 0 12px; }.render-workspace code,.render-workspace td { overflow-wrap:anywhere; }
+.render-filters,.render-actions { display:flex; gap:8px 14px; align-items:center; flex-wrap:wrap; }
+.render-filters { margin:14px 0; }.render-filters > * { max-width:300px; }.render-filters label { display:grid;gap:4px; }
+.render-filters select { max-width:100%; padding:7px; color:inherit; border:1px solid var(--hi-border);border-radius:4px;background:var(--hi-bg-card); }
+.render-actions > *, .render-keys a { white-space:nowrap; }
+.render-workspace small { display:block;color:var(--hi-text-2);font-size:12px;font-weight:normal; }
+.render-files { display:grid;grid-template-columns:minmax(150px,26%) minmax(0,1fr);gap:18px; }
+.render-files nav { display:flex;flex-direction:column;gap:2px; }
+.render-files nav button { background:transparent;border:0;text-align:start;padding:8px 10px;color:var(--hi-text-2);cursor:pointer;overflow-wrap:anywhere; }
+.render-files nav button[aria-current] { background:var(--hi-bg-soft);color:var(--el-color-primary);font-weight:600; }
+.render-keys { list-style:none;padding:0;margin:0; }.render-keys li { display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--hi-border-light); }.render-keys li>div { flex:1;min-width:0; }
+@container environment (max-width: 650px) { .render-files { grid-template-columns:minmax(0,1fr); }.render-files nav { flex-flow:row wrap; }.render-filters > * {max-width:100%;} }
+</style>

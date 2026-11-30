@@ -15,25 +15,39 @@ func seedResourceSlots(ctx context.Context, tx *sql.Tx, env int64) error {
 	if err != nil {
 		return err
 	}
-	existing, err := store.Query(ctx, tx, "SELECT requirement FROM environment_resource_slots WHERE environment_id=$1", env)
+	existing, err := store.Query(ctx, tx, "SELECT requirement,source FROM environment_resource_slots WHERE environment_id=$1", env)
 	if err != nil {
 		return err
 	}
-	have := map[string]bool{}
+	have := map[string]string{}
 	for _, row := range existing {
-		have[store.String(row["requirement"])] = true
+		have[store.String(row["requirement"])] = store.String(row["source"])
+	}
+	sources := map[string]string{}
+	for _, raw := range store.Array(r["required_resources"]) {
+		key := resourceRequirementKey(resourceDeclaration(raw))
+		if store.Bool(store.Object(raw)["environment_local"]) {
+			sources[key] = "环境自定义"
+		} else if sources[key] == "" {
+			sources[key] = "环境预置"
+		}
 	}
 	for _, req := range requirements(r["required_resources"], store.String(r["platform"])) {
-		if have[req.Key] {
+		source := sources[req.Key]
+		if source == "" {
+			source = "平台预置"
+		}
+		if prev, ok := have[req.Key]; ok {
+			if prev != source {
+				if _, err = tx.ExecContext(ctx, "UPDATE environment_resource_slots SET source=$3 WHERE environment_id=$1 AND requirement=$2", env, req.Key, source); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		name := req.Name
 		if name == "" {
 			name = store.String(r["code"]) + "-" + strings.ReplaceAll(req.Type, "_", "-")
-		}
-		source := "平台预置"
-		if store.Int(r["preset_id"]) > 0 {
-			source = "环境预置"
 		}
 		if _, err = tx.ExecContext(ctx, "INSERT INTO environment_resource_slots(environment_id,requirement,name,source) VALUES($1,$2,$3,$4)", env, req.Key, name, source); err != nil {
 			return err
@@ -58,6 +72,10 @@ func (s *Server) resourceSlots(q *Request) (any, error) {
 		return nil, forbidden()
 	}
 	state, e := s.requestState(q)
+	if e != nil {
+		return nil, e
+	}
+	namespaces, e := s.visibleOverviewNamespaces(q)
 	if e != nil {
 		return nil, e
 	}
@@ -88,6 +106,7 @@ func (s *Server) resourceSlots(q *Request) (any, error) {
 				status = "ready"
 			}
 		}
+		r["readiness"] = overviewRequirement(r, len(namespaces))
 		r["status"] = status
 		if !matchSearch(q, r, "name", "label", "key", "type") || q.R.URL.Query().Get("status") != "" && q.R.URL.Query().Get("status") != status {
 			continue

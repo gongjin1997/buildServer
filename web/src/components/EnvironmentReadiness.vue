@@ -72,14 +72,17 @@ function action(item: ReadinessItem) {
     return { label, to: props.panelLink('infra', 'namespaces') }
   }
   if (item.status === 'unsupported' || (item.status === 'configured' && item.check_status === 'success')) return
-  if (item.type === 'image_secret') return { label: '环境准备', to: props.panelLink('infra', 'preparations') }
+  if (item.type === 'image_secret') {
+    if (props.items?.find(row => row.key === 'namespace')?.namespace_count === 0) return { label: '先关联命名空间', to: props.panelLink('infra', 'namespaces') }
+    return { label: '准备拉取凭据', to: props.panelLink('infra', 'preparations') }
+  }
   const writable = session.global('environment.config')
   if (item.type === 'namespace' && !item.target) {
     const to = props.panelLink('infra', 'namespaces')
     if (to) return { label: writable ? '关联命名空间' : '查看命名空间', to }
   }
   const checking = item.status === 'configured'
-  const slot = props.panelLink('infra', 'registry', !checking && writable ? { focus_slot: item.key } : undefined)
+  const slot = props.panelLink('infra', 'baseline', !checking && writable ? { focus_slot: item.key } : undefined)
   if (slot) {
     if (checking) return { label: '查看检测', to: slot }
     return { label: item.type === 'cluster' ? '查看集群选择' : '查看资源选择', to: slot }
@@ -93,7 +96,7 @@ const groups = computed(() => [true, false].map(mandatory => {
       ...item, state: state(item), action: action(item),
       detail: detail(item),
       defaultLink: item.key === 'namespace' && item.namespace_count && session.global('environment.config')
-        ? props.panelLink('infra', 'registry', { focus_slot: 'namespace' }) : undefined,
+        ? props.panelLink('infra', 'baseline', { focus_slot: 'namespace' }) : undefined,
     }))
   return { mandatory, items, hasFailure: items.some(item => item.check_status === 'failed') }
 }).filter(group => group.items.length))

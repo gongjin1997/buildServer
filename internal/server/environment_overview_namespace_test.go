@@ -43,6 +43,10 @@ func TestOverviewSeparatesNamespaceMembershipFromDefaultChecks(t *testing.T) {
 		t.Fatal("multiple memberships must not select an arbitrary default", def)
 	}
 	rows := overview()
+	slotReadiness := items(hit("GET", base+"/resource-slots", nil), "items")
+	if store.Digest(slotReadiness["namespace"]["readiness"]) != store.Digest(rows["namespace"]) {
+		t.Fatal("铺底清单必须沿用环境关联数量")
+	}
 	if ns := rows["namespace"]; ns["status"] != "configured" || ns["default_target"] != nil || store.Int(ns["namespace_count"]) != 2 {
 		t.Fatal("both associations must count without a default", ns)
 	}
@@ -59,6 +63,10 @@ func TestOverviewSeparatesNamespaceMembershipFromDefaultChecks(t *testing.T) {
 		}
 	}
 	prepare(a)
+	slotReadiness = items(hit("GET", base+"/resource-slots", nil), "items")
+	if store.Digest(slotReadiness["image_secret"]["readiness"]) != store.Digest(overview()["image_secret"]) {
+		t.Fatal("铺底清单必须展示实际凭据覆盖")
+	}
 	if pull := overview()["image_secret"]; store.Int(pull["prepared_namespace_count"]) != 1 || pull["status"] != "missing" {
 		t.Fatal("a receipt in one namespace must not cover the other", pull)
 	}

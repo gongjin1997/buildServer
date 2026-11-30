@@ -11,7 +11,7 @@ import ServiceLiveDrift from '../src/components/ServiceLiveDrift.vue'
 import EnvironmentConfigGovernance from '../src/components/EnvironmentConfigGovernance.vue'
 import Detail from '../src/views/Detail.vue'
 import ServiceDetail from '../src/views/ServiceDetail.vue'
-import { configDeliveryProfileLabel, configDeliveryProfiles, environmentExtendedFields } from '../src/domain/environment'
+import { configDeliveryLabel, environmentExtendedFields } from '../src/domain/environment'
 
 vi.mock('../src/api/http', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() },
@@ -38,16 +38,9 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-it('配置交付模式只提供已实现的两种渲染形态，并提供扩展环境字段', () => {
-  expect(configDeliveryProfiles.map((p) => p.value)).toEqual(['swr-spring-secret', 'cce-cnnc-shared'])
-  expect(configDeliveryProfileLabel('swr-spring-secret')).toContain('Spring Secret')
-  expect(configDeliveryProfileLabel('cce-cnnc-shared')).toContain('中核 CCE 共享配置包')
-  expect(environmentExtendedFields.map((f) => f.key)).toEqual([
-    'config_delivery_profile',
-    'arch',
-    'slice',
-    'docker_env',
-  ])
+it('环境固定使用 CCE 共享配置包且无需选择交付模式', () => {
+  expect(configDeliveryLabel).toBe('CCE 共享配置包')
+  expect(environmentExtendedFields.map(f=>f.key)).toEqual(['arch','slice','docker_env'])
 })
 
 it('ServiceLiveDrift 展示漂移对象明细与一致状态', async () => {
@@ -225,7 +218,7 @@ it('部署单元页按 概览 / 配置 / 资源与证书 / 工作负载 / 发布
     expect(view.findAll('.el-tabs__item').map((el) => el.text().trim())).toEqual(['概览', '配置', '资源与证书', '工作负载', '发布', '运行与线上'])
     expect(view.text()).toContain('metaerp-orders')
     expect(view.text()).toContain('cnnc-orders-pro')
-    expect(view.text()).toContain('中核 CCE 共享配置包')
+    expect(view.text()).toContain('CCE 共享配置包')
     expect(view.text()).toContain('沿用应用部署架构')
     expect(view.text()).toContain('补齐所需资源与配置后才可发布')
     expect(view.findAll('button').find((b) => b.text() === '发布镜像')!.attributes('disabled')).toBeDefined()

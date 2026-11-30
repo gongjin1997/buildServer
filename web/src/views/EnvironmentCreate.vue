@@ -4,7 +4,7 @@ import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage as message } from 'element-plus'
 import { api, optionsFor } from '@/api/http'
 import type { LegacyFields } from '@/api/legacy'
-import { configDeliveryProfileLabel, defaultERPBaseImage, descriptionField, environmentExtendedFields, environmentFields, platformName } from '@/domain/environment'
+import { configDeliveryLabel, defaultERPBaseImage, descriptionField, environmentExtendedFields, environmentFields, platformName } from '@/domain/environment'
 import { errorMessage, formatValue } from '@/domain/format'
 import { validateFields } from '@/domain/forms'
 import { requestId } from '@/domain/request-id'
@@ -19,7 +19,6 @@ const router = useRouter(),
   route = useRoute()
 const draft = ref<LegacyFields>({
   tier: 'test', platform: 'kubernetes', arch: 'arm64',
-  config_delivery_profile: 'swr-spring-secret',
   erp_base_image: defaultERPBaseImage, selections: {},
 })
 const step = ref(0),
@@ -165,7 +164,7 @@ async function create() {
         <el-descriptions-item label="默认基础镜像"><span class="mono">{{ draft.erp_base_image }}</span></el-descriptions-item>
         <el-descriptions-item label="平台">{{ platformName(draft.platform) }}</el-descriptions-item>
         <el-descriptions-item label="级别">{{ formatValue('tier', draft.tier) }}</el-descriptions-item>
-        <el-descriptions-item label="配置交付模式">{{ configDeliveryProfileLabel(draft.config_delivery_profile) }}</el-descriptions-item>
+        <el-descriptions-item label="配置交付模式">{{ configDeliveryLabel }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.arch" label="CPU 架构">{{ String(draft.arch).toUpperCase() }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.slice" label="环境切片">{{ draft.slice }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.target_organization" label="目标镜像组织">{{ draft.target_organization }}</el-descriptions-item>

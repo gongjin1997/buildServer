@@ -186,7 +186,12 @@ func (s *Server) workloadTemplateRoutes() {
 	s.Handle("GET", envRoot+"/units/{unit}/manifest", "authenticated", false, false, s.environmentManifest)
 	s.Handle("POST", envRoot+"/units/{unit}/workload-template/preview", "service.config", false, false, s.unitWorkloadTemplate)
 	s.Handle("PUT", envRoot+"/units/{unit}/workload-template", "service.config", false, false, s.unitWorkloadTemplate)
+	s.Handle("GET", envRoot+"/template-inputs", "authenticated", false, false, s.environmentTemplateInputs)
+	s.Handle("GET", envRoot+"/render-keys", "authenticated", false, false, s.environmentRenderKeys)
+	s.Handle("PUT", "/api/common-render-keys/{key}", "config.manage", false, false, s.saveCommonRenderKey)
 	s.Handle("GET", envRoot+"/resource-slots", "authenticated", false, false, s.resourceSlots)
+	s.Handle("POST", envRoot+"/resource-slots", "environment.config", false, false, s.addEnvironmentSlot)
+	s.Handle("DELETE", envRoot+"/resource-slots/{slot}", "environment.config", false, false, s.removeEnvironmentSlot)
 	s.Handle("PUT", envRoot+"/system-config/batch", "authenticated", false, false, s.saveFieldBatch)
 }
 func (s *Server) getTemplate(q *Request, id int64) (store.Row, error) {

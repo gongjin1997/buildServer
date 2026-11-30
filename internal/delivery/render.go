@@ -253,7 +253,9 @@ func Render(i RenderInput) ([]store.Row, error) {
 			obj["data"] = data
 		}
 		fileObjects[store.String(file["name"])] = obj
-		objects = append(objects, obj)
+		if !store.Bool(file["external"]) {
+			objects = append(objects, obj)
+		}
 	}
 	service := store.Object(spec["service"])
 	ports := []any{}

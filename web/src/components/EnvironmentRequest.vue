@@ -1,52 +1,36 @@
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { api, fetchAll } from '@/api/http'
-import type { LegacyFields } from '@/api/legacy'
+import { api } from '@/api/http'
+import type { RequestParameter } from '@/api/generated'
+import { editableRequest, type ResourceRequestState } from '@/domain/environmentInfrastructure'
 import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
-import EnvironmentRequirements from './EnvironmentRequirements.vue'
-import EnvironmentResourceSelection from './EnvironmentResourceSelection.vue'
 import EnvironmentCatalog from './EnvironmentCatalog.vue'
 import EnvironmentConfigCopyDialog from './EnvironmentConfigCopyDialog.vue'
-import ClusterSnapshotDialog from './ClusterSnapshotDialog.vue'
 
 interface RequestEntry { id: number; key: string; description: string; value: string; secret: boolean }
-const props = withDefaults(defineProps<{ environmentId: number; mode?: 'parameters' | 'resources' }>(), { mode: 'parameters' })
+const props = defineProps<{ environmentId: number }>()
 const emit = defineEmits<{ saved: [] }>()
-const route = useRoute()
-const router = useRouter()
 const directory = useTemplateRef<InstanceType<typeof EnvironmentCatalog>>('directory')
 const editor = useTemplateRef<HTMLElement>('editor')
 defineExpose({ reload: () => Promise.all([load(true), directory.value?.reload()]) })
 
 const session = useSession()
-const state = ref<LegacyFields>({ items: [], entries: [], selections: {} })
-const slots = ref<LegacyFields[]>([])
-const pendingSlots = computed(() => slots.value.length ? slots.value.filter(slot => slot.status === 'pending').length
-  : state.value.items.filter((slot: LegacyFields) => !slot.target?.id).length)
+const state = ref<ResourceRequestState>({ version: 0, items: [], entries: [], selections: {} })
 const requestDraft = ref({ base_version: 0, refresh_versions: {}, target_organization: '', selections: {} })
 const entries = ref<RequestEntry[]>([])
-const editing = ref<'parameters' | 'resources'>()
-const focused = ref('')
+const editing = ref(false)
 const error = ref('')
 const loadError = ref('')
 const ready = ref(false)
 const busy = ref(false)
-const checkingKey = ref('')
 const changingEditor = ref(false)
 const copyDialogOpen = ref(false)
-const snapshotOpen = ref(false)
-const boundClusterSlot = computed(() =>
-  slots.value.find((s) => s.key === 'cluster' && s.target?.id)
-  || (state.value.items || []).find((s: LegacyFields) => s.key === 'cluster' && s.target?.id),
-)
 let nextEntryId = 0
-let retainedEntries: LegacyFields[] = []
+let retainedEntries: RequestParameter[] = []
 let request: AbortController | undefined
-const slotStatus: Record<string, string> = { pending: '待申请', linked: '已关联', ready: '已就绪' }
 const { clean, allowed, dirty } = useDraft(computed(() => ({ request: requestDraft.value, entries: entries.value })), {
   canNavigate: () => !busy.value && !changingEditor.value,
 })
@@ -55,14 +39,6 @@ const writeSecret = computed(() => session.global('secret.manage'))
 const path = computed(() => '/api/environments/' + props.environmentId + '/resource-request')
 onScopeDispose(() => request?.abort())
 
-const slotMetaByKey = computed(() => new Map<string, LegacyFields>((state.value.items || []).map((item: LegacyFields) => [String(item.key), item])))
-function slotVersionDrift(slot: LegacyFields): { pinned: number; current: number } | undefined {
-  if (slot.type === 'swr' || slot.type === 'cluster') return undefined
-  const meta = slotMetaByKey.value.get(String(slot.key))
-  const pinned = Number(meta?.target?.version ?? slot.target?.version ?? 0)
-  const current = Number(meta?.target?.current_version ?? slot.target?.current_version ?? 0)
-  if (pinned > 0 && current > pinned) return { pinned, current }
-}
 async function load(silent = false) {
   request?.abort()
   const controller = new AbortController()
@@ -70,48 +46,26 @@ async function load(silent = false) {
   loadError.value = ''
   if (!silent) ready.value = false
   try {
-    const [requestData, slotData] = await Promise.allSettled([
-      api.get<LegacyFields>(path.value, {}, controller.signal),
-      fetchAll<LegacyFields>('/api/environments/' + props.environmentId + '/resource-slots', {}, controller.signal),
-    ])
-    if (requestData.status === 'rejected') throw requestData.reason
+    const data = await api.get<ResourceRequestState>(path.value, {}, controller.signal)
     if (!controller.signal.aborted) {
-      state.value = requestData.value
-      slots.value = slotData.status === 'fulfilled' ? slotData.value : []
+      state.value = data
       ready.value = true
     }
   } catch (e) {
-    if (!controller.signal.aborted) loadError.value = errorMessage(e, '资源申请加载失败')
+    if (!controller.signal.aborted) loadError.value = errorMessage(e, '初始化参数加载失败')
   }
-}
-async function reloadSlotsOnly() {
-  try {
-    slots.value = await fetchAll<LegacyFields>('/api/environments/' + props.environmentId + '/resource-slots')
-  } catch { /* keep existing slots */ }
 }
 watch(() => props.environmentId, () => {
   ready.value = false
-  slots.value = []
-  state.value = { items: [], entries: [], selections: {} }
+  state.value = { version: 0, items: [], entries: [], selections: {} }
   closeEditor()
   void load()
 }, { immediate: true })
-watch([ready, () => route.query.focus_slot], ([isReady, focusKey]) => {
-  if (!isReady || props.mode !== 'resources' || !writable.value || typeof focusKey !== 'string' || !focusKey) return
-  const slot = slots.value.find(item => item.key === focusKey)
-  if (!slot) return
-  const drift = slotVersionDrift(slot)
-  void edit('resources', focusKey, !!drift)
-  const { focus_slot: _, ...rest } = route.query
-  void router.replace({ query: rest })
-}, { immediate: true })
-
 function addEntry() {
   entries.value.push({ id: nextEntryId++, key: '', description: '', value: '', secret: false })
 }
 function closeEditor() {
-  editing.value = undefined
-  focused.value = ''
+  editing.value = false
   error.value = ''
   entries.value = []
   clean()
@@ -120,41 +74,26 @@ async function cancelEditor() {
   if (dirty.value && !(await allowed())) return
   closeEditor()
 }
-async function edit(kind: 'parameters' | 'resources', key = '', precheckRefresh = false) {
-  if (!ready.value || !writable.value || busy.value || changingEditor.value || (editing.value === kind && focused.value === key)) return
+async function edit() {
+  if (!ready.value || !writable.value || busy.value || changingEditor.value || editing.value) return
   const editPath = path.value
   changingEditor.value = true
   try {
-    if (editing.value && !await allowed()) return
     if (directory.value && !await directory.value.leaveEdit()) return
     if (editPath !== path.value) return
   } finally {
     changingEditor.value = false
   }
-  retainedEntries = state.value.entries.map((row: LegacyFields) => ({
-    key: row.key, description: row.description, secret: !!row.secret,
-    ...(row.secret ? { keep: !!row.has_value } : { value: row.value }),
-  }))
-  requestDraft.value = {
-    base_version: state.value.version,
-    refresh_versions: {},
-    target_organization: state.value.items.find((row: LegacyFields) => row.key === 'swr')?.target_organization || '',
-    selections: { ...state.value.selections },
-  }
+  const { entries: retained, ...copy } = editableRequest(state.value)
+  retainedEntries = retained
+  requestDraft.value = { ...copy, refresh_versions: copy.refresh_versions || {}, target_organization: copy.target_organization || '' }
   entries.value = []
-  if (kind === 'parameters') addEntry()
-  editing.value = kind
-  focused.value = key
+  addEntry()
+  editing.value = true
   error.value = ''
   clean()
-  if (precheckRefresh && key) {
-    requestDraft.value = {
-      ...requestDraft.value,
-      refresh_versions: { ...requestDraft.value.refresh_versions, [key]: true },
-    }
-  }
   await nextTick()
-  if (kind === 'parameters') editor.value?.querySelector<HTMLInputElement>('input')?.focus()
+  editor.value?.querySelector<HTMLInputElement>('input')?.focus()
 }
 function newParameters() {
   const seen = new Set(retainedEntries.map(row => row.key))
@@ -174,35 +113,18 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
-    const next = editing.value === 'parameters' ? newParameters() : []
-    if (editing.value === 'parameters' && !next.length) return
-    const result = await api.put<LegacyFields>(savePath, { ...requestDraft.value, entries: [...retainedEntries, ...next] })
+    const next = newParameters()
+    if (!next.length) return
+    const result = await api.put<ResourceRequestState>(savePath, { ...requestDraft.value, entries: [...retainedEntries, ...next] })
     if (path.value !== savePath) return
     state.value = result
     closeEditor()
     emit('saved')
-    await Promise.all([reloadSlotsOnly(), directory.value?.reload()])
-    ElMessage.success(next.length ? '申请参数已保存' : '资源申请已保存')
+    await directory.value?.reload()
+    ElMessage.success('初始化参数已保存')
   } catch (e) {
-    if (path.value === savePath) error.value = errorMessage(e, '资源申请保存失败')
+    if (path.value === savePath) error.value = errorMessage(e, '初始化参数保存失败')
   } finally {
-    busy.value = false
-  }
-}
-async function check(key: string) {
-  if (busy.value || checkingKey.value || editing.value || !writable.value) return
-  checkingKey.value = key
-  busy.value = true
-  error.value = ''
-  try {
-    const result = await api.post<LegacyFields>('/api/environments/' + props.environmentId + '/checks', { requirement: key })
-    await load(true)
-    if (result.status === 'failed') ElMessage.error(result.message)
-    else ElMessage.success(result.message)
-  } catch (e) {
-    error.value = errorMessage(e, '资源检测失败')
-  } finally {
-    checkingKey.value = ''
     busy.value = false
   }
 }
@@ -214,82 +136,16 @@ async function check(key: string) {
       <el-button link type="primary" @click="load()">重试</el-button>
     </el-alert>
     <el-alert v-if="error && !editing" :title="error" type="error" show-icon :closable="false" />
-    <section v-if="mode === 'resources'" class="hi-card resource-slot-sheet">
-      <div class="panel-heading">
-        <div class="flex gap-8"><h2>预制资源</h2><span v-if="ready" class="muted">待配置 {{ pendingSlots }} 项</span></div>
-        <div class="table-actions">
-          <el-button v-if="boundClusterSlot && session.global('cluster.manage')" @click="snapshotOpen = true">采集集群现状</el-button>
-          <RouterLink :to="{ query: { ...$route.query, tab: 'infra', panel: 'resources' } }">查看资源台账</RouterLink>
-          <el-button v-if="writable" type="primary" :disabled="!ready || busy || changingEditor || editing === 'resources' && !focused" @click="edit('resources')">选择已有资源</el-button>
-        </div>
-      </div>
-      <el-form v-if="editing === 'resources' && !focused" class="request-editor" label-position="top" :disabled="busy" @submit.prevent="save">
-        <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
-        <EnvironmentResourceSelection :environment-id="environmentId" :items="state.items"
-          v-model:selections="requestDraft.selections" v-model:organization="requestDraft.target_organization" v-model:refresh="requestDraft.refresh_versions" />
-        <div class="request-editor-actions">
-          <el-button @click="cancelEditor">取消</el-button>
-          <el-button native-type="submit" type="primary" :loading="busy" :disabled="!dirty">保存</el-button>
-        </div>
-      </el-form>
-      <div v-if="slots.length" class="env-sheet-scroll"><table class="env-sheet slot-table">
-        <thead><tr><th scope="col">资源要求</th><th scope="col">关联资源</th><th scope="col">状态</th><th scope="col">最近检测</th><th v-if="writable" scope="col" class="action-column">操作</th></tr></thead>
-        <tbody>
-          <template v-for="slot in slots" :key="slot.id || slot.key">
-            <tr>
-              <th scope="row"><span>{{ slot.label || slot.name }}</span><small v-if="slot.required">必需</small></th>
-              <td data-label="关联资源">
-                <span>{{ slot.target?.name || '待选择' }}</span>
-                <small v-if="slot.key === 'swr' && slot.target?.id" class="slot-org-note">
-                  目标组织：{{ slot.target_organization || '沿用应用/构建组织' }}
-                </small>
-                <el-tag v-if="slotVersionDrift(slot)" type="warning" size="small" class="slot-drift-tag">
-                  v{{ slotVersionDrift(slot)!.pinned }} → 可更新至 v{{ slotVersionDrift(slot)!.current }}
-                </el-tag>
-              </td>
-              <td data-label="状态"><el-tag size="small" :type="slot.status === 'ready' ? 'success' : slot.status === 'pending' ? 'warning' : 'info'">{{ slotStatus[slot.status] || slot.status }}</el-tag></td>
-              <td data-label="最近检测">{{ slot.check?.message || '—' }}</td>
-              <td v-if="writable" data-label="操作"><div class="env-row-actions">
-                <span v-if="focused === slot.key" class="muted">编辑中</span>
-                <template v-else>
-                  <el-button v-if="slotVersionDrift(slot)" link type="warning" :disabled="busy || changingEditor" @click="edit('resources', slot.key, true)">更新版本</el-button>
-                  <el-button v-if="slot.candidates?.length || slot.target?.id && slot.type !== 'image_secret'" link type="primary" :disabled="busy || changingEditor" @click="edit('resources', slot.key)">{{ slot.target?.id ? '更换' : '选择资源' }}</el-button>
-                  <el-button v-if="slot.target?.id" link type="primary" :loading="checkingKey === slot.key" :disabled="(busy && checkingKey !== slot.key) || !!editing" @click="check(slot.key)">检测</el-button>
-                  <span v-else-if="!slot.candidates?.length" class="muted">—</span>
-                </template>
-              </div></td>
-            </tr>
-            <tr v-if="editing === 'resources' && focused === slot.key">
-              <td colspan="5" class="resource-editor-cell">
-                <el-form class="request-editor" :aria-label="'编辑 ' + (slot.label || slot.name)" label-position="top" :disabled="busy" @submit.prevent="save">
-                  <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
-                  <EnvironmentResourceSelection :environment-id="environmentId" :items="state.items" :only-key="focused"
-                    v-model:selections="requestDraft.selections" v-model:organization="requestDraft.target_organization" v-model:refresh="requestDraft.refresh_versions" />
-                  <div class="request-editor-actions">
-                    <el-button @click="cancelEditor">取消</el-button>
-                    <el-button native-type="submit" type="primary" :loading="busy" :disabled="!dirty">保存</el-button>
-                  </div>
-                </el-form>
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table></div>
-      <EnvironmentRequirements v-else :items="state.items" :selections="state.selections" :editable="false" :can-check="writable" @check="check" />
-    </section>
-    <EnvironmentCatalog v-else ref="directory" :environment-id="environmentId" fixed-category="request" :editing-request="!!editing" @saved="load">
+    <header class="init-heading"><h2>初始化参数</h2><p>维护当前环境的区域、环境标识等输入值。保存后供初始化流程读取。</p></header>
+    <EnvironmentCatalog ref="directory" :environment-id="environmentId" fixed-category="request" :editing-request="!!editing" @saved="load">
       <template #operations>
-        <el-button v-if="writable" type="primary" :disabled="!ready || busy || changingEditor || editing === 'parameters'" @click="edit('parameters')" aria-label="新增自定义申请参数" title="新增自定义申请参数">新增<span class="visually-hidden">自定义申请</span>参数</el-button>
-        <el-button v-if="writable" :disabled="!ready || busy || changingEditor || editing === 'resources'" @click="edit('resources')">选择资源</el-button>
+        <el-button v-if="writable" type="primary" :disabled="!ready || busy || changingEditor || editing" @click="edit()" aria-label="新增自定义申请参数" title="新增自定义申请参数">新增<span class="visually-hidden">自定义申请</span>参数</el-button>
         <el-button v-if="writable" :disabled="!ready || busy || changingEditor || !!editing" @click="copyDialogOpen = true">跨环境复制</el-button>
       </template>
       <template #feedback>
-        <section v-if="editing" ref="editor" class="request-editor-frame" :aria-label="editing === 'parameters' ? '新增自定义申请参数' : '选择资源'">
+        <section v-if="editing" ref="editor" class="request-editor-frame" aria-label="新增自定义申请参数">
           <el-form class="request-editor" label-position="top" :disabled="busy" @submit.prevent="save">
             <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
-            <EnvironmentResourceSelection v-if="editing === 'resources'" :environment-id="environmentId" :items="state.items"
-              v-model:selections="requestDraft.selections" v-model:organization="requestDraft.target_organization" v-model:refresh="requestDraft.refresh_versions" />
-            <RouterLink v-if="editing === 'resources' && ready" class="resource-summary-link" :to="{ query: { ...$route.query, tab: 'infra', panel: 'registry' } }">预制资源 · {{ pendingSlots ? pendingSlots + ' 项待配置' : '均已关联' }}</RouterLink>
             <div v-for="(entry, index) in entries" :key="entry.id" class="request-entry">
               <el-input v-model="entry.key" aria-label="申请参数名称" placeholder="参数名" :maxlength="128" />
               <el-checkbox v-model="entry.secret" :disabled="!writeSecret" @change="entry.value = ''">敏感</el-checkbox>
@@ -299,7 +155,7 @@ async function check(key: string) {
               <el-button v-if="entries.length > 1" link type="danger" @click="entries.splice(index, 1)">移除</el-button>
             </div>
             <div class="request-editor-actions">
-              <el-button v-if="editing === 'parameters'" class="request-add-entry" @click="addEntry">再添加一项</el-button>
+              <el-button class="request-add-entry" @click="addEntry">再添加一项</el-button>
               <el-button @click="cancelEditor">取消</el-button>
               <el-button native-type="submit" type="primary" :loading="busy" :disabled="!dirty">保存</el-button>
             </div>
@@ -308,20 +164,12 @@ async function check(key: string) {
       </template>
     </EnvironmentCatalog>
     <EnvironmentConfigCopyDialog v-model="copyDialogOpen" :environment-id="environmentId" view="request" @copied="load(true); directory?.reload()" />
-    <ClusterSnapshotDialog
-      v-if="boundClusterSlot?.target?.id"
-      v-model="snapshotOpen"
-      :cluster-id="Number(boundClusterSlot.target.id)"
-      :cluster-name="String(boundClusterSlot.target.name || '')"
-    />
   </div>
 </template>
 
 <style scoped>
-.slot-table small { margin-left: 8px; color: var(--hi-text-3); font-weight: 400; }
-.slot-org-note { display: block; margin-left: 0 !important; margin-top: 2px; font-size: 12px; }
-.slot-drift-tag { margin-left: 8px; }
-.resource-summary-link { font-size: 13px; }
+.init-heading h2 { margin: 0; font-size: 18px; }
+.init-heading p { margin: 4px 0 0; color: var(--hi-text-2); font-size: 13px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .request-editor-frame { margin-bottom: 12px; }
 .request-editor {
@@ -343,8 +191,6 @@ async function check(key: string) {
 }
 .request-entry .el-checkbox { margin-inline-end: 0; }
 @media (max-width: 767px) {
-  .resource-editor-cell { grid-column: 1 / -1; }
-  .resource-editor-cell::before { display: none; }
   .request-entry { grid-template-columns: 1fr auto; }
   .request-entry > .el-input:nth-of-type(n + 2) { grid-column: 1 / -1; }
   .request-entry > .el-button { justify-self: start; }

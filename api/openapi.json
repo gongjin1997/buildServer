@@ -2178,6 +2178,106 @@
         "required": [],
         "type": "object"
       },
+      "CommonRenderKey": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "default_value": {
+            "nullable": true,
+            "type": "string"
+          },
+          "field_id": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "inherited": {
+            "type": "boolean"
+          },
+          "key_name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "output_file": {
+            "type": "string"
+          },
+          "target_path": {
+            "type": "string"
+          },
+          "value_type": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key_name",
+          "category",
+          "value_type",
+          "label",
+          "default_value",
+          "output_file",
+          "target_path",
+          "version",
+          "field_id",
+          "inherited"
+        ],
+        "type": "object"
+      },
+      "CommonRenderKeyPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommonRenderKey"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CommonRenderKeySaved": {
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "CommonRenderKeyWrite": {
+        "properties": {
+          "base_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_version",
+          "value"
+        ],
+        "type": "object"
+      },
       "ConfigArtifactInfo": {
         "properties": {
           "app_id": {
@@ -3143,6 +3243,9 @@
           "inherit": {
             "type": "boolean"
           },
+          "inherit_common": {
+            "type": "boolean"
+          },
           "key": {
             "type": "string"
           },
@@ -3337,6 +3440,46 @@
           "base_version",
           "selections",
           "entries"
+        ],
+        "type": "object"
+      },
+      "EnvironmentTemplateInputs": {
+        "properties": {
+          "artifact_version": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateFile"
+            },
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "ready": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "unit_name": {
+            "type": "string"
+          },
+          "workload_template": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "files",
+          "profile"
         ],
         "type": "object"
       },
@@ -4847,6 +4990,17 @@
         ],
         "type": "object"
       },
+      "ResourceSlotChange": {
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
       "ResourceSlotPage": {
         "properties": {
           "items": {
@@ -4864,6 +5018,24 @@
         "required": [
           "items",
           "total"
+        ],
+        "type": "object"
+      },
+      "ResourceSlotWrite": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "required"
         ],
         "type": "object"
       },
@@ -5199,6 +5371,55 @@
         },
         "required": [
           "plan_hash"
+        ],
+        "type": "object"
+      },
+      "TemplateFile": {
+        "properties": {
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateInput"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "object",
+          "inputs"
+        ],
+        "type": "object"
+      },
+      "TemplateInput": {
+        "properties": {
+          "editable": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sensitive": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "source"
         ],
         "type": "object"
       },
@@ -8231,6 +8452,62 @@
         ],
         "summary": "/api/clusters/{id}/usage",
         "x-permission": "cluster.manage"
+      }
+    },
+    "/api/common-render-keys/{key}": {
+      "put": {
+        "operationId": "PUT_api_common-render-keys_key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommonRenderKeyWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommonRenderKeySaved"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/common-render-keys/{key}",
+        "x-permission": "config.manage"
       }
     },
     "/api/config-artifact-template": {
@@ -12264,6 +12541,52 @@
         "x-permission": "environment.config"
       }
     },
+    "/api/environments/{id}/render-keys": {
+      "get": {
+        "operationId": "GET_api_environments_id_render-keys",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommonRenderKeyPage"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/render-keys",
+        "x-permission": "authenticated"
+      }
+    },
     "/api/environments/{id}/resource-request": {
       "get": {
         "operationId": "GET_api_environments_id_resource-request",
@@ -12394,6 +12717,114 @@
         ],
         "summary": "/api/environments/{id}/resource-slots",
         "x-permission": "authenticated"
+      },
+      "post": {
+        "operationId": "POST_api_environments_id_resource-slots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceSlotWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceSlotChange"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/resource-slots",
+        "x-permission": "environment.config"
+      }
+    },
+    "/api/environments/{id}/resource-slots/{slot}": {
+      "delete": {
+        "operationId": "DELETE_api_environments_id_resource-slots_slot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slot",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceSlotChange"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "204": {
+            "description": "删除完成"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "资源仍被引用"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/resource-slots/{slot}",
+        "x-permission": "environment.config"
       }
     },
     "/api/environments/{id}/resources": {
@@ -12887,6 +13318,52 @@
           }
         ],
         "summary": "/api/environments/{id}/system-config/{field}/reveal",
+        "x-permission": "authenticated"
+      }
+    },
+    "/api/environments/{id}/template-inputs": {
+      "get": {
+        "operationId": "GET_api_environments_id_template-inputs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentTemplateInputs"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/template-inputs",
         "x-permission": "authenticated"
       }
     },

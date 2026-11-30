@@ -559,5 +559,20 @@
       "DROP INDEX IF EXISTS idx_jobs_status",
       "DROP INDEX IF EXISTS idx_sessions_user"
     ]
+  },
+  {
+    "version": 33,
+    "name": "shared-cce-render-keys",
+    "sql": [
+      "CREATE TABLE common_render_keys (key_name TEXT PRIMARY KEY,category TEXT NOT NULL,level TEXT NOT NULL,value_type TEXT NOT NULL,default_value TEXT,output_file TEXT NOT NULL,target_path TEXT NOT NULL,label TEXT NOT NULL,version BIGINT NOT NULL DEFAULT 1)",
+      "@033_render_keys.sql",
+      "ALTER TABLE common_render_keys ADD COLUMN initial_value TEXT",
+      "UPDATE common_render_keys SET initial_value=default_value",
+      "ALTER TABLE environment_catalog ADD COLUMN inherit_common BOOLEAN NOT NULL DEFAULT FALSE",
+      "UPDATE environments SET config_delivery_profile='cce-cnnc-shared' WHERE config_delivery_profile<>'cce-cnnc-shared'",
+      "UPDATE services SET config_delivery_profile='cce-cnnc-shared' WHERE config_delivery_profile<>'cce-cnnc-shared'",
+      "ALTER TABLE environments ALTER COLUMN config_delivery_profile SET DEFAULT 'cce-cnnc-shared'",
+      "ALTER TABLE services ALTER COLUMN config_delivery_profile SET DEFAULT 'cce-cnnc-shared'"
+    ]
   }
 ]

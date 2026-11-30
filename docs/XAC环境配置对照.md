@@ -1,5 +1,33 @@
 # XAC 与 SWR v4 环境配置对照
 
+## 当前的环境资源与配置流程（交付 .27）
+
+XAC 在 `XacEnvServiceImpl.initOnEnvCreated` 中依次初始化资源基线、配置、证书和 APIG 插件。资源基线导入部署架构，随后初始化 SWR 和 Nginx 的 IMPORT 记录，状态为 INIT。记录带有模板名称和输入字段，后续可以补齐实例信息。[外部资源初始化](../../xac-recovered/modules/xac-platform-config/src/main/java/com/huawei/meta/xac/config/service/impl/ResourceInitServiceImpl.java#L51) · [初始状态与字段](../../xac-recovered/modules/xac-platform-config/src/main/java/com/huawei/meta/xac/config/service/impl/InfraManagerServiceImpl.java#L168)
+
+资源管理的 `IMPORT` 录入已有实例，`LOAD` 和 `CREATE` 分别交由对应策略加载或创建。初始化参数在环境的 `INIT / GLOBAL_COMMON` 阶段保存，部署单元绑定另外记录消费关系。[环境创建](../../xac-recovered/modules/xac-platform-infra/src/main/java/com/huawei/meta/xac/infra/env/domain/XacEnvServiceImpl.java#L270) · [资源登记与执行](../../xac-recovered/modules/xac-platform-config/src/main/java/com/huawei/meta/xac/config/service/impl/InfraManagerServiceImpl.java#L104) · [INIT 参数](../../xac-recovered/modules/xac-platform-config/src/main/java/com/huawei/meta/xac/config/service/ResourceApplicationConfigService.java#L57)
+
+SWR 的基础设施首屏按这个顺序组织操作。
+
+1. **资源清单**先给出环境预置及实际缺项。镜像仓库和 Nginx 网关默认列为按需项。可添加资源类型、指定实例名称并标为必需或按需。环境自定义项随环境保存，更换预置也会保留。
+2. **资源台账**登记真实实例、连接属性和所属范围。从清单进入登记会预填类型和指定名称，保存后返回原项确认关联。登记表根据资源类型列出必填字段。部署单元在自己的绑定页选择实际消费的资源。[SWR 资源类型和字段](../internal/delivery/resource-types.json)
+3. **初始化参数**维护环境标识、区域等输入。准备集群中的 Namespace 或拉取 Secret 时，从相应铺底项选择具体命名空间、执行方式，并查看回执。管理员可从清单单独进入 CCE 快照批量铺底，预览后确认写入。
+
+配置键由版本化 SQL 直接预置。一份公共定义记录键、类型、默认值和渲染目标。本环境只维护差异，单元级工作区管理显式覆盖。左侧产品 / DU 树选中部署单元，右侧编辑该单元的属性与有序资源绑定。申请阶段的区域等输入、基础设施实例、工作负载模板、敏感文件和公共配置分别保留其来源。[预置 SQL](../internal/store/seeds/033_render_keys.sql) · [XAC 产品 / DU 资源绑定流程](../../xac-recovered/docs/go-rewrite/frontend/02-deploy-architecture-pages.md)
+
+| 文件或对象 | 当前值从哪里来 |
+| --- | --- |
+| `production-deploy-config/application.properties` | CCE 共享包的 profiles 顺序 |
+| `production-deploy-config/application-iac.properties` | 当前环境和命名空间已关联资源的公开派生键，例如 Redis、Kafka 和数据库连接；口令、密钥保留在单元敏感链路 |
+| `production-deploy-config/application-global.properties` | 指向此文件的公共配置及环境覆盖 |
+| `<单元>-properties/application-custom.properties` | 应用制品和该单元实际使用的普通配置、绑定覆盖 |
+| `<单元>-secret-properties/application-secret.properties` | 敏感制品及已授权的敏感引用，仅在物化时读取 |
+| `log4j2-std.xml` | 配置键 `image.log4j2.mount.enabled` 控制单元文件挂载及 JVM 参数；可单独填写 XML |
+| Deployment / DaemonSet、Service、Ingress、HPA | 所选工作负载模板、结构配置、命名空间、镜像、凭据引用和入口资源等 |
+
+XAC 通用镜像模板将生产配置卷命名为 `<DU>-production-config`。本项目按照现场 CCE 选择了命名空间共享的 `production-deploy-config`。两者的对象归属不同，单元特有的值保存在各自单元对象，保证不同 DU 的发布次序不会改变共享文件。[XAC 通用挂载模板](../../xac-recovered/modules/xac-platform-starter/src/main/resources/pkg/image/k8s/templates/deployment.mustache#L49) · [现场快照的对象结构](CCE现状快照分析-20261127.md#L94)
+
+## 早期版本对照
+
 下文记录 schema 13 的历史对照。schema 15 的当前页面和配置优先级见[环境部署配置开发与验收](环境部署配置开发与验收.md)。XAC 会话 01a1cd87-44cb-7ac1-92ec-c5172667c419 的设计交付以 go-rewrite 为依据，SWR 会话 01a1ddbd-c00f-72f0-a932-decc9476fc07 的旧库基线用于迁移回归。兼容目标是镜像交付所需的业务与页面，接口使用 SWR 的同源 /api。[XAC 交接总表](/data/xac/xac-recovered/docs/go-rewrite/GO_REWRITE_HANDOFF.md) · [设计结论及证据边界](/data/xac/xac-recovered/docs/go-rewrite/COMPLETION_AUDIT.md)
 
 ## 选择环境与配置范围

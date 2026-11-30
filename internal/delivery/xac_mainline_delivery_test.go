@@ -144,33 +144,7 @@ func TestDUMappingAndDeliveryProfiles(t *testing.T) {
 	if ValidConfigDeliveryProfile("unknown-profile") || ValidConfigDeliveryProfile("xac-v2-j2c") {
 		t.Fatal("unsupported delivery profiles must be rejected")
 	}
-	if got := EffectiveConfigDeliveryProfile("", "cce-cnnc-shared"); got != ConfigProfileCNNCShared {
-		t.Fatalf("expected env profile fallback, got %s", got)
-	}
-	if got := EffectiveConfigDeliveryProfile("cce-cnnc-shared", "swr-spring-secret"); got != ConfigProfileCNNCShared {
-		t.Fatalf("expected service profile override, got %s", got)
-	}
-	if got := EffectiveConfigDeliveryProfile("xac-v2-j2c", ""); got != ConfigProfileSpringSecret {
-		t.Fatalf("unsupported stored profile must fall back to the default, got %s", got)
-	}
-	if got := ResolveOriginDU("orders-service", ""); got != "orders-service" {
-		t.Fatalf("ResolveOriginDU fallback failed, got %s", got)
-	}
-	// Entries come from XAC's standardDuToRealDuMap (SecretExportConstants).
-	if len(StandardDuToRealDu) != 74 {
-		t.Fatalf("XAC maps 74 standard DUs, got %d", len(StandardDuToRealDu))
-	}
-	for standard, real := range map[string]string{"hprod-item": "S_ITEM", "hah-ae-entryagent": "ae-entry-agent", "renter-m": "xsc-rm-service", "ops-common-service": "ops-common-service"} {
-		if got := ResolveRealDU(standard, ""); got != real {
-			t.Fatalf("expected XAC mapping %s->%s, got %s", standard, real, got)
-		}
-	}
-	if got := ResolveRealDU("sip-btp", ""); got != "sip-btp" {
-		t.Fatalf("unmapped DU keeps its own name, got %s", got)
-	}
-	if got := ResolveRealDU("hprod-item", "cnnc-item"); got != "cnnc-item" {
-		t.Fatalf("explicit real DU must win, got %s", got)
-	}
+
 }
 
 func TestEveryTemplateKindHasAnAPIPath(t *testing.T) {

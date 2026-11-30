@@ -54,7 +54,7 @@ func TestEnvironmentDirectoryActualDefaultsScopesAndSecrecy(t *testing.T) {
 		}
 		return r
 	}
-	if get(directory(first))["total"] != float64(38) || get(directory(first) + "?category=structure")["total"] != float64(22) {
+	if get(directory(first))["total"] != float64(46) || get(directory(first) + "?category=structure")["total"] != float64(22) {
 		t.Fatal("目录不完整")
 	}
 	if item(first, "request", "ENVIRONMENT")["value"] != "blue" || item(second, "request", "ENVIRONMENT_UPPER")["value"] != "GREEN" {

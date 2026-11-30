@@ -12,7 +12,11 @@
 
 离线填写使用八种 Excel 模板。新环境的资源申请字段参考只列 3 项，全局和单元普通配置列 44 项部署定义。在具体单元下载时，字段参考补充该制品用到的普通或敏感引用，并标出版本。模板的业务数据区为空。[下载 Excel 模板包](环境配置-Excel模板.zip)
 
-## 两份输入与六份现场清单的对应关系
+## CCE 共享配置包设置
+
+打开「环境管理 → 目标环境 → 配置 → 配置项」。在公共默认值中维护公共键，本环境及部署单元可单独覆盖。搜索 `image.log4j2.mount.enabled` 可开关日志文件挂载。进入「渲染模板」并选择部署单元，可按真实文件名查看键、来源和缺项。[当前 CCE 文件与配置来源](XAC环境配置对照.md)
+
+## 两份输入与六份现场清单的历史对应关系
 
 以下分别核对制品和部署后的 Kubernetes 对象。普通制品有 371 个属性，现场 `application-custom.properties` 有 372 个，367 个键同名。现场输出相对该制品少 4 个键、多 5 个键。现有文件没有记录差异的产生时间或操作人。敏感制品 25 个属性都在现场同名 ConfigMap 找到，24 个保留引用表达式，另一个是启动类。[制品 ZIP](/data/swr/file/deployment.zip) · [现场清单](/data/swr/file/yaml) · [XAC 普通制品发布链](/data/xac/xac-recovered/docs/go-rewrite/backend/66-global-config-engine-flow.md)
 

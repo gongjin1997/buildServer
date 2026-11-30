@@ -128,7 +128,7 @@ func (s *Server) presetUpgrade(ctx context.Context, tx *sql.Tx, env, id, version
 			writes = append(writes, w)
 		}
 	}
-	result := store.Row{"from": er["preset_version"], "to": version, "changes": changes, "required_resources": store.Array(p["required_resources"]), "previous_resources": store.Array(er["required_resources"])}
+	result := store.Row{"from": er["preset_version"], "to": version, "changes": changes, "required_resources": presetWithLocalSlots(p["required_resources"], er["required_resources"]), "previous_resources": store.Array(er["required_resources"])}
 	result["checksum"] = store.Digest([]any{env, id, result, versions, p["profile_template"]})
 	if checksum == "" {
 		return result, nil
@@ -141,7 +141,7 @@ func (s *Server) presetUpgrade(ctx context.Context, tx *sql.Tx, env, id, version
 			return nil, e
 		}
 	}
-	e = store.Update(ctx, tx, "environments", env, store.Row{"preset_id": id, "preset_version": version, "required_resources": p["required_resources"], "updated_at": now(), "updated_by": actor})
+	e = store.Update(ctx, tx, "environments", env, store.Row{"preset_id": id, "preset_version": version, "required_resources": store.JSON(result["required_resources"]), "updated_at": now(), "updated_by": actor})
 	if e == nil {
 		e = seedResourceSlots(ctx, tx, env)
 	}

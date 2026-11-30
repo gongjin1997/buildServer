@@ -21,15 +21,10 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	namespaces, err := s.DB.Query(ctx, `SELECT n.id,n.name,c.name AS cluster_name,
-		(SELECT COUNT(*) FROM project_namespaces pn WHERE pn.namespace_id=n.id) AS projects
-		FROM namespaces n JOIN clusters c ON c.id=n.cluster_id WHERE n.environment_id=$1 AND n.deleted_at IS NULL ORDER BY n.name`, env)
+	namespaces, err := s.visibleOverviewNamespaces(q)
 	if err != nil {
 		return nil, err
 	}
-	namespaces = slices.DeleteFunc(namespaces, func(n store.Row) bool {
-		return !q.User.Can("environment.config") && !q.User.In("namespace", store.Int(n["id"]), "namespace.view")
-	})
 	readiness := []store.Row{}
 	for _, raw := range store.Array(state["items"]) {
 		readiness = append(readiness, overviewRequirement(store.Object(raw), len(namespaces)))
@@ -104,6 +99,18 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 		"certificates":    store.Row{"total": store.Int(certificates["total"]), "expiring": store.Int(certificates["expiring"])},
 		"config_releases": releases, "deployments": deployments,
 	}, nil
+}
+
+func (s *Server) visibleOverviewNamespaces(q *Request) ([]store.Row, error) {
+	namespaces, err := s.DB.Query(q.Context(), `SELECT n.id,n.name,c.name AS cluster_name,
+		(SELECT COUNT(*) FROM project_namespaces pn WHERE pn.namespace_id=n.id) AS projects
+		FROM namespaces n JOIN clusters c ON c.id=n.cluster_id WHERE n.environment_id=$1 AND n.deleted_at IS NULL ORDER BY n.name`, q.ID())
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(namespaces, func(n store.Row) bool {
+		return !q.User.Can("environment.config") && !q.User.In("namespace", store.Int(n["id"]), "namespace.view")
+	}), nil
 }
 
 // The resource editor checks one default namespace. The overview describes the environment's entire association list.

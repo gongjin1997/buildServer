@@ -26,7 +26,7 @@ const updates = computed(() => props.items.filter(row =>
     <el-input v-model="organization" aria-label="目标镜像组织" placeholder="留空沿用构建产物的组织" />
   </el-form-item>
   <RouterLink v-if="showRegistry && session.global('settings.manage') && registryMissing"
-    :to="{ path: '/connections', query: { tab: 'registry', return_environment: environmentId, return_panel: 'slots', project_id: route.query.project_id, app_id: route.query.app_id } }">配置镜像仓库</RouterLink>
+    :to="{ path: '/connections', query: { tab: 'registry', return_environment: environmentId, return_panel: 'slots', focus_slot: 'swr', project_id: route.query.project_id, app_id: route.query.app_id } }">配置镜像仓库</RouterLink>
   <div v-for="row in updates" :key="row.key">
     <el-checkbox :model-value="refresh[row.key]" @update:model-value="refresh = { ...refresh, [row.key]: $event }">
       {{ row.label }} · 将固定版本 {{ row.pinned_version }} 更新为 {{ row.target.version }}

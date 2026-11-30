@@ -741,9 +741,9 @@ func duIdentityInput(m store.Row) (string, string, error) {
 func deliveryProfileInput(raw any) (string, error) {
 	profile := strings.TrimSpace(store.String(raw))
 	if !delivery.ValidConfigDeliveryProfile(profile) {
-		return "", invalid("配置交付模式仅支持 swr-spring-secret 或 cce-cnnc-shared")
+		return "", invalid("配置交付使用 CCE 共享配置包")
 	}
-	return profile, nil
+	return delivery.ConfigProfileCNNCShared, nil
 }
 
 // serviceLifecycleMode reports image-only versus managed from the workload spec. Two lifecycles are stored:

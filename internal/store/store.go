@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const SchemaVersion = 32
+const SchemaVersion = 33
 
 type Row map[string]any
 type DB struct{ SQL *sql.DB }
@@ -29,6 +29,9 @@ type Queryer interface {
 
 //go:embed migrations.json
 var migrationData []byte
+
+//go:embed seeds/033_render_keys.sql
+var renderKeySeedSQL string
 
 type Migration struct {
 	Version int      `json:"version"`
@@ -304,6 +307,13 @@ func Migrations() ([]Migration, error) {
 	var migrations []Migration
 	if err := json.Unmarshal(migrationData, &migrations); err != nil {
 		return nil, err
+	}
+	for i, migration := range migrations {
+		for j, statement := range migration.SQL {
+			if statement == "@033_render_keys.sql" {
+				migrations[i].SQL[j] = renderKeySeedSQL
+			}
+		}
 	}
 	return migrations, validateMigrations(migrations)
 }

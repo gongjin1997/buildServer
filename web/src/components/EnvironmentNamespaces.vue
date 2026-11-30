@@ -287,7 +287,7 @@ async function removeRegistration(id: number) {
       <template #cell-projects="{ row }">{{ assignedNames(row.id).join('、') || '尚未分配' }}</template>
       <template #operations>
         <el-button v-if="session.global('environment.config')" type="primary" :disabled="busy || allocationBusy" @click="openNs">登记或关联命名空间</el-button>
-        <RouterLink v-if="session.can('namespace.view', 'environment.config')" :to="{ query: { ...route.query, tab: 'infra', panel: 'preparations' } }">环境准备</RouterLink>
+        <RouterLink v-if="session.can('namespace.view', 'environment.config')" :to="{ query: { ...route.query, tab: 'infra', panel: 'preparations' } }">集群准备记录</RouterLink>
       </template>
       <template #actions="{ row }">
         <template v-if="registrationId === row.id">
@@ -365,7 +365,7 @@ async function removeRegistration(id: number) {
           </el-select>
         </el-form-item>
         <p v-if="unavailableCluster" class="field-help">环境原先选择的集群当前不可用。
-          <RouterLink :to="{ query: { ...route.query, tab: 'infra', panel: 'registry', focus_slot: 'cluster' } }">调整环境目标集群</RouterLink>
+          <RouterLink :to="{ query: { ...route.query, tab: 'infra', panel: 'baseline', focus_slot: 'cluster' } }">调整环境目标集群</RouterLink>
         </p>
         <el-form-item v-if="session.global('cluster.manage')">
           <el-radio-group v-model="ns.mode" aria-label="命名空间登记方式" :disabled="busy" @change="error = ''">

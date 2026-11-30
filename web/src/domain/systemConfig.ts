@@ -33,6 +33,10 @@ export interface SystemConfigRow {
   version?: number
   read_only_source?: boolean
   source_url?: string
+  inherits_common?: boolean
+  has_common?: boolean
+  output_file?: string
+  target_path?: string
   can_recycle?: boolean
 }
 

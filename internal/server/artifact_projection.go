@@ -264,7 +264,7 @@ var artifactRuntimeKeys = strings.Fields("APM2_BACKEND_SERVICE APM2_ENABLED APM2
 
 var cnncCustomRuntimeKeys = strings.Fields("ADS_GRAY SERVER_PORT SERVER_SSL_ENABLED IAM_HOST CONFIG_CENTER_URL EUREKA_URL NACOS_ADDR SPRING_PROFILES_ACTIVE TZ LANG")
 
-func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals store.Row, pack *configartifact.Package, javaRefs bool, deliveryProfile string) error {
+func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals store.Row, pack *configartifact.Package, javaRefs, mountLog bool) error {
 	name := store.String(svc["name"])
 	put := func(k, v, source string) {
 		if _, ok := vals[k]; !ok {
@@ -274,11 +274,8 @@ func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals s
 	originDU, realDU := serviceDUIdentity(svc)
 	put("DU_NAME", name, "部署单元")
 	put("ORIGIN_DU_NAME", originDU, "部署单元")
-	if deliveryProfile == delivery.ConfigProfileCNNCShared {
-		// Observed on every CNNC CCE workload: gray tag "pro" and the HAE config client switched off.
-		put("ADS_GRAY", "pro", "CNNC 共享配置模式")
-		put("hae.config.enabled", "false", "CNNC 共享配置模式")
-	}
+	put("ADS_GRAY", "pro", "CCE 共享配置包")
+	put("hae.config.enabled", "false", "CCE 共享配置包")
 	put("spring.cloud.bootstrap.enabled", "false", "镜像运行模板")
 	aid := store.String(store.Object(svc["unit_attributes"])["appId"])
 	if aid == "" {
@@ -300,7 +297,7 @@ func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals s
 	if dockerEnv != "" {
 		put("docker_env", dockerEnv, "目标环境")
 	}
-	if slice := strings.TrimSpace(store.String(svc["env_slice"])); slice != "" && deliveryProfile != delivery.ConfigProfileSpringSecret {
+	if slice := strings.TrimSpace(store.String(svc["env_slice"])); slice != "" {
 		put("SLICE_ID", slice, "环境分片")
 		put("slice_id", slice, "环境分片")
 	}
@@ -334,12 +331,10 @@ func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals s
 			opts = pack.Global["java.opts"]
 		}
 	}
-	baseJavaPrefix := "-Dlog4j.configurationFile=/app/config/log4j2-std.xml"
-	if deliveryProfile == delivery.ConfigProfileCNNCShared && !explicitArtifactLog(vals) {
-		// CNNC workloads ship their own logging; no log4j2-std.xml is mounted, so do not point the JVM at one.
-		baseJavaPrefix = ""
+	javaOpts := cceJavaOptions(opts, mountLog)
+	if current := store.Object(vals["JAVA_OPTS"]); current["value"] != nil && !store.Bool(current["secret"]) {
+		current["value"] = cceJavaOptions(store.String(current["value"]), mountLog)
 	}
-	javaOpts := strings.TrimSpace(baseJavaPrefix + " " + opts)
 	if javaRefs && additional["value"] != nil && vals["JAVA_OPTS"] == nil {
 		vals["JAVA_OPTS"] = store.Row{"value": javaOpts, "source": store.String(additional["source"]) + " · image.additional.java.opts", "origin": additional["origin"], "locked": additional["locked"]}
 	}
@@ -352,11 +347,22 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	shared, err := s.sharedCCEFiles(ctx, store.Int(ns["environment_id"]), store.Int(ns["id"]))
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	for _, layer := range []map[string]string{shared.Global, shared.Infrastructure} {
+		for k, v := range layer {
+			if vals[k] == nil {
+				vals[k] = store.Row{"value": v, "source": "环境共享配置包"}
+			}
+		}
+	}
 	name := store.String(svc["name"])
 	id := store.Int(svc["config_artifact_version_id"])
 	javaRefs := artifactJavaRefsEnabled(template["definition"])
-	deliveryProfile := delivery.EffectiveConfigDeliveryProfile(store.String(svc["config_delivery_profile"]), store.String(svc["env_config_delivery_profile"]))
-	if err = s.applyArtifactRuntimeInputs(ctx, svc, ns, vals, pack, javaRefs, deliveryProfile); err != nil {
+	mountLog := store.String(store.Object(vals["image.log4j2.mount.enabled"])["value"]) == "true"
+	if err = s.applyArtifactRuntimeInputs(ctx, svc, ns, vals, pack, javaRefs, mountLog); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	runtime := artifactSettings(svc["artifact_runtime_sources"])
@@ -456,33 +462,37 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 	trace := delivery.WorkloadSources{}
 	names := delivery.ObjectNames(delivery.RenderInput{Name: name, Spec: spec, Profile: delivery.Merge(delivery.Defaults.Profile, profile)})
 	plainName := store.String(names["properties"])
-	prodName := name + "-production-config"
+	prodName := sharedCCEPackageName
 	secName := name + "-secret-properties"
 	if plainName == "" {
 		plainName = name + "-properties"
 	}
-	if err = addFile(plainName, "files", []any{entry("application-custom.properties", configartifact.Text(plan.Custom))}); err != nil {
-		return nil, nil, nil, nil, err
+	// A binding or unit override must never rewrite a namespace-wide ConfigMap.
+	// Spring reads custom after iac/global, so a unit can override their values.
+	custom := map[string]string{}
+	for k, v := range plan.Global {
+		if base, ok := shared.value(k); !ok || base != v {
+			custom[k] = v
+		}
 	}
-	profiles := "iac,global,custom"
-	if len(plan.Private) > 0 {
-		profiles += ",secret"
-	}
-	prodEntries := []any{
-		entry("application.properties", "spring.profiles.include="+profiles+"\n"),
-		entry("application-global.properties", configartifact.Text(plan.Global)),
-	}
-	// CNNC workloads mount no log4j2-std.xml; keep that shape unless the configuration supplies one.
-	if deliveryProfile != delivery.ConfigProfileCNNCShared || explicitArtifactLog(vals) {
+	maps.Copy(custom, plan.Custom)
+	unitEntries := []any{entry("application-custom.properties", configartifact.Text(custom))}
+	if mountLog {
 		logXML := defaultArtifactLog
 		if explicitArtifactLog(vals) {
 			logXML = store.String(store.Object(vals["log4j2-std.xml"])["value"])
 		}
-		prodEntries = append(prodEntries, entry("log4j2-std.xml", logXML))
+		unitEntries = append(unitEntries, entry("log4j2-std.xml", logXML))
 	}
-	if err = addFile(prodName, "files", prodEntries); err != nil {
+	if err = addFile(plainName, "files", unitEntries); err != nil {
 		return nil, nil, nil, nil, err
 	}
+	if err = addFile(prodName, "files", shared.entries()); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	production := store.Object(files[len(files)-1])
+	production["origin"] = store.Row{"scope_type": "environment", "scope_id": ns["environment_id"]}
+	production["external"] = store.Bool(spec["native_origin"])
 	if len(plan.Private) > 0 {
 		entries := []any{store.Row{"key": "application-secret.properties", "artifact_recipe": recipe, "mount_path": "/app/config/application-secret.properties"}}
 		if _, ok := pack.Secret["spring_start_class"]; ok {
@@ -517,10 +527,8 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 	for _, k := range artifactRuntimeKeys {
 		publicEnv[k] = true
 	}
-	if deliveryProfile == delivery.ConfigProfileCNNCShared {
-		for _, k := range cnncCustomRuntimeKeys {
-			publicEnv[k] = true
-		}
+	for _, k := range cnncCustomRuntimeKeys {
+		publicEnv[k] = true
 	}
 	maps.Copy(publicEnv, javaKeys)
 	for _, param := range store.Array(store.Object(template["definition"])["parameters"]) {
@@ -556,7 +564,15 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 		addTrace("ConfigMap/"+plainName, "data.application-custom.properties", k, "普通配置制品 · "+pack.GlobalVersion)
 	}
 	for _, k := range slices.Sorted(maps.Keys(plan.Global)) {
-		addTrace("ConfigMap/"+prodName, "data.application-global.properties", k, plan.Sources[k])
+		if _, local := custom[k]; local {
+			addTrace("ConfigMap/"+plainName, "data.application-custom.properties", k, plan.Sources[k])
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(shared.Global)) {
+		addTrace("ConfigMap/"+prodName, "data.application-global.properties", k, "公共或环境配置")
+	}
+	for _, k := range slices.Sorted(maps.Keys(shared.Infrastructure)) {
+		addTrace("ConfigMap/"+prodName, "data.application-iac.properties", k, "环境基础设施")
 	}
 	for _, k := range plan.Private {
 		addTrace("Secret/"+secName, "data.application-secret.properties", k, "原生敏感属性 · "+pack.Version)

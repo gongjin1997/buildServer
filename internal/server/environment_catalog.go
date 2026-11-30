@@ -93,7 +93,7 @@ func (s *Server) catalogRows(q *Request, all bool) (store.Row, error) {
 	if !s.envVisible(q.Context(), q.User, env) {
 		return nil, missing()
 	}
-	where := " FROM environment_catalog c JOIN environments env ON env.id=c.environment_id AND env.deleted_at IS NULL LEFT JOIN apps a ON a.id=c.app_id WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND (c.app_id=0 OR a.deleted_at IS NULL AND a.id IS NOT NULL) AND c.category<>'deployment' AND c.level NOT LIKE 'unit-%'"
+	where := " FROM environment_catalog c JOIN environments env ON env.id=c.environment_id AND env.deleted_at IS NULL LEFT JOIN common_render_keys k ON k.key_name=c.key_name AND k.level=c.level AND k.category=c.category AND c.project_id=0 AND c.app_id=0 LEFT JOIN apps a ON a.id=c.app_id WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND (c.app_id=0 OR a.deleted_at IS NULL AND a.id IS NOT NULL) AND c.category<>'deployment' AND c.level NOT LIKE 'unit-%'"
 	args := []any{env}
 	add := func(expr string, v any) { args = append(args, v); where += fmt.Sprintf(expr, len(args)) }
 	if !q.User.Can("app.view") {
@@ -117,7 +117,7 @@ func (s *Server) catalogRows(q *Request, all bool) (store.Row, error) {
 		add(" AND (c.app_id=0 OR c.app_id=$%d)", q.Int("app_id"))
 	}
 	if q.R.URL.Query().Get("state") == "pending" {
-		where += " AND c.value_text IS NULL AND c.ciphertext IS NULL AND c.bindings='[]'"
+		where += " AND c.value_text IS NULL AND (NOT c.inherit_common OR k.default_value IS NULL) AND c.ciphertext IS NULL AND c.bindings='[]'"
 	}
 	if q.R.URL.Query().Get("state") == "enabled" {
 		where += " AND c.enabled=TRUE"
@@ -134,7 +134,7 @@ func (s *Server) catalogRows(q *Request, all bool) (store.Row, error) {
 		limit, offset := pagination(q)
 		order += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
 	}
-	rows, e := s.DB.Query(q.Context(), "SELECT c.*,a.name AS app_name"+where+order, args...)
+	rows, e := s.DB.Query(q.Context(), "SELECT c.*,CASE WHEN c.inherit_common THEN COALESCE(c.value_text,k.default_value) ELSE c.value_text END AS value_text,a.name AS app_name"+where+order, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -538,6 +538,7 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 		if rename || explain || classify {
 			changes["key_name"], changes["definition"] = r["key_name"], r["definition"]
 		}
+		changes["inherit_common"] = false
 		err = store.Update(q.Context(), tx, "environment_catalog", store.Int(r["id"]), changes)
 		if err != nil {
 			return err

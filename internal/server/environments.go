@@ -479,6 +479,10 @@ func (s *Server) applyPresetTx(ctx context.Context, tx *sql.Tx, actor, env, id, 
 	if err := lockRecycleScope(ctx, tx, "environment", env); err != nil {
 		return err
 	}
+	envRow, e := store.One(ctx, tx, "SELECT required_resources FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", env)
+	if e != nil {
+		return e
+	}
 	p, e := store.One(ctx, tx, "SELECT * FROM environment_presets WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id)
 	if e != nil {
 		return e
@@ -515,7 +519,7 @@ func (s *Server) applyPresetTx(ctx context.Context, tx *sql.Tx, actor, env, id, 
 			return e
 		}
 	}
-	if e := store.Update(ctx, tx, "environments", env, store.Row{"preset_id": id, "preset_version": version, "required_resources": p["required_resources"], "updated_at": now(), "updated_by": actor}); e != nil {
+	if e := store.Update(ctx, tx, "environments", env, store.Row{"preset_id": id, "preset_version": version, "required_resources": store.JSON(presetWithLocalSlots(p["required_resources"], envRow["required_resources"])), "updated_at": now(), "updated_by": actor}); e != nil {
 		return e
 	}
 	return seedResourceSlots(ctx, tx, env)

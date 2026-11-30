@@ -94,16 +94,19 @@ func fieldKind(d store.Row) string {
 	return "env"
 }
 
-const fieldQuery = `SELECT c.*,u.service_id AS override_id,u.value_text AS unit_value,u.ciphertext AS unit_cipher,u.enabled AS unit_enabled,u.referenced
- FROM environment_catalog c LEFT JOIN unit_config_values u ON u.field_id=c.id AND u.service_id=$3
+const fieldQuery = `SELECT c.*,k.key_name AS common_key,k.version AS common_version,k.value_type AS common_type,k.output_file,k.target_path,k.label AS common_label,
+ CASE WHEN c.inherit_common AND c.value_text IS NULL AND k.key_name IS NOT NULL THEN TRUE ELSE FALSE END AS uses_common,
+ CASE WHEN c.inherit_common THEN COALESCE(c.value_text,k.default_value) ELSE c.value_text END AS value_text,u.service_id AS override_id,u.value_text AS unit_value,u.ciphertext AS unit_cipher,u.enabled AS unit_enabled,u.referenced
+ FROM environment_catalog c LEFT JOIN common_render_keys k ON k.key_name=c.key_name AND k.category=c.category AND k.level=c.level AND c.app_id=0 AND c.project_id=0
+ LEFT JOIN unit_config_values u ON u.field_id=c.id AND u.service_id=$3
  WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND (c.app_id=0 OR (c.app_id=$2 AND $2>0)) AND (c.project_id=0 OR ($2>0 AND c.project_id=(SELECT a.project_id FROM apps a WHERE a.id=$2)))`
 
 func projectField(r store.Row, t unitTarget) store.Row {
-	if t.Bound && !t.Native && r["category"] == "structure" && !store.Bool(r["enabled"]) && store.Int(r["version"]) == 1 && r["value_text"] != nil && !store.Bool(r["usage_scoped"]) {
+	if t.Bound && !t.Native && r["category"] == "structure" && !store.Bool(r["enabled"]) && (store.Int(r["version"]) == 1 || store.Bool(r["uses_common"])) && r["value_text"] != nil && !store.Bool(r["usage_scoped"]) {
 		r["enabled"] = true
 		f := delivery.StructuralFields[store.String(r["key_name"])]
 		p := store.Object(t.Profile["defaults"])
-		if strings.HasPrefix(f.Path, "resources.") && p[strings.TrimPrefix(f.Path, "resources.")] != nil {
+		if store.Int(r["common_version"]) <= 1 && strings.HasPrefix(f.Path, "resources.") && p[strings.TrimPrefix(f.Path, "resources.")] != nil {
 			r["value_text"] = store.String(p[strings.TrimPrefix(f.Path, "resources.")])
 		}
 		if f.Path == "replicas" && p["replicas"] != nil {
@@ -116,6 +119,12 @@ func projectField(r store.Row, t unitTarget) store.Row {
 	locked := store.Bool(r["locked"]) && store.Bool(r["enabled"])
 	used := t.ArtifactRefs[store.String(r["key_name"])] || store.Bool(r["referenced"]) || requiredKeys(t.Profile, t.App, "required_params")[store.String(r["key_name"])] || requiredKeys(t.Profile, t.App, "secret_refs")[store.String(r["key_name"])]
 	source := "环境基础值"
+	if store.Bool(r["uses_common"]) {
+		source = "公共默认"
+		if t.Bound && !t.Native && r["category"] == "deployment" && store.Int(r["common_version"]) > 1 && r["value_text"] != nil {
+			r["enabled"] = true
+		}
+	}
 	if store.Int(r["project_id"]) > 0 && store.Int(r["app_id"]) == 0 {
 		source = "项目组预置"
 	}
@@ -159,7 +168,7 @@ func (s *Server) resolvedFields(ctx context.Context, env, sid int64, category st
 	if e != nil {
 		return nil, e
 	}
-	rows, e := s.DB.Query(ctx, fieldQuery+" AND c.category=$4 AND (c.enabled=TRUE OR u.service_id IS NOT NULL OR ($5=TRUE AND c.category='structure' AND c.version=1 AND c.value_text IS NOT NULL)) ORDER BY c.project_id,c.app_id,c.id", env, t.App, sid, category, t.Bound)
+	rows, e := s.DB.Query(ctx, fieldQuery+" AND c.category=$4 AND (c.enabled=TRUE OR u.service_id IS NOT NULL OR ($5=TRUE AND (c.category='structure' AND (c.version=1 AND c.value_text IS NOT NULL OR c.inherit_common AND k.default_value IS NOT NULL) OR c.category='deployment' AND c.inherit_common AND k.version>1 AND k.default_value IS NOT NULL))) ORDER BY c.project_id,c.app_id,c.id", env, t.App, sid, category, t.Bound)
 	if e != nil {
 		return nil, e
 	}

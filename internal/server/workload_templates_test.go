@@ -123,8 +123,19 @@ func TestVersionedTemplatesAndScopedManifest(t *testing.T) {
 	hit("POST", publishedPath+"/preview", store.Row{"environment_id": other["id"], "unit_id": unit}, 404)
 	hit("POST", fmt.Sprintf("/api/workload-templates/%v/versions/0/preview", standard["template_id"]), previewInput, 404)
 	slots := hit("GET", base+"/resource-slots", nil, 200)
-	if store.Int(slots["total"]) != 6 {
+	if store.Int(slots["total"]) != 7 {
 		t.Fatal(slots)
+	}
+	// An environment from an earlier build is missing the optional gateway slot.
+	if _, err = s.DB.Exec(ctx, "DELETE FROM environment_resource_slots WHERE environment_id=$1 AND requirement='nginx'", first["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ensureResourceSlots(ctx); err != nil {
+		t.Fatal(err)
+	}
+	slots = hit("GET", base+"/resource-slots", nil, 200)
+	if store.Int(slots["total"]) != 7 {
+		t.Fatal("missing baseline item after startup backfill")
 	}
 	if err = s.ensureResourceSlots(ctx); err != nil {
 		t.Fatal(err)

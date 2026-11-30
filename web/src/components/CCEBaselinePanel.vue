@@ -286,7 +286,7 @@ async function previewBaseline() {
     preview.value = { result, input }
     if (result.already_applied) void loadBaseline()
   } catch (reason) {
-    if (!controller.signal.aborted && operationController === controller) error.value = errorMessage(reason, '铺底预览失败')
+    if (!controller.signal.aborted && operationController === controller) error.value = errorMessage(reason, '导入预览失败')
   } finally {
     if (operationController === controller) busy.value = undefined
   }
@@ -305,7 +305,7 @@ async function applyBaseline() {
     )
     if (controller.signal.aborted || operationController !== controller) return
     preview.value = undefined
-    ElMessage.success(result.already_applied ? '该快照已铺底，正在刷新基线。' : '离线基线已保存，快照工作负载已登记为待核验部署单元。')
+    ElMessage.success(result.already_applied ? '该快照已导入，正在刷新基线。' : '离线基线已保存，快照工作负载已登记为待核验部署单元。')
     await loadBaseline()
     if (!controller.signal.aborted && operationController === controller) emit('applied')
   } catch (reason) {
@@ -313,8 +313,8 @@ async function applyBaseline() {
     if (reason instanceof ApiError && reason.status === 409
       && ['CCE_BASELINE_PLAN_CHANGED', 'CCE_BASELINE_PREVIEW_REQUIRED', 'CCE_BASELINE_PLAN_REQUIRED'].includes(reason.code)) {
       preview.value = undefined
-      error.value = '铺底计划已变化或预览已失效，请重新预览后确认。'
-    } else error.value = errorMessage(reason, '铺底失败')
+      error.value = '导入计划已变化或预览已失效，请重新预览后确认。'
+    } else error.value = errorMessage(reason, '导入失败')
   } finally {
     if (operationController === controller) busy.value = undefined
   }
@@ -329,8 +329,8 @@ async function showExisting() {
 
 <template>
   <div class="stack cce-baseline-panel">
-    <section class="hi-card" aria-label="CCE / XAC 铺底">
-      <div class="panel-heading"><h2>CCE / XAC 铺底</h2><span class="muted">当前环境 #{{ environmentId }}</span></div>
+    <section class="hi-card" aria-label="导入集群快照">
+      <div class="panel-heading"><h2>导入集群快照</h2><span class="muted">当前环境 #{{ environmentId }}</span></div>
       <el-alert type="info" :closable="false" show-icon title="从真实 cce-snapshot 建立离线基线；不连接集群，也不表示工作负载已纳管。" />
       <form class="baseline-form" @submit.prevent="previewBaseline">
         <div class="baseline-input">
@@ -361,12 +361,12 @@ async function showExisting() {
           </div>
         </details>
         <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-        <div><el-button native-type="submit" type="primary" :loading="busy === 'preview'" :disabled="!canPreview">预览铺底</el-button></div>
+        <div><el-button native-type="submit" type="primary" :loading="busy === 'preview'" :disabled="!canPreview">预览导入</el-button></div>
       </form>
     </section>
 
-    <section v-if="preview" class="hi-card" aria-label="铺底预览">
-      <div class="panel-heading"><h3>铺底预览</h3><span>{{ preview.result.plan.cluster_name }} · {{ preview.result.plan.tier }}</span></div>
+    <section v-if="preview" class="hi-card" aria-label="导入预览">
+      <div class="panel-heading"><h3>导入预览</h3><span>{{ preview.result.plan.cluster_name }} · {{ preview.result.plan.tier }}</span></div>
       <p>来源采集时间：{{ preview.result.plan.collected_at ? formatValue('collected_at', preview.result.plan.collected_at) : '未提供' }}</p>
       <p class="digest">快照摘要：{{ preview.result.plan.source_digest }}</p>
       <dl class="baseline-counts" aria-label="预览汇总">
@@ -412,9 +412,9 @@ async function showExisting() {
           <td data-label="动作">{{ label(action.action) }}</td><td data-label="原因">{{ action.reason || '—' }}</td>
         </tr></tbody>
       </table>
-      <div v-if="preview.result.already_applied"><p role="status">该输入已铺底，无需重复确认。</p><el-button @click="showExisting">查看既有基线</el-button></div>
+      <div v-if="preview.result.already_applied"><p role="status">该输入已导入，无需重复确认。</p><el-button @click="showExisting">查看既有基线</el-button></div>
       <p v-else class="muted">确认仅保存当前环境的离线基线，后续仍需接入工作负载并配置缺失字段。</p>
-      <el-button v-if="!preview.result.already_applied" type="primary" :loading="busy === 'apply'" :disabled="!canApply" @click="applyBaseline">确认铺底</el-button>
+      <el-button v-if="!preview.result.already_applied" type="primary" :loading="busy === 'apply'" :disabled="!canApply" @click="applyBaseline">确认导入</el-button>
     </section>
 
     <section ref="existingSection" class="hi-card" aria-label="已导入基线">
@@ -467,7 +467,7 @@ async function showExisting() {
       </section>
       <section class="hi-card" aria-label="快照工作负载">
         <h3>快照工作负载</h3>
-        <p class="muted">铺底会把这些工作负载登记为待核验的部署单元；在线核验确认线上对象后才能发布。实际状态请在环境的“部署单元”中核对。</p>
+        <p class="muted">导入会把这些工作负载登记为待核验的部署单元；在线核验确认线上对象后才能发布。实际状态请在环境的“部署单元”中核对。</p>
         <table class="baseline-table" aria-label="快照工作负载">
           <thead><tr><th scope="col">工作负载</th><th scope="col">命名空间 / 应用</th><th scope="col">容器 / 镜像</th><th scope="col">基线状态</th></tr></thead>
           <tbody><tr v-for="unit in visibleUnits" :key="unit.key">

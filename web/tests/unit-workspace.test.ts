@@ -28,7 +28,7 @@ it('shows what a unit inherits and saves only the fields that changed', async ()
   vi.mocked(api.put).mockResolvedValue({ ...unit, version: 5, own_real_du_name: 'cnnc-btp-sit1501' })
   const wrapper = await render()
   try {
-    expect(wrapper.text()).toContain('沿用环境 · 中核 CCE 共享配置包')
+    expect(wrapper.text()).toContain('CCE 共享配置包')
     expect(wrapper.text()).toContain('按映射推导')
     // appId comes from the application's deployment architecture; serviceCode is the unit's own value.
     const appId = wrapper.findAll('.identity-grid > div').find((cell) => cell.text().startsWith('应用标识'))!

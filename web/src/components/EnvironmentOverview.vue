@@ -58,7 +58,7 @@ const inventory = computed(() => {
     { label: '已启用配置', icon: Tickets, count: config.enabled, to: props.panelLink('config', 'global'),
       notes: config.locked ? ['已锁定 ' + config.locked] : [],
       alerts: [{ count: config.sensitive_pending, label: '项敏感配置待补', to: props.panelLink('config', 'sensitive') }] },
-    { label: '中间件资源', icon: Connection, count: resources.total, to: props.panelLink('infra', 'resources'),
+    { label: '资源台账', icon: Connection, count: resources.total, to: props.panelLink('infra', 'resources'),
       notes: resources.unchecked ? ['未检测 ' + resources.unchecked] : [],
       alerts: [{ count: resources.failed, label: '项检测失败', to: props.panelLink('infra', 'resources') }] },
     { label: '证书', icon: Collection, count: certificates.total, to: props.panelLink('infra', 'certificates'), notes: [],

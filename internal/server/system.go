@@ -133,8 +133,19 @@ func (s *Server) OpenAPI() store.Row {
 			responseType = "EnvironmentUnitManifest"
 		case "/api/environments/{id}/workload-template":
 			responseType = "EnvironmentTemplateSelection"
+		case "/api/environments/{id}/render-keys":
+			responseType = "CommonRenderKeyPage"
+		case "/api/environments/{id}/template-inputs":
+			responseType = "EnvironmentTemplateInputs"
+		case "/api/common-render-keys/{key}":
+			responseType = "CommonRenderKeySaved"
 		case "/api/environments/{id}/resource-slots":
 			responseType = "ResourceSlotPage"
+			if r.Method == "POST" {
+				responseType = "ResourceSlotChange"
+			}
+		case "/api/environments/{id}/resource-slots/{slot}":
+			responseType = "ResourceSlotChange"
 		case "/api/environments/{id}/system-config/batch":
 			responseType = "SystemFieldsSaved"
 		}
@@ -212,6 +223,12 @@ func (s *Server) OpenAPI() store.Row {
 			store.Object(op["responses"])["200"] = store.Row{"description": "操作成功", "content": store.Row{"application/json": store.Row{"schema": store.Row{"$ref": "#/components/schemas/" + responseType}}}}
 		}
 		requestType := ""
+		if r.Method == "PUT" && r.Path == "/api/common-render-keys/{key}" {
+			requestType = "CommonRenderKeyWrite"
+		}
+		if r.Method == "POST" && r.Path == "/api/environments/{id}/resource-slots" {
+			requestType = "ResourceSlotWrite"
+		}
 		switch r.Path {
 		case "/api/environments/{id}/cce-baseline/preview":
 			requestType = "CCEBaselineInput"

@@ -1,6 +1,6 @@
 # SWR v4 系统设计（产品 · 领域 · 架构 · 业务契约）
 
-> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`31` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-29（第三版：`.17` 起按“环境 → 基础设施 → 部署单元 → 配置 → 发布”主线重构环境与单元业务，见 §10.2、§10.9；`.18` 起部署单元在自己的页面完成全部编辑，快照中的工作负载登记为待核验单元，见 §3.5、§10.9、§11.2；`.19` 收口旧审查报告的发布执行与整套接管两组遗留项，见 §8、§3.5、§14.2 OLD-REL-* / OLD-SVC-*；`.20` 部署单元只从环境目录取配置（D-07 落到代码），并收口配置（CFG）与环境（ENV）两组遗留项；`.12`/`.13` 合入 XAC 主线收敛改动并逐项复核，涉及配置交付模式、部署单元标识、XAC 派生键、配置治理与 CAE 台账，见 §10.8、§14.2 XAC-R*；`.14`–`.16` 收口旧审查报告阶段 0 的剩余项、阶段 1 的 6 项 P2 与构建模块全部遗留项，见 §14.2 OLD-*；`.10`/`.11` 系统设置业务与页面重排见 §6.5）
+> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`33` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-11-29（第三版：`.17` 起按“环境 → 基础设施 → 部署单元 → 配置 → 发布”主线重构环境与单元业务，见 §10.2、§10.9；`.18` 起部署单元在自己的页面完成全部编辑，快照中的工作负载登记为待核验单元，见 §3.5、§10.9、§11.2；`.19` 收口旧审查报告的发布执行与整套接管两组遗留项，见 §8、§3.5、§14.2 OLD-REL-* / OLD-SVC-*；`.20` 部署单元只从环境目录取配置（D-07 落到代码），并收口配置（CFG）与环境（ENV）两组遗留项；`.12`/`.13` 合入 XAC 主线收敛改动并逐项复核，涉及配置交付模式、部署单元标识、XAC 派生键、配置治理与 CAE 台账，见 §10.8、§14.2 XAC-R*；`.14`–`.16` 收口旧审查报告阶段 0 的剩余项、阶段 1 的 6 项 P2 与构建模块全部遗留项，见 §14.2 OLD-*；`.10`/`.11` 系统设置业务与页面重排见 §6.5）
 > **维护约定**：根目录 `/data/swr/DESIGN.md` 与 `/data/swr/swr-image-builder-v4/DESIGN.md` 必须逐字一致。本文与源码冲突时以源码为准并同步修订本文。未完成联调或存在已知缺陷的条目必须如实标注，不得写成已完成。
 > **状态标记**：未加标记的条目均为**已实现**，并已与源码核对。其余标记含义：**【部分】** 已实现但有边界；**【缺口】** 已确认的缺陷或缺失；**【待决策】** 需产品负责人拍板；**【规划】** 目标设计，尚未实现。
 
@@ -101,7 +101,7 @@ v4 独立替代 v2（Python）与 v3，使用独立数据库与数据目录，**
 | 命名空间 | 集群内工作负载和配置的归属范围。一个环境可关联多个命名空间，每个命名空间归属一个集群、最多关联一个环境并继承其级别，可分配给多个项目 | `namespaces`、`project_namespaces` |
 | 服务 / 部署单元 | 应用在某命名空间中的部署实例。属于环境的命名空间里的工作负载都是该环境的「部署单元」：托管单元只能经环境的部署单元入口创建，纳管单元登记时即归属环境；快照中观测到的工作负载登记为待核验单元（§3.5、§10.9）。界面统一称「部署单元」，接口与表名沿用 `services` | `services`、`service_revisions` |
 | 部署单元标识 | 对应 XAC 的 originDuName / realDuName。`origin_du` 依次取单元、应用的设置，都为空时取单元名；`real_du_name` 未设置时按 XAC `standardDuToRealDuMap`（74 项）由 origin 推导，未命中则与 origin 相同（如 `hprod-item` → `S_ITEM`）。渲染为 `ORIGIN_DU_NAME` 与 `pcloud_subapp_name` | `services`、`apps` 的 `origin_du` / `real_du_name` |
-| 配置交付模式 | 配置制品的投递形态：`swr-spring-secret`（默认）或 `cce-cnnc-shared`（中核 CCE 共享配置包），服务级设置优先于环境级（§10.8） | `services.config_delivery_profile`、`environments.config_delivery_profile` |
+| 配置交付模式 | CCE 共享配置包；log4j2 通过配置键独立控制（§10.8） | `services.config_delivery_profile`、`environments.config_delivery_profile` |
 | 服务模式 / 生命周期 | `managed`（托管）：平台渲染完整对象；`image_only`（纳管）：已有工作负载，只改镜像；`inventory`（CAE 台账）：只登记，平台不向 Kubernetes 发布（§8.1）；`draft`（待核验）：来自离线快照、尚未在线核验的工作负载，不能发布、接管或参与配置生效（§3.5） | 服务修订 `spec.mode`；`inventory`、`draft` 单独记在 `services.lifecycle_mode` |
 | 发布单 | 对服务的一次变更执行，`kind` 取值为 `deploy` / `rollback` / `restart` / `adopt` / `config` | `deployments` 及 `deployment_*` 子表、`approvals` |
 | 资源 | 外部基础设施登记（20 类，§10.4），可绑定到部署单元 | `resources`、`resource_versions`、`resource_dependencies`、`service_resource_bindings` |
@@ -197,7 +197,7 @@ flowchart LR
    - `apply` 只登记服务，并返回 `suggestions`（不写入任何治理配置，D-09），包括三类：
      - 应用分环境镜像位置：由 `app.manage` 通过 `PUT /api/apps/{id}/tier-targets/{tier}` 确认；
      - 项目仓库组织授权：由全局 `project.manage` 通过 `POST /api/projects/{id}/registry-orgs/grant` 确认；
-     - 环境缺少的集群 / SWR 槽位：到环境「预制资源」中绑定。
+     - 环境缺少的集群 / SWR 槽位：到环境「基础设施 → 资源清单」中关联。
    - 确认接口各自鉴权并独立审计（`app.tier_target.save`、`project.registry_orgs.grant`）。
 2. **线上配置**：调用 `GET /api/services/{id}/live-config` 只读获取工作负载规格、环境变量、挂载的 ConfigMap（脱敏）、Secret 键名、Service、Ingress（含 ELB 注解）与 HPA。
 3. **整套接管**：依次调用 `POST .../takeover/preview`（分析线上对象与差异）→ `POST .../takeover`（生成带 `plan_hash` 的待接管修订，服务转为 `managed` 并标记 `native_origin`）→ `POST .../adopt`（以 `fieldManager=swr-builder-takeover` 接管对象所有权）。
@@ -225,7 +225,7 @@ flowchart LR
 | # | 配置点 | 存储 | 编辑入口 / 权限 | 用于 |
 | --- | --- | --- | --- | --- |
 | 1 | 应用分环境镜像位置（组织 + 仓库路径） | `apps.data.tier_organizations` / `tier_repositories`（按 dev / test / prod） | 应用编辑「分环境镜像位置」或 `PUT /api/apps/{id}/tier-targets/{tier}` / `app.manage` | 构建推送位置与发布候选的第一优先 |
-| 2 | 环境 SWR 槽位默认组织 | `environment_selections.target_organization` | 环境 → 资源申请 → 预制资源 / `environment.config` | 应用未按级别配置时的环境默认 |
+| 2 | 环境 SWR 槽位默认组织 | `environment_selections.target_organization` | 环境 → 基础设施 → 资源清单 / `environment.config` | 应用未按级别配置时的环境默认 |
 | 3 | 纳管服务当前位置 | 服务修订 `spec.target.organization / repository` | 纳管时记录线上镜像 | 发布候选（保持与线上一致） |
 | 4 | 应用默认组织 | `apps.data.organization` | 应用编辑 / `app.manage` | 兜底 |
 | 5 | 项目仓库组织授权 | `project_registry_orgs` | 项目详情「允许的镜像组织」（`PUT /api/projects/{id}/registry-orgs`）、单项授权 `POST /api/projects/{id}/registry-orgs/grant` / 全局 `project.manage` | 构建、发布准入 |
@@ -756,12 +756,14 @@ stateDiagram-v2
 - **交付身份字段（Schema 28）**：环境新增 `arch`（`arm64` / `amd64`，默认 `arm64`）、`slice`（XAC 切片号，默认 `000`，`^[A-Za-z0-9_-]{1,32}$`）、`docker_env`（如 `cnnc_sit1501`、`cnnc_ua02`，可空，`^[A-Za-z0-9_.-]{0,64}$`）与 `config_delivery_profile`（§10.8）。更新时未提交的字段保持原值（说明、区域、平台同样如此，平台只能为 `kubernetes` 或 `hcs`），`arch` / `slice` 提交空值也保持原值，`docker_env` 与交付模式提交空值即清除。`docker_env` 渲染为同名运行时键（为空时取命名空间级别）；`slice` 只在 CNNC 模式下渲染为 `SLICE_ID` / `slice_id`。
 - **主线工作区（`EnvironmentDetail.vue`，`.17` 起）**：交付概览是独立入口，后续业务页签以固定步骤号排列：1 基础设施 → 2 部署单元 → 3 配置 → 4 发布。可直接跳步，权限决定步骤是否可见。
   - **交付概览**（默认页签，保留 `?tab=overview`）：发布准备清单优先展示待配置或检测失败的必需资源，区分已关联和检测通过，可选资源可展开。可访问的处理入口直达环境内的资源选择、命名空间或准备页。环境资源汇总展示部署单元、已启用配置、中间件、证书及命名空间，待核验单元与敏感待补项可进入对应筛选或视图。最近交付记录将配置生效批次和部署发布按时间倒序排列，发布历史限定在当前环境。数据取自 `GET /api/environments/{id}/overview`。
-  - **基础设施**：`集群与命名空间`（集群候选发现、项目分配、现状快照）、`镜像仓库`（槽位与目标组织、采集与检测）、`中间件资源`（资源台账）、`证书`、`环境准备`（Namespace 与拉取 Secret）、`申请参数`（含跨环境复制）。
+  - **基础设施**从**资源清单**开始。清单区分必需项与按需项，镜像仓库是其中一项。缺少实例可就地选择或进入登记，登记后返回原项确认关联。资源台账维护实际实例与版本，初始化参数维护环境标识、区域等输入。集群准备记录承载 Namespace / 拉取 Secret 的执行和回执，证书文件亦可从清单进入。
+    - 新环境自动列出目标集群、环境命名空间与镜像拉取 Secret，另列镜像仓库、入口 ELB、入口证书和 Nginx 网关供按需配置。已有环境在启动时补齐缺少的清单项。预置可追加要求。全局环境配置权限可通过 `POST /api/environments/{id}/resource-slots` 添加本环境的资源类型、可选实例名称和必需性。必需项进入概览及既有单元依赖检查，按需项单独列出。`DELETE /api/environments/{id}/resource-slots/{slot}` 可移除本环境添加的要求，并保留独立的台账与服务绑定。套用或更换预置保留本地项；同名要求仍被预置声明时继续保留该关联。
+    - 清单与交付概览使用同一命名空间范围和有效凭据回执。一个默认检测目标与多个已关联命名空间分别展示。CCE 快照批量导入保留管理员预览、确认、审计，清单提供直接入口。
     - **命名空间关联与默认检测目标**：在「集群与命名空间 → 登记或关联命名空间」可多选同一集群中的候选，`POST /api/environments/{id}/namespaces/batch` 在一个事务内追加关联，保留已有关系。集群中尚未登记的候选还需要集群管理权限并重新校验。资源选择中的「默认检测命名空间」供单目标检测使用；概览按可见关联统计命名空间，多命名空间的镜像拉取凭据按各自当前有效的准备回执计数。每个部署单元仍使用其所属的具体命名空间。
-  - **部署单元**：`单元`（项目 → 应用 → 实例三级树；托管单元维护元数据与有序资源绑定，纳管单元内嵌线上配置与整套接管入口）、`应用预置`（应用在本环境的默认模板）。对象预览在具体单元的「工作负载」页签。
-  - **配置**：`环境配置` / `管控锁定` / `单元覆盖` / `敏感配置` 四个分层视图，加 `配置目录`（全量总览）与 `废弃与反查`；「配置生效」直达发布页签的影响预览。
+  - **部署单元**使用产品与 DU 的树形导航。现有项目作为产品分组，应用保留在 DU 详情和新增单元的归属中。选择 DU 后同屏维护标识、属性和它消费的资源；单元详情继续提供工作负载预览和发布操作。
+  - **配置**包含「配置项」和「渲染模板」。配置项的范围可切换本环境、公共默认、部署单元，锁定与敏感通过筛选区分；治理与键引用从行内更多操作进入。默认列本地配置，可勾选包含继承值。初始化参数在基础设施维护，架构关系在部署单元维护。模板按输出文件显示公共定义、选中 DU 的制品占位符、实际工作负载版本和可取得的渲染来源。
   - **发布**：`配置生效`（按配置变更预览受影响单元，批量提交配置发布与批次历史）。
-  - **更多**（页头 ⋯）：`CCE / XAC 铺底`（`platform.admin`）、`预置升级与迁移`、`旧配置集（兼容）`。不属于日常主线的工具都放在这里。
+  - **更多**（页头 ⋯）：`导入集群快照`（`platform.admin`）、`预置升级与迁移`、`旧配置集（兼容）`。快照导入另可从基础设施的资源清单直接进入。
   - 旧链接（`tab=resources|bindings|system|application-resources` 及更早的 `request` / `application` / `releases`）由路由层 `environmentRedirect` 统一改写到新页签，书签与历史链接继续可用。
 - **跨环境复制**（`POST /api/environments/{id}/config-copy/preview` 与 `POST /api/environments/{id}/config-copy`，全局 `environment.config`，敏感项还需全局 `secret.manage`，复制时服务端重加密）：
   - 敏感项只允许同级或由低级别向高级别复制；敏感视图降级返回 `SENSITIVE_COPY_DOWNGRADE`，申请参数中的敏感项在预览与提交均跳过；
@@ -832,7 +834,7 @@ stateDiagram-v2
 ---
 
 ### 10.7 CCE / XAC 快照铺底（Schema 27）
-- 入口：系统配置 → 配置工具 → CCE / XAC 铺底，仅 `platform.admin` 可用。`GET /api/environments/{id}/cce-baseline` 查看最近基线，`POST .../preview` 和 `POST .../apply` 采用绑定用户、输入和目标状态的预览令牌。
+- 入口：基础设施 → 资源清单 → 导入集群快照，仅 `platform.admin` 可用。`GET /api/environments/{id}/cce-baseline` 查看最近基线，`POST .../preview` 和 `POST .../apply` 采用绑定用户、输入和目标状态的预览令牌。
 - `internal/ccebaseline` 是不访问数据库和网络的确定性转换器；按实际 envFrom、卷和 subPath 读取源，保留 Java properties 文件边界、空值与引用，检查敏感值、截断、命名和作用域冲突。
 - 只有可证明同值才提升为环境基础值或应用预置。共享配置文件（如 `production-deploy-config` 中的 `application-global.properties` / `application-iac.properties`）的属性：挂载该文件且采集完整的 DU 全部同值时，按环境级登记一次，不再在每个应用下重复；采集不完整（例如 custom 文件被截断）的 DU 仍逐个待确认，应用自己的 custom 文件不提升。单元差异保存在观察清单；文件属性保存为未启用的查找定义，等待配置制品引用，不能当作 env 自动生效。Secret 和证书只铺引用，不生成伪造的值或版本。
 - 应用自己的 `application-custom.properties`：应用还没有配置制品草稿时，铺入加密草稿（`app_config_artifact_drafts`），不再逐项写入环境目录；已有草稿时不覆盖草稿，本环境的值照常登记为应用预置（未启用的查找定义），不会丢失。草稿属于应用而不属于环境，内容来自首个导入的环境，发布为制品版本前须人工核对其中与环境相关的取值。
@@ -842,10 +844,10 @@ stateDiagram-v2
 - 现场数据包由 `scripts/cce-xac-baseline.py` 生成并通过正常 API 导入，不随通用安装包自动写入客户数据。当前真实快照映射、操作和验收见 `docs/CCE-XAC铺底与验收-20261127.md`。
 
 ### 10.8 配置交付模式、部署单元标识与 XAC 派生（Schema 28）
-- **交付模式**（`delivery.EffectiveConfigDeliveryProfile`）：服务级 `config_delivery_profile` 优先，其次取环境级，都为空或不合法时取 `swr-spring-secret`。接口只接受空值、`swr-spring-secret` 与 `cce-cnnc-shared`。
-  - `swr-spring-secret`（默认）：`application.properties` 声明 `spring.profiles.include=iac,global,custom`（有敏感属性时追加 `secret`）；`application-global.properties` 与 `log4j2-std.xml` 放在 `<单元>-production-config`，敏感属性物化为 `<单元>-secret-properties` 中的 `application-secret.properties`，证书文件放在 `<单元>-env-secret`；`JAVA_OPTS` 以 `-Dlog4j.configurationFile=/app/config/log4j2-std.xml` 开头。
-  - `cce-cnnc-shared`：对齐中核现网 30 个工作负载的快照。文件名仍为 `application-global.properties`；运行时键补 `ADS_GRAY=pro`、`hae.config.enabled=false`，并渲染 `SLICE_ID` / `slice_id`；没有显式配置 `log4j2-std.xml` 时不挂载该文件，`JAVA_OPTS` 也不带 log4j 参数。
-  - 不提供 J2C 模式：XAC 的 J2C 信封（`J2cVO`：`j2c_name`、`work_key_cipher`、`config_parts` 等）由华为 codec `AccClient` 生成，平台没有实现，也不自造信封格式。
+- 配置交付固定为 `cce-cnnc-shared`。升级会归一旧记录，兼容旧客户端写入，环境或单元无需选择模式。镜像纳管沿用已有对象；渲染单元的配置包，或整套接管后的变更，通过显式预览、发布生效。
+- 命名空间共享 `ConfigMap/production-deploy-config`。其中 `application.properties` 指定 Spring profiles，`application-iac.properties` 装入环境所关联实例的公开派生键，`application-global.properties` 装入映射到该文件的公共默认和环境覆盖。命名空间级资源只在对应命名空间计算。共享包不带单元所有者标记；接管时保留现网共享对象的外部引用。
+- 单元的 `application-custom.properties` 来自配置制品及其所需的单元级普通值。单元敏感属性物化为 Secret 的 `application-secret.properties`，证书按固定版本及挂载点投递。log4j2 默认关闭，`image.log4j2.mount.enabled` 控制本单元是否生成与挂载 `log4j2-std.xml` 和是否生成对应 JVM 参数。启用可提供同名配置替换默认 XML。
+- Schema 33 的 [预置 SQL](internal/store/seeds/033_render_keys.sql) 保存 52 个公共键。新环境保留可覆盖的字段引用。迁移将旧环境中未经编辑且匹配原始默认值的普通字段改为继承，其余值及敏感密文保留。公共值变更通过全局 `config.manage`、版本比较及审计；环境或单元可覆盖，环境锁定后沿用既有优先级。配置页可检查输出文件、模板输入和配置来源。
 - **部署单元标识**（定义见 §2.1）：`ResolveOriginDU` / `ResolveRealDU` 按服务、应用的设置与 XAC `SecretExportConstants` 映射表推导，渲染 `DU_NAME`（单元名）、`ORIGIN_DU_NAME` 与 `pcloud_subapp_name`（realDuName）。输入须符合 `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`；只保存显式填写的值，留空即按规则推导，应用详情直接展示推导规则。
 - **XAC 派生**（`delivery.DeriveXACConfig`）：与 XAC `ConfigHandlers` 一致，只为配置制品实际引用、且环境中没有显式值的键派生。键表依据 XAC `HistoryConfigAdapter`：
 
@@ -869,7 +871,7 @@ stateDiagram-v2
 - **复核**：本节内容在合入前逐项对照 XAC 反编译源码与现网快照核实，虚构或失真的部分已删除或改正，明细见 §14.2 XAC-R*。
 
 ### 10.9 业务主线与部署单元统一（`.17` 起，持续收敛）
-- **主线**：环境 → 基础设施（集群与命名空间、镜像仓库、中间件资源、证书）→ 部署单元（应用在环境中的实例）→ 配置（环境基础 → 项目 → 应用预置 → 单元覆盖 → 管控锁定）→ 发布（镜像发布按单元、配置生效按环境）。环境详情页签与交付概览中的发布准备清单都按这条线组织。
+- **主线**：环境 → 基础设施（资源清单、资源台账、初始化参数）→ 部署单元（应用在环境中的实例）→ 配置（环境基础 → 项目 → 应用预置 → 单元覆盖 → 管控锁定）→ 发布（镜像发布按单元、配置生效按环境）。环境详情页签与交付概览中的发布准备清单都按这条线组织。
 - **单元归属一致**：属于环境的命名空间中的工作负载一律是该环境的部署单元。
   - 托管单元只能从环境的部署单元入口创建（`POST /api/environments/{id}/app-bindings`，先预览后提交），通用 `POST /api/services` 在环境命名空间中创建托管服务时返回 `409`，提示改走环境入口；不属于环境的命名空间仍保留旧的档案式创建。
   - 纳管（`imports/apply` 与 `POST /api/services` 的 `image_only`）登记时即写入 `environment_id` 并标记为环境单元。
@@ -1008,7 +1010,7 @@ stateDiagram-v2
 
 ## 12. 数据架构
 
-### 12.1 Schema 1–32 演进（`internal/store/migrations.json`）
+### 12.1 Schema 1–33 演进（`internal/store/migrations.json`）
 
 | Schema | 迁移标识 | 核心演进 |
 | --- | --- | --- |
@@ -1036,6 +1038,7 @@ stateDiagram-v2
 | 30 | `deployment_approval_clock` | `deployments.approval_requested_at`（最近一次进入待审批的时间，审批超时由此起算）与 `lease_recoveries`（执行租约过期后自动恢复的次数，§8.3） |
 | 31 | `operation_receipts_and_check_index` | `operation_receipts`（导入与跨环境复制的确认回执，按类型、回执与用户回放，§10.2）；`environment_checks (environment_id, requirement, id)` 索引 |
 | 32 | `drop_redundant_indexes` | 删除被 Schema 26 复合索引覆盖的 `idx_jobs_status`、`idx_sessions_user` |
+| 33 | `shared-cce-render-keys` | 公共渲染键的版本化 SQL、环境继承标记、统一 CCE 配置交付身份 |
 
 - **迁移防篡改**：`schema_migrations.checksum` 只对迁移名称做哈希（v2 导入要逐行比对第 1–9 版，算法保持不变）。另有 `content_checksum` 覆盖名称与全部 SQL：升级前执行过的版本首次按当前定义登记，之后严格比对，不一致时拒绝启动并提示“已发布的迁移不得修改，请新增迁移版本”。`internal/store/migrations.lock` 登记每个已发布版本的内容哈希，单测 `TestReleasedMigrationsImmutable` 在 CI 阶段拦截对已发布迁移的修改；新增版本时在末尾追加一行。加载清单时还校验版本从 1 连续递增、名称唯一、SQL 非空，且末版本等于 `SchemaVersion`，否则拒绝启动，避免跳号或忘改常量导致迁移被静默跳过。
 - **v2 导入**：源库按连接用户的 `current_schema()` 读取表结构（openGauss 业务用户的表通常在同名 schema 中），第 9 版的任一表缺失即拒绝导入；每张表复制后与源库只读快照的行数核对。数据目录在目标事务提交前切换（暂存目录与目标同级，目标不得是挂载点），切换失败则整体回滚，提交失败则把目录退回暂存位置，重试从干净状态开始。

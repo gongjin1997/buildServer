@@ -555,6 +555,10 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		for _, row := range artifactMissing {
 			gaps = append(gaps, "制品引用 · "+store.String(row["key"]))
 		}
+	} else if t.Bound && !t.Native && specInput["mode"] != "image_only" {
+		if e = s.addCCEPackage(ctx, svc, ns, config); e != nil {
+			return nil, nil, e
+		}
 	}
 	if len(gaps) > 0 {
 		return nil, store.Row{"missing_fields": artifactMissing, "config_artifact_version_id": svc["config_artifact_version_id"], "missing": gaps, "config_hash": store.Digest(config), "profile_version": p["version"], "workload_template_version_id": version["id"]}, invalid(strings.Join(gaps, "、") + " 待补充")
@@ -618,10 +622,6 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 	if trace, ok := ctx.Value(manifestSourceKey{}).(delivery.WorkloadSources); ok {
 		addIngressSources(trace, objects, ingressPins)
 		addArtifactSources(trace, generated, objects, artifactTrace)
-	}
-	deliveryProfile := delivery.EffectiveConfigDeliveryProfile(store.String(svc["config_delivery_profile"]), store.String(svc["env_config_delivery_profile"]))
-	if configPack != nil && store.Bool(version["builtin"]) && !t.Native && deliveryProfile != delivery.ConfigProfileCNNCShared {
-		objects = omitEmptyArtifactEnvSecret(objects, store.String(delivery.ObjectNames(delivery.RenderInput{Name: renderInput.Name, Spec: spec, Profile: delivery.Merge(delivery.Defaults.Profile, profile)})["secret"]))
 	}
 	if e == nil && store.Bool(spec["native_origin"]) {
 		objects, e = s.nativeObjects(ctx, svc, objects, image)

@@ -38,10 +38,14 @@ func (s *Server) workspaceUnit(q *Request, id int64, edit bool) (store.Row, erro
 	return r, nil
 }
 func fieldVersion(r store.Row, unit store.Row) any {
-	if unit == nil {
-		return r["version"]
+	var version any = r["version"]
+	if store.Bool(r["uses_common"]) && store.Int(r["common_version"]) > 1 {
+		version = fmt.Sprintf("%v/c%v", version, r["common_version"])
 	}
-	return fmt.Sprintf("%v:%v", r["version"], unit["unit_version"])
+	if unit == nil {
+		return version
+	}
+	return fmt.Sprintf("%v:%v", version, unit["unit_version"])
 }
 func fieldPublic(r, unit store.Row, t unitTarget) store.Row {
 	// Keep the stored presence visible to users selecting a reference, including when it is currently unused.
@@ -51,6 +55,12 @@ func fieldPublic(r, unit store.Row, t unitTarget) store.Row {
 	out := store.Row{"id": r["id"], "key": r["key_name"], "kind": fieldKind(d), "category": r["category"], "secret": store.Bool(d["secret"]), "support": d["support"], "groups": store.Strings(d["groups"]), "description": d["description"], "has_value": has, "filename": d["filename"], "mount_path": d["mount_path"], "source": r["source"], "version": r["version"], "base_version": fieldVersion(r, unit), "enabled": r["enabled"], "locked": r["locked"], "overridden": r["overridden"], "referenced": r["referenced"], "app_id": r["app_id"], "required": requiredKeys(t.Profile, t.App, "required_params")[store.String(r["key_name"])] || requiredKeys(t.Profile, t.App, "secret_refs")[store.String(r["key_name"])]}
 	if !store.Bool(d["secret"]) {
 		out["value"] = r["value_text"]
+	}
+	out["has_common"] = r["common_key"] != nil
+	out["inherits_common"] = store.Bool(r["uses_common"]) && !store.Bool(r["overridden"])
+	out["output_file"], out["target_path"] = r["output_file"], r["target_path"]
+	if r["common_type"] != nil {
+		out["type"], out["label"] = r["common_type"], r["common_label"]
 	}
 	out["flows"] = store.Strings(d["flows"])
 	if f, ok := delivery.StructuralFields[store.String(r["key_name"])]; ok {
@@ -207,6 +217,9 @@ func (s *Server) systemFields(q *Request) (any, error) {
 	filtered := out[:0]
 	for _, r := range out {
 		if controlOnly && !store.Bool(r["locked"]) {
+			continue
+		}
+		if q.R.URL.Query().Get("scope_view") == "local" && store.Bool(r["inherits_common"]) {
 			continue
 		}
 		if workspaceFilters(q, r) {
@@ -373,6 +386,15 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 	if r["category"] == "architecture" || (r["category"] == "request" && sid != 0) {
 		return invalid("请在资源管理中维护资源关系")
 	}
+	if sid == 0 && store.Bool(m["inherit_common"]) {
+		if r["common_key"] == nil || !q.User.Can("environment.config") {
+			return invalid("此项没有可恢复的公共默认值")
+		}
+		if apply {
+			_, err = tx.ExecContext(ctx, "UPDATE environment_catalog SET inherit_common=TRUE,value_text=NULL,ciphertext=NULL,enabled=(category='runtime'),locked=FALSE,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=$1", field)
+		}
+		return err
+	}
 	if sid > 0 && store.Bool(m["inherit"]) {
 		if secret && r["unit_cipher"] != nil && !q.User.In("namespace", store.Int(unit["namespace_id"]), "secret.manage") {
 			return forbidden()
@@ -435,6 +457,9 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 	}
 	if v, ok := m["value"]; ok {
 		str, valid := v.(string)
+		if r["common_type"] == "boolean" && str != "true" && str != "false" {
+			return invalid("布尔配置须为 true 或 false")
+		}
 		if r["category"] == "request" && len(str) > 20480 {
 			return invalid("申请参数值不能超过 20 KiB")
 		}
@@ -510,7 +535,7 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 		if err = ensureField(); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE environment_catalog SET value_text=$1,ciphertext=$2,enabled=$3,locked=$4,usage_scoped=TRUE,version=version+1,updated_at=CURRENT_TIMESTAMP,definition=$6 WHERE id=$5", value, cipher, enabled, lock, field, r["definition"])
+		_, err = tx.ExecContext(ctx, "UPDATE environment_catalog SET inherit_common=FALSE,value_text=$1,ciphertext=$2,enabled=$3,locked=$4,usage_scoped=TRUE,version=version+1,updated_at=CURRENT_TIMESTAMP,definition=$6 WHERE id=$5", value, cipher, enabled, lock, field, r["definition"])
 		if err == nil && r["category"] == "request" {
 			r["value_text"] = value
 			r["ciphertext"] = cipher
