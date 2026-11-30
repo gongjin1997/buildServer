@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Environment } from '@/api/generated'
 import { computed, defineAsyncComponent, onScopeDispose, provide, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, ArrowLeft, House, MoreFilled } from '@element-plus/icons-vue'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import { ArrowDown, ArrowLeft, MoreFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { LegacyFields } from '@/api/legacy'
@@ -61,7 +61,7 @@ const canViewUnits = computed(() => session.can('namespace.view', 'app.view', 's
 type Panel = { key: string; label: string; show: boolean }
 const sections = computed(() =>
   [
-    { key: 'overview', label: '概览', panels: [] as Panel[] },
+    { key: 'overview', label: '交付概览', panels: [] as Panel[] },
     {
       key: 'infra',
       label: '基础设施',
@@ -114,6 +114,11 @@ const systemView = computed(() => ['global', 'control', 'unit', 'sensitive', 'ce
 function destination(tab: string, panel?: string) {
   const query = { ...route.query, tab, panel, mode: undefined }
   return { path: '/environments/' + id.value, query, state: { environmentList } }
+}
+function overviewLink(tab: string, panel: string, filters: LocationQueryRaw = {}) {
+  if (!sections.value.some(section => section.key === tab && section.panels.some(item => item.key === panel))) return
+  const target = destination(tab, panel)
+  return { ...target, query: { ...target.query, ...filters } }
 }
 function openTool(key: string) {
   if (key === 'edit') infoEditor.value?.openEditor?.()
@@ -314,7 +319,7 @@ function namespacesUpdated() {
 </script>
 <template>
   <div class="stack environment-workspace" :class="{ 'collection-page': !env }" v-loading="loading && !env">
-    <PageHeader title="环境" :object-heading="!!env"
+    <PageHeader title="环境详情" :object-heading="!!env"
       :refresh="!env || !['resources', 'sets'].includes(panel || '') ? refreshWorkspace : undefined" />
     <el-alert v-if="error" type="error" show-icon :title="error" :closable="false"
       ><el-button link @click="load">重试</el-button></el-alert
@@ -322,7 +327,7 @@ function namespacesUpdated() {
     <template v-if="env">
       <div class="hi-card environment-header">
         <div class="env-identity">
-          <RouterLink :to="environmentList" class="env-back" aria-label="返回环境列表" title="返回环境列表">
+          <RouterLink :to="environmentList" class="env-back" aria-label="返回环境管理" title="返回环境管理">
             <el-icon :size="18"><ArrowLeft /></el-icon>
           </RouterLink>
           <div class="env-caption">
@@ -339,7 +344,7 @@ function namespacesUpdated() {
                 env.config_delivery_profile ? configDeliveryProfileLabel(env.config_delivery_profile) : '',
               ].filter(Boolean).join(' · ')"
             >
-              {{ platformName(env.platform) }} · {{ formatValue('tier', env.tier) }}
+              <template v-if="env.code && env.code !== env.name">{{ env.code }} · </template>{{ platformName(env.platform) }} · {{ formatValue('tier', env.tier) }}
               <template v-if="env.arch"> · {{ String(env.arch).toUpperCase() }}</template>
               <template v-if="env.config_delivery_profile && env.config_delivery_profile !== 'swr-spring-secret'"> · {{ configDeliveryProfileShortLabel(env.config_delivery_profile) }}</template>
             </p>
@@ -352,22 +357,21 @@ function namespacesUpdated() {
           </el-dropdown>
         </div>
         <div role="tablist" aria-label="环境交付主线" class="environment-steps" @keydown="focusSection">
-          <button v-for="(s, index) in sections" :key="s.key" type="button" role="tab"
+          <button v-for="s in sections" :key="s.key" type="button" role="tab"
             :aria-label="s.label" :id="'env-tab-' + s.key" aria-controls="environment-panel"
             :aria-selected="s.key === section?.key" :tabindex="s.key === (section?.key || 'overview') ? 0 : -1"
             @click="s.key !== section?.key && router.push(destination(s.key))">
-            <span class="step-index" :class="{ 'is-home': index === 0 }" aria-hidden="true"><el-icon v-if="index === 0"><House /></el-icon><template v-else>{{ index }}</template></span>
-            <span class="step-name">{{ s.label }}</span>
+            {{ s.label }}
           </button>
         </div>
       </div>
       <el-alert v-if="env.config_policy === 'review-required'" title="发布前需要核对旧环境的配置覆盖规则。" type="warning" :closable="false" />
-      <section class="env-work-surface">
+      <section class="env-work-surface" :class="{ 'overview-surface': section?.key === 'overview' }">
         <div v-if="toolPanel" class="panel-strip">
           <nav class="panel-nav" aria-label="环境工具">
             <RouterLink v-for="t in tools" :key="t.key" :to="destination('tools', t.key)" :aria-current="t.key === toolPanel ? 'page' : undefined">{{ t.label }}</RouterLink>
           </nav>
-          <RouterLink :to="destination('overview')" class="tool-close">返回概览</RouterLink>
+          <RouterLink :to="destination('overview')" class="tool-close">返回交付概览</RouterLink>
         </div>
         <div v-else-if="section && section.panels.length > 1" class="panel-strip">
           <nav ref="panelNav" class="panel-nav" :aria-label="section.label + '内容'">
@@ -376,7 +380,7 @@ function namespacesUpdated() {
           </nav>
         </div>
         <div role="tabpanel" id="environment-panel" :data-step="section?.key || 'tools'" :aria-labelledby="'env-tab-' + (section?.key || 'overview')" class="stack environment-panel">
-        <EnvironmentOverview v-if="section?.key === 'overview'" :key="id" ref="overview" :environment-id="id" />
+        <EnvironmentOverview v-if="section?.key === 'overview'" :key="id" ref="overview" :environment-id="id" :panel-link="overviewLink" />
         <EnvironmentNamespaces v-else-if="panel === 'namespaces'" :environment="env" @updated="namespacesUpdated" />
         <EnvironmentRequest v-else-if="panel === 'registry'" :key="id + '/resources'" ref="requests" :environment-id="id" mode="resources" @saved="load" />
         <Resources v-else-if="panel === 'resources'" :environment-id="id" />

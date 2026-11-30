@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
@@ -12,7 +12,7 @@ import DataTable from './DataTable.vue'
 import EditorDialog from './EditorDialog.vue'
 import StatusTag from './StatusTag.vue'
 interface ConfigRelease {
-  id: number; status: string; items?: { id: number; status: string; name?: string; deployment_id?: number; deployment_status?: string }[]
+  id: number; environment_id: number; status: string; items?: { id: number; status: string; name?: string; deployment_id?: number; deployment_status?: string }[]
 }
 interface ReleaseCandidate { id: number; name: string; preview_token: string; can_deploy: boolean }
 const props = defineProps<{ environmentId: number }>(),
@@ -31,6 +31,7 @@ const open = ref(false),
   selected = ref<ConfigRelease | null>(null),
   history = ref<TableHandle>(),
   preview = ref<TableHandle>()
+const batchHeading = ref<HTMLElement>()
 let progressController: AbortController | undefined
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => {
@@ -104,17 +105,33 @@ function toggle(r: ReleaseCandidate, checked: boolean) {
   } else delete choice.value[r.id]
   key.value = requestId()
 }
-async function progress(id: number) {
+async function progress(id: number, focusHeading = false) {
   progressController?.abort()
   const controller = new AbortController()
   progressController = controller
   try {
     const row = await api.get<ConfigRelease>('/api/config-releases/' + id, {}, controller.signal)
-    if (!controller.signal.aborted) selected.value = row
+    if (controller.signal.aborted) return
+    if (row.environment_id !== props.environmentId) {
+      error.value = '该批次不属于当前环境'
+      return
+    }
+    error.value = ''
+    selected.value = row
+    if (focusHeading) {
+      await nextTick()
+      if (!controller.signal.aborted) batchHeading.value?.focus()
+    }
   } catch (e) {
     if (!controller.signal.aborted) error.value = errorMessage(e, '加载批次失败')
   }
 }
+watch(() => router.currentRoute?.value.query.open_batch, (value) => {
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) return
+  const { open_batch: _, ...query } = router.currentRoute.value.query
+  void router.replace({ query })
+  void progress(Number(value), true)
+}, { immediate: true })
 async function publish() {
   if (busy.value) return
   if (!count.value) {
@@ -192,7 +209,7 @@ defineExpose({ reload: () => history.value?.reload() })
       ]"
     >
       <template #operations
-        ><el-button v-if="session.can('deploy.view')" @click="router.push({path:'/releases',query:{environment_id:environmentId}})">环境发布记录</el-button><el-button v-if="session.global('environment.config')" type="primary" @click="show"
+        ><el-button v-if="session.can('deploy.view')" @click="router.push({path:'/releases',query:{environment_id:environmentId,tab:'history'}})">环境发布记录</el-button><el-button v-if="session.global('environment.config')" type="primary" @click="show"
           >预览配置影响</el-button
         ></template
       >
@@ -202,7 +219,7 @@ defineExpose({ reload: () => history.value?.reload() })
     >
     <section v-if="selected" class="hi-card">
       <div class="panel-heading">
-        <div class="flex gap-8"><h3>批次 #{{ selected.id }}</h3><StatusTag :status="selected.status" /></div>
+        <div class="flex gap-8"><h3 ref="batchHeading" tabindex="-1">批次 #{{ selected.id }}</h3><StatusTag :status="selected.status" /></div>
         <div class="action-group">
           <el-button @click="progress(selected.id)">刷新进度</el-button
           ><el-button

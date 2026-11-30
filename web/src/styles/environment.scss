@@ -8,61 +8,47 @@
 .environment-header {
   display: flex;
   align-items: center;
-  gap: clamp(18px, 2.1vw, 38px);
-  padding: 15px var(--env-surface-inset);
+  gap: clamp(18px, 2.5vw, 38px);
+  padding: 10px var(--env-surface-inset);
 }
-.env-identity, .env-title, .env-back, .environment-steps, .environment-steps button, .step-index {
+.env-identity, .env-title, .env-back, .environment-steps {
   display: flex;
   align-items: center;
 }
-.env-identity {
-  flex: 0 1 265px;
-  min-width: 175px;
-  gap: 13px;
-  padding-inline-end: 20px;
-  border-inline-end: 1px solid var(--env-line);
-}
-.env-back { flex: none; width: 34px; height: 34px; justify-content: center; border-radius: var(--hi-radius-sm); color: var(--hi-text-2); }
+.env-identity { flex: 0 1 360px; min-width: 195px; gap: 10px; padding-inline-end: 18px; border-inline-end: 1px solid var(--env-line); }
+.env-back { flex: none; width: 34px; height: 36px; justify-content: center; border-radius: var(--hi-radius-sm); color: var(--hi-text-2); }
 .env-back:hover { color: var(--el-color-primary); background: var(--hi-bg-hover); }
 .env-caption { min-width: 0; flex: 1; }
 .env-title { gap: 8px; }
-.env-title h1 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.env-caption p { margin: 0; color: var(--hi-text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.environment-steps { flex: 1; min-width: 0; }
+.env-title h1 { margin: 0; font-size: 19px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.env-caption p { margin: 2px 0 0; color: var(--hi-text-2); font-size: 12px; overflow-wrap: anywhere; }
+.env-more { flex: none; margin-inline-start: auto; }
+.env-more .el-button { padding-inline: 6px; }
+.environment-steps { flex: 1; min-width: 0; align-self: stretch; gap: clamp(6px, 1.5vw, 24px); overflow-x: auto; }
 .environment-steps button {
-  gap: 9px;
-  flex: 1;
-  padding: 6px 0;
+  position: relative;
+  flex: none;
+  min-height: 44px;
+  padding: 0 8px;
   border: 0;
   background: transparent;
   color: var(--hi-text-2);
   font: 500 14px/1.5 var(--el-font-family);
+  cursor: pointer;
   white-space: nowrap;
 }
-.environment-steps button:last-child { flex: .8; }
-.environment-steps button:not(:last-child)::after {
+.environment-steps button:hover, .environment-steps button[aria-selected='true'] { color: var(--el-color-primary-dark-2); }
+.environment-steps button[aria-selected='true'] { font-weight: 600; }
+.environment-steps button[aria-selected='true']::after {
+  position: absolute;
   content: '';
-  flex: 1;
-  height: 1px;
-  margin-inline: 5px clamp(10px, 1.25vw, 22px);
-  background: var(--env-line);
+  inset: auto 8px 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--el-color-primary);
 }
-.step-index {
-  flex: none;
-  justify-content: center;
-  width: 25px;
-  height: 25px;
-  border: 1px solid var(--el-border-color-hover);
-  border-radius: 50%;
-  font: 500 13px/1 var(--hi-font-num);
-}
-.environment-steps button[aria-selected='true'] { color: var(--el-color-primary); font-weight: 600; }
-.environment-steps button[aria-selected='true'] .step-index { background: var(--el-color-primary); border-color: var(--el-color-primary); color: white; }
-.step-index.is-home { font-size: 14px; }
-.env-more { flex: none; margin-inline-start: auto; }
-.env-more .el-button { padding-inline: 6px; }
+.environment-steps button:focus-visible { outline-offset: -3px; }
 .tool-close { flex: none; white-space: nowrap; font-size: 13px; }
-.environment-steps button:hover .step-name { color: var(--el-color-primary); }
 .env-work-surface {
   flex: 1 0 auto;
   min-width: 0;
@@ -74,6 +60,8 @@
   background: var(--hi-bg-card);
   box-shadow: var(--hi-shadow);
 }
+.env-work-surface.overview-surface { padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.overview-surface > .environment-panel { padding: 0; }
 .panel-strip, .panel-nav { display: flex; align-items: center; min-width: 0; }
 .panel-strip { justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--env-line); }
 .panel-nav { gap: clamp(16px, 2vw, 32px); overflow-x: auto; scrollbar-width: thin; }
@@ -158,21 +146,17 @@
 .page-editor-body .form-section + .form-section { padding-top: 20px; border-top: 1px solid var(--hi-border); }
 .page-editor > .editor-footer { margin-top: auto; padding-block: 14px; border-top: 1px solid var(--hi-border); }
 @container environment (max-width: 870px) {
-  .environment-header { gap: 18px; padding-block: 12px; }
-  .env-identity { flex-basis: 185px; min-width: 155px; padding-inline-end: 12px; }
-  .environment-steps button { gap: 6px; font-size: 13px; }
+  .environment-header { gap: 12px; }
+  .env-identity { flex-basis: 255px; min-width: 165px; padding-inline-end: 10px; }
+  .environment-steps { gap: 4px; }
 }
 @container environment (max-width: 650px) {
-  .environment-header { flex-wrap: wrap; gap: 6px; padding: 8px 10px; }
+  .environment-header { flex-wrap: wrap; gap: 6px; padding: 10px 10px 0; }
   .env-identity { flex: 1 0 100%; border: 0; padding: 0; gap: 5px; }
-  .env-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-  .env-title { min-width: 0; max-width: 100%; }
-  .env-caption p { font-size: 12px; }
-  .environment-steps { flex: 1 0 100%; border-top: 1px solid var(--hi-border-light); padding-top: 6px; }
-  .environment-steps button { justify-content: center; flex-direction: column; gap: 3px; font-size: 12px; position: relative; line-height: 18px; }
-  .environment-steps button:last-child { flex: 1; }
-  .environment-steps button:not(:last-child)::after { position: absolute; left: calc(50% + 18px); width: calc(100% - 36px); top: 17px; margin: 0; }
-  .step-index { width: 23px; height: 23px; font-size: 12px; }
+  .env-title h1 { font-size: 17px; }
+  .environment-steps { flex: 1 0 100%; gap: 0; border-top: 1px solid var(--hi-border-light); }
+  .environment-steps button { flex: 1 0 auto; padding: 0 4px; font-size: 13px; }
+  .environment-steps button[aria-selected='true']::after { inset-inline: 4px; }
   .panel-strip { gap: 8px; flex-wrap: wrap; }
   .panel-nav { gap: 18px; max-width: 100%; }
   .config-tools { padding-inline: 0; }

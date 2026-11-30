@@ -4,7 +4,7 @@ import { canOpenPage, entries, environmentTools, platformRedirect, routedEntries
 import { environmentOwnsScope, type WorkspaceContext } from '../src/composables/useWorkspace'
 
 it('环境仅有一个主导航入口，公共工具保留各自的路由权限', () => {
-  expect(entries.filter((e) => e.title === '环境').map((e) => e.path)).toEqual(['/environments'])
+  expect(entries.filter((e) => e.title === '环境管理').map((e) => e.path)).toEqual(['/environments'])
   for (const tool of environmentTools) {
     expect(entries).not.toContain(tool)
     expect(routedEntries).toContain(tool)

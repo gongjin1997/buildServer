@@ -32,7 +32,7 @@ it('keeps explicit selections and their preview versions across more than 100 se
       const offset=Number(params.offset||0)
       return {items:all.slice(offset,offset+Number(params.limit||20)),total:all.length}
     }
-    if(path==='/api/config-releases/72')return {id:72,status:'running',items:[]}
+    if(path==='/api/config-releases/72')return {id:72,environment_id:7,status:'running',items:[]}
     return {items:[],total:0}
   }) as typeof api.get)
   vi.mocked(api.post).mockResolvedValue({id:72})

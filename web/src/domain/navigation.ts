@@ -33,7 +33,7 @@ export const environmentTools: NavItem[] = [
 ]
 export const environmentEntry: NavItem = {
   path: '/environments',
-  title: '环境',
+  title: '环境管理',
   icon: 'layers',
   permission: ['environment.config', 'config.manage', 'project.view', 'project.manage', 'app.view',
     'namespace.view', 'resource.view', 'resource.manage', 'service.create', 'service.config', 'certificate.view', 'certificate.manage'],
