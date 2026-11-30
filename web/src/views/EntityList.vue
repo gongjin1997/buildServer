@@ -33,10 +33,10 @@ const route = useRoute(),
   session = useSession(),
   key = computed(() => props.entity || String(route.name)),
   definition = computed(() => entities[key.value]!);
-const title = computed(() => props.entity === "presets" ? "环境预置" : props.entity === "clusters" ? "集群" : String(route.meta.title));
+const title = computed(() => props.entity === "presets" ? "环境预置" : String(route.meta.title));
 const context=useContextQuery();
 const list = useListLocation();
-const canEdit = (permission?: string) => !!permission && (['presets', 'projects', 'namespaces', 'clusters'].includes(key.value)
+const canEdit = (permission?: string) => !!permission && (['presets', 'projects', 'namespaces'].includes(key.value)
   ? session.global(permission) : session.can(permission))
 const contextual=computed(()=>['projects','apps','services','jobs','namespaces'].includes(key.value));
 const filterFields=computed(()=>key.value==='projects'?['environment_id']:key.value==='apps'?['project_id','environment_id']:key.value==='jobs'?['project_id','environment_id','app_id']:key.value==='namespaces'?['project_id','environment_id']:['project_id','environment_id','app_id','namespace_id']);
@@ -48,8 +48,7 @@ const table = ref<InstanceType<typeof DataTable>>(),
   fields = ref<Field[]>([]),
   editing = shallowRef<Row>(),
   error = ref(""),
-  saving = ref(false),
-  testingClusterId = ref<number>();
+  saving = ref(false);
 const editLoading = ref(false), editorReady = ref(false), createVisible = ref(false);
 const rowEditorHeading = ref<HTMLHeadingElement>();
 const rowEditorError = ref<HTMLElement>();
@@ -71,7 +70,7 @@ function queryRecords(reset = false) {
   void list.filter({ q: query.value.trim() || undefined })
 }
 const editorFields = computed<Field[]>(() => fields.value)
-const searchHint=computed(()=>({presets:'预置名称或说明',clusters:'集群名称'} as Record<string,string>)[key.value] || '搜索名称或编码')
+const searchHint=computed(()=>({presets:'预置名称或说明'} as Record<string,string>)[key.value] || '搜索名称或编码')
 function canEditRow(row: Row) {
   if (row.builtin || key.value === 'services') return false;
   if (key.value === 'apps') return session.scoped('project', row.project_id, 'app.manage');
@@ -219,7 +218,7 @@ function imageVersion(image?: string) {
   return tag || (digest ? digest.slice(0, 19) : last)
 }
 const recyclableTypes: Record<string, string> = { projects: 'project', apps: 'app', namespaces: 'namespace', services: 'service',
-  presets: 'preset', clusters: 'cluster' };
+  presets: 'preset' };
 function canRecycle(row: Row) {
   if (!recyclableTypes[key.value] || row.builtin) return false;
   if (key.value === 'services') return !!row.permissions?.['service.delete'];
@@ -231,19 +230,6 @@ async function remove(row: Row) {
   if (kind && await recycleObject(kind, row.id)) {
     useWorkspaceStore().invalidate();
     await table.value?.reload();
-  }
-}
-async function testCluster(row: Row) {
-  if (testingClusterId.value === row.id) return;
-  testingClusterId.value = row.id;
-  try {
-    await api.post(`/api/clusters/${row.id}/test`);
-    message.success("集群连接正常");
-    await table.value?.reload();
-  } catch (e) {
-    message.error(errorMessage(e, "连接失败"));
-  } finally {
-    if (testingClusterId.value === row.id) testingClusterId.value = undefined;
   }
 }
 watch([key, () => route.query.create, () => route.query.edit], async ([entity, create, id], _previous, onCleanup) => {
@@ -304,7 +290,7 @@ defineExpose({ reload: () => table.value?.reload() });
       <template #cell-latest_image="{row}"><span :title="row.latest_image || ''">{{ imageVersion(row.latest_image) }}</span></template>
       <template #cell-deployment_status="{row}"><StatusTag v-if="row.deployment_status" :status="row.deployment_status"/><span v-else>尚未发布</span><div v-if="row.config_pending" class="muted">配置待发布</div></template>
       <template #actions="{row}"><el-button v-if="definition.detail" link type="primary" @click="router.push(detailLink(row))">详情</el-button><RouterLink v-if="key==='services' && row.mode !== 'image_only' && row.environment_id && row.permissions?.['service.config']"
-        :to="{ path: '/services/' + row.id, query: { tab: 'config' } }">配置</RouterLink><el-button v-if="key==='clusters'" link type="primary" :loading="testingClusterId === row.id" :disabled="!!editing" @click="testCluster(row)">测试连接</el-button><el-button v-if="canEditRow(row)" link type="primary" :aria-expanded="rowKey(row) === editingRowKey" :disabled="!!editing || saving" @click="edit(row, $event)">编辑</el-button><el-dropdown v-if="canRecycle(row)" trigger="click" :disabled="!!editing">
+        :to="{ path: '/services/' + row.id, query: { tab: 'config' } }">配置</RouterLink><el-button v-if="canEditRow(row)" link type="primary" :aria-expanded="rowKey(row) === editingRowKey" :disabled="!!editing || saving" @click="edit(row, $event)">编辑</el-button><el-dropdown v-if="canRecycle(row)" trigger="click" :disabled="!!editing">
         <el-button link :aria-label="'更多 ' + (row.name || row.username || row.code) + ' 操作'">更多</el-button>
         <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除</el-dropdown-item></el-dropdown-menu></template>
       </el-dropdown></template>

@@ -8,10 +8,10 @@ import ServiceLiveConfig from '../src/components/ServiceLiveConfig.vue'
 import ClusterSnapshotDialog from '../src/components/ClusterSnapshotDialog.vue'
 import EnvironmentConfigCopyDialog from '../src/components/EnvironmentConfigCopyDialog.vue'
 
-vi.mock('../src/api/http', () => ({
-  api: { get: vi.fn(), put: vi.fn(), post: vi.fn() },
-  request: vi.fn(),
-}))
+vi.mock('../src/api/http', () => {
+  const api = { get: vi.fn(), put: vi.fn(), post: vi.fn() }
+  return { api, request: vi.fn(), fetchAll: async (path: string, params = {}, signal?: AbortSignal) => (await api.get(path, params, signal)).items || [] }
+})
 
 const editorStub = defineComponent({
   props: ['modelValue', 'title', 'confirmText', 'confirmDisabled', 'canSave'],
@@ -136,7 +136,7 @@ it('EnvironmentConfigCopyDialog 支持跨环境预览并复制选中的配置项
   try {
     await view.setProps({ modelValue: true })
     await flushPromises()
-    expect(api.get).toHaveBeenCalledWith('/api/environments', { limit: 100 })
+    expect(api.get).toHaveBeenCalledWith('/api/environments', {}, undefined)
     // 选中来源环境 1 并点击预览
     const select = view.findComponent({ name: 'ElSelect' })
     await select.vm.$emit('update:modelValue', 1)

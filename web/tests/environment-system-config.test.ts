@@ -402,3 +402,31 @@ it('embedded on a unit page, the unit is fixed: no unit pickers, and filters kee
     wrapper.unmount()
   }
 })
+
+it('敏感配置明文 60 秒后自动隐藏，切到后台立即隐藏', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const rows = [{ id: 9, key: 'DB_PASSWORD', kind: 'secret_env', secret: true, has_value: true, enabled: true, base_version: 1 }]
+  vi.mocked(api.get).mockImplementation((async (path: string) =>
+    path.endsWith('/app-bindings') ? { projects, apps, units, namespaces } : { items: rows, total: rows.length }
+  ) as typeof api.get)
+  vi.mocked(api.post).mockResolvedValue({ value: 'plain-fixture' })
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'global' }) })
+  const wrapper = await render(component, {}, ['environment.config', 'secret.view'])
+  const reveal = () => wrapper.findAll('button').find((b) => b.text() === '查看明文')!
+  await reveal().trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('plain-fixture')
+  await vi.advanceTimersByTimeAsync(60_000)
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('plain-fixture')
+  await reveal().trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('plain-fixture')
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('plain-fixture')
+  delete (document as unknown as Record<string, unknown>).visibilityState
+  wrapper.unmount()
+  vi.useRealTimers()
+})

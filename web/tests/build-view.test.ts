@@ -14,7 +14,7 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ query }),
   onBeforeRouteUpdate: vi.fn(),
 }))
-vi.mock('../src/stores/session', () => ({ useSession: () => ({ can: () => true, scoped }) }))
+vi.mock('../src/stores/session', () => ({ useSession: () => ({ can: () => true, scoped, user: { id: 7 } }) }))
 vi.mock('../src/composables/workflow', () => ({ useDraft: () => ({ clean: vi.fn(), allowed: vi.fn() }) }))
 vi.mock('../src/api/http', () => ({ api: { get: vi.fn() }, request: vi.fn(), upload: vi.fn() }))
 
@@ -216,7 +216,7 @@ it('空项目仍可选择，构建操作等待有可用应用', async () => {
 
 it('应用旧链接优先于最近项目，冲突深链等待用户重新选择应用', async () => {
   query.app = '8'
-  localStorage.setItem('swr-v4:last-build-project', '1')
+  localStorage.setItem('swr-v4:7:last-build-project', '1')
   await start()
   expect(selected('项目')).toBe(6)
   expect(selected('应用')).toBe(8)
@@ -231,9 +231,9 @@ it('应用旧链接优先于最近项目，冲突深链等待用户重新选择�
 
 it('重新打开时恢复项目，并优先记住所选项目中的应用', async () => {
   const remembered = { ...otherApp, id: 9, name: '历史选择' }
-  localStorage.setItem('swr-v4:last-build-project', '6')
-  localStorage.setItem('swr-v4:last-build-app:6', '9')
-  localStorage.setItem('swr-v4:last-build-app', '2')
+  localStorage.setItem('swr-v4:7:last-build-project', '6')
+  localStorage.setItem('swr-v4:7:last-build-app:6', '9')
+  localStorage.setItem('swr-v4:7:last-build-app', '2')
   vi.mocked(api.get).mockImplementation((path, params) =>
     path === '/api/apps' && params?.project_id === 6 ? Promise.resolve(page([otherApp, remembered])) : catalog(path, params))
   await start()
@@ -400,4 +400,10 @@ it('ERP 构建按环境更新目标和基线，向队列提交已预览的 JAR �
   expect((data?.get('files') as File).name).toBe('orders.jar')
   expect(await (data?.get('files') as File).text()).toBe('new')
   expect(replace).toHaveBeenCalledWith({ query: { environment_id: '15', job: '40' } })
+})
+
+it('构建选择按账号记忆，其他账号的记录不会被沿用', async () => {
+  localStorage.setItem('swr-v4:8:last-build-project', '6')
+  await start()
+  expect(selected('项目')).not.toBe(6)
 })

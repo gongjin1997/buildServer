@@ -1,5 +1,6 @@
 import type { RouteRecordRaw } from "vue-router";
-import { createRouter, createWebHistory } from "vue-router";
+import { createRouter, createWebHistory, isNavigationFailure } from "vue-router";
+import { ElMessageBox } from "element-plus";
 import { useSession } from "@/stores/session";
 import { ApiError } from "@/api/http";
 import { entries, routedEntries, legacy, safeNext, platformRedirect, canOpenPage } from "@/domain/navigation";
@@ -41,7 +42,7 @@ for (const entity of [
   "presets",
 ])
   children.push({
-    path: `/${entity}/:id`,
+    path: `/${entity}/:id(\\d+)`,
     name: `${entity}-detail`,
     component: entity === "environments" ? () => import("@/views/EnvironmentDetail.vue") : entity === "services" ? () => import("@/views/ServiceDetail.vue") : ["projects","apps"].includes(entity) ? () => import("@/views/ApplicationDetail.vue") : () => import("@/views/Detail.vue"),
     meta: { title: ({environments:"环境详情",services:"部署单元",projects:"项目详情",apps:"应用详情",jobs:"构建任务",releases:"发布详情",namespaces:"命名空间档案",presets:"环境预置"} as Record<string,string>)[entity], hideInMenu:true },
@@ -141,11 +142,23 @@ router.beforeEach(async (to) => {
   if (to.path === "/") return entries.find((entry) => canOpenPage(entry, session))?.path || "/account";
   return true;
 });
-window.addEventListener("swr-v4:expired", () => {
-  if (router.currentRoute.value.path === "/login") return;
+// One expiry is handled at a time. The session is cleared only once the login page is reached; when an unsaved
+// draft keeps the user on the page, later 401s stay quiet until they leave for the login page (OLD-FE-03).
+let expiring = false;
+window.addEventListener("swr-v4:expired", async () => {
+  if (expiring || router.currentRoute.value.path === "/login") return;
+  expiring = true;
   const next = safeNext(router.currentRoute.value.fullPath);
-  useSession().clear();
-  void router.replace({ path: "/login", query: { next } });
+  const result = await router.replace({ path: "/login", query: { next } });
+  if (isNavigationFailure(result)) {
+    void ElMessageBox.alert("登录已过期。请先复制未保存的内容，再前往登录页重新登录。", "登录已过期", { type: "warning" }).catch(() => {});
+  }
+});
+router.afterEach((to, _from, failure) => {
+  if (!failure && to.path === "/login" && expiring) {
+    useSession().clear();
+    expiring = false;
+  }
 });
 window.addEventListener("swr-v4:password-required", () => {
   if (router.currentRoute.value.path === "/account/password") return;

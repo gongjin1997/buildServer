@@ -48,23 +48,34 @@ it('同屏日志按字节偏移追加，终态停止轮询', async () => {
   expect(api.get).toHaveBeenCalledTimes(4)
 })
 
-it('终态继续读取剩余偏移块，日志到尾部后通知任务完成', async () => {
+it('终态继续读取剩余偏移块，追赶时不重复读取任务，日志到尾部后通知任务完成', async () => {
   vi.useFakeTimers()
   const chunkBytes = 256 * 1024
   vi.mocked(api.get)
     .mockResolvedValueOnce({ id: 2, status: 'success' })
-    .mockResolvedValueOnce({ text: 'a'.repeat(chunkBytes), offset: chunkBytes })
-    .mockResolvedValueOnce({ id: 2, status: 'success' })
-    .mockResolvedValueOnce({ text: 'b'.repeat(chunkBytes), offset: 2 * chunkBytes })
-    .mockResolvedValueOnce({ id: 2, status: 'success' })
-    .mockResolvedValueOnce({ text: 'last line', offset: 2 * chunkBytes + 9 })
+    .mockResolvedValueOnce({ text: 'a'.repeat(chunkBytes), offset: chunkBytes, has_more: true })
+    .mockResolvedValueOnce({ text: 'b'.repeat(chunkBytes), offset: 2 * chunkBytes, has_more: true })
+    .mockResolvedValueOnce({ text: 'last line', offset: 2 * chunkBytes + 9, has_more: false })
   await show(2)
-  await vi.advanceTimersByTimeAsync(2000)
+  await vi.advanceTimersByTimeAsync(50)
   expect(wrapper.emitted('finished')).toBeUndefined()
-  await vi.advanceTimersByTimeAsync(2000)
+  await vi.advanceTimersByTimeAsync(50)
+  expect(vi.mocked(api.get).mock.calls.filter(([path]) => path === '/api/jobs/2')).toHaveLength(1)
   expect(wrapper.get('pre').text().endsWith('last line')).toBe(true)
   expect(wrapper.text()).toContain('当前显示最近的日志输出')
   expect(wrapper.emitted('finished')).toHaveLength(1)
+})
+
+it('打开很长的日志时直接跳到尾部，从下一整行开始显示', async () => {
+  const size = 20 * 1024 * 1024
+  vi.mocked(api.get)
+    .mockResolvedValueOnce({ id: 3, status: 'failed' })
+    .mockResolvedValueOnce({ text: 'head', offset: 256 * 1024, size, has_more: true })
+    .mockResolvedValueOnce({ text: 'partial\nfailure reason', offset: size, size, has_more: false })
+  await show(3)
+  expect(vi.mocked(api.get).mock.calls[2]![1]).toEqual({ offset: size - 512 * 1024 })
+  expect(wrapper.get('pre').text()).toBe('failure reason')
+  expect(wrapper.text()).toContain('当前显示最近的日志输出')
 })
 
 it('切换任务清空旧日志并取消在途请求', async () => {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import SearchForm from '@/components/SearchForm.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
+import { useRevealedSecrets } from '@/composables/revealedSecrets'
 import { isNavigationFailure, NavigationFailureType, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
@@ -242,7 +243,7 @@ const visible = shallowRef(false)
 const busy = shallowRef(false)
 const error = shallowRef('')
 const changingEditor = shallowRef(false)
-const revealedValues = ref<Record<number, string>>({})
+const { values: revealedValues, show: showRevealed, hide: hideRevealedRow, hideAll: hideRevealed } = useRevealedSecrets()
 const revealingId = shallowRef<number>()
 const canRevealSecret = computed(() =>
   unitId.value && choice.value
@@ -279,13 +280,14 @@ const valueChoices = computed(() => (selected.value?.choices || []).map((choice:
 const editorContext = shallowRef('')
 watch(contextKey, () => {
   closeEditor()
-  revealedValues.value = {}
+  hideRevealed()
   batchMode.value = false
   batchChanges.value = []
   batchError.value = ''
   batchDraft.clean()
 })
 watch(() => JSON.stringify([list.page.value, list.size.value, params.value]), () => {
+  hideRevealed()
   if (selected.value) closeEditor()
 })
 
@@ -302,16 +304,14 @@ async function cancelEditor() {
 async function revealSecret(row: Row) {
   if (!canRevealSecret.value || revealingId.value === row.id) return
   if (row.id in revealedValues.value) {
-    const next = { ...revealedValues.value }
-    delete next[row.id]
-    revealedValues.value = next
+    hideRevealedRow(row.id)
     return
   }
   revealingId.value = row.id
   try {
     const revealPath = endpoint.value + '/' + row.id + '/reveal' + (unitId.value ? '?unit_id=' + unitId.value : '')
     const res = await api.post<{ value: string }>(revealPath, { unit_id: unitId.value })
-    revealedValues.value = { ...revealedValues.value, [row.id]: res.value ?? '' }
+    showRevealed(row.id, res.value ?? '')
   } catch (e) {
     ElMessage.error(errorMessage(e, '无法读取敏感配置明文'))
   } finally {
@@ -512,6 +512,7 @@ async function persist(inherit = false) {
   try {
     if (row) await api.put(endpoint.value + '/' + row.id, body)
     else await api.post(endpoint.value, body)
+    if (row) hideRevealedRow(row.id)
     if (editorContext.value !== contextKey.value) return
     closeEditor()
     await table.value?.reload()

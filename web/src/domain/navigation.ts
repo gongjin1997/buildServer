@@ -27,6 +27,7 @@ export const environmentTools: NavItem[] = [
   },
   { path: '/presets', title: '环境预置', permission: ['config.manage', 'environment.config'], icon: 'files' },
   { path: '/certificates', title: '证书', permission: ['certificate.view'], icon: 'file-key' },
+  // /clusters 只保留给旧链接重定向（→ /connections?tab=clusters）与面包屑映射，集群维护在基础设施连接页。
   { path: '/clusters', title: '集群', permission: ['cluster.manage'], icon: 'network' },
   { path: '/namespaces', title: '命名空间', permission: ['namespace.view'], icon: 'folder' },
 ]

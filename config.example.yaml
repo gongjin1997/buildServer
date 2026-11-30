@@ -46,6 +46,8 @@ security:
   # 勾选“记住登录”时的有效期（小时）；新建/重置账号的初始密码有效期（小时）
   remember_hours: 168
   initial_password_hours: 72
+  # 审计保留天数：0 表示不清理；设置时至少 180 天（清理前请先在审计页导出）
+  audit_retention_days: 0
   max_login_failures: 5
   lock_minutes: 15
 data_dir: data

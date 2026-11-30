@@ -103,8 +103,10 @@ type Config struct {
 		RememberHours     int `yaml:"remember_hours"`
 		// InitialPasswordHours bounds how long an issued initial password can still be used to sign in.
 		InitialPasswordHours int `yaml:"initial_password_hours"`
-		MaxLoginFailures     int `yaml:"max_login_failures"`
-		LockMinutes          int `yaml:"lock_minutes"`
+		// AuditRetentionDays removes older audit records; 0 keeps everything, otherwise at least 180.
+		AuditRetentionDays int `yaml:"audit_retention_days"`
+		MaxLoginFailures   int `yaml:"max_login_failures"`
+		LockMinutes        int `yaml:"lock_minutes"`
 	} `yaml:"security"`
 	General struct {
 		SiteName      string `yaml:"site_name"`
@@ -214,6 +216,10 @@ func Load(path string) (Config, error) {
 		return c, err
 	}
 	normalizeSecurity(&c)
+	if c.Security.AuditRetentionDays < 0 || (c.Security.AuditRetentionDays > 0 && c.Security.AuditRetentionDays < 180) {
+		slog.Warn("审计保留期须为 0（不清理）或至少 180 天，已改为 180", "value", c.Security.AuditRetentionDays)
+		c.Security.AuditRetentionDays = 180
+	}
 	abs, e := filepath.Abs(c.DataDir)
 	if e != nil {
 		return c, e

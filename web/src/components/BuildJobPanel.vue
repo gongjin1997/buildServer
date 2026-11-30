@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { api } from '@/api/http'
 import type { Row } from '@/api/types'
 import { usePolling, confirmAction } from '@/composables/workflow'
+import { catchUpDelay, createLogTail } from '@/composables/logTail'
 import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import StatusTag from './StatusTag.vue'
@@ -15,8 +16,7 @@ const emit = defineEmits<{ finished: [job: Row] }>()
 const router = useRouter()
 const session = useSession()
 const job = shallowRef<Row>()
-const log = shallowRef('')
-const trimmed = shallowRef(false)
+const { text: log, trimmed, pull: pullLog, reset: resetLog } = createLogTail()
 const cancelling = shallowRef(false)
 const reconciling = shallowRef(false)
 const actionError = shallowRef('')
@@ -45,43 +45,37 @@ const logPlaceholder = computed(() => {
 })
 const target = computed(() => [job.value?.project_name, job.value?.app_name, job.value?.environment_name, job.value?.new_tag].filter(Boolean).join(' · '))
 
-let offset = 0
 let notified = false
+let catchingUp = false
 let selectionVersion = 0
-const logChunkBytes = 256 * 1024
-const visibleLogLimit = 512 * 1024
 const { start: refresh, stop, error: logError } = usePolling(async signal => {
   const id = props.id
   if (!id) return false
-  const current = await api.get(`/api/jobs/${id}`, {}, signal)
+  // While catching up on a finished job's log only the log is read; the job itself no longer changes.
+  const current = catchingUp && job.value?.id === id && !active.value ? job.value : await api.get(`/api/jobs/${id}`, {}, signal)
   if (signal.aborted || props.id !== id) return false
   job.value = current
-  const chunk = await api.get<{ text: string; offset: number; has_more?: boolean }>(`/api/jobs/${id}/log`, { offset }, signal)
+  const moreLog = await pullLog(`/api/jobs/${id}/log`, signal)
   if (signal.aborted || props.id !== id) return false
-  const previous = offset
-  offset = chunk.offset ?? previous
-  const combined = (offset < previous ? '' : log.value) + (chunk.text || '')
-  trimmed.value = (offset >= previous && trimmed.value) || combined.length > visibleLogLimit
-  log.value = combined.slice(-visibleLogLimit)
-  const more = active.value || chunk.has_more === true || (chunk.has_more === undefined && offset - previous >= logChunkBytes)
-  if (!more && !notified) {
+  catchingUp = moreLog
+  if (moreLog) return catchUpDelay
+  if (!active.value && !notified) {
     notified = true
     emit('finished', current)
   }
-  return more
+  return active.value
 }, 2000)
 
 watch(() => props.id, id => {
   stop()
   selectionVersion++
   job.value = undefined
-  log.value = ''
+  resetLog()
+  catchingUp = false
   logError.value = ''
-  offset = 0
   notified = false
   cancelling.value = false
   actionError.value = ''
-  trimmed.value = false
   if (id) refresh()
 }, { immediate: true })
 onBeforeUnmount(() => { selectionVersion++ })

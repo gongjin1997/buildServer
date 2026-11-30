@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { safeStorage } from '@/domain/storage'
 import { computed, onMounted, onScopeDispose, nextTick, provide, ref, shallowRef, useTemplateRef, watch, watchPostEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -21,14 +22,14 @@ const session = useSession(),
   router = useRouter()
 const tablet = window.matchMedia('(min-width: 768px) and (max-width: 1023px)')
 const tabletView = ref(tablet.matches)
-const desktopCollapsed = ref(localStorage.getItem('swr-v4:collapsed') === 'true')
-const tabletCollapsed = ref(localStorage.getItem('swr-v4:tablet-collapsed') !== 'false')
+const desktopCollapsed = ref(safeStorage.get('swr-v4:collapsed') === 'true')
+const tabletCollapsed = ref(safeStorage.get('swr-v4:tablet-collapsed') !== 'false')
 const collapsed = computed({
   get: () => tabletView.value ? tabletCollapsed.value : desktopCollapsed.value,
   set: (value: boolean) => {
     if (tabletView.value) tabletCollapsed.value = value
     else desktopCollapsed.value = value
-    localStorage.setItem(tabletView.value ? 'swr-v4:tablet-collapsed' : 'swr-v4:collapsed', String(value))
+    safeStorage.set(tabletView.value ? 'swr-v4:tablet-collapsed' : 'swr-v4:collapsed', String(value))
   },
 })
 function resizeNavigation(event: MediaQueryListEvent) { tabletView.value = event.matches }

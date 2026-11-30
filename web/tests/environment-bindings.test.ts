@@ -15,10 +15,14 @@ import EnvironmentRequest from '../src/components/EnvironmentRequest.vue'
 import EnvironmentNamespaces from '../src/components/EnvironmentNamespaces.vue'
 import EnvironmentApplicationTemplate from '../src/components/EnvironmentApplicationTemplate.vue'
 
-vi.mock('../src/api/http', async (original) => ({
-  ...(await original<typeof import('../src/api/http')>()),
-  api: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
-}))
+vi.mock('../src/api/http', async (original) => {
+  const api = { get: vi.fn(), post: vi.fn(), put: vi.fn() }
+  return {
+    ...(await original<typeof import('../src/api/http')>()),
+    api,
+    fetchAll: async (path: string, params = {}, signal?: AbortSignal) => (await api.get(path, params, signal))?.items || [],
+  }
+})
 const editor = defineComponent({
   props: ['modelValue', 'title'],
   emits: ['save'],

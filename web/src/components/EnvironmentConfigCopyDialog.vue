@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { api, ApiError } from '@/api/http'
+import { api, ApiError, fetchAll } from '@/api/http'
 import type { Row } from '@/api/types'
 import type { ConfigCopyPreview } from '@/api/generated'
 import { errorMessage, formatValue } from '@/domain/format'
@@ -55,8 +55,7 @@ watch(
     mode.value = 'missing_only'
     loadingEnvs.value = true
     try {
-      const res = await api.get<{ items: Row[] }>('/api/environments', { limit: 100 })
-      environments.value = (res.items || []).filter((e) => e.id !== props.environmentId)
+      environments.value = (await fetchAll('/api/environments')).filter((e) => e.id !== props.environmentId)
     } catch (e) {
       error.value = errorMessage(e, '加载环境列表失败')
     } finally {

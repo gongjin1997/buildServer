@@ -6,7 +6,8 @@ import { ElMessage, type UploadUserFile, type UploadFiles } from 'element-plus'
 import { api, request, upload } from '@/api/http'
 import type { PageResult, Row } from '@/api/types'
 import { buildPreview, buildSelectionId, buildUpload, erpArtifactPath, validERPJar, type BuildMode } from '@/domain/build'
-import { formatValue, requestErrorText } from '@/domain/format'
+import { formatBytes, formatValue, requestErrorText } from '@/domain/format'
+import { safeStorage } from '@/domain/storage'
 import type { BuildVersionCatalog } from '@/api/generated'
 import { requestId } from '@/domain/request-id'
 import { useDraft } from '@/composables/workflow'
@@ -55,7 +56,7 @@ const { clean, allowed } = useDraft(draft)
 const mode = computed<BuildMode>(() => draft.value.mode ?? (app.value?.default_mode === 'full' ? 'full' : 'incremental'))
 const fileList = ref<UploadUserFile[]>([])
 const files = computed(() => fileList.value.flatMap(file => file.raw ? [file.raw] : []))
-const totalSize = computed(() => size(files.value.reduce((count, file) => count + file.size, 0)))
+const totalSize = computed(() => formatBytes(files.value.reduce((count, file) => count + file.size, 0)))
 const plan = shallowRef<Row>()
 const versionPlan = shallowRef<BuildVersionCatalog>()
 const baselineTags = computed(() => erp.value
@@ -186,11 +187,13 @@ function startCatalogLoad() {
   loadingApps.value = false
   return catalogController.signal
 }
+// Remembered build choices are kept per account, so a shared browser does not hand them to the next user.
+const rememberKey = (name: string) => `swr-v4:${session.user?.id ?? 'anonymous'}:${name}`
 function rememberSelection(id: number, selectedApp?: number) {
-  localStorage.setItem('swr-v4:last-build-project', String(id))
+  safeStorage.set(rememberKey('last-build-project'), String(id))
   if (selectedApp) {
-    localStorage.setItem(`swr-v4:last-build-app:${id}`, String(selectedApp))
-    localStorage.setItem('swr-v4:last-build-app', String(selectedApp))
+    safeStorage.set(rememberKey(`last-build-app:${id}`), String(selectedApp))
+    safeStorage.set(rememberKey('last-build-app'), String(selectedApp))
   }
 }
 function applyApp(id: number | undefined) {
@@ -221,7 +224,7 @@ async function loadProjectApps(id: number, signal: AbortSignal, wanted?: number,
     const rows = await loadAll('/api/apps', { project_id: id }, signal)
     if (signal.aborted) return
     apps.value = rows.filter(row => row.project_id === id)
-    const preferred = wanted ?? buildSelectionId(localStorage.getItem(`swr-v4:last-build-app:${id}`))
+    const preferred = wanted ?? buildSelectionId(safeStorage.get(rememberKey(`last-build-app:${id}`)))
     const match = apps.value.find(row => row.id === preferred)
     if (required && !match) catalogError.value = '链接中的应用不在当前项目中，或已无法访问。请重新选择应用。'
     const next = match?.id ?? (required ? undefined : apps.value[0]?.id)
@@ -255,11 +258,11 @@ async function refreshCatalog(fromRoute = false) {
       applyProject(undefined)
       return
     }
-    let candidateProject = activeProject ?? explicitProject ?? buildSelectionId(localStorage.getItem('swr-v4:last-build-project'))
+    let candidateProject = activeProject ?? explicitProject ?? buildSelectionId(safeStorage.get(rememberKey('last-build-project')))
     let candidateApp = activeApp ?? explicitApp
     if (!activeProject && !explicitProject && (explicitApp || !candidateProject)) {
       // Older links and saved choices can contain just an application ID.
-      const appOnly = explicitApp ?? buildSelectionId(localStorage.getItem('swr-v4:last-build-app'))
+      const appOnly = explicitApp ?? buildSelectionId(safeStorage.get(rememberKey('last-build-app')))
       if (appOnly) {
         try {
           const resolved = await api.get(`/api/apps/${appOnly}`, {}, signal)
@@ -410,11 +413,6 @@ async function loadVersions(refreshEnvironments = true) {
 function setMode(value: BuildMode) {
   draft.value.mode = value
   if (value === 'full') draft.value.base_tag = ''
-}
-function size(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KiB`
-  return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
 }
 function destination(name: string) {
   if (erp.value) return erpArtifactPath
@@ -642,7 +640,7 @@ function buildFinished(job: Row) {
                 <li v-for="file in fileList" :key="file.uid">
                   <el-icon><Document /></el-icon>
                   <div><b>{{ file.name }}</b><small v-if="app">{{ destination(file.name) }}</small></div>
-                  <span>{{ size(file.size || 0) }}</span>
+                  <span>{{ formatBytes(file.size || 0) }}</span>
                   <el-button text :icon="Delete" :disabled="busy" :aria-label="`移除 ${file.name}`" @click="removeFile(file.uid)" />
                 </li>
               </ul>

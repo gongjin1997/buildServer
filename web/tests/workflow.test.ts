@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
 import { createPoller, operationKeys } from '../src/composables/workflow'
 afterEach(() => vi.useRealTimers())
@@ -61,4 +62,26 @@ it('轮询支持延迟首次执行、动态间隔与错误指数退避', async (
   await vi.advanceTimersByTimeAsync(200)
   expect(task).toHaveBeenCalledTimes(3)
   poller.stop()
+})
+it('隐藏后快速恢复，忽略信号的旧任务返回时不会叠加第二条轮询链', async () => {
+  vi.useFakeTimers()
+  let state = 'visible'
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  const finishers: Array<(value: boolean) => void> = []
+  const task = vi.fn(() => new Promise<boolean>(r => { finishers.push(r) }))
+  const poller = createPoller(task, 100)
+  poller.start()
+  expect(task).toHaveBeenCalledTimes(1)
+  state = 'hidden'; document.dispatchEvent(new Event('visibilitychange'))
+  state = 'visible'; document.dispatchEvent(new Event('visibilitychange'))
+  expect(task).toHaveBeenCalledTimes(2)
+  finishers[0](true)
+  finishers[1](true)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(task).toHaveBeenCalledTimes(3)
+  finishers[2](true)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(task).toHaveBeenCalledTimes(4)
+  poller.stop()
+  delete (document as unknown as Record<string, unknown>).visibilityState
 })

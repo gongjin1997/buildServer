@@ -313,6 +313,9 @@ func (s *Server) buildWorker(ctx context.Context) {
 				if err := s.sweepWorkDirs(ctx); err != nil && ctx.Err() == nil {
 					slog.Warn("清理过期构建与发布目录失败", "error", err)
 				}
+				if err := s.sweepAuditLogs(ctx); err != nil && ctx.Err() == nil {
+					slog.Warn("清理过期审计记录失败", "error", err)
+				}
 			}
 			if err := s.recoverExpiredBuilds(ctx); err != nil {
 				slog.Error("核对构建租约失败", "error", err)
@@ -365,6 +368,34 @@ func (s *Server) sweepWorkDirs(ctx context.Context) error {
 				_ = os.Remove(filepath.Join(tmp, entry.Name()))
 			}
 		}
+	}
+	return nil
+}
+
+// sweepAuditLogs removes audit records older than security.audit_retention_days. The default 0 keeps them all;
+// a configured period is never shorter than 180 days. Each run deletes in bounded batches and leaves one
+// audit.purge record behind (OLD-SEC-06).
+func (s *Server) sweepAuditLogs(ctx context.Context) error {
+	days := s.current().Security.AuditRetentionDays
+	if days <= 0 {
+		return nil
+	}
+	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC()
+	var removed int64
+	for range 20 {
+		result, err := s.DB.Exec(ctx, "DELETE FROM audit_logs WHERE id IN (SELECT id FROM audit_logs WHERE created_at<$1 ORDER BY id LIMIT 5000)", cutoff)
+		if err != nil {
+			return err
+		}
+		n, _ := result.RowsAffected()
+		removed += n
+		if n < 5000 {
+			break
+		}
+	}
+	if removed > 0 {
+		slog.Info("已清理过期审计记录", "count", removed, "retention_days", days)
+		s.writeAudit(ctx, nil, "audit.purge", "", "", store.Row{"count": removed, "retention_days": days})
 	}
 	return nil
 }

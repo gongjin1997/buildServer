@@ -64,6 +64,9 @@ export function createPoller(
   let timer: ReturnType<typeof setTimeout> | undefined
   let controller: AbortController | undefined
   let generation = 0
+  // Each tick takes a new attempt number; a task that ignores its signal and returns after a newer tick started
+  // (hidden → visible quickly) must not schedule a second chain (OLD-FE-02).
+  let attempt = 0
   let running = false
   let paused = false
   let failures = 0
@@ -113,16 +116,17 @@ export function createPoller(
       paused = true
       return
     }
+    const mine = ++attempt
     controller = new AbortController()
     try {
       const result = await task(controller.signal)
-      if (g !== generation || !running || paused) return
+      if (mine !== attempt || g !== generation || !running || paused) return
       failures = 0
       const nextDelay = typeof result === 'number' ? result : result ? delay : 0
       if (nextDelay > 0) scheduleNext(g, nextDelay)
       else stop()
     } catch (e) {
-      if (g !== generation || !running || paused) return
+      if (mine !== attempt || g !== generation || !running || paused) return
       if (e instanceof DOMException && e.name === 'AbortError') return
       failed(e)
       if (options.backoff) {

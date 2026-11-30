@@ -63,7 +63,7 @@ var auditActions = map[string]string{
 	"cluster.save": "保存集群连接", "cluster.create": "新增集群连接", "cluster.update": "更新集群连接", "cluster.test": "测试集群连接", "cluster.test_failed": "测试集群连接失败", "cluster.delete": "删除集群连接",
 	"preset.save": "保存环境预置", "preset.delete": "删除环境预置", "workload.template.create": "新增工作负载模板",
 	"workload.template/draft": "保存工作负载模板草稿", "workload.template/publish": "发布工作负载模板",
-	"settings.update": "更新系统设置", "build.create": "提交构建", "build.cancel": "取消构建",
+	"settings.update": "更新系统设置", "audit.purge": "清理过期审计", "build.create": "提交构建", "build.cancel": "取消构建",
 	"deployment.submit": "提交发布", "deployment.expire": "审批超时自动结束", "deployment.approve": "审批通过", "deployment.reject": "拒绝发布", "deployment.cancel": "取消发布", "deployment.abort_rollout": "中止滚动验证", "deployment.resume": "核对并继续发布", "deployment.resolve": "核对确认发布失败",
 	"config_release.create": "提交配置发布", "config_release.cancel": "取消配置发布",
 	"app.config_artifact.draft": "保存制品草稿", "app.config_artifact.reveal": "查看制品原文", "artifact_template.save": "保存制品模板", "artifact_template.reveal": "查看制品模板原文",

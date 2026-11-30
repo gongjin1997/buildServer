@@ -24,6 +24,7 @@ contract:
 # verify: shell syntax, and generated contracts that still match the Go definitions (OLD-OPS-15/20).
 verify:
 	bash -n deploy/offline/*.sh
+	bash deploy/offline/tests/recovery_test.sh >/dev/null
 	sh -n scripts/package.sh
 	for f in scripts/*.sh; do bash -n "$$f"; done
 	go run ./cmd/swr-builder -openapi /tmp/swr-openapi-check.json

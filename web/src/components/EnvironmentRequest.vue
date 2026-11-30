@@ -2,7 +2,7 @@
 import { computed, nextTick, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { api } from '@/api/http'
+import { api, fetchAll } from '@/api/http'
 import type { Row } from '@/api/types'
 import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
@@ -72,12 +72,12 @@ async function load(silent = false) {
   try {
     const [requestData, slotData] = await Promise.allSettled([
       api.get(path.value, {}, controller.signal),
-      api.get('/api/environments/' + props.environmentId + '/resource-slots', { limit: 100 }, controller.signal),
+      fetchAll('/api/environments/' + props.environmentId + '/resource-slots', {}, controller.signal),
     ])
     if (requestData.status === 'rejected') throw requestData.reason
     if (!controller.signal.aborted) {
       state.value = requestData.value
-      slots.value = slotData.status === 'fulfilled' ? slotData.value.items || [] : []
+      slots.value = slotData.status === 'fulfilled' ? slotData.value : []
       ready.value = true
     }
   } catch (e) {
@@ -86,8 +86,7 @@ async function load(silent = false) {
 }
 async function reloadSlotsOnly() {
   try {
-    const slotData = await api.get('/api/environments/' + props.environmentId + '/resource-slots', { limit: 100 })
-    slots.value = slotData.items || []
+    slots.value = await fetchAll('/api/environments/' + props.environmentId + '/resource-slots')
   } catch { /* keep existing slots */ }
 }
 watch(() => props.environmentId, () => {

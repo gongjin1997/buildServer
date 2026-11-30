@@ -94,26 +94,6 @@ export const entities: Record<string, Entity> = {
       { field: "default_mode", title: "构建方式" },
     ],
   },
-  clusters: {
-    endpoint: "/api/clusters",
-    permission: "cluster.manage",
-    fields: [
-      name,
-      {
-        key: "kubeconfig",
-        label: "kubeconfig",
-        type: "textarea",
-        wide: true,
-        help: "仅接受静态 Token 或内嵌客户端证书，不执行凭据插件。",
-      },
-    ],
-    columns: [
-      { field: "name", title: "集群名称" },
-      { field: "server", title: "API Server" },
-      { field: "auth_type", title: "认证方式" },
-      { field: "status", title: "连接状态" },
-    ],
-  },
   namespaces: {
     endpoint: "/api/namespaces",
     permission: "cluster.manage",

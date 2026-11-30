@@ -13,9 +13,10 @@ import type { Row } from "@/api/types";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage as message } from "element-plus";
-import { api } from "@/api/http";
+import { api, fetchAll } from "@/api/http";
 import { useSession } from "@/stores/session";
 import { confirmAction, useDraft, usePolling } from "@/composables/workflow";
+import { catchUpDelay, createLogTail } from "@/composables/logTail";
 import { entities } from "@/domain/entities";
 import Fields, { type Field } from "@/components/Fields.vue";
 import ConfigEntries from "@/components/ConfigEntries.vue";
@@ -33,8 +34,6 @@ const route = useRoute(),
   busy = ref(false),
   loading = ref(false),
 
-  log = ref(""),
-  logTrimmed = ref(false),
   ingressResources = ref<Row[]>([]);
 const tab = computed({
   get: () => String(route.query.tab || "overview"),
@@ -60,20 +59,14 @@ async function load(signal?: AbortSignal) {
   }
   clean();
 }
-let logOffset=0;
+const logTail = createLogTail();
+const { text: log, trimmed: logTrimmed } = logTail;
 const activeStatuses = ["queued", "running", "pending_approval", "applying", "verifying", "uploading"];
-async function pullLog(signal?: AbortSignal) {
-  const previous = logOffset;
-  const next = await api.get(`${endpoint.value}/${id.value}/log`, { offset: logOffset }, signal);
-  if (signal?.aborted) return false;
-  logOffset = typeof next.offset === "number" ? next.offset : previous;
-  const combined = (logOffset < previous ? "" : log.value) + (next.text || "");
-  logTrimmed.value = (logOffset >= previous && logTrimmed.value) || combined.length > 512 * 1024;
-  log.value = combined.slice(-512 * 1024);
-  return next.has_more === true || (next.has_more === undefined && logOffset - previous >= 256 * 1024);
+function pullLog(signal?: AbortSignal) {
+  return logTail.pull(`${endpoint.value}/${id.value}/log`, signal);
 }
 function nextPollDelay(moreLog: boolean): boolean | number {
-  if (moreLog) return 1000;
+  if (moreLog) return catchUpDelay;
   if (!activeStatuses.includes(record.value.status)) return false;
   if (record.value.status === "pending_approval") return 20000;
   return 3000;
@@ -114,9 +107,7 @@ async function initialize() {
   approvalComment.value = "";
   resolveComment.value = "";
   error.value = "";
-  log.value = "";
-  logTrimmed.value = false;
-  logOffset=0;
+  logTail.reset();
   try {
     await load(current.signal);
     if (current.signal.aborted) return;
@@ -136,8 +127,8 @@ async function initialize() {
         policy: record.value.policy || {},
       };
       ingressResources.value = (
-        await api.get<{ items: Row[] }>("/api/resources", { limit: 1000, environment_id:record.value.environment_id }, current.signal)
-      ).items.filter(
+        await fetchAll("/api/resources", { environment_id: record.value.environment_id }, current.signal)
+      ).filter(
         (r) =>
           r.scope_type === "platform" ||
           (r.scope_type === "namespace" && r.scope_id === id.value) ||

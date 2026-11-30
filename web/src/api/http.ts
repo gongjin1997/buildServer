@@ -101,18 +101,25 @@ export const api = {
     request<T>(path, { method: "PUT", data, signal }),
   del: (path: string, signal?: AbortSignal) => request<void>(path, { method: "DELETE", signal }),
 };
+// fetchAll reads every page of a list endpoint (the server caps a page at 100 rows), up to max rows, so option
+// lists and lookups are never silently cut at the first page (OLD-FE-06).
+export async function fetchAll<T = Row>(path: string, params: Row = {}, signal?: AbortSignal, max = 5000): Promise<T[]> {
+  const rows: T[] = [];
+  let total = Infinity;
+  while (rows.length < Math.min(total, max) && !signal?.aborted) {
+    const result = await api.get<PageResult<T>>(path, { ...params, limit: 100, offset: rows.length }, signal);
+    const items = result.items || [];
+    if (!items.length) break;
+    rows.push(...items);
+    total = typeof result.total === "number" ? result.total : rows.length;
+  }
+  return rows;
+}
 export async function optionsFor(
   path: string,
   signal?: AbortSignal,
 ): Promise<{ label: string; value: number | string }[]> {
-  const rows: Row[] = [];
-  let total = 1;
-  while (rows.length < total && !signal?.aborted) {
-    const result = await api.get<PageResult>(path, { limit: 100, offset: rows.length }, signal);
-    if (!result.items.length) break;
-    rows.push(...result.items);
-    total = result.total;
-  }
+  const rows = await fetchAll(path, {}, signal);
   return rows.map((r) => ({
     label: r.name || r.display_name || r.username || r.code,
     value: r.id ?? r.code,

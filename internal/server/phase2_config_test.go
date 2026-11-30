@@ -337,3 +337,32 @@ func TestConcurrentLoginFailuresRespectTheLimit(t *testing.T) {
 		t.Fatalf("%d password checks ran, limit %d", n, limit)
 	}
 }
+
+// Audit records past the configured retention are removed in batches and the purge itself is audited.
+func TestAuditRetentionSweep(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	for _, age := range []string{"400 days", "10 days"} {
+		if _, err := s.DB.Exec(ctx, "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP-INTERVAL '"+age+"','fixture','user.update','1','','127.0.0.1')"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.sweepAuditLogs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM audit_logs WHERE username='fixture'"); store.Int(r["n"]) != 2 {
+		t.Fatalf("retention 0 keeps everything: %v", r)
+	}
+	next := s.current()
+	next.Security.AuditRetentionDays = 180
+	s.settings.Store(&next)
+	if err := s.sweepAuditLogs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM audit_logs WHERE username='fixture'"); store.Int(r["n"]) != 1 {
+		t.Fatalf("only the old record is removed: %v", r)
+	}
+	if r, _ := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM audit_logs WHERE action='audit.purge'"); store.Int(r["n"]) != 1 {
+		t.Fatalf("the purge is audited: %v", r)
+	}
+}

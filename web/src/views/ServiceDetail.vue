@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { api, request, ApiError } from "@/api/http";
+import { api, fetchAll, request, ApiError } from "@/api/http";
 import type { PageResult, Row } from "@/api/types";
 import { useSession } from "@/stores/session";
 import { clone } from "@/domain/forms";
@@ -158,7 +158,7 @@ async function load() {
     if (next.environment_bound && env) {
       extras.push(
         api.get("/api/environments/" + env + "/units/" + id.value, {}, signal).then((r) => { if (!signal.aborted) unit.value = r }).catch(() => { if (!signal.aborted) unit.value = undefined }),
-        api.get<PageResult>("/api/services", { environment_id: env, limit: 200 }, signal).then((r) => { if (!signal.aborted) siblings.value = r.items }).catch(() => undefined),
+        fetchAll("/api/services", { environment_id: env }, signal).then((r) => { if (!signal.aborted) siblings.value = r }).catch(() => undefined),
       );
       if (next.mode !== "image_only" && session.can("resource.view")) {
         extras.push(api.get<{ items: Row[] }>("/api/environments/" + env + "/binding-resources", {}, signal).then((r) => { if (!signal.aborted) bindable.value = r.items }).catch(() => undefined));
@@ -187,9 +187,9 @@ async function loadTab() {
   runtimeLoading.value = false;
   try {
     if (tab.value === "resources" && !environmentUnit.value) {
-      const bindings = await api.get<PageResult>(`/api/services/${id.value}/bindings`, { limit: 100 }, signal);
+      const bindings = await fetchAll(`/api/services/${id.value}/bindings`, {}, signal);
       if (signal.aborted) return;
-      bound.value = bindings.items;
+      bound.value = bindings;
       if (can("service.config") && session.can("resource.view")) {
         const rows: Row[] = [];
         let total = 1;

@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { api, request, ApiError, timeouts } from "../src/api/http";
+import { api, request, ApiError, timeouts, fetchAll } from "../src/api/http";
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -96,3 +96,17 @@ it('读取 20 秒超时；写操作放宽并提示结果未知（FE-01）', asyn
   await vi.advanceTimersByTimeAsync(timeouts.cluster)
   expect(await validate).toMatchObject({ code: 'CLIENT_TIMEOUT' })
 })
+describe("全量读取", () => {
+  it("按页读取直到 total，不被单页 100 条上限截断", async () => {
+    const page = (start: number, count: number) => JSON.stringify({ items: Array.from({ length: count }, (_, i) => ({ id: start + i })), total: 230 });
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(page(0, 100)))
+      .mockResolvedValueOnce(new Response(page(100, 100)))
+      .mockResolvedValueOnce(new Response(page(200, 30)));
+    vi.stubGlobal("fetch", fetcher);
+    const rows = await fetchAll("/api/resources", { environment_id: 3 });
+    expect(rows).toHaveLength(230);
+    expect(String(fetcher.mock.calls[2]?.[0])).toContain("offset=200");
+    expect(String(fetcher.mock.calls[2]?.[0])).toContain("environment_id=3");
+  });
+});
