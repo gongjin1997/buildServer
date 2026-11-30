@@ -13,6 +13,8 @@ export type AccountSummary = { "admins": number; "disabled": number; "enabled": 
 export type AppBindingPreview = { "bindings": Array<UnitBinding>; "missing": Array<string>; "name": string; "objects": Array<Record<string, unknown>>; "preview_token": string; "ready": boolean; "workload_kind": string };
 export type AppBindingWrite = { "app_id": number; "bindings"?: Array<UnitBinding>; "name"?: string; "namespace_id": number; "preview_token"?: string; "project_id": number; "workload_kind"?: string };
 export type AppTemplateWrite = { "base_version": number; "certificate_refs": Array<UnitCertificate>; "config_artifact_version_id"?: number | null; "required_params": Array<string>; "required_resources": Array<string>; "secret_refs": Array<string>; "workload_kind": string; "workload_template_version_id"?: number | null };
+export type ApprovalDecisionResult = { "ok": boolean };
+export type ApprovalRecord = { "comment": string; "decision": string; "display_name": string; "id": number };
 export type ArtifactDraftPublish = { "base_version": number; "template_version": number; "version": string };
 export type ArtifactDraftRevision = { "base_version": number; "template_version": number };
 export type ArtifactEditor = { "can_reveal": boolean; "files": Record<string, ArtifactEditorFile>; "origin": string; "template_version": number; "version": number };
@@ -30,8 +32,10 @@ export type BuildApplication = { "build_config_version": string; "build_profile"
 export type BuildArtifact = { "digest"?: string; "name": string; "size": number };
 export type BuildBaseline = { "id"?: number | null; "tag": string };
 export type BuildEnvironment = { "code"?: string; "erp_base_image": string; "id": number; "name": string; "tier": string; "version"?: number };
-export type BuildJob = { "app_id": number | null; "base_image": string | null; "base_job_id": number | null; "base_registry_id": number | null; "base_registry_name": string | null; "base_registry_version": number | null; "build_profile": string; "cancel_requested": boolean; "digest": string | null; "dockerfile": string | null; "environment_id": number | null; "environment_name": string | null; "environment_version": number | null; "files": Array<BuildArtifact>; "id": number; "image": string | null; "mode": string | null; "new_tag": string | null; "notes": Array<string>; "platform": string | null; "project_id": number; "registry_id": number | null; "registry_name": string | null; "registry_version": number | null; "requested_mode": string | null; "root_base_digest": string | null; "root_base_image": string | null; "status": string };
-export type BuildMigrationPreview = { "after": Record<string, unknown>; "before": Record<string, unknown>; "checksum": string };
+export type BuildJob = { "app_id": number | null; "app_name": string | null; "base_image": string | null; "base_job_id": number | null; "base_registry_id": number | null; "base_registry_name": string | null; "base_registry_version": number | null; "base_tag": string | null; "build_profile": string; "cancel_requested": boolean; "created_at": string; "created_by": number | null; "destination_repo": string | null; "digest": string | null; "dockerfile": string | null; "environment_id": number | null; "environment_name": string | null; "environment_version": number | null; "error": string | null; "files": Array<BuildArtifact>; "finished_at": string | null; "id": number; "image": string | null; "mode": string | null; "new_tag": string | null; "notes": Array<string>; "operator": string | null; "platform": string | null; "prev_tag": string | null; "project_id": number; "project_name"?: string | null; "registry_id": number | null; "registry_name": string | null; "registry_version": number | null; "remark": string | null; "repository": string | null; "requested_base_tag": string | null; "requested_mode": string | null; "requested_tag": string | null; "root_base_digest": string | null; "root_base_image": string | null; "started_at": string | null; "status": string; "step": string | null };
+export type BuildMigrationAfter = { "base_image_source": string; "build_profile": string; "platform": string; "target_path": string };
+export type BuildMigrationBefore = { "base_image"?: string; "extract_zip"?: boolean; "platform"?: string; "push_latest"?: boolean; "target_dir"?: string; "target_name"?: string };
+export type BuildMigrationPreview = { "after": BuildMigrationAfter; "before": BuildMigrationBefore; "checksum": string };
 export type BuildMigrationWrite = { "checksum": string };
 export type BuildPlan = { "artifact"?: BuildArtifact | null; "base_candidates"?: Array<BuildBaseline>; "base_image": string; "base_job_id"?: number; "base_registry_id"?: number; "base_registry_name"?: string; "base_registry_version"?: number; "base_tag": string; "build_profile"?: string; "dockerfile"?: string; "environment_id"?: number; "environment_name"?: string; "environment_version"?: number; "image": string; "image_repo": string; "latest": string; "mode": string; "new_tag": string; "notes": Array<string>; "organization": string; "platform": string | null; "preview_token"?: string; "registry_id": number; "registry_name": string; "registry_version": number; "repo_path": string; "requested_mode": string; "root_base_digest"?: string; "root_base_image"?: string; "root_connection"?: BuildRegistryConnection | null; "root_registry_id"?: number; "root_registry_version"?: number; "target_path"?: string };
 export type BuildRegistryConnection = { "current_endpoint"?: string; "current_version"?: number | null; "endpoint": string; "id": number; "name": string; "selection": string; "version": number };
@@ -74,24 +78,25 @@ export type ConfigImportRow = { "action": string; "after"?: string; "before"?: s
 export type ConfigSet = { "entries": Array<ConfigEntry>; "id": number; "kind": string; "level": string; "name": string; "scope_id": number; "scope_type": string; "version": number };
 export type ConfigWorkbook = { "content_base64": string; "filename": string };
 export type ConfigWrite = { "base_version"?: number; "description"?: string; "entries": Array<ConfigEntry>; "kind": string; "level": string; "name": string; "scope_id": number; "scope_type": string };
-export type Connection = { "access_mode"?: string; "auth_server"?: string; "auth_type"?: string | null; "ca_pem_set"?: boolean; "cce_auth_algorithm"?: string; "cce_cluster_id"?: string | null; "cce_cluster_name"?: string | null; "cce_credentials_set"?: boolean; "cce_domain_id"?: string; "cce_endpoint"?: string | null; "cce_endpoint_ca_set"?: boolean; "cce_project_id"?: string | null; "cce_region"?: string; "cert_duration_days"?: number | null; "credential_expires_at"?: string | null; "enabled": boolean; "id": number; "insecure"?: boolean; "insecure_skip_tls_verify"?: boolean | null; "last_test_at": string | null; "last_test_message": string; "name": string; "organization"?: string; "password_set"?: boolean; "provider"?: string; "pull_password_set"?: boolean; "pull_username"?: string; "pull_username_masked"?: boolean; "server": string | null; "status": string; "tiers": Array<string>; "timeout"?: number; "username"?: string; "username_masked"?: boolean; "version": number };
+export type Connection = { "access_mode"?: string; "auth_server"?: string; "auth_type"?: string | null; "ca_pem_set"?: boolean; "cce_auth_algorithm"?: string; "cce_cluster_id"?: string | null; "cce_cluster_name"?: string | null; "cce_credentials_set"?: boolean; "cce_domain_id"?: string; "cce_endpoint"?: string | null; "cce_endpoint_ca_set"?: boolean; "cce_project_id"?: string | null; "cce_region"?: string; "cert_duration_days"?: number | null; "credential_expires_at"?: string | null; "enabled": boolean; "endpoint"?: string; "id": number; "insecure"?: boolean; "insecure_skip_tls_verify"?: boolean | null; "last_test_at": string | null; "last_test_message": string; "name": string; "organization"?: string; "password_set"?: boolean; "preset_key"?: string; "provider"?: string; "pull_password_set"?: boolean; "pull_username"?: string; "pull_username_masked"?: boolean; "server": string | null; "status": string; "tiers": Array<string>; "timeout"?: number; "username"?: string; "username_masked"?: boolean; "version": number };
 export type ConnectionPage = { "items": Array<Connection>; "total": number };
 export type DeploymentResolve = { "comment": string };
 export type DeploymentResume = { "id": number; "status": string };
 export type ERPAppCreate = { "default_mode"?: string; "description"?: string; "initial_tag"?: string; "latest_strategy"?: string; "max_layers"?: number | null; "name": string; "platform"?: string; "project_id": number; "repository"?: string; "tag_regex"?: string; "tag_template"?: string; "version_increment"?: string };
-export type ERPBaseConnection = { "id": number; "name": string; "server": string; "version": number };
+export type ERPBaseConnection = { "endpoint"?: string; "id": number; "name": string; "server": string; "version": number };
 export type ERPBaseConnections = { "items": Array<ERPBaseConnection> };
 export type EnqueuedBuild = { "id": number };
-export type Environment = { "catalog_version"?: number; "code": string; "config_policy": string; "description": string; "erp_base_image": string; "erp_base_registry_id": number | null; "erp_base_registry_version": number | null; "id": number; "isolation_message"?: string; "isolation_status"?: string; "name": string; "platform": string; "preset_id": number | null; "preset_version": number | null; "region": string; "tier": string; "version": number };
+export type Environment = { "arch"?: string; "catalog_version"?: number; "code": string; "config_delivery_profile"?: string; "config_policy": string; "created_at"?: string; "description": string; "docker_env"?: string; "erp_base_image": string; "erp_base_registry_id": number | null; "erp_base_registry_version": number | null; "id": number; "isolation_message"?: string; "isolation_status"?: string; "name": string; "namespace_count"?: number; "namespaces"?: Array<EnvironmentNamespace>; "platform": string; "preset_id": number | null; "preset_version": number | null; "region": string; "slice"?: string; "tier": string; "updated_at"?: string; "version": number };
 export type EnvironmentCreate = { "catalog_version"?: number; "code": string; "description"?: string; "entries"?: Array<RequestParameter>; "erp_base_image"?: string; "erp_base_registry_id"?: number | null; "erp_base_registry_version"?: number | null; "name": string; "platform"?: string; "preset_id"?: number | null; "preset_version"?: number | null; "region"?: string; "selections"?: Record<string, number>; "target_organization"?: string; "tier": string };
 export type EnvironmentFieldWrite = { "base_version"?: unknown; "description"?: string; "enabled"?: boolean | null; "filename"?: string; "inherit"?: boolean; "key"?: string; "kind"?: string; "locked"?: boolean | null; "mount_path"?: string; "referenced"?: boolean | null; "unit_id"?: number; "value"?: string | null };
+export type EnvironmentNamespace = { "cluster_id": number; "id": number; "name": string; "tier": string };
 export type EnvironmentNamespaceCandidates = { "cluster_id": number; "discovery_error"?: string; "items": Array<NamespaceCandidate> };
 export type EnvironmentNamespaceRegistration = { "cluster_id": number; "environment_id": number; "id": number; "name": string; "tier": string };
 export type EnvironmentNamespaceRegistrationWrite = { "cluster_id": number; "mode": "discover" | "manual"; "name": string };
 export type EnvironmentRequestWrite = { "base_version": number; "entries": Array<RequestParameter>; "refresh_versions"?: Record<string, boolean>; "selections": Record<string, number>; "target_organization"?: string };
 export type EnvironmentTemplateSelection = { "template": Record<string, unknown>; "template_version_id": number; "version": number };
 export type EnvironmentUnitManifest = { "can_observe"?: boolean; "config_artifact"?: Record<string, unknown>; "dependencies"?: Array<ManifestDependency>; "image"?: string; "input_version"?: string; "missing": Array<string>; "missing_fields"?: Array<Record<string, unknown>>; "mode": string; "name": string; "object_conditions"?: Array<WorkloadObjectCondition>; "objects": Array<Record<string, unknown>>; "parameters": Record<string, unknown>; "permissions": Record<string, boolean>; "placeholder"?: boolean; "preview_token"?: string; "previous_image"?: string; "ready": boolean; "render_error"?: string; "resources": Array<ManifestResource>; "target"?: Record<string, unknown>; "template"?: Record<string, unknown>; "template_version_id"?: number; "version": number };
-export type EnvironmentUpdate = { "base_version"?: number | null; "description"?: string; "erp_base_image"?: string; "erp_base_registry_id"?: number | null; "erp_base_registry_version"?: number | null; "name": string; "platform"?: string; "region"?: string; "tier": string; "version"?: number | null };
+export type EnvironmentUpdate = { "arch"?: string; "base_version"?: number | null; "config_delivery_profile"?: string; "description"?: string; "docker_env"?: string; "erp_base_image"?: string; "erp_base_registry_id"?: number | null; "erp_base_registry_version"?: number | null; "name": string; "platform"?: string; "region"?: string; "slice"?: string; "tier": string; "version"?: number | null };
 export type Error = { "code": string; "detail": string };
 export type ImportedAccount = { "display_name": string; "enabled": boolean; "id": number; "username": string };
 export type LiveSecuritySettingsUpdate = { "initial_password"?: string; "initial_password_hours"?: number; "lock_minutes"?: number; "max_login_failures"?: number; "password_min_length"?: number; "remember_hours"?: number; "session_hours"?: number };
@@ -119,7 +124,7 @@ export type RecycleTarget = { "id": number; "type": string };
 export type RecycleTypeCount = { "count": number; "type": string };
 export type RegistryTestResult = { "authenticated": boolean; "message": string; "ok": boolean; "status": string };
 export type RegistryWrite = { "ak"?: string; "auth_server"?: string | null; "base_version"?: number | null; "ca_pem"?: string | null; "enabled"?: boolean | null; "insecure"?: boolean | null; "insecure_skip_tls_verify"?: boolean | null; "name"?: string; "organization"?: string; "password"?: string; "project"?: string; "pull_ak"?: string; "pull_password"?: string; "pull_project"?: string; "pull_sk"?: string; "pull_username"?: string; "server"?: string; "sk"?: string; "tiers"?: Array<string>; "timeout"?: number | null; "username"?: string };
-export type ReleaseDetail = { "can_abort_rollout": boolean; "can_cancel": boolean; "can_resolve": boolean; "can_resume": boolean; "id": number; "release_phase": string; "release_plan": ReleasePlan; "service_id": number; "status": string };
+export type ReleaseDetail = { "approval_count": number; "approvals": Array<ApprovalRecord>; "can_abort_rollout": boolean; "can_approve": boolean; "can_cancel": boolean; "can_reject": boolean; "can_resolve": boolean; "can_resume": boolean; "digest"?: string | null; "environment_id"?: number | null; "environment_name"?: string | null; "id": number; "image": string; "namespace_id": number; "namespace_name"?: string | null; "operator"?: string; "project_id": number; "project_name"?: string | null; "release_phase": string; "release_plan": ReleasePlan; "remark"?: string; "removed_objects": Array<string>; "require_admin_approval": boolean; "required_approvals": number; "review_reason"?: string; "service_id": number; "service_name"?: string | null; "status": string; "target_name"?: string };
 export type ReleaseLocation = { "digest_present"?: boolean | null; "grant_ok": boolean; "image": string; "label": string; "location": string; "organization": string; "policy_ok": boolean; "repository": string };
 export type ReleasePlan = { "baseline_id"?: number | null; "config_warnings"?: Array<string>; "dependencies": Array<ManifestDependency>; "diagnostics"?: Array<ManifestDiagnostic>; "image_changed"?: boolean | null; "release_effect"?: "no_change" | "update" | "unknown"; "release_effect_message"?: string; "resources": Array<ManifestResource>; "steps"?: Array<ReleaseStep> };
 export type ReleaseStep = { "action": string; "object_key": string; "state": string; "uid"?: string; "updated_at": string };
@@ -135,7 +140,7 @@ export type RestoreTargetCheck = { "message": string; "state": string; "target":
 export type RollbackDeployment = { "preview_token": string; "target_deployment_id": number };
 export type RollbackPreview = { "baseline_id"?: number | null; "config_warnings"?: Array<string>; "dependencies": Array<ManifestDependency>; "diagnostics"?: Array<ManifestDiagnostic>; "digest": string; "image_changed"?: boolean | null; "namespace": string; "preview_token": string; "ready": boolean; "release_effect"?: "no_change" | "update" | "unknown"; "release_effect_message"?: string; "resources": Array<ManifestResource>; "source_deployment_id": number; "steps"?: Array<ReleaseStep>; "target_image": string };
 export type Scope = { "id": number; "name": string; "perms": Array<string> };
-export type Session = { "deploy_enabled": boolean; "display_name": string; "email": string; "global_permissions": Array<string>; "id": number; "must_change_password": boolean; "namespaces": Array<Scope>; "permissions": Array<string>; "platform_admin": boolean; "projects": Array<Scope>; "site_name"?: string; "username": string };
+export type Session = { "deploy_enabled": boolean; "display_name": string; "email": string; "global_permissions": Array<string>; "id": number; "must_change_password": boolean; "namespaces": Array<Scope>; "permissions": Array<string>; "platform_admin": boolean; "projects": Array<Scope>; "site_name"?: string; "username": string; "version"?: string };
 export type SubmitImageDeployment = { "config_artifact_version_id"?: number | null; "job_id": number; "location"?: string; "preview_token": string; "remark"?: string };
 export type SystemFieldsBatch = { "items": Array<Record<string, unknown>> };
 export type SystemFieldsSaved = { "saved": number };
@@ -159,3 +164,107 @@ export type WorkloadTemplateVersion = { "definition": WorkloadDefinition; "id": 
 export type WorkspaceSearchItem = { "code"?: string; "display_name"?: string; "environment_id"?: number; "environment_name"?: string; "id": number; "kind": "project" | "app" | "environment" | "service"; "name": string; "namespace_name"?: string; "project_id"?: number; "project_name"?: string };
 export type WorkspaceSearchResult = { "items": Array<WorkspaceSearchItem> };
 export const environmentTiers = [{"label":"开发","value":"dev"},{"label":"测试","value":"test"},{"label":"生产","value":"prod"}] as const;
+
+export interface ApiEndpointResponses {
+  get: {
+    [path: `/api/apps/${number}`]: BuildApplication
+    [path: `/api/apps/${number}/build-targets`]: BuildTargets
+    [path: `/api/apps/${number}/build-versions`]: BuildVersionCatalog
+    [path: `/api/apps/${number}/config-artifact-draft`]: ArtifactEditor
+    [path: `/api/apps/${number}/config-artifacts`]: ConfigArtifactPage
+    [path: `/api/apps/${number}/versions`]: BuildVersions
+    "/api/audit/export": ConfigWorkbook
+    "/api/auth/me": Session
+    "/api/clusters": ConnectionPage
+    [path: `/api/clusters/${number}`]: Connection
+    "/api/config-artifact-template": ArtifactEditor
+    [path: `/api/deployments/${number}`]: ReleaseDetail
+    [path: `/api/environments/${number}`]: Environment
+    [path: `/api/environments/${number}/catalog`]: CatalogPage
+    [path: `/api/environments/${number}/cce-baseline`]: CCEBaselineView
+    [path: `/api/environments/${number}/config-transfer/export`]: ConfigWorkbook
+    [path: `/api/environments/${number}/config-transfer/template`]: ConfigWorkbook
+    [path: `/api/environments/${number}/namespace-candidates`]: EnvironmentNamespaceCandidates
+    [path: `/api/environments/${number}/resource-slots`]: ResourceSlotPage
+    [path: `/api/environments/${number}/units/${number}/manifest`]: EnvironmentUnitManifest
+    [path: `/api/environments/${number}/workload-template`]: EnvironmentTemplateSelection
+    "/api/environments/erp-base-connections": ERPBaseConnections
+    [path: `/api/jobs/${number}`]: BuildJob
+    "/api/product-tree": ProductTree
+    "/api/recycle": RecyclePage
+    "/api/registries": ConnectionPage
+    [path: `/api/registries/${number}`]: Connection
+    [path: `/api/services/${number}/config-artifact`]: ArtifactSelection
+    [path: `/api/services/${number}/release-target`]: ReleaseTarget
+    [path: `/api/services/${number}/rollback-preview`]: RollbackPreview
+    "/api/system/settings": LiveSettingsView
+    "/api/users": AccountPage
+    "/api/users/import/template": ConfigWorkbook
+    "/api/users/initial-password": AccountPasswordStatus
+    "/api/workload-templates": WorkloadTemplatePage
+    [path: `/api/workload-templates/${number}`]: WorkloadTemplateInfo
+    [path: `/api/workload-templates/${number}/versions/${number}`]: WorkloadTemplateVersion
+    "/api/workspace/search": WorkspaceSearchResult
+  }
+  post: {
+    "/api/apps": BuildApplication
+    [path: `/api/apps/${number}/build-migration`]: BuildApplication
+    [path: `/api/apps/${number}/build-migration/preview`]: BuildMigrationPreview
+    [path: `/api/apps/${number}/config-artifact-draft/publish`]: ConfigArtifactInfo
+    [path: `/api/apps/${number}/config-artifact-draft/reveal`]: ArtifactEditor
+    [path: `/api/apps/${number}/config-artifacts`]: ConfigArtifactInfo
+    [path: `/api/apps/${number}/preview`]: BuildPlan
+    "/api/auth/login": Session
+    "/api/bindings": BindingCreated
+    "/api/builds": EnqueuedBuild
+    "/api/clusters": Connection
+    [path: `/api/clusters/${number}/test`]: ClusterTestResult
+    "/api/clusters/cce/discover": CCEDiscovery
+    "/api/config-artifact-template/reveal": ArtifactEditor
+    [path: `/api/deployments/${number}/approve`]: ApprovalDecisionResult
+    [path: `/api/deployments/${number}/reject`]: ApprovalDecisionResult
+    [path: `/api/deployments/${number}/resolve`]: DeploymentResume
+    [path: `/api/deployments/${number}/resume`]: DeploymentResume
+    "/api/environments": Environment
+    [path: `/api/environments/${number}/app-bindings/preview`]: AppBindingPreview
+    [path: `/api/environments/${number}/cce-baseline/apply`]: CCEBaselineResult
+    [path: `/api/environments/${number}/cce-baseline/preview`]: CCEBaselinePreview
+    [path: `/api/environments/${number}/config-copy`]: ConfigCopyResult
+    [path: `/api/environments/${number}/config-copy/preview`]: ConfigCopyPreview
+    [path: `/api/environments/${number}/config-transfer/apply`]: ConfigImportResult
+    [path: `/api/environments/${number}/config-transfer/preview`]: ConfigImportPreview
+    [path: `/api/environments/${number}/namespace-registrations`]: EnvironmentNamespaceRegistration
+    [path: `/api/environments/${number}/units/${number}/workload-template/preview`]: EnvironmentUnitManifest
+    "/api/recycle/apply": RecycleResult
+    "/api/recycle/preview": RecyclePreview
+    "/api/recycle/restore": RecycleResult
+    "/api/recycle/restore/preview": RestorePreview
+    "/api/registries": Connection
+    [path: `/api/registries/${number}/test`]: RegistryTestResult
+    [path: `/api/registries/${number}/test-draft`]: RegistryTestResult
+    "/api/registries/test-draft": RegistryTestResult
+    [path: `/api/services/${number}/render`]: RenderManifestResult
+    "/api/system/registry/test": RegistryTestResult
+    "/api/users": AccountRecord
+    [path: `/api/users/${number}/reset-password`]: AccountPasswordResetResult
+    "/api/users/import/apply": AccountImportResult
+    "/api/users/import/preview": AccountImportPreview
+    "/api/workload-templates": WorkloadTemplateInfo
+    [path: `/api/workload-templates/${number}/preview`]: EnvironmentUnitManifest
+    [path: `/api/workload-templates/${number}/versions`]: WorkloadTemplateInfo
+    [path: `/api/workload-templates/${number}/versions/${number}/preview`]: EnvironmentUnitManifest
+  }
+  put: {
+    [path: `/api/apps/${number}`]: BuildApplication
+    [path: `/api/apps/${number}/config-artifact-draft`]: ArtifactEditor
+    [path: `/api/clusters/${number}`]: Connection
+    "/api/config-artifact-template": ArtifactEditor
+    [path: `/api/environments/${number}`]: Environment
+    [path: `/api/environments/${number}/system-config/batch`]: SystemFieldsSaved
+    [path: `/api/environments/${number}/units/${number}/workload-template`]: EnvironmentUnitManifest
+    [path: `/api/environments/${number}/workload-template`]: EnvironmentTemplateSelection
+    [path: `/api/registries/${number}`]: Connection
+    [path: `/api/services/${number}/config-artifact`]: ArtifactSelection
+    [path: `/api/workload-templates/${number}/draft`]: WorkloadTemplateInfo
+  }
+}

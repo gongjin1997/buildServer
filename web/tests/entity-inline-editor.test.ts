@@ -5,7 +5,8 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import ElementPlus, { ElMessage } from 'element-plus'
 import { createPinia } from 'pinia'
 import { api } from '../src/api/http'
-import type { Row, Session } from '../src/api/types'
+import type { Session } from '../src/api/types'
+import type { LegacyFields } from '../src/api/legacy'
 import { useSession } from '../src/stores/session'
 import EntityList from '../src/views/EntityList.vue'
 
@@ -35,10 +36,10 @@ async function mountList(entity: 'apps' | 'presets', query = '') {
   return { view, router }
 }
 
-function serveApps(items: Row[] = apps) {
+function serveApps(items: LegacyFields[] = apps) {
   vi.mocked(api.get).mockImplementation(async (path, params = {}) => {
     if (path === '/api/apps/7') return { ...apps[0], build_profile: 'erp', build_config_version: version } as never
-    if (path === '/api/apps') return { items: items.slice(params.offset, params.offset + params.limit), total: items.length } as never
+    if (path === '/api/apps') return { items: items.slice(Number(params.offset), Number(params.offset) + Number(params.limit)), total: items.length } as never
     throw new Error('意外的读取请求')
   })
 }

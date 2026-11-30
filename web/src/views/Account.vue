@@ -2,7 +2,6 @@
 import { User, Lock, Monitor, Key } from "@element-plus/icons-vue";
 import SectionNav from "@/components/SectionNav.vue";
 import PageHeader from "@/components/PageHeader.vue";
-import type { Row } from "@/api/types";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage as message } from "element-plus";
@@ -12,17 +11,24 @@ import { useDraft, confirmAction } from "@/composables/workflow";
 import { errorMessage } from "@/domain/format";
 import { safeNext } from "@/domain/navigation";
 import Fields from "@/components/Fields.vue";
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from "@/components/DataTable.vue";
+interface AccountForm {
+  display_name?: string; email?: string; old_password?: string; new_password?: string; confirm_password?: string
+  token_name?: string; expires_days?: number; password?: string; confirm?: string
+}
+interface SessionRow { id: string; current: boolean }
+interface TokenRow { id: number }
 const route = useRoute(),
   router = useRouter(),
   session = useSession(),
   tab = ref(route.path.endsWith("password") ? "password" : "profile"),
-  draft = ref<Row>({ display_name: session.user?.display_name, email: session.user?.email }),
+  draft = ref<AccountForm>({ display_name: session.user?.display_name, email: session.user?.email }),
   error = ref(""),
   token = ref(""),
   busy = ref(false),
-  profileFields = ref<InstanceType<typeof Fields>>(),
-  tokenFields = ref<InstanceType<typeof Fields>>();
+  profileFields = ref<{ validate(): Promise<boolean> | undefined }>(),
+  tokenFields = ref<{ validate(): Promise<boolean> | undefined }>();
 const { clean, allowed } = useDraft(draft);
 const accountTabs=computed(()=>[
   {key:'profile',title:'个人资料',icon:User},{key:'password',title:'修改密码',icon:Lock},
@@ -114,7 +120,7 @@ async function createToken() {
   if(!String(draft.value.token_name||'').trim()){error.value='请填写令牌名称';return}
   busy.value=true;error.value=''
   try {
-    const result = await api.post("/api/account/tokens", {
+    const result = await api.post<{token: string}>("/api/account/tokens", {
       name: String(draft.value.token_name).trim(),
       expires_days: draft.value.expires_days || 30,
     });
@@ -123,7 +129,7 @@ async function createToken() {
     error.value = errorMessage(e, "创建令牌失败");
   } finally {busy.value=false}
 }
-const sessionsTable=ref<InstanceType<typeof DataTable>>(),tokensTable=ref<InstanceType<typeof DataTable>>();
+const sessionsTable=ref<TableHandle>(),tokensTable=ref<TableHandle>();
 </script>
 <template><div class="stack"><PageHeader :title="route.path === '/account/password' ? '修改密码' : '个人账号'" :refresh="refreshAccount"/><el-alert v-if="session.user?.must_change_password" title="请先修改初始密码，再使用其他功能。新密码需包含字母和数字。" type="warning" :closable="false"/><el-alert v-if="error" :title="error" type="error" :closable="false"/>
 <div class="settings-layout"><SectionNav label="账号设置" :items="accountTabs" :selected="tab" :disabled="busy" @select="select" /><div class="stack settings-form">
@@ -131,7 +137,9 @@ const sessionsTable=ref<InstanceType<typeof DataTable>>(),tokensTable=ref<Instan
 <template v-if="tab==='profile'||tab==='password'"><Fields ref="profileFields" layout="rows" v-model="draft" :fields="tab==='profile'?[{key:'display_name',label:'显示名称'},{key:'email',label:'邮箱'}]:[{key:'old_password',label:'原密码',type:'password',required:true},{key:'new_password',label:'新密码',type:'password',required:true},{key:'confirm_password',label:'确认新密码',type:'password',required:true}]" @submit="save"/><div class="form-actions account-actions"><el-button type="primary" :loading="busy" @click="save">{{tab==='password'?'修改密码':'保存资料'}}</el-button></div></template>
 <template v-if="tab==='tokens'"><Fields ref="tokenFields" layout="rows" v-model="draft" :fields="[{key:'token_name',label:'令牌名称',required:true},{key:'expires_days',label:'有效天数',type:'number',min:1,max:365}]" @submit="createToken"/><div class="form-actions account-actions"><el-button type="primary" :loading="busy" @click="createToken">创建令牌</el-button></div><el-alert v-if="token" title="仅显示一次，请保存后关闭。" type="warning" :closable="false" class="mt-12"/><pre v-if="token" class="code mt-12">{{token}}</pre><div v-if="token" class="action-group mt-8"><el-button type="primary" plain @click="copyToken">复制令牌</el-button><el-button @click="token=''">清除显示</el-button></div></template>
 </section>
+<!-- @vue-generic {SessionRow} -->
 <DataTable v-if="tab==='sessions'" ref="sessionsTable" title="登录会话" endpoint="/api/account/sessions" :columns="[{field:'created_at',title:'创建时间'},{field:'ip',title:'来源'},{field:'expires_at',title:'到期时间'},{field:'current',title:'当前会话'}]"><template #cell-current="{ value }"><el-tag v-if="value" type="success" size="small">当前会话</el-tag><span v-else class="muted">否</span></template><template #actions="{row}"><el-button link type="danger" @click="revoke(`/api/account/sessions/${row.id}`, !!row.current)">撤销</el-button></template></DataTable>
+<!-- @vue-generic {TokenRow} -->
 <DataTable v-if="tab==='tokens'" ref="tokensTable" title="已创建的令牌" endpoint="/api/account/tokens" :columns="[{field:'name',title:'名称'},{field:'prefix',title:'前缀'},{field:'expires_at',title:'到期时间'}]"><template #actions="{row}"><el-button link type="danger" @click="revoke(`/api/account/tokens/${row.id}`)">撤销</el-button></template></DataTable>
 </div></div></div></template>
 

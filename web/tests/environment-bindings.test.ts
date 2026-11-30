@@ -6,7 +6,8 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createPinia } from 'pinia'
 import ElementPlus, { ElMessageBox } from 'element-plus'
 import { api, ApiError } from '../src/api/http'
-import type { Row, Session } from '../src/api/types'
+import type { Session } from '../src/api/types'
+import type { LegacyFields } from '../src/api/legacy'
 import { useSession } from '../src/stores/session'
 import EnvironmentUnits from '../src/components/EnvironmentUnits.vue'
 import UnitBindingsEditor from '../src/components/UnitBindingsEditor.vue'
@@ -42,7 +43,7 @@ const catalog = {
 }
 afterEach(() => { vi.clearAllMocks(); localStorage.clear() })
 
-async function setup(component: ReturnType<typeof defineComponent>, query: Row, extraPermissions: string[] = []) {
+async function setup(component: ReturnType<typeof defineComponent>, query: LegacyFields, extraPermissions: string[] = []) {
   const pinia = createPinia()
   const permissions = ['app.view', 'environment.config', 'project.manage', 'service.create', ...extraPermissions]
   useSession(pinia).apply({ global_permissions: permissions, permissions } as Session)
@@ -54,7 +55,7 @@ async function setup(component: ReturnType<typeof defineComponent>, query: Row, 
   await flushPromises()
   return { wrapper, router }
 }
-function mockUnits(snapshot: Row = { items: [], create: 0, creatable: 0, plan_hash: 'h0' }, units: Row[] = catalog.units) {
+function mockUnits(snapshot: LegacyFields = { items: [], create: 0, creatable: 0, plan_hash: 'h0' }, units: LegacyFields[] = catalog.units) {
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? snapshot : { ...catalog, units }) as typeof api.get)
 }
 
@@ -183,7 +184,7 @@ it('检测只提交固定资源版本并更新该行，保留其它未提交的�
 })
 
 it('更改固定版本后，不向新版本展示异步到达的旧检测结果', async () => {
-  let finish!: (result: Row) => void
+  let finish!: (result: LegacyFields) => void
   vi.mocked(api.post).mockReturnValue(new Promise((resolve) => { finish = resolve }))
   const { wrapper } = await mountBindings()
   try {
@@ -355,9 +356,9 @@ it('保存当前环境下应用模板的版本和各类显式声明', async () =
     await flushPromises()
     const dialog = wrapper.get('[role="dialog"]')
     const kind = dialog.findAllComponents({ name: 'ElSelect' })
-      .find((control: VueWrapper) => (control.props() as Row).ariaLabel === '默认工作负载')!
+      .find((control: VueWrapper) => (control.props() as LegacyFields).ariaLabel === '默认工作负载')!
     await kind.vm.$emit('update:modelValue', 'DaemonSet')
-    await dialog.findAllComponents({name:'ElSelect'}).find((control:VueWrapper)=>(control.props() as Row).ariaLabel==='新服务的配置制品')!.vm.$emit('update:modelValue',51)
+    await dialog.findAllComponents({name:'ElSelect'}).find((control:VueWrapper)=>(control.props() as LegacyFields).ariaLabel==='新服务的配置制品')!.vm.$emit('update:modelValue',51)
     await dialog.findAll('button').find((button) => button.text() === '保存')!.trigger('click')
     await flushPromises()
     expect(api.get).toHaveBeenCalledWith(path, {}, expect.any(AbortSignal))

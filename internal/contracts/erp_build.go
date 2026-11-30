@@ -11,6 +11,10 @@ type EnvironmentUpdate struct {
 	ERPBaseImage           string `json:"erp_base_image,omitempty"`
 	ERPBaseRegistryID      *int64 `json:"erp_base_registry_id,omitempty"`
 	ERPBaseRegistryVersion *int64 `json:"erp_base_registry_version,omitempty"`
+	Arch                   string `json:"arch,omitempty"`
+	Slice                  string `json:"slice,omitempty"`
+	DockerEnv              string `json:"docker_env,omitempty"`
+	ConfigDeliveryProfile  string `json:"config_delivery_profile,omitempty"`
 }
 
 type BuildEnvironment struct {
@@ -23,10 +27,11 @@ type BuildEnvironment struct {
 }
 
 type ERPBaseConnection struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Version int64  `json:"version"`
-	Server  string `json:"server"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Version  int64  `json:"version"`
+	Server   string `json:"server"`
+	Endpoint string `json:"endpoint,omitempty"`
 }
 
 type ERPBaseConnections struct {
@@ -143,9 +148,27 @@ type BuildApplication struct {
 }
 
 type BuildMigrationPreview struct {
-	Checksum string         `json:"checksum"`
-	Before   map[string]any `json:"before"`
-	After    map[string]any `json:"after"`
+	Checksum string               `json:"checksum"`
+	Before   BuildMigrationBefore `json:"before"`
+	After    BuildMigrationAfter  `json:"after"`
+}
+
+// BuildMigrationBefore is the traditional build configuration an application migrates away from.
+type BuildMigrationBefore struct {
+	BaseImage  string `json:"base_image,omitempty"`
+	Platform   string `json:"platform,omitempty"`
+	TargetDir  string `json:"target_dir,omitempty"`
+	TargetName string `json:"target_name,omitempty"`
+	ExtractZip bool   `json:"extract_zip,omitempty"`
+	PushLatest bool   `json:"push_latest,omitempty"`
+}
+
+// BuildMigrationAfter is the ERP build configuration the application will use.
+type BuildMigrationAfter struct {
+	BuildProfile    string `json:"build_profile"`
+	BaseImageSource string `json:"base_image_source"`
+	TargetPath      string `json:"target_path"`
+	Platform        string `json:"platform"`
 }
 
 type BuildMigrationWrite struct {
@@ -185,8 +208,24 @@ type BuildJob struct {
 	Notes               []string        `json:"notes"`
 	Dockerfile          *string         `json:"dockerfile"`
 	CancelRequested     bool            `json:"cancel_requested"`
+	ProjectName         *string         `json:"project_name,omitempty"`
+	AppName             *string         `json:"app_name"`
+	Repository          *string         `json:"repository"`
+	DestinationRepo     *string         `json:"destination_repo"`
+	RequestedTag        *string         `json:"requested_tag"`
+	RequestedBaseTag    *string         `json:"requested_base_tag"`
+	PrevTag             *string         `json:"prev_tag"`
+	BaseTag             *string         `json:"base_tag"`
+	Step                *string         `json:"step"`
+	Operator            *string         `json:"operator"`
+	Remark              *string         `json:"remark"`
+	Error               *string         `json:"error"`
+	CreatedBy           *int64          `json:"created_by"`
+	CreatedAt           string          `json:"created_at"`
+	StartedAt           *string         `json:"started_at"`
+	FinishedAt          *string         `json:"finished_at"`
 }
 
 func erpBuildContracts() []any {
-	return []any{EnvironmentUpdate{}, BuildEnvironment{}, ERPBaseConnection{}, ERPBaseConnections{}, BuildRegistryConnection{}, BuildArtifact{}, BuildBaseline{}, BuildVersions{}, BuildVersionCatalog{}, BuildPlan{}, ERPAppCreate{}, BuildApplication{}, BuildMigrationPreview{}, BuildMigrationWrite{}, EnqueuedBuild{}, BuildJob{}}
+	return []any{EnvironmentUpdate{}, BuildEnvironment{}, ERPBaseConnection{}, ERPBaseConnections{}, BuildRegistryConnection{}, BuildArtifact{}, BuildBaseline{}, BuildVersions{}, BuildVersionCatalog{}, BuildPlan{}, ERPAppCreate{}, BuildApplication{}, BuildMigrationPreview{}, BuildMigrationBefore{}, BuildMigrationAfter{}, BuildMigrationWrite{}, EnqueuedBuild{}, BuildJob{}}
 }

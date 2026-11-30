@@ -2,15 +2,16 @@
 import { computed, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { BuildMigrationPreview } from '@/api/generated'
+import type { AppRecord } from '@/api/models'
 import EditorDialog from './EditorDialog.vue'
 
-const props = defineProps<{ app: Row }>()
+const props = defineProps<{ app: Pick<AppRecord, 'id' | 'name'> }>()
 const emit = defineEmits<{ migrated: [] }>()
 const open = shallowRef(false)
 const busy = shallowRef(false)
 const error = shallowRef('')
-const plan = shallowRef<Row>()
+const plan = shallowRef<BuildMigrationPreview>()
 const endpoint = computed(() => '/api/apps/' + props.app.id + '/build-migration')
 const oldTarget = computed(() => {
   const before = plan.value?.before
@@ -30,7 +31,7 @@ async function preview() {
   error.value = ''
   plan.value = undefined
   try {
-    const result = await api.post(path + '/preview')
+    const result = await api.post<BuildMigrationPreview>(path + '/preview')
     if (path === endpoint.value) plan.value = result
   } catch (e) {
     if (path === endpoint.value) error.value = e instanceof Error ? e.message : '迁移预览失败'

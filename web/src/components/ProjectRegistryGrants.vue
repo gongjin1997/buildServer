@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { Row } from '@/api/types'
+import type { NamedRecord, ProjectRegistryOrg } from '@/api/models'
 import { useSession } from '@/stores/session'
-const props=defineProps<{ options:Row[]; disabled?:boolean }>()
-const grants=defineModel<Row[]>({required:true})
+const props=defineProps<{ options:NamedRecord[]; disabled?:boolean }>()
+const grants=defineModel<ProjectRegistryOrg[]>({required:true})
 const session=useSession()
 function change(index:number,field:string,value:unknown){
   grants.value=grants.value.map((g,i)=>i===index?{...g,[field]:value}:g)

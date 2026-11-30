@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ElFormItem } from 'element-plus'
-import type { Row } from '@/api/types'
+import type { ValueChoice } from '@/domain/systemConfig'
 
 const props = defineProps<{
-  choices?: Row[]
+  choices?: ValueChoice[]
   type?: string
   file?: boolean
   secret?: boolean

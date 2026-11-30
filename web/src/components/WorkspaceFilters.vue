@@ -65,7 +65,7 @@ function submit(reset = false) {
             :aria-label="'筛选' + field.title" filterable clearable :loading="context.loading.value"
             @update:model-value="choose(field.key, $event)">
             <el-option v-for="row in choices[field.source]" :key="row.id" :value="row.id"
-              :label="field.key === 'namespace_id' ? row.cluster_name + ' / ' + row.name : field.key === 'app_id' ? appLabel(row) : row.name" />
+              :label="field.key === 'namespace_id' && 'cluster_name' in row ? row.cluster_name + ' / ' + row.name : field.key === 'app_id' ? appLabel(row) : row.name" />
           </el-select>
         </label>
       </template>

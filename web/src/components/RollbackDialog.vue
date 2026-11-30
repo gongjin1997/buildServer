@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import type { RollbackPreview } from '@/api/generated'
 import { shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api } from '@/api/http'
-import type { Row } from '@/api/types'
 import { operationKeys } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
@@ -12,7 +12,7 @@ const props = defineProps<{ serviceId: number; deploymentId?: number }>()
 const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
 const keys = operationKeys()
-const plan = shallowRef<Row>()
+const plan = shallowRef<RollbackPreview>()
 const error = shallowRef('')
 const loading = shallowRef(false)
 const saving = shallowRef(false)
@@ -26,7 +26,7 @@ watch([() => props.serviceId, () => props.deploymentId, refresh], async ([servic
   const controller = new AbortController()
   cleanup(() => controller.abort())
   try {
-    const result = await api.get('/api/services/' + service + '/rollback-preview', { target_deployment_id: deployment }, controller.signal)
+    const result = await api.get(`/api/services/${service}/rollback-preview`, { target_deployment_id: deployment }, controller.signal)
     if (!controller.signal.aborted) plan.value = result
   } catch (reason) {
     if (!controller.signal.aborted) error.value = errorMessage(reason, '回滚预览失败')
@@ -42,7 +42,7 @@ async function submit() {
   saving.value = true
   error.value = ''
   try {
-    const result = await api.post(path, body, { 'Idempotency-Key': keys.key(path, body) })
+    const result = await api.post<{ id: number }>(path, body, { 'Idempotency-Key': keys.key(path, body) })
     keys.done(path, body)
     window.dispatchEvent(new Event('swr-v4:inbox-changed'))
     emit('close')

@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { ProjectRegistryOrg, NamedRecord } from '@/api/models'
 import { unitLifecycle } from "@/domain/environment";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { api } from "@/api/http";
-import type { Row } from "@/api/types";
+import type { LegacyFields } from "@/api/legacy"
 import { useSession } from "@/stores/session";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useWorkspaceContext } from "@/composables/useWorkspace";
@@ -27,7 +28,7 @@ const entity = computed(() =>
   ),
   id = computed(() => Number(route.params.id)),
   project = computed(() => entity.value === "projects");
-const record = ref<Row>(),
+const record = ref<LegacyFields & NamedRecord>(),
   error = ref(""),
   loading = ref(false),
   busy = ref(false),
@@ -36,16 +37,16 @@ const record = ref<Row>(),
   editingOrgs = ref(false),
   orgsBusy = ref(false),
   orgsError = ref(""),
-  orgDraft = ref<Row[]>([]),
-  registryOptions = ref<Row[]>([]);
+  orgDraft = ref<ProjectRegistryOrg[]>([]),
+  registryOptions = ref<NamedRecord[]>([]);
 async function startEditOrgs() {
   if (!project.value || !session.global("project.manage") || orgsBusy.value) return;
   orgsBusy.value = true;
   orgsError.value = "";
   try {
-    const res = await api.get<{ items: Row[] }>("/api/projects/registry-options");
+    const res = await api.get<{ items: NamedRecord[] }>("/api/projects/registry-options");
     registryOptions.value = res.items || [];
-    orgDraft.value = (record.value?.registry_orgs || []).map((row: Row) => ({
+    orgDraft.value = (record.value?.registry_orgs || []).map((row: LegacyFields) => ({
       registry_id: row.registry_id,
       registry_name: row.registry_name,
       namespace: row.namespace || "",
@@ -68,7 +69,7 @@ async function saveOrgs() {
       namespace: String(row.namespace || "").trim(),
       base_prefixes: Array.isArray(row.base_prefixes) ? row.base_prefixes : [],
     }));
-    const res = await api.put(`/api/projects/${id.value}/registry-orgs`, { registry_orgs: payload });
+    const res = await api.put<LegacyFields>(`/api/projects/${id.value}/registry-orgs`, { registry_orgs: payload });
     if (record.value) record.value.registry_orgs = res.registry_orgs || [];
     editingOrgs.value = false;
     useWorkspaceStore().invalidate();
@@ -113,7 +114,7 @@ const trail = computed(() => ({
 const assigned = computed(() => record.value?.namespaces || []);
 const unassigned = computed(() =>
   context.data.value.namespaces.filter(
-    (n) => !assigned.value.some((a: Row) => a.id === n.id),
+    (n) => !assigned.value.some((a: LegacyFields) => a.id === n.id),
   ),
 );
 let controller: AbortController | undefined;
@@ -125,7 +126,7 @@ async function load() {
   error.value = "";
   loading.value = true;
   try {
-    const result = await api.get(
+    const result = await api.get<LegacyFields & NamedRecord>(
       `/api/${entity.value}/${id.value}`,
       {},
       signal,
@@ -142,7 +143,7 @@ async function load() {
   }
 }
 watch([entity, id], load, { immediate: true });
-function go(path: string, extra: Row = {}) {
+function go(path: string, extra: LegacyFields = {}) {
   void router.push({ path, query: { ...scope.value, ...extra } });
 }
 async function assign() {
@@ -163,7 +164,7 @@ async function assign() {
     busy.value = false;
   }
 }
-async function unassign(row: Row) {
+async function unassign(row: LegacyFields) {
   if (
     !(await confirmAction(
       `取消分配 ${row.name}？`,
@@ -427,6 +428,7 @@ const tierOrgEntries = computed(() => {
           placeholder="名称、镜像或操作人"
         />
       </section>
+      <!-- @vue-generic {LegacyFields} -->
       <DataTable
         v-if="tab === 'apps' && project"
         :key="`apps-${refreshKey}`"
@@ -455,6 +457,7 @@ const tierOrgEntries = computed(() => {
           ></template
         ></DataTable
       >
+      <!-- @vue-generic {LegacyFields} -->
       <DataTable
         v-if="tab === 'services'"
         :key="`services-${refreshKey}`"
@@ -505,6 +508,7 @@ const tierOrgEntries = computed(() => {
           ></template
         ></DataTable
       >
+      <!-- @vue-generic {LegacyFields} -->
       <DataTable
         v-if="tab === 'jobs'"
         :key="`jobs-${refreshKey}`"
@@ -537,6 +541,7 @@ const tierOrgEntries = computed(() => {
           ></template
         ></DataTable
       >
+      <!-- @vue-generic {LegacyFields} -->
       <DataTable
         v-if="tab === 'releases' && session.user?.deploy_enabled"
         :key="`releases-${refreshKey}`"
@@ -560,6 +565,7 @@ const tierOrgEntries = computed(() => {
           ></template
         ></DataTable
       >
+      <!-- @vue-generic {LegacyFields} -->
       <DataTable
         v-if="tab === 'resources'"
         :key="`resources-${refreshKey}`"

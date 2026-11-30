@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { ProductApp } from '@/api/generated'
+import type { CatalogUnit } from '@/api/models'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Plus, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, ApiError } from '@/api/http'
-import type { Row } from '@/api/types'
 import { useSession } from '@/stores/session'
 import { useEnvironmentUnits } from '@/composables/useEnvironmentUnits'
 import { unitLifecycle, unitLifecycles } from '@/domain/environment'
@@ -18,14 +19,20 @@ import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
 const props = defineProps<{ environmentId: number }>()
 const route = useRoute(), router = useRouter(), session = useSession()
 const { catalog, loading, error, reload: reloadUnits } = useEnvironmentUnits(() => props.environmentId)
-const snapshot = shallowRef<Row>()
+interface SnapshotUnitPlan {
+  create: number
+  creatable: number
+  plan_hash: string
+  items: { action: string; workload: string; reason?: string; kind?: string; name?: string }[]
+}
+const snapshot = shallowRef<SnapshotUnitPlan>()
 const registering = shallowRef(false)
 const registerOpen = shallowRef(false)
 const verifying = shallowRef<number>()
 
 async function loadSnapshot() {
   try {
-    snapshot.value = await api.get('/api/environments/' + props.environmentId + '/snapshot-units')
+    snapshot.value = await api.get<SnapshotUnitPlan>('/api/environments/' + props.environmentId + '/snapshot-units')
   } catch {
     snapshot.value = undefined
   }
@@ -87,13 +94,13 @@ const emptyApps = computed(() => {
 function projectNamespaces(projectId: number) {
   return (catalog.value?.namespaces || []).filter((ns) => catalog.value?.project_namespaces.some((l) => l.project_id === projectId && l.namespace_id === ns.id))
 }
-function canCreate(app: Row) {
+function canCreate(app: ProductApp) {
   return session.scoped('project', app.project_id, 'app.view') && projectNamespaces(app.project_id).some((ns) => ns.permissions?.['service.create'] ?? session.scoped('namespace', ns.id, 'service.create'))
 }
-function createLink(app: Row, mode: 'new' | 'import') {
+function createLink(app: ProductApp, mode: 'new' | 'import') {
   return { path: '/services/' + mode, query: { from: 'bindings', environment_id: props.environmentId, project_id: app.project_id, app_id: app.id } }
 }
-function unitLink(unit: Row) {
+function unitLink(unit: CatalogUnit) {
   return { path: '/environments/' + props.environmentId + '/services/' + unit.id }
 }
 function shortImage(image?: string) {
@@ -101,7 +108,7 @@ function shortImage(image?: string) {
   const tail = image.split('/').pop() || image
   return tail.length > 48 ? tail.slice(0, 45) + '…' : tail
 }
-function readiness(unit: Row) {
+function readiness(unit: CatalogUnit) {
   const mode = unit.lifecycle_mode || 'managed'
   if (mode === 'draft') return { label: '核验后可发布', type: 'warning' as const, title: '在线核验确认线上对象后可发布镜像' }
   if (mode === 'inventory') return { label: '仅台账', type: 'info' as const, title: '' }
@@ -110,13 +117,13 @@ function readiness(unit: Row) {
   return { label: '就绪', type: 'success' as const, title: '' }
 }
 const canRegister = computed(() => (snapshot.value?.creatable || 0) > 0)
-const pendingSnapshot = computed(() => (snapshot.value?.items || []).filter((i: Row) => i.action !== 'keep'))
+const pendingSnapshot = computed(() => (snapshot.value?.items || []).filter(i => i.action !== 'keep'))
 const actionText: Record<string, string> = { create: '将登记', keep: '已登记', pending: '需确认' }
 async function register() {
   if (registering.value || !snapshot.value) return
   registering.value = true
   try {
-    const result = await api.post('/api/environments/' + props.environmentId + '/snapshot-units', { plan_hash: snapshot.value.plan_hash })
+    const result = await api.post<{ created: number; registered?: number }>('/api/environments/' + props.environmentId + '/snapshot-units', { plan_hash: snapshot.value.plan_hash })
     registerOpen.value = false
     ElMessage.success(`已登记 ${result.created} 个待核验部署单元`)
     await reload()
@@ -127,7 +134,7 @@ async function register() {
     registering.value = false
   }
 }
-async function verify(unit: Row) {
+async function verify(unit: CatalogUnit) {
   if (verifying.value) return
   verifying.value = unit.id
   const path = '/api/environments/' + props.environmentId + '/units/' + unit.id + '/verify'
@@ -147,7 +154,7 @@ async function verify(unit: Row) {
     verifying.value = undefined
   }
 }
-function canVerify(unit: Row) {
+function canVerify(unit: CatalogUnit) {
   return unit.lifecycle_mode === 'draft' && session.scoped('namespace', unit.namespace_id, 'service.create')
 }
 </script>
@@ -215,7 +222,7 @@ function canVerify(unit: Row) {
                 <td data-label="发布条件"><el-tag size="small" effect="plain" :type="readiness(unit).type" :title="readiness(unit).title">{{ readiness(unit).label }}</el-tag></td>
                 <td data-label="镜像" class="mono" :title="unit.latest_image || unit.observed_image">{{ shortImage(unit.latest_image || unit.observed_image) }}</td>
                 <td data-label="最近发布">
-                  <template v-if="unit.latest_deployment_id"><RouterLink :to="'/releases/' + unit.latest_deployment_id">#{{ unit.latest_deployment_id }}</RouterLink> <StatusTag :status="unit.deployment_status" /></template>
+                  <template v-if="unit.latest_deployment_id"><RouterLink :to="'/releases/' + unit.latest_deployment_id">#{{ unit.latest_deployment_id }}</RouterLink> <StatusTag :status="unit.deployment_status || undefined" /></template>
                   <span v-else class="muted">尚未发布</span>
                 </td>
                 <td data-label="操作" class="row-actions">

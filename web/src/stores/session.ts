@@ -16,9 +16,7 @@ export const useSession = defineStore('swr-v4-session', () => {
   let generation = 0
   function apply(value: Session) {
     if (value.site_name) siteName.value = value.site_name
-    if ('version' in value && typeof (value as { version?: string }).version === 'string' && (value as { version?: string }).version) {
-      version.value = (value as { version?: string }).version!
-    }
+    if (value.version) version.value = value.version
     user.value = value
     loaded.value = true
   }

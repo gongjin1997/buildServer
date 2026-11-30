@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { Document, Refresh } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { BuildJob } from '@/api/generated'
 import { usePolling, confirmAction } from '@/composables/workflow'
 import { catchUpDelay, createLogTail } from '@/composables/logTail'
 import { errorMessage } from '@/domain/format'
@@ -12,15 +12,15 @@ import StatusTag from './StatusTag.vue'
 import ExecutionOutput from './ExecutionOutput.vue'
 
 const props = defineProps<{ id?: number }>()
-const emit = defineEmits<{ finished: [job: Row] }>()
+const emit = defineEmits<{ finished: [job: BuildJob] }>()
 const router = useRouter()
 const session = useSession()
-const job = shallowRef<Row>()
+const job = shallowRef<BuildJob>()
 const { text: log, trimmed, pull: pullLog, reset: resetLog } = createLogTail()
 const cancelling = shallowRef(false)
 const reconciling = shallowRef(false)
 const actionError = shallowRef('')
-const active = computed(() => ['queued', 'uploading', 'running'].includes(job.value?.status))
+const active = computed(() => ['queued', 'uploading', 'running'].includes(job.value?.status ?? ''))
 const canCancel = computed(() => {
   const current = job.value
   return !!current && active.value && !current.cancel_requested && (
@@ -52,7 +52,7 @@ const { start: refresh, stop, error: logError } = usePolling(async signal => {
   const id = props.id
   if (!id) return false
   // While catching up on a finished job's log only the log is read; the job itself no longer changes.
-  const current = catchingUp && job.value?.id === id && !active.value ? job.value : await api.get(`/api/jobs/${id}`, {}, signal)
+  const current = catchingUp && job.value?.id === id && !active.value ? job.value : await api.get<BuildJob>(`/api/jobs/${id}`, {}, signal)
   if (signal.aborted || props.id !== id) return false
   job.value = current
   const moreLog = await pullLog(`/api/jobs/${id}/log`, signal)
@@ -145,7 +145,7 @@ async function reconcile() {
         :key="id"
         :log="log"
         :log-placeholder="logPlaceholder"
-        :dockerfile="job?.dockerfile"
+        :dockerfile="job?.dockerfile ?? undefined"
         :trimmed="trimmed"
         log-label="构建日志内容"
         show-dockerfile

@@ -2,7 +2,6 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
 import { confirmAction } from '@/composables/workflow'
 import { errorMessage, formatValue } from '@/domain/format'
 import { requestId } from '@/domain/request-id'
@@ -10,10 +9,15 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import PageHeader from '@/components/PageHeader.vue'
 import TaskActions from '@/components/TaskActions.vue'
 import FormSection from '@/components/FormSection.vue'
+interface TakeoverPreview {
+  plan_hash: string; container?: string; image?: string; digest?: string; manifest_digest?: string
+  external_dependencies: { object: string; purpose: string; action: string }[]
+  objects: { object: string; action: string; version: number; changes: {path: string; to: unknown}[]; keys: string[] }[]
+}
 const route = useRoute(),
   router = useRouter(),
   base = computed(() => '/api/services/' + route.params.id)
-const report = ref<Row>(),
+const report = ref<TakeoverPreview>(),
   busy = ref(false),
   staged = ref(false),
   error = ref(''),
@@ -29,7 +33,7 @@ async function preview() {
   staged.value = false
   report.value = undefined
   try {
-    const data = await api.post(base.value + '/takeover/preview', {}, undefined, current.signal)
+    const data = await api.post<TakeoverPreview>(base.value + '/takeover/preview', {}, undefined, current.signal)
     if (current.signal.aborted) return
     report.value = data
     key.value = requestId()
@@ -52,7 +56,7 @@ async function submit() {
       await api.post(base.value + '/takeover', { plan_hash: report.value.plan_hash })
       staged.value = true
     } else {
-      const r = await api.post(
+      const r = await api.post<{id: number}>(
         base.value + '/adopt',
         { plan_hash: report.value.plan_hash },
         { 'Idempotency-Key': key.value },

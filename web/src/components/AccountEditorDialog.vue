@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { AccountListItem, AccountPasswordStatus } from '@/api/generated'
+import type { AccountListItem, AccountPasswordStatus, AccountRecord } from '@/api/generated'
 import { useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
@@ -64,7 +64,7 @@ async function save() {
   error.value = ''
   try {
     if (creating.value) {
-      await api.post('/api/users', {
+      await api.post<AccountRecord>('/api/users', {
         username: value.username.trim(), display_name: value.display_name.trim(), email: value.email.trim(), enabled: value.enabled,
         ...(value.password && { password: value.password }), ...(canAssignAdmin.value && { platform_admin: value.platform_admin }),
       })

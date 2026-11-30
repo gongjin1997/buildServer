@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { useSession } from '@/stores/session'
 import EnvironmentRequirements from './EnvironmentRequirements.vue'
 
-const props = defineProps<{ environmentId: number; items: Row[]; onlyKey?: string }>()
-const selections = defineModel<Row>('selections', { required: true })
+const props = defineProps<{ environmentId: number; items: LegacyFields[]; onlyKey?: string }>()
+const selections = defineModel<LegacyFields>('selections', { required: true })
 const organization = defineModel<string>('organization', { required: true })
-const refresh = defineModel<Row>('refresh', { required: true })
+const refresh = defineModel<LegacyFields>('refresh', { required: true })
 const route = useRoute()
 const session = useSession()
 const showRegistry = computed(() => !props.onlyKey || props.onlyKey === 'swr')

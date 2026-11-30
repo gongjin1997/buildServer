@@ -11,67 +11,10 @@ import TaskWizard from '@/components/TaskWizard.vue'
 import { useServiceTemplate } from '@/composables/useServiceTemplate'
 import ServiceTemplateSummary from '@/components/ServiceTemplateSummary.vue'
 
-type WorkloadKind = 'Deployment' | 'DaemonSet'
-interface Named { id: number; name: string }
-interface Application extends Named { project_id: number; repository?: string }
-interface Namespace extends Named { cluster_name?: string; permissions?: Record<string, boolean> }
-interface Resource extends Named { type: string; version?: number; scope_type?: string; scope_id?: number }
-interface Binding {
-  resource_id: number
-  alias?: string
-  version?: number
-  name?: string
-  type?: string
-  requirement?: string
-}
-interface BindingDraft { key: number; resource_id?: number; alias: string; version?: number }
-interface Catalog {
-  projects: Named[]
-  apps: Application[]
-  namespaces: Namespace[]
-  project_namespaces: { project_id: number; namespace_id: number }[]
-  resources: Resource[]
-  defaults: { namespace_id: number; bindings: Binding[] }[]
-}
-interface ManagedPreview {
-  name: string
-  workload_kind: WorkloadKind
-  bindings: Binding[]
-  missing: string[]
-  ready: boolean
-  objects: { kind: string; metadata: { name: string } }[]
-  preview_token: string
-}
-interface ImportedContainer {
-  name: string
-  image: string
-  registry_host?: string
-  registry_id?: number
-  registry_name?: string
-  organization?: string
-  repository?: string
-  tag?: string
-  matched_app_id?: number
-  matched_app_name?: string
-  matched_project_id?: number
-}
-interface ImportedWorkload {
-  kind: WorkloadKind
-  name: string
-  containers: ImportedContainer[]
-}
-interface ImportPreview {
-  items: ImportedWorkload[]
-  source_hash: string
-}
-interface ManagedRequest {
-  project_id: number
-  app_id: number
-  namespace_id: number
-  name?: string
-  workload_kind?: WorkloadKind
-  bindings?: Binding[]
-}
+import type { WorkloadKind, Named, Application, Namespace, Catalog, ManagedPreview, ManagedRequest } from '@/domain/serviceOnboarding'
+import { useWorkloadImport } from '@/composables/useWorkloadImport'
+import { useOnboardingBindings } from '@/composables/useOnboardingBindings'
+import ServiceImportTarget from '@/components/ServiceImportTarget.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -107,15 +50,7 @@ const loadError = shallowRef('')
 const loading = shallowRef(false)
 const error = shallowRef('')
 const busy = shallowRef(false)
-const source = shallowRef<'cluster' | 'yaml'>('cluster')
-const yaml = shallowRef('')
-const importPreview = shallowRef<ImportPreview>()
 const managedPreview = shallowRef<ManagedPreview>()
-const workloadKey = shallowRef('')
-const container = shallowRef('')
-const bindings = ref<BindingDraft[]>([])
-const editingBindings = shallowRef(false)
-let bindingKey = 0
 let active = true
 onScopeDispose(() => { active = false })
 
@@ -144,28 +79,9 @@ const namespaces = computed(() => {
   ) || []
 })
 const selectedNamespace = computed(() => namespaces.value.find(namespace => namespace.id === form.value.namespace_id))
-const resources = computed(() => catalog.value?.resources || [])
-const candidates = computed(() => resources.value.filter(resource =>
-  resource.scope_type !== 'namespace' || resource.scope_id === selectedNamespace.value?.id,
-))
-const defaults = computed(() =>
-  catalog.value?.defaults.find(item => item.namespace_id === selectedNamespace.value?.id)?.bindings || [],
-)
-function bindingValues(input: { resource_id?: number; alias?: string; version?: number }) {
-  return { resource_id: input.resource_id, alias: input.alias?.trim() || undefined, version: input.version }
-}
-const bindingOverrides = computed(() => {
-  if (!editingBindings.value) return
-  const draft = bindings.value.map(bindingValues)
-  const inherited = defaults.value.map(bindingValues)
-  return JSON.stringify(draft) !== JSON.stringify(inherited) ? draft : undefined
-})
-const workload = computed(() =>
-  importPreview.value?.items.find(item => workloadIdentity(item) === workloadKey.value),
-)
-const selectedContainer = computed(() =>
-  workload.value?.containers.find(item => item.name === container.value),
-)
+const { candidates, defaults, bindings, editingBindings, bindingOverrides, restoreDefaults, editBindings, addBinding, chooseResource, bindingLabel } =
+  useOnboardingBindings(catalog, selectedNamespace, environmentId, () => form.value.namespace_id)
+const { source, yaml, importPreview, workloadKey, container, workload, selectedContainer, chooseWorkload, clear, analyze, importSource } = useWorkloadImport()
 const matchedApp = computed(() => {
   const id = selectedContainer.value?.matched_app_id
   return id && id !== form.value.app_id ? apps.value.find(item => item.id === id) : undefined
@@ -209,53 +125,13 @@ function changeMode(method: 'new' | 'import') {
 watch(importing, () => { step.value = 0; error.value = ''; invalidate() })
 function invalidate() {
   managedPreview.value = undefined
-  importPreview.value = undefined
-  workloadKey.value = ''
-  container.value = ''
+  clear()
 }
 watch([environmentId, () => form.value.namespace_id, source, yaml], invalidate, {flush: 'sync'})
 watch(() => form.value.app_id, () => { managedPreview.value = undefined }, {flush: 'sync'})
-function copyDefaults() {
-  bindings.value = defaults.value.map(binding => ({
-    key: ++bindingKey,
-    resource_id: binding.resource_id,
-    alias: binding.alias || '',
-    version: binding.version,
-  }))
-}
-function restoreDefaults() {
-  copyDefaults()
-  editingBindings.value = false
-}
-watch([environmentId, () => form.value.namespace_id], restoreDefaults)
-function editBindings() {
-  copyDefaults()
-  editingBindings.value = true
-}
-function addBinding() {
-  bindings.value.push({ key: ++bindingKey, alias: '' })
-}
-function chooseResource(binding: BindingDraft, id: number) {
-  binding.resource_id = id
-  binding.version = candidates.value.find(item => item.id === id)?.version
-}
-function bindingLabel(binding: Binding) {
-  const resource = resources.value.find(item => item.id === binding.resource_id)
-  return binding.name || resource?.name || '资源 #' + binding.resource_id
-}
 function namespaceLabel(namespace: Namespace) {
   return namespace.cluster_name ? namespace.cluster_name + ' / ' + namespace.name : namespace.name
 }
-function workloadIdentity(item: ImportedWorkload) {
-  return item.kind + '/' + item.name
-}
-function chooseWorkload(key: string) {
-  workloadKey.value = key
-  const containers = workload.value?.containers || []
-  container.value = containers.length === 1 ? containers[0]!.name : ''
-}
-
-
 let scopeController: AbortController | undefined, loadController: AbortController | undefined
 let initializing = true
 async function loadScope() {
@@ -350,10 +226,6 @@ function managedRequest(): ManagedRequest {
     bindings: overrides,
   }
 }
-function importSource() {
-  return { source: source.value === 'cluster' ? 'cluster' : yaml.value.trim() }
-}
-
 function goStep(index: number) {
   if (index < 0 || index > 3) return
   step.value = index
@@ -374,14 +246,7 @@ async function advance() {
   busy.value = true
   try {
     if (analyzeWorkload) {
-      const result = await api.post<ImportPreview>('/api/namespaces/' + form.value.namespace_id + '/imports/analyze', importSource())
-      if (!active) return
-      const previousKey = workloadKey.value, previousContainer = container.value
-      importPreview.value = result
-      if (!result.items.length) { error.value = '没有找到 Deployment 或 DaemonSet。请检查命名空间或更换工作负载来源。'; return }
-      const found = result.items.find(item => workloadIdentity(item) === previousKey) || (result.items.length === 1 ? result.items[0] : undefined)
-      chooseWorkload(found ? workloadIdentity(found) : '')
-      if (found?.containers.some(item => item.name === previousContainer)) container.value = previousContainer
+      if (!form.value.namespace_id || !await analyze(form.value.namespace_id)) return
     } else {
       const result = await api.post<ManagedPreview>('/api/environments/' + environmentId.value + '/app-bindings/preview', managedRequest())
       if (!active) return
@@ -597,35 +462,9 @@ function leave() {
           </template>
         </template>
 
-        <template v-else-if="step === 2 && importing && importPreview">
-          <el-form class="container-select" label-position="top">
-            <el-form-item label="工作负载" required>
-              <el-select :model-value="workloadKey" aria-label="工作负载" filterable placeholder="选择已解析的工作负载" @update:model-value="chooseWorkload">
-                <el-option v-for="item in importPreview.items" :key="workloadIdentity(item)" :value="workloadIdentity(item)" :label="item.kind + ' / ' + item.name" />
-              </el-select>
-            </el-form-item>
-          </el-form>
-          <h3>目标容器</h3>
-          <div v-if="workload?.containers.length" class="container-list" role="radiogroup" aria-label="目标容器">
-            <label v-for="item in workload.containers" :key="item.name" :class="{ selected: container === item.name }">
-              <input v-model="container" type="radio" name="target-container" :value="item.name" />
-              <span>
-                <strong>{{ item.name }}</strong>
-                <small>{{ item.image }}</small>
-                <small v-if="item.organization || item.registry_name || item.repository">
-                  <template v-if="item.registry_name">仓库 {{ item.registry_name }}</template>
-                  <template v-else-if="item.registry_host">仓库 {{ item.registry_host }}</template>
-                  <template v-if="item.organization">{{ (item.registry_name || item.registry_host) ? ' · ' : '' }}组织 {{ item.organization }}</template>
-                  <template v-if="item.repository">{{ (item.registry_name || item.registry_host || item.organization) ? ' · ' : '' }}路径 {{ item.repository }}</template>
-                </small>
-              </span>
-            </label>
-          </div>
-          <p v-else class="muted">{{ workload ? '此工作负载没有可纳管的容器，请选择其他工作负载。' : '选择工作负载后可查看容器及当前镜像。' }}</p>
-          <el-alert v-if="matchedApp" type="info" show-icon :closable="false" :title="`检测到镜像路径匹配应用「${matchedApp.name}」`">
-            <el-button link type="primary" @click="form.app_id = matchedApp.id">切换至「{{ matchedApp.name }}」</el-button>
-          </el-alert>
-        </template>
+        <ServiceImportTarget v-else-if="step === 2 && importing && importPreview" :items="importPreview.items"
+          :workload-key="workloadKey" :workload="workload" :matched-app="matchedApp" v-model:container="container"
+          @choose="chooseWorkload" @match="form.app_id = $event" />
 
         <template v-else-if="step === 2">
           <h3>应用配置要求</h3>
@@ -709,22 +548,20 @@ function leave() {
 .service-wizard h3 { margin: 0; font-size: 14px; }
 .method-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .kind-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.method-options label, .container-list label { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border: 1px solid var(--hi-border); border-radius: 5px; cursor: pointer; }
-.method-options .selected, .container-list .selected { border-color: var(--el-color-primary); }
-.method-options .selected strong, .container-list .selected strong { color: var(--el-color-primary); }
+.method-options label { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border: 1px solid var(--hi-border); border-radius: 5px; cursor: pointer; }
+.method-options .selected { border-color: var(--el-color-primary); }
+.method-options .selected strong { color: var(--el-color-primary); }
 .service-wizard input[type=radio] { margin: 3px 0 0; flex: none; accent-color: var(--el-color-primary); }
-.method-options small, .container-list small { display: block; font-size: 12px; color: var(--hi-text-2); margin-top: 5px; line-height: 1.5; overflow-wrap: anywhere; }
+.method-options small { display: block; font-size: 12px; color: var(--hi-text-2); margin-top: 5px; line-height: 1.5; overflow-wrap: anywhere; }
 .wizard-targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); align-items: start; gap: 16px; }
-.wizard-targets .el-form-item, .container-select .el-form-item { margin: 0; min-width: 0; }
+.wizard-targets .el-form-item { margin: 0; min-width: 0; }
 .wizard-targets .el-form-item.is-error { margin-bottom: 16px; }
-.wizard-targets :deep(.el-select), .container-select :deep(.el-select) { width: 100%; }
+.wizard-targets :deep(.el-select) { width: 100%; }
 .wizard-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; background: var(--hi-bg-soft); padding: 14px 16px; border-radius: 4px; }
 .wizard-facts dt { font-size: 12px; color: var(--hi-text-2); }
 .wizard-facts dd { margin: 6px 0 0; overflow-wrap: anywhere; }
 .import-note { margin: 0; border-left: 3px solid var(--el-color-primary-light-5); background: var(--hi-bg-soft); padding: 13px 16px; }
 .import-note p { margin: 6px 0 0; color: var(--hi-text-2); }
-.container-select { max-width: 620px; }
-.container-list { display: grid; gap: 8px; }
 .empty-target, .missing-list, .no-bindings { margin: 0; }
 .binding-header, .binding-row { display: flex; align-items: center; gap: 12px; }
 .binding-header { justify-content: space-between; }

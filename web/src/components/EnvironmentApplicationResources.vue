@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { EnvironmentTemplateSelection } from '@/api/generated'
+import type { EnvironmentUnitCatalog } from '@/api/models'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
@@ -17,14 +18,14 @@ import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
 const props = defineProps<{ environmentId: number }>()
 const route = useRoute(), router = useRouter(), session = useSession()
 const base = computed(() => '/api/environments/' + props.environmentId)
-const catalog = shallowRef<Row>({})
+const catalog = shallowRef<EnvironmentUnitCatalog>()
 const loadError = shallowRef('')
 const loading = shallowRef(false)
 const updated = shallowRef(0)
 function reload() { updated.value++ }
 defineExpose({ reload })
-const units = computed<Row[]>(() => catalog.value.units || [])
-const apps = computed<Row[]>(() => catalog.value.apps || [])
+const units = computed(() => catalog.value?.units || [])
+const apps = computed(() => catalog.value?.apps || [])
 const app = computed(() => apps.value.find((row) => row.id === Number(route.query.app_id)) || apps.value[0])
 function chooseApp(id: number) {
   const selected = apps.value.find((row) => row.id === id)
@@ -36,7 +37,7 @@ watch([base, updated], async ([path], _, onCleanup) => {
   loadError.value = ''
   loading.value = true
   try {
-    const data = await api.get(path + '/app-bindings', {}, request.signal)
+    const data = await api.get<EnvironmentUnitCatalog>(path + '/app-bindings', {}, request.signal)
     if (!request.signal.aborted) catalog.value = data
   } catch (reason) {
     if (!request.signal.aborted) loadError.value = errorMessage(reason, '加载环境资源目录失败')
@@ -45,7 +46,10 @@ watch([base, updated], async ([path], _, onCleanup) => {
   }
 }, { immediate: true })
 
-const environment = shallowRef<Row>()
+type TemplateSelection = Omit<EnvironmentTemplateSelection, 'template'> & {
+  template?: { name?: string; template_name?: string; number?: number; template_id?: number } | null
+}
+const environment = shallowRef<TemplateSelection>()
 const environmentError = shallowRef('')
 const environmentBusy = shallowRef(false)
 const environmentDraft = ref<{ versionID?: number }>({})
@@ -57,7 +61,7 @@ watch([environmentEndpoint, updated], async ([path], _, onCleanup) => {
   onCleanup(() => request.abort())
   environmentError.value = ''
   try {
-    const result = await api.get(path, {}, request.signal)
+    const result = await api.get<TemplateSelection>(path, {}, request.signal)
     if (!request.signal.aborted) {
       environment.value = result
       if (!dirty.value) {
@@ -74,7 +78,7 @@ async function saveEnvironmentTemplate() {
   environmentBusy.value = true
   environmentError.value = ''
   try {
-    const saved = await api.put(environmentEndpoint.value, {
+    const saved = await api.put<TemplateSelection>(environmentEndpoint.value, {
       base_version: environment.value.version, template_version_id: environmentDraft.value.versionID,
     })
     environment.value = saved

@@ -6,7 +6,8 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createPinia } from 'pinia'
 import ElementPlus, { ElMessageBox } from 'element-plus'
 import { api } from '../src/api/http'
-import type { Row, Session } from '../src/api/types'
+import type { Session } from '../src/api/types'
+import type { LegacyFields } from '../src/api/legacy'
 import { useSession } from '../src/stores/session'
 import EnvironmentSystemConfig from '../src/components/EnvironmentSystemConfig.vue'
 import EnvironmentCertificateReferences from '../src/components/EnvironmentCertificateReferences.vue'
@@ -30,7 +31,7 @@ const apps = [{ id: 12, project_id: 4, name: '应用' }]
 const units = [{ id: 5, name: '部署单元', project_id: 4, app_id: 12, namespace_id: 6, mode: 'managed' }]
 const namespaces = [{ id: 6, name: '命名空间' }]
 const environmentConfigPath = '/api/environments/7/system-config'
-async function render(component: ReturnType<typeof defineComponent>, query: Row = {}, permissions = ['environment.config', 'service.config']) {
+async function render(component: ReturnType<typeof defineComponent>, query: LegacyFields = {}, permissions = ['environment.config', 'service.config']) {
   const pinia = createPinia()
   useSession(pinia).apply({ global_permissions: permissions, permissions } as Session)
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/environments/7', component }] })

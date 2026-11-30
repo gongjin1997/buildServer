@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { Row } from '@/api/types'
+import type { EditableEntry } from '@/domain/configuration'
 import Fields from './Fields.vue'
-const props=defineProps<{modelValue:Row[];kind:string;disabled?:boolean}>(),emit=defineEmits<{'update:modelValue':[Row[]]}>()
+const props=defineProps<{modelValue:EditableEntry[];kind:string;disabled?:boolean}>(),emit=defineEmits<{'update:modelValue':[EditableEntry[]]}>()
 const secret=computed(()=>props.kind.startsWith('secret'))
 const revealed = ref<Record<number, boolean>>({})
 const byteLength = (value: unknown) => new TextEncoder().encode(String(value ?? '')).length
-function change(i:number,value:Row){emit('update:modelValue',props.modelValue.map((e,n)=>n===i?value:e))}
+function change(i:number,value:EditableEntry){emit('update:modelValue',props.modelValue.map((e,n)=>n===i?value:e))}
 function remove(i:number){
   const next: Record<number, boolean> = {}
   for (const [k, v] of Object.entries(revealed.value)) {

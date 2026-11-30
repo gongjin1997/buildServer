@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import type { RecycleCandidate, RecyclePreview, RecycleTarget } from '@/api/generated'
+import type { RecycleCandidate, RecyclePreview, RecycleTarget, RecycleResult } from '@/api/generated'
 import { ApiError, api } from '@/api/http'
 import { recycleTargetKey, recycleTypeNames, useRecycleDialog } from '@/composables/useRecycle'
 import { errorMessage } from '@/domain/format'
@@ -89,7 +89,7 @@ async function apply() {
   saving.value = true
   error.value = ''
   try {
-    await api.post('/api/recycle/apply', {
+    await api.post<RecycleResult>('/api/recycle/apply', {
       target: request.target,
       selected: selected.value,
       preview_token: preview.value.token,

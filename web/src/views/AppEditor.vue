@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { AppRecord } from '@/api/models'
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, optionsFor } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { useDraft } from '@/composables/workflow'
 import { entities } from '@/domain/entities'
 import { appBuildFields, appEditorFields, appOwnershipFields, editorSections } from '@/domain/editor'
@@ -18,13 +19,14 @@ import SectionNav from '@/components/SectionNav.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import TaskActions from '@/components/TaskActions.vue'
 import TaskWizard from '@/components/TaskWizard.vue'
+import type { BuildApplication } from '@/api/generated'
 
 const route = useRoute(),
   router = useRouter(),
   session = useSession()
 const id = Number(route.params.id),
   editing = !!id
-const draft = ref<Row>({
+const draft = ref<LegacyFields>({
   project_id: Number(route.query.project_id) || undefined,
   organization: '',
   tier_organizations: { dev: '', test: '', prod: '' },
@@ -42,15 +44,15 @@ const tierList = [
   { key: 'test', label: '测试' },
   { key: 'prod', label: '生产' },
 ] as const
-const projectOrgs = ref<Row[]>([])
-function ensureTier(raw?: Row) {
+const projectOrgs = ref<LegacyFields[]>([])
+function ensureTier(raw?: LegacyFields) {
   return {
     dev: String(raw?.dev || ''),
     test: String(raw?.test || ''),
     prod: String(raw?.prod || ''),
   }
 }
-function cleanTier(raw?: Row) {
+function cleanTier(raw?: LegacyFields) {
   const out: Record<string, string> = {}
   for (const { key } of tierList) {
     const val = String(raw?.[key] || '').trim()
@@ -59,7 +61,7 @@ function cleanTier(raw?: Row) {
   return out
 }
 // 确认页摘要：开发 org/repo · 测试 org/repo；未单独配置的部分沿用默认值。
-function formatTierTargets(values: Row) {
+function formatTierTargets(values: LegacyFields) {
   const orgs = cleanTier(values.tier_organizations), repos = cleanTier(values.tier_repositories)
   return tierList.filter(({ key }) => orgs[key] || repos[key])
     .map(({ key, label }) => `${label}: ${orgs[key] || values.organization || '默认组织'}/${repos[key] || values.repository || ''}`)
@@ -72,7 +74,7 @@ watch(() => draft.value.project_id, async (pid) => {
   projectOrgs.value = []
   if (!pid || !session.scoped('project', Number(pid), 'project.view')) return
   try {
-    const proj = await api.get('/api/projects/' + pid)
+    const proj = await api.get<LegacyFields>('/api/projects/' + pid)
     if (draft.value.project_id === pid) projectOrgs.value = proj.registry_orgs || []
   } catch { /* 提示信息可选 */ }
 })
@@ -89,7 +91,7 @@ function fixRepositoryPrefix() {
   draft.value = { ...draft.value, repository: suggestedRepo.value }
   if (error.value) error.value = ''
 }
-function updateWizard(values: Row) {
+function updateWizard(values: LegacyFields) {
   if (values.repository !== draft.value.repository) repositoryEdited = true
   if (!repositoryEdited && values.name !== draft.value.name) {
     const slug = String(values.name || '').trim().toLowerCase()
@@ -139,7 +141,7 @@ async function load() {
   try {
     const [choices, app] = await Promise.all([
       optionsFor('/api/projects', controller.signal),
-      editing ? api.get('/api/apps/' + id, {}, controller.signal) : Promise.resolve(null),
+      editing ? api.get<AppRecord>('/api/apps/' + id, {}, controller.signal) : Promise.resolve(null),
     ])
     if (controller.signal.aborted) return
     projects.value = choices.filter((project) =>
@@ -199,7 +201,7 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
-    const data: Row = Object.fromEntries(
+    const data: LegacyFields = Object.fromEntries(
       fields.value.filter((f) => draft.value[f.key] !== undefined).map((f) => [f.key, draft.value[f.key]]),
     )
     data.tier_organizations = cleanTier(draft.value.tier_organizations)
@@ -209,8 +211,8 @@ async function save() {
       createKey = requestId()
     }
     const result = editing
-      ? await api.put('/api/apps/' + id, { ...data, build_config_version: draft.value.build_config_version })
-      : await api.post('/api/apps', data, { 'Idempotency-Key': createKey })
+      ? await api.put<BuildApplication>('/api/apps/' + id, { ...data, build_config_version: draft.value.build_config_version })
+      : await api.post<BuildApplication>('/api/apps', data, { 'Idempotency-Key': createKey })
     clean()
     invalidateWorkspace()
     busy.value = false

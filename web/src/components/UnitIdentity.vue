@@ -2,15 +2,16 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { DeploymentUnit } from "@/api/services"
 import { useDraft } from '@/composables/workflow'
 import { configDeliveryProfileLabel, configDeliveryProfiles } from '@/domain/environment'
 import { errorMessage } from '@/domain/format'
 
 // The XAC identity of one deployment unit: DU naming, the five DU attributes, configuration delivery and the
 // CAE ledger switch. Empty fields inherit from the application (DU) or the environment (delivery mode).
-const props = defineProps<{ environmentId: number; unit: Row; writable: boolean }>()
-const emit = defineEmits<{ saved: [record: Row] }>()
+type IdentityRecord = Pick<DeploymentUnit, 'id' | 'name'> & Partial<DeploymentUnit>
+const props = defineProps<{ environmentId: number; unit: IdentityRecord; writable: boolean }>()
+const emit = defineEmits<{ saved: [record: IdentityRecord] }>()
 const attributes = [
   { key: 'appId', label: '应用标识', help: 'XAC appId，例如项目的 his_app_id' },
   { key: 'opAccount', label: '运维账号' },
@@ -21,10 +22,10 @@ const attributes = [
 const editing = ref(false)
 const busy = ref(false)
 const error = ref('')
-const draft = ref<Row>({})
+const draft = ref(initial(props.unit))
 const { clean, dirty, allowed } = useDraft(draft)
 defineExpose({ dirty })
-function initial(unit: Row) {
+function initial(unit: IdentityRecord) {
   const own = unit.own_attributes || {}
   return {
     origin_du: unit.own_origin_du || '', real_du_name: unit.own_real_du_name || '',
@@ -54,16 +55,16 @@ async function save() {
   if (busy.value || !dirty.value) return
   busy.value = true
   error.value = ''
-  const before = initial(props.unit) as Row
-  const body: Row = { base_version: props.unit.base_version ?? props.unit.version }
-  for (const key of ['origin_du', 'real_du_name', 'config_delivery_profile', 'lifecycle_mode']) {
+  const before = initial(props.unit)
+  const body: {base_version?: number; origin_du?: string; real_du_name?: string; config_delivery_profile?: string; lifecycle_mode?: string; attributes?: Record<string,string>} = { base_version: props.unit.base_version ?? props.unit.version }
+  for (const key of ['origin_du', 'real_du_name', 'config_delivery_profile', 'lifecycle_mode'] as const) {
     if (draft.value[key] !== before[key]) body[key] = String(draft.value[key] ?? '').trim()
   }
   if (JSON.stringify(draft.value.attributes) !== JSON.stringify(before.attributes)) {
-    body.attributes = Object.fromEntries(Object.entries(draft.value.attributes as Row).filter(([, v]) => String(v).trim()).map(([k, v]) => [k, String(v).trim()]))
+    body.attributes = Object.fromEntries(Object.entries(draft.value.attributes).filter(([, v]) => String(v).trim()).map(([k, v]) => [k, String(v).trim()]))
   }
   try {
-    const saved = await api.put('/api/environments/' + props.environmentId + '/units/' + props.unit.id, body)
+    const saved = await api.put<Partial<DeploymentUnit>>('/api/environments/' + props.environmentId + '/units/' + props.unit.id, body)
     clean()
     editing.value = false
     emit('saved', { ...props.unit, ...saved })

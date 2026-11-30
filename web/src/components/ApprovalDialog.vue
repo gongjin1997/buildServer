@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { api } from "@/api/http";
-import type { Row } from "@/api/types";
+import type { ReleaseDetail } from "@/api/generated";
 import { confirmAction, useDraft } from "@/composables/workflow";
 import { ElMessage } from "element-plus";
 import EditorDialog from "./EditorDialog.vue";
@@ -11,7 +11,7 @@ import RemovedObjects from "./RemovedObjects.vue";
 import ReleasePlanPreview from "./ReleasePlanPreview.vue";
 const props = defineProps<{ id?: number }>(),
   emit = defineEmits<{ close: []; changed: [] }>();
-const record = ref<Row>(),
+const record = ref<ReleaseDetail>(),
   draft = ref({ comment: "" }),
   busy = ref(false),
   error = ref(""),

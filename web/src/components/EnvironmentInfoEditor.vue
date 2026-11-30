@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { EditPen } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { Environment, EnvironmentUpdate } from '@/api/generated'
 import { environmentFields, environmentExtendedFields, descriptionField } from '@/domain/environment'
 import { errorMessage } from '@/domain/format'
 import { useDraft } from '@/composables/workflow'
@@ -11,10 +11,10 @@ import Fields from './Fields.vue'
 import EditorDialog from './EditorDialog.vue'
 import ERPBaseImageFields from './ERPBaseImageFields.vue'
 
-const props = defineProps<{ environment: Row }>(),
+const props = defineProps<{ environment: Environment }>(),
   emit = defineEmits<{ saved: [] }>()
 const open = ref(false),
-  draft = ref<Row>({}),
+  draft = ref<EnvironmentUpdate & { id?: number }>({ name: '', tier: '' }),
   busy = ref(false),
   error = ref('')
 const { clean, allowed } = useDraft(draft)

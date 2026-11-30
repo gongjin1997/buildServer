@@ -3,7 +3,7 @@ import { computed, nextTick, onScopeDispose, ref, useTemplateRef, watch } from '
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, fetchAll } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
@@ -23,10 +23,10 @@ const editor = useTemplateRef<HTMLElement>('editor')
 defineExpose({ reload: () => Promise.all([load(true), directory.value?.reload()]) })
 
 const session = useSession()
-const state = ref<Row>({ items: [], entries: [], selections: {} })
-const slots = ref<Row[]>([])
+const state = ref<LegacyFields>({ items: [], entries: [], selections: {} })
+const slots = ref<LegacyFields[]>([])
 const pendingSlots = computed(() => slots.value.length ? slots.value.filter(slot => slot.status === 'pending').length
-  : state.value.items.filter((slot: Row) => !slot.target?.id).length)
+  : state.value.items.filter((slot: LegacyFields) => !slot.target?.id).length)
 const requestDraft = ref({ base_version: 0, refresh_versions: {}, target_organization: '', selections: {} })
 const entries = ref<RequestEntry[]>([])
 const editing = ref<'parameters' | 'resources'>()
@@ -41,10 +41,10 @@ const copyDialogOpen = ref(false)
 const snapshotOpen = ref(false)
 const boundClusterSlot = computed(() =>
   slots.value.find((s) => s.key === 'cluster' && s.target?.id)
-  || (state.value.items || []).find((s: Row) => s.key === 'cluster' && s.target?.id),
+  || (state.value.items || []).find((s: LegacyFields) => s.key === 'cluster' && s.target?.id),
 )
 let nextEntryId = 0
-let retainedEntries: Row[] = []
+let retainedEntries: LegacyFields[] = []
 let request: AbortController | undefined
 const slotStatus: Record<string, string> = { pending: '待申请', linked: '已关联', ready: '已就绪' }
 const { clean, allowed, dirty } = useDraft(computed(() => ({ request: requestDraft.value, entries: entries.value })), {
@@ -55,8 +55,8 @@ const writeSecret = computed(() => session.global('secret.manage'))
 const path = computed(() => '/api/environments/' + props.environmentId + '/resource-request')
 onScopeDispose(() => request?.abort())
 
-const slotMetaByKey = computed(() => new Map<string, Row>((state.value.items || []).map((item: Row) => [String(item.key), item])))
-function slotVersionDrift(slot: Row): { pinned: number; current: number } | undefined {
+const slotMetaByKey = computed(() => new Map<string, LegacyFields>((state.value.items || []).map((item: LegacyFields) => [String(item.key), item])))
+function slotVersionDrift(slot: LegacyFields): { pinned: number; current: number } | undefined {
   if (slot.type === 'swr' || slot.type === 'cluster') return undefined
   const meta = slotMetaByKey.value.get(String(slot.key))
   const pinned = Number(meta?.target?.version ?? slot.target?.version ?? 0)
@@ -71,8 +71,8 @@ async function load(silent = false) {
   if (!silent) ready.value = false
   try {
     const [requestData, slotData] = await Promise.allSettled([
-      api.get(path.value, {}, controller.signal),
-      fetchAll('/api/environments/' + props.environmentId + '/resource-slots', {}, controller.signal),
+      api.get<LegacyFields>(path.value, {}, controller.signal),
+      fetchAll<LegacyFields>('/api/environments/' + props.environmentId + '/resource-slots', {}, controller.signal),
     ])
     if (requestData.status === 'rejected') throw requestData.reason
     if (!controller.signal.aborted) {
@@ -86,7 +86,7 @@ async function load(silent = false) {
 }
 async function reloadSlotsOnly() {
   try {
-    slots.value = await fetchAll('/api/environments/' + props.environmentId + '/resource-slots')
+    slots.value = await fetchAll<LegacyFields>('/api/environments/' + props.environmentId + '/resource-slots')
   } catch { /* keep existing slots */ }
 }
 watch(() => props.environmentId, () => {
@@ -131,14 +131,14 @@ async function edit(kind: 'parameters' | 'resources', key = '', precheckRefresh 
   } finally {
     changingEditor.value = false
   }
-  retainedEntries = state.value.entries.map((row: Row) => ({
+  retainedEntries = state.value.entries.map((row: LegacyFields) => ({
     key: row.key, description: row.description, secret: !!row.secret,
     ...(row.secret ? { keep: !!row.has_value } : { value: row.value }),
   }))
   requestDraft.value = {
     base_version: state.value.version,
     refresh_versions: {},
-    target_organization: state.value.items.find((row: Row) => row.key === 'swr')?.target_organization || '',
+    target_organization: state.value.items.find((row: LegacyFields) => row.key === 'swr')?.target_organization || '',
     selections: { ...state.value.selections },
   }
   entries.value = []
@@ -176,7 +176,7 @@ async function save() {
   try {
     const next = editing.value === 'parameters' ? newParameters() : []
     if (editing.value === 'parameters' && !next.length) return
-    const result = await api.put(savePath, { ...requestDraft.value, entries: [...retainedEntries, ...next] })
+    const result = await api.put<LegacyFields>(savePath, { ...requestDraft.value, entries: [...retainedEntries, ...next] })
     if (path.value !== savePath) return
     state.value = result
     closeEditor()
@@ -195,7 +195,7 @@ async function check(key: string) {
   busy.value = true
   error.value = ''
   try {
-    const result = await api.post('/api/environments/' + props.environmentId + '/checks', { requirement: key })
+    const result = await api.post<LegacyFields>('/api/environments/' + props.environmentId + '/checks', { requirement: key })
     await load(true)
     if (result.status === 'failed') ElMessage.error(result.message)
     else ElMessage.success(result.message)

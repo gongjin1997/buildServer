@@ -5,7 +5,7 @@ import { reactive } from 'vue'
 import ElementPlus from 'element-plus'
 import Build from '../src/views/Build.vue'
 import { api, request, upload } from '../src/api/http'
-import type { Row } from '../src/api/types'
+import type { LegacyFields } from '../src/api/legacy'
 
 const { replace, scoped } = vi.hoisted(() => ({ replace: vi.fn(), scoped: vi.fn() }))
 const query = reactive<Record<string, string>>({})
@@ -24,8 +24,8 @@ const otherProject = { id: 6, name: '履约项目' }
 const app = { id: 2, name: '结算应用', project_id: 1, default_mode: 'incremental', base_image: 'base:1', target_dir: '/app' }
 const otherApp = { id: 8, name: '履约应用', project_id: 6, default_mode: 'full', base_image: 'base:2', target_dir: '/work' }
 const plan = { mode: 'incremental', requested_mode: 'incremental', image: 'registry/app:1.0.1', base_image: 'registry/app:1.0.0', new_tag: '1.0.1', latest: '1.0.0' }
-const page = (items: Row[], total = items.length) => ({ items, total })
-async function catalog(path: string, params?: Row) {
+const page = (items: LegacyFields[], total = items.length) => ({ items, total })
+async function catalog(path: string, params?: LegacyFields) {
   if (path === '/api/projects') return page([project, otherProject])
   if (path === '/api/apps') return page(params?.project_id === 1 ? [app] : [otherApp])
   if (path === '/api/apps/8') return otherApp
@@ -299,7 +299,7 @@ it('全量构建的基础镜像来自应用，同名文件使用最后选择的�
 
 it('取消尚未完成的上传准备时保留草稿，阻止迟到的预览启动上传', async () => {
   await start()
-  let finish!: (value: Row) => void
+  let finish!: (value: LegacyFields) => void
   vi.mocked(request).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   selectFiles({ name: 'app.jar', contents: 'artifact' })
   await view.get('input[aria-label="目标版本"]').setValue('2.0.0')
@@ -332,7 +332,7 @@ it('ERP 构建按环境更新目标和基线，向队列提交已预览的 JAR �
   vi.mocked(request).mockImplementation(async (path, opts) => {
     if (path.endsWith('/build-targets')) return { environments: [testEnv, stageEnv] }
     if (path.includes('/build-versions?')) return {...plan, tags:['1.0.0'], base_candidates:path.includes('environment_id=12')?[{tag:'1.0.0'}]:[]}
-    const { environment_id, artifact } = opts?.data as Row
+    const { environment_id, artifact } = opts?.data as LegacyFields
     return {
       ...plan,
       mode: 'full',
@@ -406,4 +406,19 @@ it('构建选择按账号记忆，其他账号的记录不会被沿用', async (
   localStorage.setItem('swr-v4:8:last-build-project', '6')
   await start()
   expect(selected('项目')).not.toBe(6)
+})
+
+it('上传遇到连接中断后，重试同一份制品沿用第一次的幂等键', async () => {
+  vi.mocked(upload).mockRejectedValueOnce(new Error('连接中断')).mockResolvedValueOnce({ id: 31 })
+  await start()
+  selectFiles({ name: 'app.jar', contents: 'artifact' })
+  await button('上传并构建').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('连接中断')
+  const first = vi.mocked(upload).mock.calls[0][0].get('request_key')
+  expect(first).toEqual(expect.any(String))
+  await button('上传并构建').trigger('click')
+  await flushPromises()
+  expect(vi.mocked(upload).mock.calls[1][0].get('request_key')).toBe(first)
+  expect(replace).toHaveBeenCalledWith({ query: { job: '31' } })
 })

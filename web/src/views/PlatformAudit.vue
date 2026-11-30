@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { Close, Download } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
 import type { ConfigWorkbook } from '@/api/generated'
-import type { Row } from '@/api/types'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import SearchForm from '@/components/SearchForm.vue'
@@ -16,9 +16,10 @@ import { errorMessage, formatValue } from '@/domain/format'
 import { useSession } from '@/stores/session'
 
 type Range = '' | 'today' | '7d' | '30d' | 'custom'
+import type { AuditEvent, AuditDetail } from '@/api/models'
 const session = useSession(), list = useListLocation()
-const table = ref<InstanceType<typeof DataTable>>()
-const detail = ref<Row>()
+const table = ref<TableHandle>()
+const detail = ref<AuditEvent>()
 const exporting = ref(false)
 const columns = [
   { field: 'created_at', title: '时间', minWidth: 150 }, { field: 'username', title: '操作者', minWidth: 130 },
@@ -84,7 +85,7 @@ const params = computed(() => {
 })
 const advancedKeys = ['object_type', 'object_id'] as const
 const activeAdvanced = computed(() => advancedKeys.filter(key => list.value(key)).length)
-const draft = ref<Row>({})
+const draft = ref<Partial<Record<(typeof filters)[number], string>>>({})
 const filledAdvanced = computed(() => advancedKeys.filter(key => draft.value[key]).length)
 watch(() => filters.map(key => list.value(key)), () => {
   const values = Object.fromEntries(filters.map((key) => [key, list.value(key) || undefined]))
@@ -134,22 +135,22 @@ async function exportAudit() {
     exporting.value = false
   }
 }
-function detailReason(row?: Row): string {
+function detailReason(row?: AuditEvent): string {
   const d = row?.detail
   if (!d) return ''
   if (typeof d === 'string') return d
   return String(d.error || d.reason || d.message || d.detail || '')
 }
-function detailPayload(row?: Row): string {
+function detailPayload(row?: AuditEvent): string {
   const d = row?.detail
   if (!d || typeof d !== 'object' || !Object.keys(d).length) return ''
   return JSON.stringify(d, null, 2)
 }
-function target(row: Row) {
+function target(row: AuditEvent) {
   return row.detail?.object_name || (row.object_id ? row.object_label + ' #' + row.object_id : row.object_label)
 }
-function scopeText(d: Row) {
-  const label = scopes[d.scope_type] || d.scope_type
+function scopeText(d: AuditDetail) {
+  const label = scopes[d.scope_type ?? ''] || d.scope_type
   if (d.scope_type === 'global' || d.scope_type === 'platform') return label
   return `${label} · ${d.scope_name || (d.scope_id ? '#' + d.scope_id : '—')}`
 }
@@ -159,7 +160,7 @@ function changeValue(field: string, value: unknown) {
   if (field === 'expires_at') return formatValue('expires_at', value)
   return String(value)
 }
-function related(row: Row): { text: string; to?: RouteLocationRaw }[] {
+function related(row: AuditEvent): { text: string; to?: RouteLocationRaw }[] {
   const links: { text: string; to?: RouteLocationRaw }[] = []
   const build = row.build_id || row.detail?.build_id
   const release = row.deployment_id || row.detail?.deployment_id
@@ -193,6 +194,7 @@ function related(row: Row): { text: string; to?: RouteLocationRaw }[] {
 <template>
   <div class="stack collection-page">
     <PageHeader title="操作审计" :refresh="() => table?.reload()" />
+    <!-- @vue-generic {AuditEvent} -->
     <DataTable ref="table" endpoint="/api/audit" aria-label="操作审计记录" empty-title="暂无审计记录" :params="params" :columns="columns"
       :action-width="80" :mobile-fields="['action_label', 'username', 'object_label', 'created_at', 'result']"
       :current-page="list.page.value" :page-size="list.size.value" @paginate="list.paginate">
@@ -236,7 +238,7 @@ function related(row: Row): { text: string; to?: RouteLocationRaw }[] {
         <span class="audit-two-line"><span>{{ row.action_label }}</span><small>{{ row.module_name }}</small></span>
       </template>
       <template #cell-object_label="{ row }">{{ target(row) }}</template>
-      <template #cell-result="{ value }"><span class="audit-result" :data-result="value">{{ results[value] || '—' }}</span></template>
+      <template #cell-result="{ value }"><span class="audit-result" :data-result="value">{{ results[String(value)] || '—' }}</span></template>
       <template #actions="{ row }"><el-button link type="primary" @click="detail = row">详情</el-button></template>
     </DataTable>
     <el-drawer :model-value="!!detail" size="480px" :with-header="false" append-to-body @update:model-value="detail = undefined">
@@ -246,7 +248,7 @@ function related(row: Row): { text: string; to?: RouteLocationRaw }[] {
             <h2>{{ detail.action_label || '审计详情' }}</h2>
             <p>{{ formatValue('created_at', detail.created_at) }} · {{ detail.username || '未知操作者' }}</p>
           </div>
-          <span class="audit-result" :data-result="detail.result">{{ results[detail.result] || '—' }}</span>
+          <span class="audit-result" :data-result="detail.result">{{ results[detail.result ?? ''] || '—' }}</span>
           <el-button text circle :icon="Close" aria-label="关闭" @click="detail = undefined" />
         </header>
         <dl class="audit-facts">

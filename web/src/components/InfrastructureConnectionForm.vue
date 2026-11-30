@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Row } from '@/api/types'
+import type { Connection } from '@/api/generated'
+import type { ConnectionDraft } from '@/domain/cluster-connections'
 import type { Field } from '@/domain/forms'
 import { tiers } from '@/domain/environment'
 import { registryEndpoint, registryUsesHTTP } from '@/domain/registry-connection'
 import ClusterConnectionFields from './ClusterConnectionFields.vue'
 import Fields from './Fields.vue'
 import FormSection from './FormSection.vue'
-const draft = defineModel<Row>({ required: true })
-const props = defineProps<{ registry: boolean; previous?: Row; disabled: boolean }>()
+const draft = defineModel<ConnectionDraft>({ required: true })
+const props = defineProps<{ registry: boolean; previous?: Connection; disabled: boolean }>()
 const endpoint = computed(() => registryEndpoint(draft.value))
-const connectionFields = computed<Row>({
+const connectionFields = computed<ConnectionDraft>({
   get: () => ({ ...draft.value, insecure: registryUsesHTTP(draft.value) }),
   set: (next) => {
     // 操作开关时移除地址内的旧协议，避免 http:// 再次覆盖关闭操作。

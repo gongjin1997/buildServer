@@ -2,7 +2,6 @@ import { computed, inject, onMounted, onScopeDispose, provide, ref, type Injecti
 import { getActivePinia, storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
 import { api } from "@/api/http";
-import type { Row } from "@/api/types";
 import { useWorkspaceStore, type WorkspaceContextData } from "@/stores/workspace";
 
 export type WorkspaceContext = WorkspaceContextData;
@@ -76,7 +75,9 @@ export function useContextQuery() {
   );
 }
 /** The filters use the same explicit relationships as the server, not names. */
-export function contextOptions(data: WorkspaceContext, selection: Row) {
+/** Context filter selection: ids by context key (route query values or form drafts). */
+export type ContextSelection = Partial<Record<(typeof contextKeys)[number], unknown>>;
+export function contextOptions(data: WorkspaceContext, selection: ContextSelection) {
   const project = Number(selection.project_id),
     environment = Number(selection.environment_id),
     app = Number(selection.app_id),
@@ -115,17 +116,18 @@ export function contextOptions(data: WorkspaceContext, selection: Row) {
 
 // Only scopes owned by this environment can be changed from its workspace.
 // Platform and project defaults can still appear as inherited values.
-export function environmentOwnsScope(data: WorkspaceContext, environmentId: number, row: Row) {
+export function environmentOwnsScope(data: WorkspaceContext, environmentId: number, row: { scope_type?: string; scope_id?: number | null }) {
   const id = Number(row.scope_id);
   if (row.scope_type === "environment") return id === environmentId;
   const objects = row.scope_type === "namespace" ? data.namespaces : row.scope_type === "service" ? data.services : [];
   return objects.some(object => object.id === id && object.environment_id === environmentId);
 }
 
-export async function loadWorkspaceRecord(path: string, environmentId: number, signal?: AbortSignal) {
-  if (!environmentId) return api.get(path, {}, signal);
+/** Loads a record and, inside an environment workspace, checks that it belongs to that environment. */
+export async function loadWorkspaceRecord<T extends { environment_id?: number | null }>(path: string, environmentId: number, signal?: AbortSignal): Promise<T & { environment_name?: string }> {
+  if (!environmentId) return api.get<T>(path, {}, signal);
   const [record, environment] = await Promise.all([
-    api.get(path, {}, signal), api.get('/api/environments/' + environmentId, {}, signal),
+    api.get<T>(path, {}, signal), api.get<{ id: number; name: string }>('/api/environments/' + environmentId, {}, signal),
   ]);
   if (Number(record.environment_id) !== environmentId || Number(environment.id) !== environmentId)
     throw new Error('该记录不属于当前环境或不可访问');

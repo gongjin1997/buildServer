@@ -1,11 +1,11 @@
-import type { RouteRecordRaw } from "vue-router";
+import type { RouteRecordRaw, RouteRecordSingleView } from "vue-router";
 import { createRouter, createWebHistory, isNavigationFailure } from "vue-router";
 import { ElMessageBox } from "element-plus";
 import { useSession } from "@/stores/session";
 import { ApiError } from "@/api/http";
 import { entries, routedEntries, legacy, safeNext, platformRedirect, canOpenPage } from "@/domain/navigation";
 import { environmentRedirect } from "@/domain/environment";
-const views: Record<string, () => Promise<unknown>> = {
+const views: Record<string, RouteRecordSingleView["component"]> = {
   "/products":()=>import("@/views/ProductTree.vue"),
   "/workbench": () => import("@/views/Workbench.vue"),
   "/inbox": () => import("@/views/Inbox.vue"),
@@ -28,7 +28,7 @@ const views: Record<string, () => Promise<unknown>> = {
 const children: RouteRecordRaw[] = routedEntries.map((e) => ({
   path: e.path,
   name: e.path.slice(1),
-  component: (views[e.path] || (() => import("@/views/EntityList.vue"))) as any,
+  component: views[e.path] || (() => import("@/views/EntityList.vue")),
   meta: { title: e.title, icon: e.icon, permissions: e.permission, deployment: e.deployment },
 }));
 for (const entity of [

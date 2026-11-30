@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { Refresh } from '@element-plus/icons-vue'
-import type { Row } from '@/api/types'
+import type { NamedRecord } from '@/api/models'
 import { appLabel } from '@/domain/format'
 
 defineProps<{
-  projects: Row[]
-  apps: Row[]
+  projects: NamedRecord[]
+  apps: Array<NamedRecord & { display_name?: string }>
   projectId?: number
   appId?: number
   loadingProjects: boolean

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Box, Cpu, Connection, FirstAidKit } from '@element-plus/icons-vue'
-import type { Row } from '@/api/types'
+import type { WorkloadSpec } from "@/api/services"
 
-const props = defineProps<{ record: Row; expanded?: boolean }>()
-const spec = computed(() => props.record.spec || {})
+const props = defineProps<{ record: { mode?: string; name?: string; spec?: WorkloadSpec }; expanded?: boolean }>()
+const spec = computed<WorkloadSpec>(() => props.record.spec || {})
 const inherited = '继承环境规格'
 function probe(key: string, verbose = false) {
   const p = { ...spec.value.probe, ...spec.value.probes?.[key] }
@@ -28,9 +28,9 @@ const groups = computed(() => {
   const daemon = s.workload?.kind === 'DaemonSet'
   const network = s.service || {}
   const serviceEnabled = network.enabled !== false
-  const ports = (network.ports || []).map((p: Row) => `${p.port} → ${p.target_port ?? p.port}`).join('、')
+  const ports = (network.ports || []).map(p => `${p.port} → ${p.target_port ?? p.port}`).join('、')
   const hpaMetrics = s.hpa?.enabled
-    ? Object.entries<Row>(s.hpa.metrics || {})
+    ? Object.entries(s.hpa.metrics || {})
         .filter(([, m]) => m?.enabled)
         .map(([k, m]) => `${({ cpu: 'CPU', memory: '内存', jvmMemory: 'JVM内存', qps: 'QPS' } as Record<string, string>)[k] || k} ${m.target}`)
         .join('、')

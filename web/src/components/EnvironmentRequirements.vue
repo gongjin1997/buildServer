@@ -1,24 +1,24 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Row } from '@/api/types'
-const props = defineProps<{ items: Row[]; selections: Row; editable: boolean; canCheck?: boolean; onlyKey?: string }>()
+import type { LegacyFields } from '@/api/legacy'
+const props = defineProps<{ items: LegacyFields[]; selections: LegacyFields; editable: boolean; canCheck?: boolean; onlyKey?: string }>()
 const visibleItems = computed(() => props.onlyKey ? props.items.filter(row => row.key === props.onlyKey) : props.items)
-const emit = defineEmits<{ 'update:selections': [Row]; check: [string] }>()
-function select(row: Row, value?: number) {
+const emit = defineEmits<{ 'update:selections': [LegacyFields]; check: [string] }>()
+function select(row: LegacyFields, value?: number) {
   const next = { ...props.selections }
   if (value) next[row.key] = value
   else delete next[row.key]
   if (row.type === 'cluster' && next.namespace) {
     const ns = props.items
       .find((i) => i.key === 'namespace')
-      ?.options.find((n: Row) => n.id === next.namespace)
+      ?.options.find((n: LegacyFields) => n.id === next.namespace)
     if (value && ns?.cluster_id !== value) delete next.namespace
   }
   emit('update:selections', next)
 }
-function options(row: Row) {
+function options(row: LegacyFields) {
   return row.options.filter(
-    (r: Row) =>
+    (r: LegacyFields) =>
       row.type !== 'namespace' || !props.selections.cluster || r.cluster_id === props.selections.cluster,
   )
 }

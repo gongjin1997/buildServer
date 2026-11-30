@@ -17,6 +17,7 @@ type Scope struct {
 }
 type Session struct {
 	SiteName           string   `json:"site_name,omitempty"`
+	Version            string   `json:"version,omitempty"`
 	ID                 int64    `json:"id"`
 	Username           string   `json:"username"`
 	DisplayName        string   `json:"display_name"`
@@ -47,6 +48,22 @@ type Environment struct {
 	ERPBaseImage           string `json:"erp_base_image"`
 	ERPBaseRegistryID      *int64 `json:"erp_base_registry_id"`
 	ERPBaseRegistryVersion *int64 `json:"erp_base_registry_version"`
+	// XAC identity of the environment (D-15): architecture, slice and docker env feed DU naming and paths.
+	Arch                  string `json:"arch,omitempty"`
+	Slice                 string `json:"slice,omitempty"`
+	DockerEnv             string `json:"docker_env,omitempty"`
+	ConfigDeliveryProfile string `json:"config_delivery_profile,omitempty"`
+	// Visible namespaces of the environment and their count.
+	Namespaces     []EnvironmentNamespace `json:"namespaces,omitempty"`
+	NamespaceCount int                    `json:"namespace_count,omitempty"`
+	CreatedAt      string                 `json:"created_at,omitempty"`
+	UpdatedAt      string                 `json:"updated_at,omitempty"`
+}
+type EnvironmentNamespace struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	ClusterID int64  `json:"cluster_id"`
+	Tier      string `json:"tier"`
 }
 type EnvironmentCreate struct {
 	TargetOrganization     string             `json:"target_organization,omitempty"`
@@ -200,7 +217,7 @@ type CatalogPage struct {
 }
 
 func Schemas() map[string]any {
-	types := []any{RegistryWrite{}, ClusterWrite{}, Connection{}, ConnectionPage{}, BuildTarget{}, BuildTargets{}, ReleaseTarget{}, ReleaseLocation{}, BuildSelection{}, BindingCheckWrite{}, WorkloadDefinition{}, WorkloadParameter{}, WorkloadObject{}, WorkloadTemplateCreate{}, WorkloadDraftWrite{}, WorkloadPublish{}, WorkloadDraftPreview{}, PublishedWorkloadPreview{}, WorkloadSelection{}, WorkloadTemplateInfo{}, WorkloadTemplatePage{}, WorkloadTemplateVersion{}, EnvironmentTemplateSelection{}, ManifestResource{}, WorkloadObjectCondition{}, EnvironmentUnitManifest{}, SystemFieldsBatch{}, SystemFieldsSaved{}, ResourceSlotPage{}, ConfigWorkbook{}, ConfigImportRow{}, ConfigImportPreview{}, ConfigImportResult{}, ConfigCopyRequest{}, ConfigCopyConfirmation{}, ConfigCopyItem{}, ConfigCopyEnvironment{}, ConfigCopyPreview{}, ConfigCopyResult{}, UnitBinding{}, AppBindingWrite{}, AppBindingPreview{}, UnitCertificate{}, UnitWrite{}, UnitCertificatesWrite{}, AppTemplateWrite{}, EnvironmentFieldWrite{}, CatalogBinding{}, CatalogWrite{}, TakeoverConfirmation{}, LiveSettingsUpdate{}, ProductApp{}, ProductProject{}, ProductTree{}, WorkspaceSearchItem{}, WorkspaceSearchResult{}, CatalogPage{}, Error{}, Scope{}, Session{}, Environment{}, EnvironmentCreate{}, ConfigEntry{}, ConfigWrite{}, ConfigSet{}, RequestParameter{}, EnvironmentRequestWrite{}, PreparationWrite{}, ResourceCheck{}, ConfigBatchWrite{}}
+	types := []any{RegistryWrite{}, ClusterWrite{}, Connection{}, ConnectionPage{}, BuildTarget{}, BuildTargets{}, ReleaseTarget{}, ReleaseLocation{}, BuildSelection{}, BindingCheckWrite{}, WorkloadDefinition{}, WorkloadParameter{}, WorkloadObject{}, WorkloadTemplateCreate{}, WorkloadDraftWrite{}, WorkloadPublish{}, WorkloadDraftPreview{}, PublishedWorkloadPreview{}, WorkloadSelection{}, WorkloadTemplateInfo{}, WorkloadTemplatePage{}, WorkloadTemplateVersion{}, EnvironmentTemplateSelection{}, ManifestResource{}, WorkloadObjectCondition{}, EnvironmentUnitManifest{}, SystemFieldsBatch{}, SystemFieldsSaved{}, ResourceSlotPage{}, ConfigWorkbook{}, ConfigImportRow{}, ConfigImportPreview{}, ConfigImportResult{}, ConfigCopyRequest{}, ConfigCopyConfirmation{}, ConfigCopyItem{}, ConfigCopyEnvironment{}, ConfigCopyPreview{}, ConfigCopyResult{}, UnitBinding{}, AppBindingWrite{}, AppBindingPreview{}, UnitCertificate{}, UnitWrite{}, UnitCertificatesWrite{}, AppTemplateWrite{}, EnvironmentFieldWrite{}, CatalogBinding{}, CatalogWrite{}, TakeoverConfirmation{}, LiveSettingsUpdate{}, ProductApp{}, ProductProject{}, ProductTree{}, WorkspaceSearchItem{}, WorkspaceSearchResult{}, CatalogPage{}, Error{}, Scope{}, Session{}, Environment{}, EnvironmentNamespace{}, EnvironmentCreate{}, ConfigEntry{}, ConfigWrite{}, ConfigSet{}, RequestParameter{}, EnvironmentRequestWrite{}, PreparationWrite{}, ResourceCheck{}, ConfigBatchWrite{}}
 	out := map[string]any{}
 	types = append(types, CCEBaselineInput{}, CCEBaselineConfirmation{}, CCEBaselineAction{}, CCEBaselinePreview{}, CCEBaselineResult{}, CCEBaselineRecord{}, CCEBaselineView{})
 	types = append(types, RegistryTestResult{})
@@ -209,7 +226,7 @@ func Schemas() map[string]any {
 	types = append(types, ArtifactManifest{}, ConfigArtifactInfo{}, ConfigArtifactPage{}, ArtifactSelectionWrite{}, ArtifactSelection{}, SubmitImageDeployment{})
 	types = append(types, CCEDiscoverWrite{}, CCECluster{}, CCEDiscovery{}, ClusterTestWrite{}, ClusterCapability{}, ClusterCheck{}, ClusterTestResult{})
 	types = append(types, erpBuildContracts()...)
-	types = append(types, ReleasePlan{}, ManifestDependency{}, ManifestDiagnostic{}, ReleaseStep{}, RollbackPreview{}, RollbackDeployment{}, ReleaseDetail{}, RenderManifestRequest{}, RenderManifestResult{}, DeploymentResume{}, DeploymentResolve{})
+	types = append(types, ReleasePlan{}, ManifestDependency{}, ManifestDiagnostic{}, ReleaseStep{}, RollbackPreview{}, RollbackDeployment{}, ReleaseDetail{}, ApprovalRecord{}, ApprovalDecisionResult{}, RenderManifestRequest{}, RenderManifestResult{}, DeploymentResume{}, DeploymentResolve{})
 	types = append(types, AccountPasswordStatus{}, AccountImportRow{}, AccountImportPreview{}, ImportedAccount{}, AccountImportResult{}, AccountCreate{}, AccountRecord{}, LiveSettingsView{}, LiveSecuritySettingsView{}, LiveSecuritySettingsUpdate{})
 	types = append(types, AccountSummary{}, AccountListItem{}, AccountPage{}, AccountPasswordReset{}, AccountPasswordResetResult{}, BindingWrite{}, BindingSkipped{}, BindingCreated{}, BindingUpdate{})
 	types = append(types, RecycleTarget{}, RecycleRequest{}, RecycleObject{}, RecycleCandidate{}, RecycleBlocker{}, RecyclePreview{}, RecycleTypeCount{}, RecycleRecord{}, RecyclePage{}, RecycleResult{}, RestoreRequest{}, RestorePreview{}, RestoreTargetCheck{})

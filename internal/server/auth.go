@@ -169,6 +169,7 @@ func (s *Server) profile(ctx context.Context, p *access.Principal) (store.Row, e
 	out["namespaces"] = visibleN
 	out["deploy_enabled"] = s.current().General.DeployEnabled
 	out["site_name"] = s.current().General.SiteName
+	out["version"] = version.Version
 	out["platform_admin"] = p.Can("platform.admin")
 	return out, nil
 }
@@ -184,6 +185,7 @@ func (s *Server) sessionProfile(ctx context.Context, p *access.Principal) (store
 	out["namespaces"] = []store.Row{}
 	out["deploy_enabled"] = false
 	out["site_name"] = s.current().General.SiteName
+	out["version"] = version.Version
 	out["platform_admin"] = false
 	return out, nil
 }

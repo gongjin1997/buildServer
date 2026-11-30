@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import type { NamedRecord } from '@/api/models'
 import { clone, validateFields } from "@/domain/forms";
 import { Plus } from "@element-plus/icons-vue";
 import PageHeader from "@/components/PageHeader.vue";
 import EditorDialog from "@/components/EditorDialog.vue";
 import EditorActions from "@/components/EditorActions.vue";
 import EntityRecordFields from "@/components/EntityRecordFields.vue";
-import type { Row } from "@/api/types";
+import type { LegacyFields } from "@/api/legacy"
 import type { Field } from "@/components/Fields.vue";
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -22,6 +23,7 @@ import ListSearch from "@/components/ListSearch.vue";
 import WorkspaceFilters from "@/components/WorkspaceFilters.vue";
 
 import { contextKeys, useContextQuery } from "@/composables/useWorkspace";
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from "@/components/DataTable.vue";
 import { useListLocation } from "@/composables/useListLocation";
 import { appEditorFields } from "@/domain/editor";
@@ -41,12 +43,12 @@ const canEdit = (permission?: string) => !!permission && (['presets', 'projects'
 const contextual=computed(()=>['projects','apps','services','jobs','namespaces'].includes(key.value));
 const filterFields=computed(()=>key.value==='projects'?['environment_id']:key.value==='apps'?['project_id','environment_id']:key.value==='jobs'?['project_id','environment_id','app_id']:key.value==='namespaces'?['project_id','environment_id']:['project_id','environment_id','app_id','namespace_id']);
 const columns=computed(()=>key.value==='apps'?[{field:'name',title:'应用名称'},{field:'display_name',title:'中文名称'},{field:'project_name',title:'所属项目'},{field:'repository',title:'镜像仓库'},{field:'platform',title:'架构'},{field:'default_mode',title:'构建方式'}]:key.value==='services'?[{field:'name',title:'部署单元',minWidth:230},{field:'app_name',title:'应用',minWidth:150},{field:'environment_name',title:'环境'},{field:'namespace_name',title:'命名空间',minWidth:140},{field:'lifecycle_mode',title:'生命周期'},{field:'latest_image',title:'最近镜像版本'},{field:'deployment_status',title:'最近发布'}]:key.value==='jobs'?[{field:'id',title:'构建编号'},{field:'app_name',title:'应用'},{field:'project_name',title:'项目'},{field:'new_tag',title:'版本'},{field:'status',title:'状态'},{field:'created_at',title:'创建时间'}]:definition.value.columns);
-const registryOptions=ref<Row[]>([])
-const table = ref<InstanceType<typeof DataTable>>(),
+const registryOptions=ref<NamedRecord[]>([])
+const table = ref<TableHandle>(),
   query = ref(String(route.query.q || "")),
-  draft = ref<Row>({}),
+  draft = ref<LegacyFields>({}),
   fields = ref<Field[]>([]),
-  editing = shallowRef<Row>(),
+  editing = shallowRef<LegacyFields>(),
   error = ref(""),
   saving = ref(false);
 const editLoading = ref(false), editorReady = ref(false), createVisible = ref(false);
@@ -54,7 +56,7 @@ const rowEditorHeading = ref<HTMLHeadingElement>();
 const rowEditorError = ref<HTMLElement>();
 watch(rowEditorHeading, heading => heading?.focus(), { flush: 'post' });
 watch(rowEditorError, alert => alert?.scrollIntoView({ block: 'nearest' }), { flush: 'post' });
-const rowKey = (row: Row) => row.id ?? row.code;
+const rowKey = (row: LegacyFields) => row.id ?? row.code;
 const editingRowKey = computed(() => editing.value && rowKey(editing.value));
 let editorRequest: AbortController | undefined;
 let editTrigger: HTMLElement | undefined;
@@ -71,7 +73,7 @@ function queryRecords(reset = false) {
 }
 const editorFields = computed<Field[]>(() => fields.value)
 const searchHint=computed(()=>({presets:'预置名称或说明'} as Record<string,string>)[key.value] || '搜索名称或编码')
-function canEditRow(row: Row) {
+function canEditRow(row: LegacyFields) {
   if (row.builtin || key.value === 'services') return false;
   if (key.value === 'apps') return session.scoped('project', row.project_id, 'app.manage');
   return canEdit(definition.value.permission);
@@ -98,7 +100,7 @@ watch(() => [key.value, ...filterKeys.map(queryKey => route.query[queryKey])], (
   if ((editing.value || createVisible.value) && current.some((value, i) => value !== previous[i])) closeEditor();
 });
 
-async function edit(row?: Row, event?: Event) {
+async function edit(row?: LegacyFields, event?: Event) {
   if (saving.value || (row ? !canEditRow(row) : !canEdit(definition.value.permission))) return;
   if (editing.value || createVisible.value) return;
   if (!row && ['services', 'apps'].includes(key.value)) {
@@ -111,7 +113,7 @@ async function edit(row?: Row, event?: Event) {
   await loadEditor(row);
 }
 
-async function loadEditor(row?: Row) {
+async function loadEditor(row?: LegacyFields) {
   editorRequest?.abort();
   const request = new AbortController();
   editorRequest = request;
@@ -123,8 +125,8 @@ async function loadEditor(row?: Row) {
   error.value = "";
   try {
     const [record, registryData] = await Promise.all([
-      row && ['apps', 'projects', 'presets'].includes(entity) ? api.get(`${endpoint}/${row.id}`, {}, signal) : row,
-      entity === 'projects' ? api.get('/api/projects/registry-options', {}, signal) : undefined,
+      row && ['apps', 'projects', 'presets'].includes(entity) ? api.get<LegacyFields>(`${endpoint}/${row.id}`, {}, signal) : row,
+      entity === 'projects' ? api.get<{items: NamedRecord[]}>('/api/projects/registry-options', {}, signal) : undefined,
     ]);
     if (signal.aborted) return;
     if (record && !canEditRow(record)) throw new Error('当前账号没有此记录的编辑权限');
@@ -170,16 +172,16 @@ async function save() {
     error.value = '当前账号没有此记录的编辑权限';
     return;
   }
-  const data: Row = {};
+  const data: LegacyFields = {};
   for (const f of editorFields.value)
     if (draft.value[f.key] !== undefined) data[f.key] = draft.value[f.key];
   if (key.value === 'projects') {
     const grants = draft.value.registry_orgs || [];
-    if (grants.some((g: Row) => g.registry_id == null || !String(g.namespace || '').trim())) {
+    if (grants.some((g: LegacyFields) => g.registry_id == null || !String(g.namespace || '').trim())) {
       error.value = '请为每条授权选择仓库并填写组织';
       return;
     }
-    data.registry_orgs = grants.map((g: Row) => ({ registry_id: g.registry_id, namespace: String(g.namespace).trim(), base_prefixes: g.base_prefixes || [] }));
+    data.registry_orgs = grants.map((g: LegacyFields) => ({ registry_id: g.registry_id, namespace: String(g.namespace).trim(), base_prefixes: g.base_prefixes || [] }));
   }
   saving.value = true;
   try {
@@ -207,7 +209,7 @@ async function save() {
   await table.value?.reload();
   message.success("已保存");
 }
-function detailLink(row: Row) {
+function detailLink(row: LegacyFields) {
   return {path:'/' + key.value + '/' + row.id, state:key.value === 'services' ? {serviceList:route.fullPath} : {}}
 }
 function imageVersion(image?: string) {
@@ -219,13 +221,13 @@ function imageVersion(image?: string) {
 }
 const recyclableTypes: Record<string, string> = { projects: 'project', apps: 'app', namespaces: 'namespace', services: 'service',
   presets: 'preset' };
-function canRecycle(row: Row) {
+function canRecycle(row: LegacyFields) {
   if (!recyclableTypes[key.value] || row.builtin) return false;
   if (key.value === 'services') return !!row.permissions?.['service.delete'];
   if (key.value === 'apps') return session.scoped('project', row.project_id, 'app.manage');
   return canEdit(definition.value.permission);
 }
-async function remove(row: Row) {
+async function remove(row: LegacyFields) {
   const kind = recyclableTypes[key.value];
   if (kind && await recycleObject(kind, row.id)) {
     useWorkspaceStore().invalidate();
@@ -250,7 +252,7 @@ watch([key, () => route.query.create, () => route.query.edit], async ([entity, c
       return;
     }
     const endpoint = definition.value.endpoint;
-    const row: Row | undefined = await api.get(endpoint + '/' + encodeURIComponent(id), {}, signal);
+    const row: LegacyFields | undefined = await api.get<LegacyFields>(endpoint + '/' + encodeURIComponent(id), {}, signal);
     if (signal.aborted) return;
     if (!row || !canEditRow(row)) throw new Error('当前账号没有此记录的编辑权限');
     await nextTick();
@@ -269,8 +271,9 @@ defineExpose({ reload: () => table.value?.reload() });
 </script>
 <template>
   <div class="stack" :class="{ 'collection-page': !entity }"><PageHeader v-if="!entity" :title="title" :refresh="()=>table?.reload()"/> 
+    <!-- @vue-generic {LegacyFields} -->
     <DataTable :key="key" ref="table" :current-page="list.page.value" :page-size="list.size.value" :editing-row-key="editingRowKey" @paginate="list.paginate"
-      :mobile-fields="key === 'services' ? ['name', 'environment_name', 'latest_image', 'deployment_status'] : undefined" :empty-title="key === 'jobs' ? '暂无构建记录' : key === 'services' ? '暂无部署单元' : '暂无'+title+'记录'" :actions="!!definition.detail || canEdit(definition.permission)" :endpoint="definition.endpoint" :columns="columns" :params="{...context,q:route.query.q,status:route.query.status}">
+      :mobile-fields="key === 'services' ? ['name', 'environment_name', 'latest_image', 'deployment_status'] : undefined" :empty-title="key === 'jobs' ? '暂无构建记录' : key === 'services' ? '暂无部署单元' : '暂无'+title+'记录'" :actions="!!definition.detail || canEdit(definition.permission)" :endpoint="definition.endpoint" :columns="columns" :params="{...context,q: route.query.q,status: route.query.status}">
       
       <template #operations>
         <el-button v-if="key==='services'&&session.can('service.create')" @click="router.push({path:'/services/import',query:context})">纳管已有工作负载</el-button>

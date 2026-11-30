@@ -3,14 +3,18 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
 import { errorMessage } from '@/domain/format'
 import { requestId } from '@/domain/request-id'
 import { confirmAction, usePolling } from '@/composables/workflow'
 import { useSession } from '@/stores/session'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
 import EditorDialog from './EditorDialog.vue'
 import StatusTag from './StatusTag.vue'
+interface ConfigRelease {
+  id: number; status: string; items?: { id: number; status: string; name?: string; deployment_id?: number; deployment_status?: string }[]
+}
+interface ReleaseCandidate { id: number; name: string; preview_token: string; can_deploy: boolean }
 const props = defineProps<{ environmentId: number }>(),
   session = useSession(),
   router = useRouter()
@@ -24,9 +28,9 @@ const open = ref(false),
   search = ref(''),
   debouncedSearch = ref(''),
   key = ref(''),
-  selected = ref<Row | null>(null),
-  history = ref<InstanceType<typeof DataTable>>(),
-  preview = ref<InstanceType<typeof DataTable>>()
+  selected = ref<ConfigRelease | null>(null),
+  history = ref<TableHandle>(),
+  preview = ref<TableHandle>()
 let progressController: AbortController | undefined
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => {
@@ -55,7 +59,7 @@ const count = computed(() => Object.keys(choice.value).length)
 const progressPoll = usePolling(async (signal) => {
   const id = selected.value?.id
   if (!id || selected.value?.status !== 'running') return false
-  const row = await api.get('/api/config-releases/' + id, {}, signal)
+  const row = await api.get<ConfigRelease>('/api/config-releases/' + id, {}, signal)
   if (signal.aborted || selected.value?.id !== id) return false
   selected.value = row
   if (row.status !== 'running') {
@@ -90,7 +94,7 @@ watch(
   },
   { immediate: true },
 )
-function toggle(r: Row, checked: boolean) {
+function toggle(r: ReleaseCandidate, checked: boolean) {
   if (checked) {
     if (count.value >= 100) {
       ElMessage.warning('一个批次最多 100 个服务')
@@ -105,7 +109,7 @@ async function progress(id: number) {
   const controller = new AbortController()
   progressController = controller
   try {
-    const row = await api.get('/api/config-releases/' + id, {}, controller.signal)
+    const row = await api.get<ConfigRelease>('/api/config-releases/' + id, {}, controller.signal)
     if (!controller.signal.aborted) selected.value = row
   } catch (e) {
     if (!controller.signal.aborted) error.value = errorMessage(e, '加载批次失败')
@@ -129,7 +133,7 @@ async function publish() {
     )
     if (!confirmed || environment !== props.environmentId) return
     error.value = ''
-    const result = await api.post(endpoint.value, body, { 'Idempotency-Key': requestKey })
+    const result = await api.post<{id: number}>(endpoint.value, body, { 'Idempotency-Key': requestKey })
     if (environment !== props.environmentId) return
     open.value = false
     window.dispatchEvent(new Event('swr-v4:inbox-changed'))
@@ -175,6 +179,7 @@ defineExpose({ reload: () => history.value?.reload() })
 <template>
   <div class="stack">
     <el-alert v-if="error && !open" type="error" :title="error" :closable="false" />
+    <!-- @vue-generic {ConfigRelease} -->
     <DataTable
       ref="history"
       :endpoint="endpoint"
@@ -235,6 +240,7 @@ defineExpose({ reload: () => history.value?.reload() })
       :confirm-text="'发布选中的 ' + count + ' 个服务'"
       @save="publish"
     >
+      <!-- @vue-generic {ReleaseCandidate} -->
       <DataTable
         v-if="open"
         ref="preview"

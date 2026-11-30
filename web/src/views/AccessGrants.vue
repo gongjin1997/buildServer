@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import type { Grant } from '@/api/models'
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
 import type { BindingCreated } from '@/api/generated'
-import type { PageResult, Row } from '@/api/types'
+import type { PageResult } from '@/api/types'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import EditorDialog from '@/components/EditorDialog.vue'
 import GrantExpiryField from '@/components/GrantExpiryField.vue'
@@ -28,7 +30,7 @@ interface CandidateAccount { id: number; username: string; display_name?: string
 type Status = '' | 'active' | 'expiring' | 'expired' | 'disabled'
 const route = useRoute(), router = useRouter(), session = useSession()
 const list = useListLocation()
-const table = ref<InstanceType<typeof DataTable>>()
+const table = ref<TableHandle>()
 const filters = ['q', 'scope_type', 'status', 'user_id', 'role', 'binding_id', 'scope_id'] as const
 const params = computed(() => Object.fromEntries(filters.map((key) => [key, list.value(key) || undefined])))
 const search = ref('')
@@ -75,16 +77,16 @@ const columns = [
   { field: 'expires_at', title: '有效期', minWidth: 150 }, { field: 'created_at', title: '授权人', minWidth: 150 },
   { field: 'note', title: '说明', minWidth: 120 },
 ]
-function loaded(result: PageResult) {
-  summary.value = (result as PageResult & { summary?: Record<string, number> }).summary ?? {}
+function loaded(result: PageResult<Grant>) {
+  summary.value = (result as PageResult<Grant> & { summary?: Record<string, number> }).summary ?? {}
 }
-function scopeText(row: Row) {
+function scopeText(row: Grant) {
   if (row.scope_type === 'global') return scopeLabels.global
   const name = row.cluster_name ? `${row.cluster_name} / ${row.scope_name}` : row.scope_name || '#' + row.scope_id
   return `${scopeLabels[row.scope_type as GrantScope]} · ${name}`
 }
-function daysLeft(row: Row) {
-  return Math.max(0, Math.ceil((new Date(row.expires_at).getTime() - Date.now()) / 86400000))
+function daysLeft(row: Grant) {
+  return Math.max(0, Math.ceil((new Date(row.expires_at ?? '').getTime() - Date.now()) / 86400000))
 }
 
 const accounts = ref<CandidateAccount[]>([])
@@ -169,10 +171,10 @@ async function save() {
   }
 }
 
-const renewing = ref<Row>()
+const renewing = ref<Grant>()
 const renewal = ref<{ expires_at: string | null; note: string }>({ expires_at: null, note: '' })
 const renewError = ref('')
-function openRenew(row: Row) {
+function openRenew(row: Grant) {
   renewing.value = row
   renewal.value = { expires_at: row.expires_at ?? null, note: row.note || '' }
   renewError.value = ''
@@ -193,7 +195,7 @@ async function saveRenewal() {
     busy.value = false
   }
 }
-async function revoke(row: Row) {
+async function revoke(row: Grant) {
   if (revoking.value != null || !row.can_revoke) return
   revoking.value = row.id
   try {
@@ -223,6 +225,7 @@ onMounted(async () => {
     <el-alert v-if="candidatesError" :title="candidatesError" type="error" show-icon :closable="false">
       <el-button link type="primary" @click="loadCandidates">重试</el-button>
     </el-alert>
+    <!-- @vue-generic {Grant} -->
     <DataTable ref="table" endpoint="/api/bindings" aria-label="角色授权" empty-title="暂无授权"
       :params="params" :columns="columns" :action-width="168" :current-page="list.page.value" :page-size="list.size.value"
       :mobile-fields="['username', 'role_name', 'scope_name', 'status', 'expires_at']" @paginate="list.paginate" @loaded="loaded">

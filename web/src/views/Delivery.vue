@@ -1,19 +1,22 @@
 <script setup lang="ts">
+import type { DeploymentRecord } from '@/api/models'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useContextQuery } from '@/composables/useWorkspace'
 import { usePolling } from '@/composables/workflow'
 import { useSession } from '@/stores/session'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import WorkspaceFilters from '@/components/WorkspaceFilters.vue'
 import DeploymentDialog from '@/components/DeploymentDialog.vue'
 import StatusTag from '@/components/StatusTag.vue'
+type DeliveryListRow = DeploymentRecord & { name?: string; config_pending?: boolean; deployment_status?: string }
 const route = useRoute(),
   router = useRouter(),
   session = useSession(),
   context = useContextQuery(),
-  table = ref<InstanceType<typeof DataTable>>(),
+  table = ref<TableHandle>(),
   target = ref<number>()
 const tab = computed(() => (route.query.tab === 'history' ? 'history' : 'services'))
 const params = computed(() => ({
@@ -50,6 +53,7 @@ onMounted(poll.start)
 <template>
   <div class="stack collection-page">
     <PageHeader title="发布中心" :refresh="() => table?.reload()" />
+    <!-- @vue-generic {DeliveryListRow} -->
     <DataTable
       :key="tab"
       ref="table"

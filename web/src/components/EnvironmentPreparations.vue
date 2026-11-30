@@ -2,22 +2,23 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { useSession } from '@/stores/session'
 import { errorMessage } from '@/domain/format'
 import { requestId } from '@/domain/request-id'
 import { confirmAction, useDraft } from '@/composables/workflow'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
 import EditorDialog from './EditorDialog.vue'
-const props = defineProps<{ environment: Row }>(),
+const props = defineProps<{ environment: LegacyFields }>(),
   emit = defineEmits<{ updated: [] }>()
 const session = useSession(),
-  table = ref<InstanceType<typeof DataTable>>(),
+  table = ref<TableHandle>(),
   open = ref(false),
   busy = ref(false),
   error = ref(''),
-  request = ref<Row>({ items: [] }),
-  draft = ref<Row>({}),
+  request = ref<LegacyFields>({ items: [] }),
+  draft = ref<LegacyFields>({}),
   key = ref(''),
   active = ref(0)
 const { clean, allowed } = useDraft(draft)
@@ -26,9 +27,9 @@ const canPrepare = computed(
   () =>
     session.global('cluster.manage') && session.global('environment.config') && session.user?.deploy_enabled,
 )
-const registries = computed<Row[]>(() =>
-  (request.value.items.find((x: Row) => x.key === 'swr')?.options || []).filter(
-    (r: Row) => (!request.value.selections?.swr || r.id===request.value.selections.swr) && (r.scope_type !== 'namespace' || r.scope_id === draft.value.namespace_id),
+const registries = computed<LegacyFields[]>(() =>
+  (request.value.items.find((x: LegacyFields) => x.key === 'swr')?.options || []).filter(
+    (r: LegacyFields) => (!request.value.selections?.swr || r.id===request.value.selections.swr) && (r.scope_type !== 'namespace' || r.scope_id === draft.value.namespace_id),
   ),
 )
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -50,7 +51,7 @@ async function poll() {
     task = active.value
   if (!task) return
   try {
-    const r = await api.get(target + '/' + task)
+    const r = await api.get<LegacyFields>(target + '/' + task)
     if (active.value !== task || path.value !== target) return
     await table.value?.reload(true)
     if (['queued', 'running'].includes(r.status)) {
@@ -66,7 +67,7 @@ async function poll() {
 }
 async function edit() {
   try {
-    request.value = await api.get('/api/environments/' + props.environment.id + '/resource-request')
+    request.value = await api.get<LegacyFields>('/api/environments/' + props.environment.id + '/resource-request')
     draft.value = {
       namespace_id: request.value.selections.namespace || props.environment.namespaces?.[0]?.id,
       secret_mode: 'reference',
@@ -92,7 +93,7 @@ async function submit() {
     error.value = '请补齐目标与拉取信息'
     return
   }
-  const ns = (props.environment.namespaces || []).find((n: Row) => n.id === d.namespace_id)
+  const ns = (props.environment.namespaces || []).find((n: LegacyFields) => n.id === d.namespace_id)
   if (
     !(await confirmAction(
       '确认准备目标命名空间 ' + (ns?.name || '#' + d.namespace_id) + '？',
@@ -106,7 +107,7 @@ async function submit() {
   error.value = ''
   try {
     const version = registries.value.find((r) => r.id === d.registry_id)?.version
-    const task = await api.post(
+    const task = await api.post<LegacyFields>(
       path.value,
       { ...d, registry_version: version },
       { 'Idempotency-Key': key.value },
@@ -124,7 +125,7 @@ async function submit() {
     busy.value = false
   }
 }
-async function retry(row: Row) {
+async function retry(row: LegacyFields) {
   if (!(await confirmAction('按原目标和版本重试？'))) return
   try {
     await api.post(path.value + '/' + row.id + '/retry')
@@ -139,6 +140,7 @@ async function retry(row: Row) {
 <template>
   <div class="stack">
     <el-alert v-if="error && !open" :title="error" type="error" :closable="false" />
+    <!-- @vue-generic {LegacyFields} -->
     <DataTable
       ref="table"
       :endpoint="path"

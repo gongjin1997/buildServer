@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Refresh, Monitor } from '@element-plus/icons-vue'
-import type { Row } from '@/api/types'
+import type { ServiceRuntimeView } from '@/api/kubernetes'
 import { eventTime, podStatus, workloadStatus } from '@/domain/runtime'
 import { formatValue } from '@/domain/format'
 
-const props = defineProps<{ runtime?: Row; loading: boolean; error: string; errorCode: string; updated: string; autoRefresh?: boolean }>()
+const props = defineProps<{ runtime?: ServiceRuntimeView; loading: boolean; error: string; errorCode: string; updated: string; autoRefresh?: boolean }>()
 defineEmits<{ refresh: []; 'update:autoRefresh': [value: boolean] }>()
 const work = computed(() => props.runtime?.deployment)
 const health = computed(() => workloadStatus(work.value || {}))
 const pods = computed(() => (props.runtime?.pods || []).map(podStatus))
-const accessPoints = computed<Row[]>(() => props.runtime?.access_points || [])
+const accessPoints = computed(() => props.runtime?.access_points || [])
 const hasAccessSection = computed(() => accessPoints.value.length > 0 || !!props.runtime?.services_error || !!props.runtime?.ingresses_error)
 const events = computed(() => [...(props.runtime?.events || [])].sort((a,b) => Date.parse(eventTime(b)) - Date.parse(eventTime(a))))
 const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', RUNTIME_ACCESS_DENIED:'集群读取权限不足', RUNTIME_TARGET_CHANGED:'登记目标已变更'}[props.errorCode] || '运行状态读取失败'))
@@ -65,7 +65,7 @@ const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', 
         <p v-else-if="!events.length" class="empty-runtime">集群当前没有返回此工作负载的事件。</p>
         <ul v-else class="events"><li v-for="event in events" :key="event.metadata?.uid || event.metadata?.name">
           <div><el-tag size="small" :type="event.type==='Warning'?'warning':'info'">{{ event.type==='Warning'?'警告':event.type==='Normal'?'普通':event.type || '未知' }}</el-tag>
-            <b>{{ event.reason || '集群事件' }}</b><time>{{ formatValue('event_at',eventTime(event)) }}</time><small v-if="(event.series?.count || event.count)>1">{{ event.series?.count || event.count }} 次</small></div><p>{{ event.message || event.note }}</p>
+            <b>{{ event.reason || '集群事件' }}</b><time>{{ formatValue('event_at',eventTime(event)) }}</time><small v-if="(event.series?.count || event.count || 0)>1">{{ event.series?.count || event.count }} 次</small></div><p>{{ event.message || event.note }}</p>
         </li></ul>
       </section>
     </template>

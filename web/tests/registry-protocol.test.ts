@@ -3,14 +3,14 @@ import { expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import InfrastructureConnectionForm from '../src/components/InfrastructureConnectionForm.vue'
-import type { Row } from '../src/api/types'
+import type { LegacyFields } from '../src/api/legacy'
 
 it('地址中的协议与 HTTP 开关一致，关闭开关后确实使用 HTTPS', async () => {
   const view = mount(InfrastructureConnectionForm, {
     props: {
       registry: true, disabled: false,
       modelValue: { server: 'http://registry.example', insecure: false },
-      'onUpdate:modelValue': (value: Row) => view.setProps({ modelValue: value }),
+      'onUpdate:modelValue': (value: LegacyFields) => view.setProps({ modelValue: value }),
     },
     global: { plugins: [ElementPlus] },
   })
@@ -40,7 +40,7 @@ it('地址中的协议与 HTTP 开关一致，关闭开关后确实使用 HTTPS'
 it('先选择 HTTP 再填写主机时保留协议选择', async () => {
   const view = mount(InfrastructureConnectionForm, {
     props: { registry: true, disabled: false, modelValue: { insecure: true },
-      'onUpdate:modelValue': (value: Row) => view.setProps({ modelValue: value }) },
+      'onUpdate:modelValue': (value: LegacyFields) => view.setProps({ modelValue: value }) },
     global: { plugins: [ElementPlus] },
   })
   try {

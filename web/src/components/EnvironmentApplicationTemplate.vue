@@ -2,7 +2,8 @@
 import { computed, onScopeDispose, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { PageResult, Row } from '@/api/types'
+import type { PageResult } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
@@ -43,15 +44,15 @@ const certificateAccess = computed(() => session.can('certificate.view'))
 const draft = ref<TemplateDraft>()
 const templateInfo = ref<{ id?: number; number?: number }>({})
 const { clean, allowed } = useDraft(draft)
-const artifactOptions=ref<Row[]>([])
-const certificates = ref<Row[]>([]), versions = ref<Record<number, Row[]>>({})
-const resourceKinds = ref<Record<string, Row>>({})
+const artifactOptions=ref<LegacyFields[]>([])
+const certificates = ref<LegacyFields[]>([]), versions = ref<Record<number, LegacyFields[]>>({})
+const resourceKinds = ref<Record<string, LegacyFields>>({})
 let controller: AbortController | undefined
 onScopeDispose(() => controller?.abort())
 
 async function loadVersions(id: number) {
   if (versions.value[id]) return
-  const result = await api.get(base.value + '/certificates/' + id, {}, controller?.signal)
+  const result = await api.get<LegacyFields>(base.value + '/certificates/' + id, {}, controller?.signal)
   versions.value[id] = result.versions || []
 }
 async function chooseCertificate(pin: CertificatePin) {
@@ -64,10 +65,10 @@ async function chooseCertificate(pin: CertificatePin) {
   }
 }
 async function loadCertificateChoices(signal: AbortSignal) {
-  const items: Row[] = []
+  const items: LegacyFields[] = []
   let total = 1
   while (items.length < total) {
-    const result = await api.get<PageResult>(base.value + '/certificates', { offset: items.length, limit: 100 }, signal)
+    const result = await api.get<PageResult<LegacyFields>>(base.value + '/certificates', { offset: items.length, limit: 100 }, signal)
     if (!result.items.length) break
     items.push(...result.items)
     total = result.total
@@ -85,9 +86,9 @@ async function load() {
   versions.value = {}
   try {
     const result = await api.get<ApplicationTemplate>(endpoint.value, {}, request.signal)
-    const options:Row[]=[]
+    const options:LegacyFields[]=[]
     for(let offset=0;;){
-      const page=await api.get<PageResult>('/api/apps/'+props.appId+'/config-artifacts',{offset,limit:100},request.signal)
+      const page=await api.get<PageResult<LegacyFields>>('/api/apps/'+props.appId+'/config-artifacts',{offset,limit:100},request.signal)
       options.push(...page.items);offset+=page.items.length
       if(!page.items.length || offset>=page.total)break
     }
@@ -109,7 +110,7 @@ async function load() {
     clean()
     if (!writable.value) return
     const [resources, certificatesResult] = await Promise.allSettled([
-      api.get('/api/resource-types', {}, request.signal),
+      api.get<LegacyFields>('/api/resource-types', {}, request.signal),
       certificateAccess.value ? loadCertificateChoices(request.signal) : Promise.resolve([]),
     ])
     if (request.signal.aborted) return

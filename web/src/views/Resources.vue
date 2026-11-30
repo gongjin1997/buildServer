@@ -7,7 +7,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import PageHeader from "@/components/PageHeader.vue";
 import EditorDialog from "@/components/EditorDialog.vue";
 import ResourceEntryFields from "@/components/ResourceEntryFields.vue";
-import type { Row } from "@/api/types";
+import type { LegacyFields } from "@/api/legacy"
 import type { Field } from "@/components/Fields.vue";
 import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
 import { ElMessage as message } from "element-plus";
@@ -15,6 +15,7 @@ import { api } from "@/api/http";
 import { useSession } from "@/stores/session";
 import { useDraft } from "@/composables/workflow";
 import { recycleObject } from "@/composables/useRecycle"
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from "@/components/DataTable.vue";
 import WorkspaceFilters from "@/components/WorkspaceFilters.vue";
 import { environmentOwnsScope, useWorkspaceContext, useContextQuery } from "@/composables/useWorkspace";
@@ -52,18 +53,18 @@ function applyQuery(reset = false) {
   void location.filter({ q: search.value.trim() || undefined, type: typeFilter.value || undefined, service_id: serviceFilter.value?.toString() });
 }
 const session = useSession(),
-  table = ref<InstanceType<typeof DataTable>>(),
-  types = ref<Record<string, Row>>({}),
-  draft = ref<Row>({ attributes: {} }),
-  editing = ref<Row | null>(null),
+  table = ref<TableHandle>(),
+  types = ref<Record<string, LegacyFields>>({}),
+  draft = ref<LegacyFields>({ attributes: {} }),
+  editing = ref<LegacyFields | null>(null),
   error = ref(""),
-  dependencyCandidates=ref<Row[]>([]),
+  dependencyCandidates=ref<LegacyFields[]>([]),
   parents = computed(() => dependencyCandidates.value
     .filter(r => r.type === types.value[draft.value.type]?.parent && withinDraftScope(r))
     .map(r => ({label: r.name, value: r.id}))),
   busy = ref(false),
   checkingId = ref<number>();
-const usage=ref<Row|null>(null),usageOpen=ref(false);
+const usage=ref<LegacyFields|null>(null),usageOpen=ref(false);
 const usageKindNames: Record<string, string> = {
   service_binding: '服务绑定',
   resource_parent: '下级资源',
@@ -73,12 +74,12 @@ const usageKindNames: Record<string, string> = {
   application_template: '应用部署模板',
   namespace_profile: '命名空间档案',
 };
-async function showUsage(row:Row){try{usage.value=await api.get("/api/resources/"+row.id+"/usage");usageOpen.value=true}catch(e){message.error(errorMessage(e,'读取引用失败'))}}
-async function checkResource(row: Row) {
+async function showUsage(row:LegacyFields){try{usage.value=await api.get<LegacyFields>("/api/resources/"+row.id+"/usage");usageOpen.value=true}catch(e){message.error(errorMessage(e,'读取引用失败'))}}
+async function checkResource(row: LegacyFields) {
   if (checkingId.value === row.id) return;
   checkingId.value = row.id;
   try {
-    const result = await api.post(`/api/resources/${row.id}/check`);
+    const result = await api.post<LegacyFields>(`/api/resources/${row.id}/check`);
     if (result?.status === 'failed' || result?.ok === false) message.error(result.message || '资源连通检测失败');
     else message.success(result?.message || '资源连通检测正常');
   } catch (e) {
@@ -87,7 +88,7 @@ async function checkResource(row: Row) {
     if (checkingId.value === row.id) checkingId.value = undefined;
   }
 }
-function withinDraftScope(resource: Row) {
+function withinDraftScope(resource: LegacyFields) {
   if (resource.scope_type === "platform" ||
     (resource.scope_type === draft.value.scope_type && resource.scope_id === draft.value.scope_id)) {
     return true;
@@ -101,7 +102,7 @@ function withinDraftScope(resource: Row) {
 const creationDependencies = computed(() => dependencyCandidates.value.filter(r =>
   types.value[draft.value.type]?.dependencies?.includes(r.type) && withinDraftScope(r)
 ))
-const writable = (row: Row) => {
+const writable = (row: LegacyFields) => {
   if (props.environmentId && !environmentOwnsScope(workspace.data.value, props.environmentId, row)) return false;
   if(row.type==='swr' && row.scope_type==='platform')return false
   return session.global('resource.manage') || (row.scope_type === 'namespace' && session.scoped('namespace',Number(row.scope_id),'resource.manage'));
@@ -133,7 +134,7 @@ watch(() => [JSON.stringify(listParams.value), location.page.value, location.siz
 const visible = ref(false);
 const attrFields = computed<Field[]>(() =>
   Object.entries(types.value[draft.value.type]?.attributes || {}).map(([key, v]) => {
-    const d = v as Row;
+    const d = v as LegacyFields;
     return {
       key,
       label: d.label,
@@ -158,7 +159,7 @@ const attrFields = computed<Field[]>(() =>
 );
 onMounted(async () => {
   try {
-    types.value = (await api.get("/api/resource-types")).types;
+    types.value = (await api.get<LegacyFields>("/api/resource-types")).types;
   } catch (e) {
     error.value = errorMessage(e, "资源类型加载失败");
   }
@@ -173,14 +174,14 @@ watch(
       }
       draft.value.attributes = Object.fromEntries(
         Object.entries(types.value[nextType]?.attributes || {})
-          .filter(([, v]) => (v as Row).default !== undefined)
-          .map(([k, v]) => [k, (v as Row).type === "map" ? JSON.stringify((v as Row).default, null, 2) : (v as Row).default]),
+          .filter(([, v]) => (v as LegacyFields).default !== undefined)
+          .map(([k, v]) => [k, (v as LegacyFields).type === "map" ? JSON.stringify((v as LegacyFields).default, null, 2) : (v as LegacyFields).default]),
       );
     }
   },
   { immediate: true },
 );
-async function edit(row?: Row) {
+async function edit(row?: LegacyFields) {
   if (busy.value || opening.value) return
   opening.value = true
   const request = new AbortController()
@@ -188,10 +189,10 @@ async function edit(row?: Row) {
     if (visible.value && !await allowed()) return
     closeEditor()
     editorRequest = request
-    if (!Object.keys(types.value).length) types.value = (await api.get('/api/resource-types', {}, request.signal)).types
-    const detail = row ? await api.get('/api/resources/' + row.id, {}, request.signal) : undefined
-    const data: Row = row
-      ? { ...clone(row), ...detail, dependency_ids: (detail?.dependencies || []).map((item: Row) => item.id) }
+    if (!Object.keys(types.value).length) types.value = (await api.get<LegacyFields>('/api/resource-types', {}, request.signal)).types
+    const detail = row ? await api.get<LegacyFields>('/api/resources/' + row.id, {}, request.signal) : undefined
+    const data: LegacyFields = row
+      ? { ...clone(row), ...detail, dependency_ids: (detail?.dependencies || []).map((item: LegacyFields) => item.id) }
       : { name: '', type: route.query.type || 'gauss_db', scope_type: props.environmentId ? 'environment' : 'platform',
           scope_id: props.environmentId || 0, attributes: {}, dependency_ids: [] }
     const type = types.value[data.type]
@@ -201,11 +202,11 @@ async function edit(row?: Row) {
       if (attribute?.secret) delete data.attributes[key]
       else if (attribute?.type === 'map' && value && typeof value === 'object') data.attributes[key] = JSON.stringify(value, null, 2)
     }
-    const candidates: Row[] = []
+    const candidates: LegacyFields[] = []
     if (type?.parent || type?.dependencies?.length || !row) {
       let total = 0
       do {
-        const page = await api.get('/api/resources', { ...fixedScope.value, offset: candidates.length, limit: 100 }, request.signal)
+        const page = await api.get<LegacyFields>('/api/resources', { ...fixedScope.value, offset: candidates.length, limit: 100 }, request.signal)
         candidates.push(...page.items)
         total = page.total
         if (!page.items.length) break
@@ -233,17 +234,17 @@ async function save() {
     if(draft.value.scope_type!=='platform'&&!draft.value.scope_id)throw new Error('请选择资源所属范围对象');
     if (!writable(draft.value)) throw new Error('请选择当前范围内可维护的资源对象');
     const attrDefs = types.value[draft.value.type]?.attributes || {};
-    const requiredFields = attrFields.value.filter(f => f.required && !(editing.value && (attrDefs[f.key] as Row)?.secret));
+    const requiredFields = attrFields.value.filter(f => f.required && !(editing.value && (attrDefs[f.key] as LegacyFields)?.secret));
     const missing = validateFields(requiredFields, draft.value.attributes || {});
     if (missing) throw new Error(missing);
     for (const [k, def] of Object.entries(attrDefs)) {
       const val = draft.value.attributes?.[k];
-      if ((def as Row).type === 'map' && typeof val === 'string' && val.trim()) {
+      if ((def as LegacyFields).type === 'map' && typeof val === 'string' && val.trim()) {
         try {
           const parsed = JSON.parse(val);
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
         } catch {
-          throw new Error(`${(def as Row).label || k} 需填写合法的 JSON 对象`);
+          throw new Error(`${(def as LegacyFields).label || k} 需填写合法的 JSON 对象`);
         }
       }
     }
@@ -271,7 +272,7 @@ async function save() {
     busy.value = false;
   }
 }
-async function remove(row: Row) {
+async function remove(row: LegacyFields) {
   if (await recycleObject('resource', row.id)) {
     useWorkspaceStore().invalidate();
     await table.value?.reload();
@@ -279,6 +280,7 @@ async function remove(row: Row) {
 }
 </script>
 <template><div class="stack" :class="{'collection-page':!environmentId}"><PageHeader :compact="!!environmentId" :title="platformOnly ? '平台共享资源' : '资源管理'" :refresh="()=>table?.reload()"/>
+  <!-- @vue-generic {LegacyFields} -->
   <DataTable ref="table" :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate"
     :aria-label="environmentId ? '资源台账' : '资源管理'" :action-width="environmentId ? 148 : 210"
     :endpoint="environmentId ? '/api/environments/' + environmentId + '/resources' : '/api/resources'" :params="listParams"
@@ -315,7 +317,7 @@ async function remove(row: Row) {
         :writable="canCreate" @applied="table?.reload()" />
     </template>
     <template v-if="!environmentId" #empty><el-button v-if="canCreate && !route.query.q && !route.query.type" link type="primary" @click="edit()">登记首个资源</el-button></template>
-    <template #cell-type="{value}">{{ types[value]?.label || value }}</template>
+    <template #cell-type="{value}">{{ types[String(value)]?.label || value }}</template>
     <template #actions="{row}">
       <template v-if="visible && editing?.id === row.id">
         <el-button v-if="writable(draft)" link type="primary" :loading="busy" @click="save">保存</el-button>

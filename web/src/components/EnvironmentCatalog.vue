@@ -4,11 +4,12 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { useListLocation } from '@/composables/useListLocation'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { confirmAction, useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import { recycleObject } from '@/composables/useRecycle'
 import { useSession } from '@/stores/session'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
 import EnvironmentConfigValueField from './EnvironmentConfigValueField.vue'
@@ -29,7 +30,7 @@ const state = computed(() => ['enabled','pending'].includes(location.value('stat
 const queryDraft = ref('')
 const categoryDraft = ref('')
 const stateDraft = ref('')
-const table = ref<InstanceType<typeof DataTable>>()
+const table = ref<TableHandle>()
 watch([q, category, state], ([nextQuery, nextCategory, nextState]) => {
   queryDraft.value = nextQuery
   categoryDraft.value = nextCategory
@@ -59,13 +60,13 @@ async function reload() {
 }
 defineExpose({ reload, leaveEdit })
 const base = computed(() => '/api/environments/' + props.environmentId + '/catalog')
-const selected = ref<Row>(),
+const selected = ref<LegacyFields>(),
   busy = ref(false),
   changingEditor = ref(false),
   loadingOptions = ref(false),
   error = ref(''),
   optionsError = ref(''),
-  options = ref<Row>({ targets: [], apps: [], types: {} })
+  options = ref<LegacyFields>({ targets: [], apps: [], types: {} })
 const source = ref('value'),
   field = ref(''),
   value = ref(''),
@@ -87,7 +88,7 @@ const { clean, allowed, dirty } = useDraft(computed(() => ({
 const customRequest = computed(() => selected.value?.category === 'request' && selected.value.groups?.includes('自定义'))
 const managesSecrets = computed(() => session.global('secret.manage'))
 const controlsDisabled = computed(() => busy.value || changingEditor.value)
-const isEditing = (row: Row) => selected.value?.id === row.id
+const isEditing = (row: LegacyFields) => selected.value?.id === row.id
 function changeSecret() {
   value.value = ''
   field.value = ''
@@ -96,31 +97,31 @@ function changeSecret() {
   source.value = selected.value?.resource ? 'binding' : 'value'
 }
 watch(source, (mode) => { if (mode === 'unset') enabled.value = false })
-const targetKey = (r: Row) => r.type + '/' + r.id
+const targetKey = (r: LegacyFields) => r.type + '/' + r.id
 const possible = computed(() =>
-  options.value.targets.filter((r: Row) => {
+  options.value.targets.filter((r: LegacyFields) => {
     const want = selected.value?.resource
     return want ? r.type === (aliases[want] || want) : r.type !== 'certificate' || secret.value
   }),
 )
-function originalPin(target: Row): Row | undefined {
-  return selected.value?.bindings.find((pin: Row) => targetKey(pin) === targetKey(target))
+function originalPin(target: LegacyFields): LegacyFields | undefined {
+  return selected.value?.bindings.find((pin: LegacyFields) => targetKey(pin) === targetKey(target))
 }
-function retainedPin(target: Row) {
+function retainedPin(target: LegacyFields) {
   const pin = originalPin(target)
   return pin && appId.value === selected.value?.app_id && (pin.field || '') === field.value
     && !refreshKeys.value.includes(targetKey(target)) ? pin : undefined
 }
-const updatedTargets = computed(() => possible.value.filter((target: Row) => {
+const updatedTargets = computed(() => possible.value.filter((target: LegacyFields) => {
   const pin = originalPin(target)
   return pin && targetKeys.value.includes(targetKey(target)) && String(pin.version) !== String(target.version)
 }))
-function toggleVersion(target: Row) {
+function toggleVersion(target: LegacyFields) {
   const key = targetKey(target)
   refreshKeys.value = refreshKeys.value.includes(key) ? refreshKeys.value.filter(k => k !== key) : [...refreshKeys.value, key]
 }
 const emit = defineEmits<{ saved: [] }>()
-const writable = (row: Row) => session.global('environment.config') && (!row.secret || managesSecrets.value)
+const writable = (row: LegacyFields) => session.global('environment.config') && (!row.secret || managesSecrets.value)
 async function onTransferred() {
   await table.value?.reload()
   emit('saved')
@@ -138,9 +139,9 @@ const activeColumns = computed(() => props.fixedCategory
   ? columns.filter((column) => !['category', 'level'].includes(column.field))
   : category.value ? columns.filter((column) => column.field !== 'category') : columns)
 const availableFields = computed(() => {
-  const r = possible.value.find((r: Row) => targetKeys.value.includes(targetKey(r)))
+  const r = possible.value.find((r: LegacyFields) => targetKeys.value.includes(targetKey(r)))
   return Object.entries(options.value.types[r?.type]?.attributes || {})
-    .filter(([, f]) => !(f as Row).secret || secret.value)
+    .filter(([, f]) => !(f as LegacyFields).secret || secret.value)
     .map(([n]) => n)
 })
 let optionsRequest: AbortController | undefined
@@ -163,7 +164,7 @@ async function confirmEditorChange() {
   try { return await allowed() }
   finally { changingEditor.value = false }
 }
-async function edit(row: Row) {
+async function edit(row: LegacyFields) {
   if (props.editingRequest || selected.value?.id === row.id || !writable(row) || !await confirmEditorChange()) return
   selected.value = row
   error.value = ''
@@ -189,7 +190,7 @@ async function loadOptions() {
   loadingOptions.value = true
   optionsError.value = ''
   try {
-    const res = await api.get(base.value + '/options', {}, request.signal)
+    const res = await api.get<LegacyFields>(base.value + '/options', {}, request.signal)
     if (!request.signal.aborted) options.value = res
   } catch (e) {
     if (!request.signal.aborted) optionsError.value = e instanceof Error ? e.message : '资源选项加载失败'
@@ -207,7 +208,7 @@ async function removeParameter() {
   }
   await save(true)
 }
-async function recycleField(row: Row) {
+async function recycleField(row: LegacyFields) {
   if (props.editingRequest || !writable(row) || !row.can_recycle || !await confirmEditorChange()) return
   if (await recycleObject('config_field', row.id)) {
     await table.value?.reload()
@@ -221,7 +222,7 @@ async function save(remove = false) {
   busy.value = true
   error.value = ''
   try {
-    const body: Row = {
+    const body: LegacyFields = {
       enabled: !remove && enabled.value,
       app_id: appId.value,
       base_version: appId.value && appId.value !== r.app_id ? 0 : r.version,
@@ -235,12 +236,12 @@ async function save(remove = false) {
       }
       if (source.value === 'binding') {
         const preserveBinding = refreshKeys.value.length === 0 && appId.value === r.app_id && targetKeys.value.length === r.bindings.length
-          && r.bindings.every((binding: Row) => targetKeys.value.includes(targetKey(binding)) && (binding.field || '') === field.value)
+          && r.bindings.every((binding: LegacyFields) => targetKeys.value.includes(targetKey(binding)) && (binding.field || '') === field.value)
         if (!preserveBinding) {
-          const targets = possible.value.filter((target: Row) => targetKeys.value.includes(targetKey(target)))
+          const targets = possible.value.filter((target: LegacyFields) => targetKeys.value.includes(targetKey(target)))
           if (!targets.length || targets.length !== targetKeys.value.length)
             throw new Error('请选择当前可用的资源版本。')
-          body.bindings = targets.map((target: Row) => {
+          body.bindings = targets.map((target: LegacyFields) => {
             const pin = retainedPin(target)
             return { type: target.type, id: target.id, version: pin?.version ?? target.version, field: field.value, ...(pin ? { keep: true } : {}) }
           })
@@ -261,6 +262,7 @@ async function save(remove = false) {
 </script>
 <template>
   <div class="stack">
+    <!-- @vue-generic {LegacyFields} -->
     <DataTable
       ref="table"
       :endpoint="base"
@@ -333,7 +335,7 @@ async function save(remove = false) {
       <template #cell-value="{ row }">
         <template v-if="isEditing(row)">
           <EnvironmentConfigValueField v-if="source === 'value'" inline :model-value="value" :secret="secret"
-            :type="row.type" :choices="(row.choices || []).map((c: Row | string) => typeof c === 'string' ? { label: c, value: c } : c)"
+            :type="row.type" :choices="(row.choices || []).map((c: LegacyFields | string) => typeof c === 'string' ? { label: c, value: c } : c)"
             label="申请参数值" :disabled="controlsDisabled" @update:model-value="value = String($event ?? '')" />
           <div v-else-if="source === 'binding'" class="catalog-controls">
             <el-select v-model="targetKeys" aria-label="资源版本" multiple filterable collapse-tags
@@ -354,7 +356,7 @@ async function save(remove = false) {
           <span v-else class="muted">{{ source === 'keep' ? '已设置' : '待填写' }}</span>
         </template>
         <template v-else>{{ row.bindings.length
-          ? row.bindings.map((b: Row) => b.name + ' · ' + b.version).join('、')
+          ? row.bindings.map((b: LegacyFields) => b.name + ' · ' + b.version).join('、')
           : !row.has_value ? '待填写' : row.secret ? '已设置' : row.value === '' ? '空字符串' : row.value }}</template>
       </template>
       <template #cell-description="{ row }">

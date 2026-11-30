@@ -471,6 +471,41 @@
         ],
         "type": "object"
       },
+      "ApprovalDecisionResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "ApprovalRecord": {
+        "properties": {
+          "comment": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "decision",
+          "comment"
+        ],
+        "type": "object"
+      },
       "ArtifactDraftPublish": {
         "properties": {
           "base_version": {
@@ -921,6 +956,10 @@
             "nullable": true,
             "type": "integer"
           },
+          "app_name": {
+            "nullable": true,
+            "type": "string"
+          },
           "base_image": {
             "nullable": true,
             "type": "string"
@@ -944,11 +983,27 @@
             "nullable": true,
             "type": "integer"
           },
+          "base_tag": {
+            "nullable": true,
+            "type": "string"
+          },
           "build_profile": {
             "type": "string"
           },
           "cancel_requested": {
             "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "destination_repo": {
+            "nullable": true,
+            "type": "string"
           },
           "digest": {
             "nullable": true,
@@ -972,11 +1027,19 @@
             "nullable": true,
             "type": "integer"
           },
+          "error": {
+            "nullable": true,
+            "type": "string"
+          },
           "files": {
             "items": {
               "$ref": "#/components/schemas/BuildArtifact"
             },
             "type": "array"
+          },
+          "finished_at": {
+            "nullable": true,
+            "type": "string"
           },
           "id": {
             "format": "int64",
@@ -1000,13 +1063,25 @@
             },
             "type": "array"
           },
+          "operator": {
+            "nullable": true,
+            "type": "string"
+          },
           "platform": {
+            "nullable": true,
+            "type": "string"
+          },
+          "prev_tag": {
             "nullable": true,
             "type": "string"
           },
           "project_id": {
             "format": "int64",
             "type": "integer"
+          },
+          "project_name": {
+            "nullable": true,
+            "type": "string"
           },
           "registry_id": {
             "format": "int64",
@@ -1022,7 +1097,23 @@
             "nullable": true,
             "type": "integer"
           },
+          "remark": {
+            "nullable": true,
+            "type": "string"
+          },
+          "repository": {
+            "nullable": true,
+            "type": "string"
+          },
+          "requested_base_tag": {
+            "nullable": true,
+            "type": "string"
+          },
           "requested_mode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "requested_tag": {
             "nullable": true,
             "type": "string"
           },
@@ -1034,7 +1125,15 @@
             "nullable": true,
             "type": "string"
           },
+          "started_at": {
+            "nullable": true,
+            "type": "string"
+          },
           "status": {
+            "type": "string"
+          },
+          "step": {
+            "nullable": true,
             "type": "string"
           }
         },
@@ -1066,19 +1165,79 @@
           "files",
           "notes",
           "dockerfile",
-          "cancel_requested"
+          "cancel_requested",
+          "app_name",
+          "repository",
+          "destination_repo",
+          "requested_tag",
+          "requested_base_tag",
+          "prev_tag",
+          "base_tag",
+          "step",
+          "operator",
+          "remark",
+          "error",
+          "created_by",
+          "created_at",
+          "started_at",
+          "finished_at"
         ],
+        "type": "object"
+      },
+      "BuildMigrationAfter": {
+        "properties": {
+          "base_image_source": {
+            "type": "string"
+          },
+          "build_profile": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "target_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "build_profile",
+          "base_image_source",
+          "target_path",
+          "platform"
+        ],
+        "type": "object"
+      },
+      "BuildMigrationBefore": {
+        "properties": {
+          "base_image": {
+            "type": "string"
+          },
+          "extract_zip": {
+            "type": "boolean"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "push_latest": {
+            "type": "boolean"
+          },
+          "target_dir": {
+            "type": "string"
+          },
+          "target_name": {
+            "type": "string"
+          }
+        },
+        "required": [],
         "type": "object"
       },
       "BuildMigrationPreview": {
         "properties": {
           "after": {
-            "additionalProperties": {},
-            "type": "object"
+            "$ref": "#/components/schemas/BuildMigrationAfter"
           },
           "before": {
-            "additionalProperties": {},
-            "type": "object"
+            "$ref": "#/components/schemas/BuildMigrationBefore"
           },
           "checksum": {
             "type": "string"
@@ -2553,6 +2712,9 @@
           "enabled": {
             "type": "boolean"
           },
+          "endpoint": {
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -2579,6 +2741,9 @@
           },
           "password_set": {
             "type": "boolean"
+          },
+          "preset_key": {
+            "type": "string"
           },
           "provider": {
             "type": "string"
@@ -2728,6 +2893,9 @@
       },
       "ERPBaseConnection": {
         "properties": {
+          "endpoint": {
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -2779,6 +2947,9 @@
       },
       "Environment": {
         "properties": {
+          "arch": {
+            "type": "string"
+          },
           "catalog_version": {
             "format": "int64",
             "type": "integer"
@@ -2786,10 +2957,19 @@
           "code": {
             "type": "string"
           },
+          "config_delivery_profile": {
+            "type": "string"
+          },
           "config_policy": {
             "type": "string"
           },
+          "created_at": {
+            "type": "string"
+          },
           "description": {
+            "type": "string"
+          },
+          "docker_env": {
             "type": "string"
           },
           "erp_base_image": {
@@ -2818,6 +2998,16 @@
           "name": {
             "type": "string"
           },
+          "namespace_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "namespaces": {
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentNamespace"
+            },
+            "type": "array"
+          },
           "platform": {
             "type": "string"
           },
@@ -2834,7 +3024,13 @@
           "region": {
             "type": "string"
           },
+          "slice": {
+            "type": "string"
+          },
           "tier": {
+            "type": "string"
+          },
+          "updated_at": {
             "type": "string"
           },
           "version": {
@@ -2974,6 +3170,31 @@
           }
         },
         "required": [],
+        "type": "object"
+      },
+      "EnvironmentNamespace": {
+        "properties": {
+          "cluster_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "cluster_id",
+          "tier"
+        ],
         "type": "object"
       },
       "EnvironmentNamespaceCandidates": {
@@ -3226,12 +3447,21 @@
       },
       "EnvironmentUpdate": {
         "properties": {
+          "arch": {
+            "type": "string"
+          },
           "base_version": {
             "format": "int64",
             "nullable": true,
             "type": "integer"
           },
+          "config_delivery_profile": {
+            "type": "string"
+          },
           "description": {
+            "type": "string"
+          },
+          "docker_env": {
             "type": "string"
           },
           "erp_base_image": {
@@ -3254,6 +3484,9 @@
             "type": "string"
           },
           "region": {
+            "type": "string"
+          },
+          "slice": {
             "type": "string"
           },
           "tier": {
@@ -4052,10 +4285,26 @@
       },
       "ReleaseDetail": {
         "properties": {
+          "approval_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalRecord"
+            },
+            "type": "array"
+          },
           "can_abort_rollout": {
             "type": "boolean"
           },
+          "can_approve": {
+            "type": "boolean"
+          },
           "can_cancel": {
+            "type": "boolean"
+          },
+          "can_reject": {
             "type": "boolean"
           },
           "can_resolve": {
@@ -4064,9 +4313,44 @@
           "can_resume": {
             "type": "boolean"
           },
+          "digest": {
+            "nullable": true,
+            "type": "string"
+          },
+          "environment_id": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "environment_name": {
+            "nullable": true,
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
+          },
+          "image": {
+            "type": "string"
+          },
+          "namespace_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "namespace_name": {
+            "nullable": true,
+            "type": "string"
+          },
+          "operator": {
+            "type": "string"
+          },
+          "project_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "project_name": {
+            "nullable": true,
+            "type": "string"
           },
           "release_phase": {
             "type": "string"
@@ -4074,15 +4358,51 @@
           "release_plan": {
             "$ref": "#/components/schemas/ReleasePlan"
           },
+          "remark": {
+            "type": "string"
+          },
+          "removed_objects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "require_admin_approval": {
+            "type": "boolean"
+          },
+          "required_approvals": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "review_reason": {
+            "type": "string"
+          },
           "service_id": {
             "format": "int64",
             "type": "integer"
           },
+          "service_name": {
+            "nullable": true,
+            "type": "string"
+          },
           "status": {
+            "type": "string"
+          },
+          "target_name": {
             "type": "string"
           }
         },
         "required": [
+          "project_id",
+          "namespace_id",
+          "image",
+          "approval_count",
+          "required_approvals",
+          "require_admin_approval",
+          "can_approve",
+          "can_reject",
+          "approvals",
+          "removed_objects",
           "id",
           "service_id",
           "status",
@@ -4750,6 +5070,9 @@
             "type": "string"
           },
           "username": {
+            "type": "string"
+          },
+          "version": {
             "type": "string"
           }
         },
@@ -8461,6 +8784,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalDecisionResult"
+                }
+              }
+            },
             "description": "操作成功"
           },
           "400": {
@@ -8578,6 +8908,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalDecisionResult"
+                }
+              }
+            },
             "description": "操作成功"
           },
           "400": {

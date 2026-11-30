@@ -1,28 +1,49 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Row } from '@/api/types'
+import type { JsonObject } from '@/api/models'
+import type { WorkloadSpec } from '@/api/services'
 import { clone } from '@/domain/forms'
-const props = defineProps<{ modelValue: Row; disabled?: boolean; existing?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [Row] }>()
+const props = defineProps<{ modelValue: WorkloadSpec; disabled?: boolean; existing?: boolean }>()
+const emit = defineEmits<{ 'update:modelValue': [WorkloadSpec] }>()
 const spec = computed(() => props.modelValue),
   daemon = computed(() => read('workload.kind', 'Deployment') === 'DaemonSet')
-function read(path: string, fallback: any = ''): any {
-  return path.split('.').reduce((v, k) => v?.[k], spec.value) ?? fallback
+function object(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
-function write(path: string, value: any) {
-  const s = clone(spec.value)
+function read(path: string, fallback?: string): string
+function read(path: string, fallback: number): number
+function read(path: string, fallback: boolean): boolean
+function read(path: string, fallback: number | string): number | string
+function read(path: string, fallback: string | number | boolean = '') {
+  let current: unknown = spec.value
+  for (const key of path.split('.')) current = object(current) ? current[key] : undefined
+  if (typeof fallback === 'number') {
+    if (typeof current !== 'number' && (typeof current !== 'string' || !current.trim())) return fallback
+    const n = Number(current)
+    return Number.isFinite(n) ? n : fallback
+  }
+  if (typeof fallback === 'boolean') return typeof current === 'boolean' ? current : fallback
+  return typeof current === 'string' || typeof current === 'number' ? String(current) : fallback
+}
+function write(path: string, value: unknown) {
+  const next = clone(spec.value)
   const pieces = path.split('.')
-  let obj = s
-  for (const k of pieces.slice(0, -1)) {
-    obj[k] ??= {}
-    obj = obj[k]
+  let parent: JsonObject = next
+  for (const key of pieces.slice(0, -1)) {
+    const child = parent[key]
+    if (object(child)) parent = child
+    else {
+      const created: JsonObject = {}
+      parent[key] = created
+      parent = created
+    }
   }
-  obj[pieces.at(-1)!] = value
+  parent[pieces.at(-1)!] = value
   if (path === 'workload.kind' && value === 'DaemonSet') {
-    s.replicas = null
-    s.hpa = { ...s.hpa, enabled: false }
+    next.replicas = null
+    next.hpa = { ...(object(next.hpa) ? next.hpa : {}), enabled: false }
   }
-  emit('update:modelValue', s)
+  emit('update:modelValue', next)
 }
 const resources = [
   ['cpu_request', 'CPU 请求'],
@@ -155,7 +176,7 @@ function port(value: number) {
         ><el-input :model-value="read('ingress.path', '/')" placeholder="/" @update:model-value="(v) => write('ingress.path', v)"
       /></el-form-item>
       <el-form-item v-if="read('ingress.enabled', false)" label="转发端口"
-        ><el-input-number :min="1" :max="65535" :model-value="read('ingress.port') || undefined" placeholder="默认服务端口" @update:model-value="(v) => write('ingress.port', v || null)"
+        ><el-input-number :min="1" :max="65535" :model-value="read('ingress.port', 0) || undefined" placeholder="默认服务端口" @update:model-value="(v) => write('ingress.port', v || null)"
       /></el-form-item>
       <el-form-item v-if="read('ingress.enabled', false)" label="URL 匹配规则"
         ><el-select :model-value="read('ingress.url_match_mode', 'STARTS_WITH')" @update:model-value="(v) => write('ingress.url_match_mode', v)">
@@ -200,7 +221,7 @@ function port(value: number) {
             :label="String(l)"
             ><el-input-number
               :min="1"
-              :model-value="read('probes.' + k + '.' + f, n)"
+              :model-value="read('probes.' + k + '.' + f, Number(n))"
               @update:model-value="(v) => write('probes.' + k + '.' + f, v)"
           /></el-form-item></template></div></el-collapse-item
     ></el-collapse>
@@ -222,7 +243,7 @@ function port(value: number) {
           :error="f === 'max_replicas' ? hpaRangeError : ''"
           ><el-input-number
             :min="1"
-            :model-value="read('hpa.' + f, n)"
+            :model-value="read('hpa.' + f, Number(n))"
             @update:model-value="(v) => write('hpa.' + f, v)"
         /></el-form-item>
         <el-form-item v-for="[k, l, n, ph] in metrics" :key="k" :label="l"

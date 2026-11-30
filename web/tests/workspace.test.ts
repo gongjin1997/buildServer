@@ -24,8 +24,8 @@ const context: WorkspaceContext = {
     { id: 4, name: "门户", project_id: 2 },
   ],
   namespaces: [
-    { id: 5, environment_id: 10 },
-    { id: 6, environment_id: 20 },
+    { id: 5, name: "ns-5", cluster_id: 1, environment_id: 10 },
+    { id: 6, name: "ns-6", cluster_id: 1, environment_id: 20 },
   ],
   project_namespaces: [
     { project_id: 1, namespace_id: 5 },

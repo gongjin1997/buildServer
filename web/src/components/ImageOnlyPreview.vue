@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { api } from '@/api/http'
-import type { PageResult, Row } from '@/api/types'
+import type { PageResult } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { useSession } from '@/stores/session'
 import DeploymentDialog from './DeploymentDialog.vue'
 
@@ -11,7 +12,7 @@ interface Build {
   digest?: string
   new_tag?: string
 }
-const props = defineProps<{ unit: Row; manifest: Row }>()
+const props = defineProps<{ unit: LegacyFields; manifest: LegacyFields }>()
 const session = useSession()
 const target = computed(() => props.manifest.target || {})
 const base = computed(() => '/api/services/' + props.unit.id)
@@ -77,7 +78,7 @@ async function readLive() {
   liveError.value = ''
   liveImage.value = ''
   try {
-    const result = await api.get(base.value + '/runtime', {}, controller.signal)
+    const result = await api.get<LegacyFields>(base.value + '/runtime', {}, controller.signal)
     if (controller.signal.aborted) return
     const workload = result.deployment
     targetReplaced.value = workload?.metadata?.uid !== uid
@@ -86,7 +87,7 @@ async function readLive() {
       return
     }
     const values = workload.spec?.template?.spec?.containers
-    const containers: Row[] = Array.isArray(values) ? values : []
+    const containers: LegacyFields[] = Array.isArray(values) ? values : []
     const image = containers.find((row) => row.name === container)?.image
     if (typeof image !== 'string' || !image) {
       liveError.value = '线上工作负载缺少登记容器的镜像。'

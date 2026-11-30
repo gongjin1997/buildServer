@@ -2,7 +2,11 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { PageResult } from '@/api/types'
+
+interface Deprecation { id: number; key_name: string; prompt?: string; ddl_time?: string | null; status: string }
+interface ConfigReference { source_type: string; ref_kind: string; unit_name?: string; app_name?: string; name?: string; level?: string; key_name?: string; version?: number }
+interface ReferenceResult { key: string; total: number; items: ConfigReference[] }
 import { useSession } from '@/stores/session'
 import { confirmAction } from '@/composables/workflow'
 import { errorMessage, formatValue } from '@/domain/format'
@@ -12,7 +16,7 @@ const session = useSession()
 const base = computed(() => '/api/environments/' + props.environmentId)
 const writable = computed(() => session.global('environment.config'))
 
-const deprecations = ref<Row[]>([])
+const deprecations = ref<Deprecation[]>([])
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -21,7 +25,7 @@ const draft = ref<{ key_name: string; prompt: string; ddl_time: string | null; s
 const refKey = ref('')
 const refLoading = ref(false)
 const refError = ref('')
-const refResult = ref<Row>()
+const refResult = ref<ReferenceResult>()
 
 let controller: AbortController | undefined
 onScopeDispose(() => controller?.abort())
@@ -33,7 +37,7 @@ async function loadDeprecations() {
   loading.value = true
   error.value = ''
   try {
-    const res = await api.get<{ items: Row[] }>(base.value + '/config-deprecations', {}, signal)
+    const res = await api.get<PageResult<Deprecation>>(base.value + '/config-deprecations', {}, signal)
     if (!signal.aborted) deprecations.value = res.items || []
   } catch (e) {
     if (!signal.aborted) error.value = errorMessage(e, '加载废弃配置清单失败')
@@ -69,7 +73,7 @@ async function addDeprecation() {
   }
 }
 
-async function removeDeprecation(row: Row) {
+async function removeDeprecation(row: Deprecation) {
   if (!writable.value || busy.value) return
   if (!(await confirmAction(`移除废弃规则 ${row.key_name}？`, '移除后将不再在发布渲染时阻断或告警该配置键。'))) return
   busy.value = true
@@ -91,7 +95,7 @@ async function lookupReferences() {
   refLoading.value = true
   refError.value = ''
   try {
-    refResult.value = await api.get<Row>(base.value + '/config-references', { key })
+    refResult.value = await api.get<ReferenceResult>(base.value + '/config-references', { key })
   } catch (e) {
     refError.value = errorMessage(e, '配置反查失败')
     refResult.value = undefined
@@ -187,7 +191,7 @@ defineExpose({ reload: loadDeprecations })
         </el-table-column>
         <el-table-column v-if="writable" fixed="right" label="操作" width="90">
           <template #default="{ row }">
-            <el-button link type="danger" :disabled="busy" @click="removeDeprecation(row)">移除</el-button>
+            <el-button link type="danger" :disabled="busy" @click="removeDeprecation(row as Deprecation)">移除</el-button>
           </template>
         </el-table-column>
       </el-table>

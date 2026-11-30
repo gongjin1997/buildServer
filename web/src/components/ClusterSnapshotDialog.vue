@@ -3,7 +3,9 @@ import { computed, ref, watch } from 'vue'
 import { CopyDocument, Download, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api, request, timeouts } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { ObjectMeta } from '@/api/kubernetes'
+import type { ClusterSnapshot, SnapshotConfigObject, SnapshotWorkload } from '@/api/models'
+import type { PageResult } from '@/api/types'
 import { requestErrorText } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
 
@@ -23,7 +25,7 @@ const includeCMData = ref(true)
 const loadingNS = ref(false)
 const collecting = ref(false)
 const error = ref('')
-const snapshot = ref<Row>()
+const snapshot = ref<ClusterSnapshot>()
 
 const title = computed(() =>
   props.namespaceId
@@ -31,16 +33,16 @@ const title = computed(() =>
     : `CCE 集群现状采集 · ${props.clusterName || '#' + props.clusterId}`,
 )
 
-const allWorkloads = computed<Row[]>(() =>
-  (snapshot.value?.namespaces || []).flatMap((ns: Row) =>
-    (ns.workloads || []).map((w: Row) => ({ ...w, namespace: ns.name })),
+const allWorkloads = computed<Array<SnapshotWorkload & { namespace: string }>>(() =>
+  (snapshot.value?.namespaces || []).flatMap((ns) =>
+    (ns.workloads || []).map((w) => ({ ...w, namespace: ns.name })),
   ),
 )
 
-const allConfigs = computed<Row[]>(() =>
-  (snapshot.value?.namespaces || []).flatMap((ns: Row) => [
-    ...(ns.configmaps || []).map((c: Row) => ({ ...c, namespace: ns.name, object_kind: 'ConfigMap' })),
-    ...(ns.secrets || []).map((s: Row) => ({ ...s, namespace: ns.name, object_kind: 'Secret' })),
+const allConfigs = computed<Array<SnapshotConfigObject & { namespace: string; object_kind: string }>>(() =>
+  (snapshot.value?.namespaces || []).flatMap((ns) => [
+    ...(ns.configmaps || []).map((c) => ({ ...c, namespace: ns.name, object_kind: 'ConfigMap' })),
+    ...(ns.secrets || []).map((s) => ({ ...s, namespace: ns.name, object_kind: 'Secret' })),
   ]),
 )
 
@@ -65,7 +67,7 @@ watch(
     if (props.clusterId) {
       loadingNS.value = true
       try {
-        const res = await api.get<{ items: Row[] }>(`/api/clusters/${props.clusterId}/discovery`, {}, undefined, timeouts.cluster)
+        const res = await api.get<PageResult<{ metadata?: ObjectMeta }>>(`/api/clusters/${props.clusterId}/discovery`, {}, undefined, timeouts.cluster)
         availableNamespaces.value = (res.items || [])
           .map((item) => String(item.metadata?.name || ''))
           .filter(Boolean)
@@ -86,11 +88,11 @@ async function collect() {
   try {
     if (props.namespaceId) {
       const qs = new URLSearchParams({ include_configmap_data: includeCMData.value ? 'true' : 'false' })
-      snapshot.value = await request<Row>(`/api/namespaces/${props.namespaceId}/snapshot?${qs}`, {
+      snapshot.value = await request<ClusterSnapshot>(`/api/namespaces/${props.namespaceId}/snapshot?${qs}`, {
         timeoutMs: 60000,
       })
     } else if (props.clusterId) {
-      snapshot.value = await request<Row>(`/api/clusters/${props.clusterId}/snapshot`, {
+      snapshot.value = await request<ClusterSnapshot>(`/api/clusters/${props.clusterId}/snapshot`, {
         method: 'POST',
         data: {
           namespaces: selectedNamespaces.value,

@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, shallowRef } from 'vue'
 import { request } from '@/api/http'
-import type { Row } from '@/api/types'
-import { cceCloudFields, inferCCERegion } from '@/domain/cluster-connections'
+import type { CCECluster, Connection } from '@/api/generated'
+import { cceCloudFields, inferCCERegion, type ConnectionDraft } from '@/domain/cluster-connections'
 import type { Field } from '@/domain/forms'
 import Fields from './Fields.vue'
 import FormSection from './FormSection.vue'
 
-type CCECluster = { id: string; name: string; version?: string; phase?: string }
-const props = defineProps<{ modelValue: Row; previous?: Row; disabled?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [Row] }>()
+const props = defineProps<{ modelValue: ConnectionDraft; previous?: Connection; disabled?: boolean }>()
+const emit = defineEmits<{ 'update:modelValue': [ConnectionDraft] }>()
 const clusters = shallowRef<CCECluster[]>([])
 const discovering = shallowRef(false)
 const found = shallowRef(false)
@@ -73,7 +72,7 @@ const kubeconfig = computed<Field[]>(() => [
   tlsField.value,
 ])
 
-function update(values: Row) {
+function update(values: ConnectionDraft) {
   const old = props.modelValue
   if (values.provider !== old.provider) {
     values.access_mode = values.provider === 'cce' ? 'gateway' : 'kubeconfig'
@@ -89,7 +88,7 @@ function update(values: Row) {
   }
   const scopeChanged = values.cce_endpoint !== old.cce_endpoint || values.cce_project_id !== old.cce_project_id || values.cce_region !== old.cce_region
   if (scopeChanged) delete values.cce_cluster_id
-  if (scopeChanged || ['cce_ak', 'cce_sk', 'cce_domain_id', 'cce_auth_algorithm', 'cce_endpoint_ca', 'clear_endpoint_ca', 'insecure_skip_tls_verify', 'provider'].some(key => values[key] !== old[key])) {
+  if (scopeChanged || ['cce_ak', 'cce_sk', 'cce_domain_id', 'cce_auth_algorithm', 'cce_endpoint_ca', 'clear_endpoint_ca', 'insecure_skip_tls_verify', 'provider'].some(key => values[key as keyof ConnectionDraft] !== old[key as keyof ConnectionDraft])) {
     discoveryRequest?.abort()
     clusters.value = []
     found.value = false
@@ -101,7 +100,7 @@ function update(values: Row) {
 
 async function discover() {
   const data = cceCloudFields(props.modelValue)
-  const norm = (v?: string) => String(v || '').trim().replace(/\/+$/, '')
+  const norm = (v?: string | null) => String(v || '').trim().replace(/\/+$/, '')
   const reuseKeys = props.previous?.cce_credentials_set && norm(data.cce_endpoint) === norm(props.previous?.cce_endpoint)
   if (!data.cce_endpoint || !data.cce_project_id) {
     discoveryError.value = '请填写 CCE Endpoint 和项目 ID'

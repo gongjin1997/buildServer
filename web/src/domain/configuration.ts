@@ -1,7 +1,15 @@
-import type { Row } from "@/api/types";
-export function entryPayload(entries: Row[], kind: string): Row[] {
+import type { ConfigEntry } from "@/api/generated";
+
+/** How the editor treats a secret entry: new content, explicit empty, keep, certificate reference or placeholder. */
+export type EntryMode = "value" | "empty" | "keep" | "certificate" | "placeholder";
+/** A configuration entry while it is edited. */
+export interface EditableEntry extends ConfigEntry {
+  _mode?: EntryMode;
+}
+
+export function entryPayload(entries: EditableEntry[], kind: string): ConfigEntry[] {
   return entries.map((e) => {
-    const base: Row = { key: e.key, description: e.description || "" };
+    const base: ConfigEntry = { key: e.key, description: e.description || "" };
     if (kind.includes("files")) base.format = e.format || "text";
     if (!kind.startsWith("secret")) return { ...base, value: e.value ?? "" };
     switch (e._mode) {
@@ -22,7 +30,7 @@ export function entryPayload(entries: Row[], kind: string): Row[] {
     }
   });
 }
-export function editableEntries(entries: Row[], kind: string): Row[] {
+export function editableEntries<T extends ConfigEntry>(entries: T[], kind: string): EditableEntry[] {
   return entries.map((e) => ({
     ...e,
     _mode: kind.startsWith("secret")

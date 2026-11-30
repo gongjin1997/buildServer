@@ -1,4 +1,6 @@
-import type { PageResult, Row } from "./types";
+import type { ApiEndpointResponses } from './generated'
+import type { EnqueuedBuild } from "./generated";
+import type { PageResult, Query } from "./types";
 import { requestId } from "../domain/request-id";
 export class ApiError extends Error {
   constructor(
@@ -17,7 +19,7 @@ export function cancelRequests() {
   for (const c of active) c.abort();
   active.clear();
 }
-export async function request<T = Row>(
+export async function request<T = unknown>(
   path: string,
   options: {
     method?: string;
@@ -84,26 +86,26 @@ export async function request<T = Row>(
     options.signal?.removeEventListener("abort", cancel);
   }
 }
-function withQuery(path: string, params: Row) {
+function withQuery(path: string, params: Query) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params))
     if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
   return query.size ? `${path}?${query}` : path;
 }
-export const api = {
-  get: <T = Row>(path: string, params: Row = {}, signal?: AbortSignal, timeoutMs?: number) =>
+const httpMethods = {
+  get: <T = unknown>(path: string, params: Query = {}, signal?: AbortSignal, timeoutMs?: number) =>
     request<T>(withQuery(path, params), { signal, timeoutMs }),
-  postForm: <T = Row>(path: string, data: FormData, params: Row = {}, signal?: AbortSignal) =>
+  postForm: <T = unknown>(path: string, data: FormData, params: Query = {}, signal?: AbortSignal) =>
     request<T>(withQuery(path, params), { method: "POST", data, signal, timeoutMs: timeouts.upload }),
-  post: <T = Row>(path: string, data: unknown = {}, headers?: Record<string, string>, signal?: AbortSignal) =>
+  post: <T = unknown>(path: string, data: unknown = {}, headers?: Record<string, string>, signal?: AbortSignal) =>
     request<T>(path, { method: "POST", data, headers, signal }),
-  put: <T = Row>(path: string, data: unknown, signal?: AbortSignal) =>
+  put: <T = unknown>(path: string, data: unknown, signal?: AbortSignal) =>
     request<T>(path, { method: "PUT", data, signal }),
   del: (path: string, signal?: AbortSignal) => request<void>(path, { method: "DELETE", signal }),
 };
 // fetchAll reads every page of a list endpoint (the server caps a page at 100 rows), up to max rows, so option
 // lists and lookups are never silently cut at the first page (OLD-FE-06).
-export async function fetchAll<T = Row>(path: string, params: Row = {}, signal?: AbortSignal, max = 5000): Promise<T[]> {
+export async function fetchAll<T>(path: string, params: Query = {}, signal?: AbortSignal, max = 5000): Promise<T[]> {
   const rows: T[] = [];
   let total = Infinity;
   while (rows.length < Math.min(total, max) && !signal?.aborted) {
@@ -115,21 +117,23 @@ export async function fetchAll<T = Row>(path: string, params: Row = {}, signal?:
   }
   return rows;
 }
+/** Rows that can serve as select options: named by name, display name, username or code. */
+interface OptionSource { id?: number; code?: string; name?: string; display_name?: string; username?: string }
 export async function optionsFor(
   path: string,
   signal?: AbortSignal,
 ): Promise<{ label: string; value: number | string }[]> {
-  const rows = await fetchAll(path, {}, signal);
+  const rows = await fetchAll<OptionSource>(path, {}, signal);
   return rows.map((r) => ({
-    label: r.name || r.display_name || r.username || r.code,
-    value: r.id ?? r.code,
+    label: r.name || r.display_name || r.username || r.code || String(r.id ?? ""),
+    value: r.id ?? r.code ?? "",
   }));
 }
 export function upload(
   data: FormData,
   onProgress: (percent: number) => void,
   signal?: AbortSignal,
-): Promise<Row> {
+): Promise<EnqueuedBuild> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const trace = requestId();
@@ -147,16 +151,18 @@ export function upload(
     };
     xhr.onload = () => {
       finish();
-      let body: Row = {};
+      let body: { id?: unknown; code?: string; detail?: string } = {};
       try {
         body = JSON.parse(xhr.responseText);
       } catch {}
-      if (xhr.status >= 200 && xhr.status < 300) resolve(body);
-      else {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (typeof body?.id === "number" && Number.isSafeInteger(body.id) && body.id > 0) resolve({ id: body.id });
+        else reject(new ApiError(xhr.status, "构建任务返回的编号无效，请刷新核对", "INVALID_RESPONSE", trace));
+      } else {
         if (xhr.status === 401) window.dispatchEvent(new Event("swr-v4:expired"));
         if (body?.code === "PASSWORD_CHANGE_REQUIRED")
           window.dispatchEvent(new Event("swr-v4:password-required"));
-        reject(new ApiError(xhr.status, body.detail || "上传失败", body.code, xhr.getResponseHeader("X-Request-ID") || trace));
+        reject(new ApiError(xhr.status, body?.detail || "上传失败", body?.code, xhr.getResponseHeader("X-Request-ID") || trace));
       }
     };
     xhr.onerror = () => {
@@ -179,3 +185,21 @@ export function upload(
     xhr.send(data);
   });
 }
+
+type WithEndpointResponses<Method, Routes> =
+  Method extends (path: string, ...args: infer Args) => unknown
+    ? {
+        <Path extends keyof Routes & string>(path: Path, ...args: Args): Promise<Routes[Path]>
+        <T = unknown>(path: string, ...args: Args): Promise<T>
+      }
+    : Method
+
+type ResponseMethod<M> = M extends 'postForm' ? 'post' : M
+
+type HttpClient = {
+  [Method in keyof typeof httpMethods]: ResponseMethod<Method> extends keyof ApiEndpointResponses
+    ? WithEndpointResponses<(typeof httpMethods)[Method], ApiEndpointResponses[ResponseMethod<Method>]>
+    : (typeof httpMethods)[Method]
+}
+
+export const api: HttpClient = httpMethods

@@ -4,10 +4,11 @@ import { ElMessage } from 'element-plus'
 import { ArrowDown, Plus, Upload } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
 import type { AccountListItem, AccountPage, AccountSummary } from '@/api/generated'
-import type { PageResult, Row } from '@/api/types'
+import type { PageResult } from '@/api/types'
 import AccountDrawer from '@/components/AccountDrawer.vue'
 import AccountEditorDialog from '@/components/AccountEditorDialog.vue'
 import AccountImportDialog from '@/components/AccountImportDialog.vue'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import ListSearch from '@/components/ListSearch.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -22,7 +23,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 
 type Status = '' | 'enabled' | 'disabled' | 'password_pending' | 'admin'
 const session = useSession(), list = useListLocation()
-const table = ref<InstanceType<typeof DataTable>>()
+const table = ref<TableHandle>()
 const search = ref(list.value('q'))
 watch(() => list.value('q'), value => { search.value = value })
 const status = computed<Status>({
@@ -51,28 +52,28 @@ const viewing = ref<AccountListItem>()
 const importOpen = ref(false)
 const toggling = ref<number>()
 
-function loaded(result: PageResult) {
+function loaded(result: PageResult<AccountListItem>) {
   const page = result as unknown as AccountPage
   summary.value = page.summary
   if (viewing.value) viewing.value = page.items.find(item => item.id === viewing.value!.id) ?? viewing.value
 }
 // Table slots expose generic rows; these handlers receive account rows from /api/users.
-const asAccount = (row: Row) => row as AccountListItem
-function canEditRow(row: Row) {
+
+function canEditRow(row: AccountListItem) {
   return canManage.value && (!row.platform_admin || session.global('platform.admin'))
 }
-const isSelf = (row: Row) => row.id === session.user?.id
-function openEditor(row?: Row) {
-  editing.value = row && asAccount(row)
+const isSelf = (row: AccountListItem) => row.id === session.user?.id
+function openEditor(row?: AccountListItem) {
+  editing.value = row && row
   editorOpen.value = true
 }
-function view(row: Row) {
-  viewing.value = asAccount(row)
+function view(row: AccountListItem) {
+  viewing.value = row
 }
-function reset(row: Row) {
-  resetting.value = asAccount(row)
+function reset(row: AccountListItem) {
+  resetting.value = row
 }
-async function toggle(row: Row) {
+async function toggle(row: AccountListItem) {
   if (toggling.value) return
   if (row.enabled && !(await confirmAction(`停用账号 ${row.username}？`, '停用后该账号立即退出所有会话，API 令牌失效；之后可以重新启用。'))) return
   toggling.value = row.id
@@ -86,7 +87,7 @@ async function toggle(row: Row) {
     toggling.value = undefined
   }
 }
-async function remove(row: Row) {
+async function remove(row: AccountListItem) {
   if (await recycleObject('user', row.id)) {
     viewing.value = undefined
     useWorkspaceStore().invalidate()
@@ -96,14 +97,15 @@ async function remove(row: Row) {
 function changed() {
   void table.value?.reload()
 }
-const initial = (row: Row) => String(row.display_name || row.username).slice(0, 1).toUpperCase()
+const initial = (row: AccountListItem) => String(row.display_name || row.username).slice(0, 1).toUpperCase()
 // The administrator identity has its own tag; other roles follow it.
-const otherRoles = (row: Row) => asAccount(row).roles.filter(name => !(row.platform_admin && name === '平台管理员'))
+const otherRoles = (row: AccountListItem) => row.roles.filter(name => !(row.platform_admin && name === '平台管理员'))
 </script>
 
 <template>
   <div class="stack collection-page accounts-page">
     <PageHeader title="账号" :refresh="() => table?.reload()" />
+    <!-- @vue-generic {AccountListItem} -->
     <DataTable ref="table" endpoint="/api/users" aria-label="平台账号" empty-title="暂无账号" :params="params" :columns="columns"
       :action-width="196" :current-page="list.page.value" :page-size="list.size.value"
       :mobile-fields="['username', 'roles', 'enabled', 'last_login_at']" @paginate="list.paginate" @loaded="loaded">

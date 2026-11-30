@@ -7,7 +7,8 @@ import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import { parse } from 'yaml'
 import { api } from '../src/api/http'
-import type { Row, Session } from '../src/api/types'
+import type { Session } from '../src/api/types'
+import type { LegacyFields } from '../src/api/legacy'
 import { commonFields, readObjectFields, updateObjectField } from '../src/domain/workload-template'
 import { useSession } from '../src/stores/session'
 import WorkloadManifest from '../src/components/WorkloadManifest.vue'
@@ -66,7 +67,7 @@ async function manifest(mode: 'managed' | 'image_only') {
     ], permissions: { 'service.config': true },
   } : { mode, target: { kind: 'Deployment', name: 'fixture', container: 'app' } })
   const wrapper = mount(WorkloadManifest, {
-    props: { environmentId: 5, unit: { id: 9 } as Row }, global: { plugins: [pinia, router, ElementPlus] },
+    props: { environmentId: 5, unit: { id: 9 } as LegacyFields }, global: { plugins: [pinia, router, ElementPlus] },
   })
   await flushPromises()
   return wrapper
@@ -115,7 +116,7 @@ async function imageOnly(scope: string[], runtimeUid: string) {
     global: { plugins: [pinia, router, ElementPlus], stubs: { DeploymentDialog: true } },
   })
   await flushPromises()
-  const build = wrapper.findAllComponents({ name: 'ElSelect' }).find((select) => (select.props() as Row).ariaLabel === '目标构建')!
+  const build = wrapper.findAllComponents({ name: 'ElSelect' }).find((select) => (select.props() as LegacyFields).ariaLabel === '目标构建')!
   await build.vm.$emit('update:modelValue', 18)
   await flushPromises()
   return wrapper
@@ -230,12 +231,12 @@ it('可选对象默认跟随单元，显式启停和布尔条件互斥且保留�
     await wrapper.findAll('button').find((button) => button.text() === '查看模板')!.trigger('click')
     await flushPromises()
     expect(wrapper.get('section[aria-label="对象 YAML"] pre').text()).toContain('kind: Deployment')
-    const history = wrapper.findAllComponents({ name: 'ElSelect' }).find(select => (select.props() as Row).ariaLabel === '版本历史')!
+    const history = wrapper.findAllComponents({ name: 'ElSelect' }).find(select => (select.props() as LegacyFields).ariaLabel === '版本历史')!
     await history.vm.$emit('update:modelValue', 0)
     await flushPromises()
     await wrapper.get('nav[aria-label="模板对象"]').findAll('button').find((button) => button.text() === 'gateway')!.trigger('click')
     const condition = wrapper.findAllComponents({ name: 'ElSelect' })
-      .find((select) => (select.props() as Row).ariaLabel === '生成条件')!
+      .find((select) => (select.props() as LegacyFields).ariaLabel === '生成条件')!
     expect(condition.props('modelValue')).toBe('follow')
     expect(condition.text()).toContain('跟随部署配置')
 

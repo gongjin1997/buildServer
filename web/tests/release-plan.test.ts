@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import ElementPlus from 'element-plus'
 import { api, ApiError } from '../src/api/http'
-import type { Row } from '../src/api/types'
+import type { LegacyFields } from '../src/api/legacy'
 import DeploymentDialog from '../src/components/DeploymentDialog.vue'
 import ReleasePlanPreview from '../src/components/ReleasePlanPreview.vue'
 import RollbackDialog from '../src/components/RollbackDialog.vue'
@@ -22,7 +22,7 @@ const dialog = defineComponent({
   emits: ['save'],
   template: '<section v-if="modelValue" role="dialog"><slot/><p v-if="error">{{ error }}</p><button :disabled="!canSave" @click="$emit(\'save\')">{{ confirmText }}</button></section>',
 })
-const object: Row = { kind: 'Deployment', name: 'fixture', namespace: 'test', change: 'changed', yaml: 'kind: Deployment\nmetadata: {name: fixture}', sources: [] }
+const object: LegacyFields = { kind: 'Deployment', name: 'fixture', namespace: 'test', change: 'changed', yaml: 'kind: Deployment\nmetadata: {name: fixture}', sources: [] }
 const fixture = { ready: true, preview_token: 'plan-v1', target_image: 'registry.invalid/team/fixture@sha256:immutable', resources: [object], dependencies: [] }
 
 it('shows the fixed release YAML and submits its token, then refreshes a stale confirmation', async () => {
@@ -82,12 +82,12 @@ it('reads the selected historical YAML and submits the rollback preview token', 
 })
 
 it('区分现场一致和同镜像配置更新，并标出只读核对回执', async () => {
-  const wrapper = mount(ReleasePlanPreview, {props:{plan:{release_effect:'no_change',
-    steps:[{object_key:'demo/Deployment/a',action:'observe',state:'unchanged'}]}}, global:{plugins:[ElementPlus]}})
+  const wrapper = mount(ReleasePlanPreview, {props:{plan:{resources:[],dependencies:[],release_effect:'no_change',
+    steps:[{object_key:'demo/Deployment/a',action:'observe',state:'unchanged',updated_at:'2026-01-01T00:00:00Z'}]}}, global:{plugins:[ElementPlus]}})
   try {
     expect(wrapper.text()).toContain('无需重新下发')
     expect(wrapper.text()).toContain('现场核对 · 已核对，无变更')
-    await wrapper.setProps({plan:{release_effect:'update',image_changed:false}})
+    await wrapper.setProps({plan:{resources:[],dependencies:[],release_effect:'update',image_changed:false}})
     expect(wrapper.text()).toContain('部署配置仍有变更')
   } finally { wrapper.unmount() }
 })

@@ -3,15 +3,26 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowRight, Box, Collection, Connection, Tickets } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
 import { errorMessage, formatValue } from '@/domain/format'
 import StatusTag from '@/components/StatusTag.vue'
 
 // The overview follows the delivery main line: infrastructure ready → units arranged → configuration
 // complete → released. Each card links to the tab where the gap is fixed.
+interface ReadinessItem {
+  key: string; type: string; label: string; status: string; required?: boolean; check_status?: string; reason?: string; target?: string
+}
+interface EnvironmentOverview {
+  units?: Partial<Record<'total' | 'managed' | 'image_only' | 'attention' | 'draft', number>>
+  config?: Partial<Record<'enabled' | 'locked' | 'sensitive_pending', number>>
+  resources?: Partial<Record<'total' | 'failed' | 'unchecked', number>>
+  certificates?: Record<string, number>
+  readiness: ReadinessItem[]; namespaces: {id: number; name: string; cluster_name?: string; projects: number}[]
+  config_releases: {id: number; status: string; remark?: string; created_at: string}[]
+  deployments: {id: number; status: string; service_name?: string; kind: string; created_at: string}[]
+}
 const props = defineProps<{ environmentId: number }>()
 const route = useRoute()
-const data = ref<Row>()
+const data = ref<EnvironmentOverview>()
 const error = ref('')
 const loading = ref(false)
 let controller: AbortController | undefined
@@ -23,7 +34,7 @@ async function reload() {
   loading.value = true
   error.value = ''
   try {
-    const result = await api.get(`/api/environments/${props.environmentId}/overview`, {}, current.signal)
+    const result = await api.get<EnvironmentOverview>(`/api/environments/${props.environmentId}/overview`, {}, current.signal)
     if (!current.signal.aborted) {
       data.value = { ...result, readiness: result.readiness || [], namespaces: result.namespaces || [],
         config_releases: result.config_releases || [], deployments: result.deployments || [] }
@@ -57,17 +68,17 @@ const metrics = computed(() => {
   ]
 })
 const readinessText: Record<string, string> = { configured: '已就绪', missing: '待配置', optional: '可选', unsupported: '暂不支持' }
-function readinessType(item: Row) {
+function readinessType(item: ReadinessItem) {
   if (item.status === 'configured') return item.check_status === 'failed' ? 'warning' : 'success'
   return item.status === 'missing' && item.required ? 'danger' : 'info'
 }
-function fixLink(item: Row) {
+function fixLink(item: ReadinessItem) {
   if (item.type === 'image_secret') return at('infra', 'preparations')
   if (item.type === 'swr') return at('infra', 'registry')
   if (item.type === 'cluster' || item.type === 'namespace') return at('infra', 'namespaces')
   return at('infra', 'resources')
 }
-const pending = computed(() => (data.value?.readiness || []).filter((item: Row) => item.required && item.status !== 'configured').length)
+const pending = computed(() => (data.value?.readiness || []).filter((item: ReadinessItem) => item.required && item.status !== 'configured').length)
 </script>
 
 <template>

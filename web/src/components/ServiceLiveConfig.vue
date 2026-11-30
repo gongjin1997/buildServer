@@ -3,11 +3,11 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Download, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { request } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { requestErrorText } from '@/domain/format'
 
 const props = defineProps<{ serviceId: number; compact?: boolean }>()
-const data = ref<Row>()
+const data = ref<LegacyFields>()
 const loading = ref(false)
 const error = ref('')
 const envFilter = ref('')
@@ -24,10 +24,10 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const res = await request<Row>(`/api/services/${props.serviceId}/live-config`, { signal, timeoutMs: 40000 })
+    const res = await request<LegacyFields>(`/api/services/${props.serviceId}/live-config`, { signal, timeoutMs: 40000 })
     if (!signal.aborted) {
       data.value = res
-      expandedCMs.value = (res.config_maps || []).slice(0, 2).map((c: Row) => String(c.name))
+      expandedCMs.value = (res.config_maps || []).slice(0, 2).map((c: LegacyFields) => String(c.name))
     }
   } catch (e) {
     if (!signal.aborted) {
@@ -47,16 +47,16 @@ watch(() => props.serviceId, () => {
 
 defineExpose({ reload: load })
 
-const primaryContainer = computed<Row | undefined>(() => {
-  const list: Row[] = data.value?.containers || []
+const primaryContainer = computed<LegacyFields | undefined>(() => {
+  const list: LegacyFields[] = data.value?.containers || []
   if (!list.length) return undefined
   const target = data.value?.target_container
   return list.find((c) => c.name === target) || list[0]
 })
 
-function filteredEnv(container: Row) {
+function filteredEnv(container: LegacyFields) {
   const q = envFilter.value.trim().toLowerCase()
-  const rows: Row[] = container.env || []
+  const rows: LegacyFields[] = container.env || []
   if (!q) return rows
   return rows.filter((row) =>
     String(row.name || '').toLowerCase().includes(q)
@@ -64,7 +64,7 @@ function filteredEnv(container: Row) {
   )
 }
 
-function formatProbe(p?: Row) {
+function formatProbe(p?: LegacyFields) {
   if (!p) return '未配置'
   const timing = [
     p.initialDelaySeconds != null && `延迟 ${p.initialDelaySeconds}s`,
@@ -84,7 +84,7 @@ function formatProbe(p?: Row) {
   return '已配置'
 }
 
-function formatValueFrom(vf?: Row) {
+function formatValueFrom(vf?: LegacyFields) {
   if (!vf) return '—'
   if (vf.fieldRef) return `Downward API (${vf.fieldRef.fieldPath})`
   if (vf.configMapKeyRef) return `ConfigMap: ${vf.configMapKeyRef.name} / ${vf.configMapKeyRef.key}`
@@ -159,7 +159,7 @@ function exportJson() {
           <el-descriptions-item label="CPU 请求 / 上限">{{ c.resources?.requests?.cpu || '—' }} / {{ c.resources?.limits?.cpu || '—' }}</el-descriptions-item>
           <el-descriptions-item label="内存请求 / 上限">{{ c.resources?.requests?.memory || '—' }} / {{ c.resources?.limits?.memory || '—' }}</el-descriptions-item>
           <el-descriptions-item label="容器端口">
-            {{ (c.ports || []).map((p: Row) => `${p.name ? p.name + ':' : ''}${p.containerPort}/${p.protocol || 'TCP'}`).join('、') || '—' }}
+            {{ (c.ports || []).map((p: LegacyFields) => `${p.name ? p.name + ':' : ''}${p.containerPort}/${p.protocol || 'TCP'}`).join('、') || '—' }}
           </el-descriptions-item>
           <el-descriptions-item label="envFrom 引用">
             <div v-if="c.envFrom?.length" class="tag-list">
@@ -250,7 +250,7 @@ function exportJson() {
           <el-table-column prop="clusterIP" label="ClusterIP" width="130" />
           <el-table-column label="端口映射" min-width="200">
             <template #default="{ row }">
-              {{ (row.ports || []).map((p: Row) => `${p.name ? p.name + ':' : ''}${p.port}→${p.targetPort}${p.nodePort ? ` (NodePort ${p.nodePort})` : ''}`).join('；') || '—' }}
+              {{ (row.ports || []).map((p: LegacyFields) => `${p.name ? p.name + ':' : ''}${p.port}→${p.targetPort}${p.nodePort ? ` (NodePort ${p.nodePort})` : ''}`).join('；') || '—' }}
             </template>
           </el-table-column>
         </el-table>

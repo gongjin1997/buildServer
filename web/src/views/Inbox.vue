@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import type { DeploymentRecord } from '@/api/models'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import WorkspaceFilters from '@/components/WorkspaceFilters.vue'
 import ApprovalDialog from '@/components/ApprovalDialog.vue'
@@ -10,7 +12,7 @@ import { usePolling } from '@/composables/workflow'
 const route = useRoute(),
   router = useRouter(),
   context = useContextQuery(),
-  table = ref<InstanceType<typeof DataTable>>()
+  table = ref<TableHandle>()
 const tabs = [
   { name: 'approvals', label: '待我审批' },
   { name: 'mine', label: '我发起的' },
@@ -39,6 +41,7 @@ function close() {
   <div class="stack collection-page">
     <PageHeader title="待办中心" :refresh="() => table?.reload()" />
 
+    <!-- @vue-generic {DeploymentRecord} -->
     <DataTable
       ref="table"
       :endpoint="'/api/deployments'"

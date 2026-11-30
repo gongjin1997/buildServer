@@ -18,7 +18,7 @@ const polling = usePolling(async (signal) => {
   if (!visible.value) return false;
   if (!forceNext && inbox.isFresh(10000)) return true;
   forceNext = false;
-  const page = await api.get(
+  const page = await api.get<{ total: number }>(
     "/api/deployments",
     { attention: "approvals", limit: 1 },
     signal,

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { api } from "@/api/http";
-import type { Row, PageResult } from "@/api/types";
+import type { PageResult } from "@/api/types"
+import type { LegacyFields } from "@/api/legacy"
 import { formatValue } from "@/domain/format";
 const props = defineProps<{
     id: number;
     current?: number;
     deployed?: number;
   }>(),
-  rows = ref<Row[]>([]),
+  rows = ref<LegacyFields[]>([]),
   from = ref<number>(),
   to = ref<number>(),
   error = ref("");
@@ -19,10 +20,10 @@ watch(
     cleanup(() => controller.abort());
     error.value = "";
     try {
-      const all: Row[] = [];
+      const all: LegacyFields[] = [];
       let total = 1;
       while (all.length < total) {
-        const page = await api.get<PageResult>(
+        const page = await api.get<PageResult<LegacyFields>>(
           `/api/services/${props.id}/revisions`,
           { limit: 100, offset: all.length },
           controller.signal,
@@ -42,8 +43,8 @@ watch(
   },
   { immediate: true },
 );
-function flatten(value: Row, prefix = ""): Row {
-  const out: Row = {};
+function flatten(value: LegacyFields, prefix = ""): LegacyFields {
+  const out: LegacyFields = {};
   for (const [key, item] of Object.entries(value)) {
     const path = prefix ? `${prefix}.${key}` : key;
     if (item && typeof item === "object" && !Array.isArray(item))

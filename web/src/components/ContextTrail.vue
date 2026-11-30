@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { Row } from "@/api/types";
+import type { RecordContext } from "@/api/models";
 import { useSession } from "@/stores/session";
-defineProps<{ record: Row; environmentContext?: boolean }>();
+defineProps<{ record: RecordContext; environmentContext?: boolean }>();
 const session = useSession();
 </script>
 <template>
@@ -16,7 +16,7 @@ const session = useSession();
     ><span v-if="record.app_id"
       >应用
       <RouterLink
-        v-if="session.scoped('project', record.project_id, 'app.view')"
+        v-if="session.scoped('project', record.project_id ?? 0, 'app.view')"
         :to="`/apps/${record.app_id}`"
         >{{ record.app_name || `#${record.app_id}` }}{{ record.app_display_name ? `（${record.app_display_name}）` : '' }}</RouterLink
       ><b v-else>{{ record.app_name || `#${record.app_id}` }}{{ record.app_display_name ? `（${record.app_display_name}）` : '' }}</b></span

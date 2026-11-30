@@ -6,7 +6,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import EnvironmentReleases from '../src/components/EnvironmentReleases.vue'
 import { api } from '../src/api/http'
-import type { Row, Session } from '../src/api/types'
+import type { Session } from '../src/api/types'
+import type { LegacyFields } from '../src/api/legacy'
 import { useSession } from '../src/stores/session'
 
 vi.mock('vue-router', () => ({useRouter: () => ({push: vi.fn()})}))
@@ -26,7 +27,7 @@ it('keeps explicit selections and their preview versions across more than 100 se
   setActivePinia(createPinia())
   useSession().apply({permissions:['environment.config'],global_permissions:['environment.config']} as Session)
   const all=Array.from({length:101},(_,i)=>({id:i+1,name:'service-'+(i+1),namespace_name:'test',can_deploy:true,preview_token:'version-'+(i+1)}))
-  vi.mocked(api.get).mockImplementation((async (path:string,params:Row={})=>{
+  vi.mocked(api.get).mockImplementation((async (path:string,params:LegacyFields={})=>{
     if(path.endsWith('/preview')){
       const offset=Number(params.offset||0)
       return {items:all.slice(offset,offset+Number(params.limit||20)),total:all.length}

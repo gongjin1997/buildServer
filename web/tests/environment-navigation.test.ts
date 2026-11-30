@@ -73,12 +73,12 @@ it('仅本环境及其命名空间、服务可作为环境内的写入目标', (
     apps: [],
     project_namespaces: [],
     namespaces: [
-      { id: 4, environment_id: 1 },
-      { id: 5, environment_id: 2 },
+      { id: 4, name: "ns-4", cluster_id: 1, environment_id: 1 },
+      { id: 5, name: "ns-5", cluster_id: 1, environment_id: 2 },
     ],
     services: [
-      { id: 8, environment_id: 2 },
-      { id: 9, environment_id: 1 },
+      { id: 8, name: "service-8", project_id: 1, app_id: null, namespace_id: 4, environment_id: 2 },
+      { id: 9, name: "service-9", project_id: 1, app_id: null, namespace_id: 4, environment_id: 1 },
     ],
   }
   for (const [scope_type, scope_id, expected] of [
@@ -90,7 +90,7 @@ it('仅本环境及其命名空间、服务可作为环境内的写入目标', (
     ['service', 8, false],
     ['platform', 0, false],
     ['project', 1, false],
-  ])
+  ] as const)
     expect(environmentOwnsScope(context, 1, { scope_type, scope_id })).toBe(expected)
 })
 

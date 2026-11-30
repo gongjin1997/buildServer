@@ -1,4 +1,3 @@
-import type { Row } from '@/api/types'
 
 export type BuildMode = 'incremental' | 'full'
 export const erpArtifactPath = '/app/cnnc-erp-app.jar'
@@ -69,7 +68,24 @@ export function buildSelectionId(value: unknown): number | undefined {
   if (Number.isSafeInteger(id) && id > 0) return id
 }
 
-export function buildPreview(draft: Row) {
+/** What a build preview or submission is made of. */
+export interface BuildInput {
+  app_id?: number
+  mode: BuildMode
+  tag: string
+  base_tag?: string
+  registry_id?: number
+  registry_version?: number
+  organization?: string
+  environment_id?: number
+  build_profile?: string
+  artifact?: { name: string; size: number }
+  remark?: string
+  preview_token?: string
+  request_key?: string
+}
+
+export function buildPreview<T extends BuildInput>(draft: T) {
   if (!buildSelectionId(draft.app_id)) throw new Error('请选择应用')
   return {
     mode: draft.mode,
@@ -81,7 +97,7 @@ export function buildPreview(draft: Row) {
   }
 }
 
-export function buildUpload(draft: Row, files: File[]) {
+export function buildUpload<T extends BuildInput>(draft: T, files: File[]) {
   const plan = buildPreview(draft)
   if (!files.length) throw new Error('请选择应用并上传构建文件')
   if (draft.build_profile === 'erp' && (files.length !== 1 || !validERPJar(files[0]!))) {

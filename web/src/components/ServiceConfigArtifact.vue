@@ -1,25 +1,25 @@
 <script setup lang="ts">
+import type { ArtifactSelection } from '@/api/generated'
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import { useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
-import type { Row } from '@/api/types'
 const props = defineProps<{ serviceId: number }>()
 const emit = defineEmits<{ saved: [] }>()
 const endpoint = computed(() => '/api/services/' + props.serviceId + '/config-artifact')
-const state = ref<Row>(), selected = ref(0), sources = ref<Record<string,string>>({}), filter = ref(''), editing=ref(false)
+const state = ref<ArtifactSelection>(), selected = ref(0), sources = ref<Record<string,string>>({}), filter = ref(''), editing=ref(false)
 const busy=ref(false), error=ref(''), page=ref(1), reload=ref(0)
 const { clean, allowed } = useDraft(computed(() => ({ selected: selected.value, sources: sources.value })))
-const selectedRow = computed(() => state.value?.versions?.find((v: Row) => v.id === selected.value))
-const active = computed(() => state.value?.versions?.find((v: Row) => v.id === state.value?.config_artifact_version_id))
-const references = computed<string[]>(() => (selectedRow.value?.manifest.ordinary_refs || []).filter((k:string) => k.toLowerCase().includes(filter.value.trim().toLowerCase())))
+const selectedRow = computed(() => state.value?.versions?.find(v => v.id === selected.value))
+const active = computed(() => state.value?.versions?.find(v => v.id === state.value?.config_artifact_version_id))
+const references = computed<string[]>(() => (selectedRow.value?.manifest?.ordinary_refs || []).filter((k:string) => k.toLowerCase().includes(filter.value.trim().toLowerCase())))
 const visible = computed(() => references.value.slice((page.value-1)*10,page.value*10))
 watch([filter,selected], () => {page.value=1})
 watch([endpoint,reload],async ([url],_,cleanup) => {
   const c = new AbortController();cleanup(()=>c.abort());state.value=undefined;error.value='';editing.value=false
-  try {const result=await api.get(url,{},c.signal);if(!c.signal.aborted) state.value=result}
+  try {const result=await api.get<ArtifactSelection>(url,{},c.signal);if(!c.signal.aborted) state.value=result}
   catch(reason){if(!c.signal.aborted)error.value=errorMessage(reason,'加载服务配置制品失败')}
 },{immediate:true})
 function edit() { selected.value=state.value?.config_artifact_version_id||0;sources.value={...state.value?.runtime_sources};filter.value='';clean();editing.value=true }
@@ -29,7 +29,7 @@ async function save(){
   if(busy.value || !state.value)return
   const url=endpoint.value
   busy.value=true;error.value=''
-  try{const result=await api.put(url,{base_version:state.value.base_version,config_artifact_version_id:selected.value,runtime_sources:sources.value})
+  try{const result=await api.put<ArtifactSelection>(url,{base_version:state.value.base_version,config_artifact_version_id:selected.value,runtime_sources:sources.value})
     if(url!==endpoint.value)return
     state.value=result;clean();editing.value=false;ElMessage.success('已保存服务配置制品');emit('saved')
   }catch(reason){if(url===endpoint.value)error.value=errorMessage(reason,'保存服务配置制品失败')}finally{busy.value=false}

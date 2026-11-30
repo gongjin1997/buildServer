@@ -3,6 +3,7 @@ import { computed, inject, onScopeDispose, shallowRef, useTemplateRef, watch } f
 import { Download, Upload } from '@element-plus/icons-vue'
 import { ElMessage, type TableInstance } from 'element-plus'
 import { api, ApiError } from '@/api/http'
+import type { ConfigImportPreview } from '@/api/generated'
 import { downloadFile, type DownloadFile } from '@/domain/download'
 import { environmentIdentityKey } from '@/composables/environmentIdentity'
 import { confirmAction } from '@/composables/workflow'
@@ -11,22 +12,6 @@ import ListPager from './ListPager.vue'
 
 type View = 'request' | 'global' | 'unit' | 'sensitive' | 'resources' | 'bindings' | 'certificates'
 type Action = 'create' | 'update' | 'unchanged' | 'skip' | 'error'
-interface PreviewRow {
-  row: number
-  key: string
-  action: Action
-  before?: string
-  after?: string
-  message?: string
-  secret?: boolean
-}
-interface Preview {
-  rows: PreviewRow[]
-  counts: Record<Action, number>
-  token: string
-  can_apply: boolean
-}
-
 const props = defineProps<{
   environmentId: number
   view: View
@@ -69,7 +54,7 @@ const open = shallowRef(false)
 const file = shallowRef<File>()
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 const previewTable = useTemplateRef<TableInstance>('previewTable')
-const preview = shallowRef<Preview>()
+const preview = shallowRef<ConfigImportPreview>()
 const page = shallowRef(1)
 const pageSize = shallowRef(20)
 const actionFilter = shallowRef<Action | ''>('')
@@ -191,13 +176,13 @@ async function submit() {
   error.value = ''
   try {
     if (applying) {
-      const result = await api.postForm<{ applied: number }>(base.value + '/apply', data, filters.value, controller.signal)
+      const result = await api.postForm(`/api/environments/${props.environmentId}/config-transfer/apply`, data, filters.value, controller.signal)
       if (controller.signal.aborted) return
       resetImport()
       emit('applied')
       ElMessage.success('已导入 ' + result.applied + ' 项配置')
     } else {
-      const result = await api.postForm<Preview>(base.value + '/preview', data, filters.value, controller.signal)
+      const result = await api.postForm(`/api/environments/${props.environmentId}/config-transfer/preview`, data, filters.value, controller.signal)
       if (!controller.signal.aborted) preview.value = result
     }
   } catch (reason) {

@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import type { RouteLocationRaw } from 'vue-router'
+import type { ReleaseTarget, BuildJob } from '@/api/generated'
 import { computed, ref, shallowRef, watch } from "vue";
 import { getActivePinia } from "pinia";
 import { useRouter } from "vue-router";
 import { ApiError, api, timeouts } from "@/api/http";
-import type { Row, PageResult } from "@/api/types";
+import type { PageResult } from "@/api/types";
 import { operationKeys, useDraft } from "@/composables/workflow";
 import { errorMessage } from "@/domain/format";
 import { useSession } from "@/stores/session";
@@ -11,12 +13,18 @@ import EditorDialog from "./EditorDialog.vue";
 import ContextTrail from "./ContextTrail.vue";
 import FormSection from "./FormSection.vue";
 import ReleasePlanPreview from "./ReleasePlanPreview.vue";
+interface ReleaseService {
+  id: number; name: string; project_id: number; namespace_id: number; app_id?: number; environment_id?: number
+  mode?: string; namespace_name?: string; service_name?: string; project_name?: string; app_name?: string; environment_name?: string
+  permissions?: Record<string, boolean>
+}
+type BuildCandidate = Pick<BuildJob, "id" | "environment_name" | "new_tag" | "image" | "digest"> & { scope?: string; target_registry_name?: string; organization?: string }
 const props = defineProps<{ serviceId?: number; jobId?: number }>(),
   emit = defineEmits<{ close: []; submitted: [number] }>();
 const router = useRouter(),
   session = getActivePinia() ? useSession() : undefined,
-  record = ref<Row>(),
-  builds = ref<Row[]>([]),
+  record = ref<ReleaseService>(),
+  builds = ref<BuildCandidate[]>([]),
   draft = ref({ job_id: undefined as number | undefined, remark: "" }),
   busy = ref(false),
   loading = ref(false),
@@ -29,7 +37,7 @@ const keys = operationKeys(),
 // 本环境构建在前、其他环境构建在后（后端 scope 字段；旧版本无该字段时视为本环境）。
 const currentBuilds = computed(() => builds.value.filter((b) => b.scope !== 'other'));
 const otherBuilds = computed(() => builds.value.filter((b) => b.scope === 'other'));
-function buildLabel(job: Row) {
+function buildLabel(job: BuildCandidate) {
   const where = [job.environment_name || job.target_registry_name, job.organization].filter(Boolean).join(' / ');
   return [`#${job.id}`, job.new_tag || job.image, where].filter(Boolean).join(' · ');
 }
@@ -47,8 +55,8 @@ watch(
     if (!id) return;
     try {
       const [service, page] = await Promise.all([
-        api.get(`/api/services/${id}`, {}, controller.signal),
-        api.get<PageResult>(
+        api.get<ReleaseService>(`/api/services/${id}`, {}, controller.signal),
+        api.get<PageResult<BuildCandidate>>(
           `/api/services/${id}/builds`,
           { limit: 100 },
           controller.signal,
@@ -73,7 +81,7 @@ watch(
   },
   { immediate: true },
 );
-const target = shallowRef<Row>(), targetError = shallowRef(''), targetErrorCode = shallowRef(''), checking = shallowRef(false)
+const target = shallowRef<ReleaseTarget>(), targetError = shallowRef(''), targetErrorCode = shallowRef(''), checking = shallowRef(false)
 const previewRefresh = shallowRef(0)
 const validate = shallowRef(false)
 // 发布位置：空值表示由后端按 DESIGN §4.4 自动选择；用户在候选位置中切换后显式提交。
@@ -83,7 +91,7 @@ const showOrgShortcuts = computed(() =>
   ['REGISTRY_ORGANIZATION_DENIED', 'REGISTRY_ORGANIZATION_NOT_ALLOWED'].includes(messageCode.value)
   || /镜像组织|目标仓库的组织/.test(targetError.value || String(target.value?.message || '')),
 )
-const candidates = computed<Row[]>(() => target.value?.candidates || [])
+const candidates = computed(() => target.value?.candidates || [])
 const currentLocation = computed(() => candidates.value.find((c) => c.location === target.value?.target_location))
 const recommended = computed(() => {
   const key = target.value?.recommended_location
@@ -108,9 +116,9 @@ async function grantOrganization(org: string) {
     busy.value = false
   }
 }
-function jumpToConfig(location: string | Row) {
+function jumpToConfig(location: RouteLocationRaw) {
   emit('close')
-  void router.push(location as never)
+  void router.push(location)
 }
 
 function refreshPreview(dryRun = false) {
@@ -131,7 +139,7 @@ watch([() => props.serviceId, () => draft.value.job_id, previewRefresh], async (
   const controller = new AbortController()
   cleanup(() => controller.abort())
   try {
-    const response = await api.get('/api/services/' + service + '/release-target', { job_id: job, validate: validate.value || undefined, location: location.value || undefined }, controller.signal, validate.value ? timeouts.cluster : undefined)
+    const response = await api.get(`/api/services/${service}/release-target`, { job_id: job, validate: validate.value || undefined, location: location.value || undefined }, controller.signal, validate.value ? timeouts.cluster : undefined)
     if (!controller.signal.aborted) target.value = response
   } catch (e) {
     if (!controller.signal.aborted) {
@@ -157,7 +165,7 @@ async function submit() {
   const path = `/api/services/${props.serviceId}/deployments`,
     body = { job_id: draft.value.job_id, preview_token: target.value.preview_token, remark: draft.value.remark.trim(), location: target.value.target_location || undefined };
   try {
-    const result = await api.post(path, body, {
+    const result = await api.post<{ id: number }>(path, body, {
       "Idempotency-Key": keys.key(path, body),
     });
     keys.done(path, body);

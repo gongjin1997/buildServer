@@ -1,16 +1,9 @@
 import { defineStore, getActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { WorkspaceContextData } from '@/api/models'
 
-export interface WorkspaceContextData {
-  projects: Row[]
-  apps: Row[]
-  environments: Row[]
-  namespaces: Row[]
-  services: Row[]
-  project_namespaces: Row[]
-}
+export type { WorkspaceContextData } from '@/api/models'
 
 function emptyWorkspace(): WorkspaceContextData {
   return {

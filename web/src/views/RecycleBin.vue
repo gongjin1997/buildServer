@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import type { RecycleRecord, RecyclePage, RestorePreview, RestoreRequest } from '@/api/generated'
+import type { RecycleRecord, RecyclePage, RestorePreview, RestoreRequest, RecycleResult } from '@/api/generated'
 import { ApiError, api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import EditorDialog from '@/components/EditorDialog.vue'
 import ListSearch from '@/components/ListSearch.vue'
@@ -17,7 +17,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 
 type View = 'batches' | 'objects'
 const list = useListLocation()
-const table = ref<InstanceType<typeof DataTable>>()
+const table = ref<TableHandle>()
 const search = ref(list.value('q'))
 const view = computed<View>({
   get: () => (list.value('view') === 'objects' || list.value('batch') ? 'objects' : 'batches'),
@@ -57,26 +57,26 @@ const columns = computed(() => view.value === 'batches'
       { field: 'deleted_at', title: '删除时间', minWidth: 160 },
     ])
 
-const rowRecordKey = (row: Row) => row.type + '/' + row.id
-function companions(row: Row) {
-  const parts = (row.batch_types as RecycleRecord['batch_types'] ?? []).map(item => `${item.count} 个${recycleTypeNames[item.type] || item.type}`)
+const rowRecordKey = (row: RecycleRecord) => row.type + '/' + row.id
+function companions(row: RecycleRecord) {
+  const parts = (row.batch_types ?? []).map(item => `${item.count} 个${recycleTypeNames[item.type] || item.type}`)
   return parts.length ? `连同 ${parts.join('、')}` : ''
 }
-function choose(row: Row, value: boolean) {
-  if (value) selected.value = [...selected.value, row as RecycleRecord]
+function choose(row: RecycleRecord, value: boolean) {
+  if (value) selected.value = [...selected.value, row]
   else selected.value = selected.value.filter(item => recycleTargetKey(item) !== rowRecordKey(row))
 }
-function isSelectable(row: Row) {
+function isSelectable(row: RecycleRecord) {
   return row.can_restore && row.batch_id > 0 && (selected.value.length === 0 || selected.value[0]?.batch_id === row.batch_id)
 }
-function openRestore(rows: Row[]) {
+function openRestore(rows: RecycleRecord[]) {
   const first = rows[0]
   if (!first) return
   restore.value = { request: { batch_id: first.batch_id, items: rows.map(({ type, id }) => ({ type, id })) }, key: requestId() }
   void refreshPreview()
 }
 // A whole batch is restored together; the list shows its root, so fetch every object in the batch first.
-async function restoreBatch(row: Row) {
+async function restoreBatch(row: RecycleRecord) {
   if (row.batch_id <= 0 || (row.batch_size ?? 1) <= 1) {
     openRestore([row])
     return
@@ -99,7 +99,7 @@ async function restoreBatch(row: Row) {
     collecting.value = undefined
   }
 }
-function showBatch(row: Row) {
+function showBatch(row: RecycleRecord) {
   void list.filter({ view: 'objects', batch: String(row.batch_id), q: undefined, type: undefined })
 }
 async function refreshPreview() {
@@ -133,7 +133,7 @@ async function apply() {
   saving.value = true
   error.value = ''
   try {
-    await api.post('/api/recycle/restore', { ...current.request, preview_token: preview.value.token }, { 'Idempotency-Key': current.key })
+    await api.post<RecycleResult>('/api/recycle/restore', { ...current.request, preview_token: preview.value.token }, { 'Idempotency-Key': current.key })
     for (const item of current.request.items) {
       selected.value = selected.value.filter(row => recycleTargetKey(row) !== recycleTargetKey(item))
     }
@@ -153,6 +153,7 @@ async function apply() {
 <template>
   <div class="stack collection-page">
     <PageHeader title="回收站" :refresh="() => table?.reload()" />
+    <!-- @vue-generic {RecycleRecord} -->
     <DataTable :key="view" ref="table" endpoint="/api/recycle" :params="filters" :columns="columns" :action-width="view === 'batches' ? 150 : 92"
       :row-key="rowRecordKey" :current-page="list.page.value" :page-size="list.size.value"
       :mobile-fields="view === 'batches' ? ['name', 'deleted_by', 'deleted_at'] : undefined"
@@ -201,8 +202,8 @@ async function apply() {
         </div>
         <template v-else><strong>{{ row.name }}</strong><small class="muted recycle-id">#{{ row.id }}</small></template>
       </template>
-      <template #cell-type="{ value }">{{ recycleTypeNames[value] || value }}</template>
-      <template #cell-batch_id="{ value }">{{ value > 0 ? '#' + value : '旧记录' }}</template>
+      <template #cell-type="{ value }">{{ recycleTypeNames[String(value)] || value }}</template>
+      <template #cell-batch_id="{ value }">{{ Number(value) > 0 ? '#' + value : '旧记录' }}</template>
       <template #actions="{ row }">
         <template v-if="view === 'batches'">
           <el-button link type="primary" :disabled="!row.can_restore" :loading="collecting === row.batch_id" @click="restoreBatch(row)">

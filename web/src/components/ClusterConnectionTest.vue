@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { onScopeDispose, shallowRef } from 'vue'
 import { request } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { ClusterCheck, ClusterTestResult, Connection } from '@/api/generated'
 import EditorDialog from './EditorDialog.vue'
 
-type Capability = { resource: string; verb: string; message?: string }
-type Check = { stage: string; status: string; message: string; capabilities?: Capability[] }
-const props = defineProps<{ cluster: Row }>()
+const props = defineProps<{ cluster: Pick<Connection, 'id' | 'name'> }>()
 const emit = defineEmits<{ close: []; tested: [] }>()
 const namespace = shallowRef('')
 const testedNamespace = shallowRef('')
-const checks = shallowRef<Check[]>([])
+const checks = shallowRef<ClusterCheck[]>([])
 const busy = shallowRef(false)
 const error = shallowRef('')
 const statuses = { passed: ['通过', 'success'], failed: ['失败', 'danger'], skipped: ['未验证', 'info'], unsupported: ['能力缺口', 'warning'] } as const
@@ -32,7 +30,7 @@ async function test() {
   const controller = new AbortController()
   pending = controller
   try {
-    const result = await request<{ checks: Check[] }>('/api/clusters/' + props.cluster.id + '/test', {
+    const result = await request<ClusterTestResult>('/api/clusters/' + props.cluster.id + '/test', {
       method: 'POST', data: { namespace: target }, signal: controller.signal,
     })
     if (controller.signal.aborted) return

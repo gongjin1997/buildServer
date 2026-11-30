@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Environment } from '@/api/generated'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Collection, Plus, Sort } from '@element-plus/icons-vue'
@@ -19,8 +20,8 @@ import { recycleObject } from '@/composables/useRecycle'
 const route = useRoute(),
   router = useRouter(),
   session = useSession()
-const { rows, total, page, size, loading, error, load } = useTable((params, signal) =>
-  api.get<PageResult>('/api/environments', params, signal),
+const { rows, total, page, size, loading, error, load } = useTable<Environment>((params, signal) =>
+  api.get<PageResult<Environment>>('/api/environments', params, signal),
 )
 const search = ref('')
 const list = useListLocation(() => (route.query.tab ? 'env_' : ''))

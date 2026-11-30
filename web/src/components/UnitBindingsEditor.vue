@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Check, Delete, EditPen, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { DeploymentUnit, UnitBinding, UnitBindingOption } from "@/api/services"
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
@@ -11,12 +11,12 @@ import BindingCheckStatus from './BindingCheckStatus.vue'
 
 // Ordered resource bindings of one deployment unit. Rows inherited from the application's deployment
 // architecture are shown read-only; the unit's own rows are edited in place and saved together.
-const props = defineProps<{ environmentId: number; unit: Row; resources: Row[] }>()
-const emit = defineEmits<{ saved: [record: Row] }>()
+const props = defineProps<{ environmentId: number; unit: DeploymentUnit; resources: UnitBindingOption[] }>()
+const emit = defineEmits<{ saved: [record: DeploymentUnit] }>()
 const session = useSession()
 const base = computed(() => '/api/environments/' + props.environmentId + '/units/' + props.unit.id)
-const record = ref<Row>(props.unit)
-const draft = ref<Row[]>([])
+const record = ref<DeploymentUnit>(props.unit)
+const draft = ref<UnitBinding[]>([])
 const busy = ref(false)
 const error = ref('')
 const editingIndex = ref<number>()
@@ -40,17 +40,17 @@ function categoryLabel(type?: string) {
   return type ? appResourceTypes.has(type) ? '应用资源' : '基础设施' : ''
 }
 const candidates = computed(() => props.resources.filter((r) => r.scope_type !== 'namespace' || r.scope_id === record.value.namespace_id))
-const lookup = (id: number) => candidates.value.find((r) => r.id === id)
+const lookup = (id?: number) => candidates.value.find((r) => r.id === id)
 const writable = computed(() => record.value.mode !== 'image_only'
   && (record.value.permissions?.['service.config'] ?? session.scoped('namespace', record.value.namespace_id, 'service.config')))
-const inherited = computed<Row[]>(() => (record.value.bindings || []).filter((row: Row) => row.architecture))
+const inherited = computed<UnitBinding[]>(() => (record.value.bindings || []).filter((row: UnitBinding) => row.architecture))
 const rows = computed(() => [...draft.value, ...inherited.value])
 const checkScope = computed(() => base.value + '/bindings/')
 const checking = computed(() => [...pendingChecks.value].some((key) => key.startsWith(checkScope.value)))
 
-function stored(source: Row) {
-  return (source.bindings || []).filter((row: Row) => !row.architecture)
-    .map(({ resource_id, alias, version }: Row) => ({ resource_id, alias, version }))
+function stored(source: DeploymentUnit) {
+  return (source.bindings || []).filter((row: UnitBinding) => !row.architecture)
+    .map(({ resource_id, alias, version }: UnitBinding) => ({ resource_id, alias, version }))
 }
 function reset() {
   editingIndex.value = undefined
@@ -64,27 +64,27 @@ watch(() => props.unit, (next) => {
   reset()
 }, { immediate: true })
 
-function checkKey(binding: Row) {
+function checkKey(binding: UnitBinding) {
   return checkScope.value + binding.resource_id + '/' + binding.version
 }
-function samePin(left: Row, right: Row) {
+function samePin(left: UnitBinding, right: UnitBinding) {
   return left.resource_id === right.resource_id && left.version === right.version
 }
-function savedBinding(binding: Row): Row | undefined {
-  return record.value.bindings?.find((row: Row) => samePin(row, binding) && !!row.architecture === !!binding.architecture
+function savedBinding(binding: UnitBinding): UnitBinding | undefined {
+  return record.value.bindings?.find((row: UnitBinding) => samePin(row, binding) && !!row.architecture === !!binding.architecture
     && (row.alias ?? '') === (binding.alias ?? ''))
 }
-function canCheck(binding: Row) {
+function canCheck(binding: UnitBinding) {
   const same = draft.value.filter((row) => row.resource_id === binding.resource_id).length
   return writable.value && !!binding.version && savedBinding(binding)?.has_check_permission === true
     && same === (binding.architecture ? 0 : 1)
 }
-function name(binding: Row) {
+function name(binding: UnitBinding) {
   return lookup(binding.resource_id)?.name
-    || record.value.bindings?.find((row: Row) => row.resource_id === binding.resource_id)?.name
+    || record.value.bindings?.find((row: UnitBinding) => row.resource_id === binding.resource_id)?.name
     || '资源 #' + binding.resource_id
 }
-function pin(binding: Row) {
+function pin(binding: UnitBinding) {
   binding.version = lookup(binding.resource_id)?.version
 }
 function add() {
@@ -95,7 +95,7 @@ function remove(index: number) {
   draft.value.splice(index, 1)
   editingIndex.value = undefined
 }
-async function check(binding: Row) {
+async function check(binding: UnitBinding) {
   const key = checkKey(binding)
   if (busy.value || pendingChecks.value.has(key) || !canCheck(binding)) return
   const scope = checkScope.value
@@ -103,9 +103,9 @@ async function check(binding: Row) {
   pendingChecks.value.add(key)
   delete checkErrors.value[key]
   try {
-    const result = await api.post(scope + revision.resource_id + '/check', { version: revision.version })
+    const result = await api.post<{status: string; message?: string; checked_at?: string}>(scope + revision.resource_id + '/check', { version: revision.version })
     if (checkScope.value === scope) {
-      record.value = { ...record.value, bindings: record.value.bindings.map((row: Row) => samePin(row, revision) ? {
+      record.value = { ...record.value, bindings: record.value.bindings.map((row: UnitBinding) => samePin(row, revision) ? {
         ...row, check_status: result.status, check_message: result.message, checked_at: result.checked_at,
       } : row) }
     }
@@ -124,7 +124,7 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
-    const saved = await api.put(base.value, {
+    const saved = await api.put<Partial<DeploymentUnit>>(base.value, {
       base_version: record.value.base_version ?? record.value.version,
       bindings: draft.value.map((binding) => ({ ...binding, alias: binding.alias?.trim() || undefined })),
     })

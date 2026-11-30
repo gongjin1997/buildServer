@@ -3,7 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { Close } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
 import type { AccountListItem } from '@/api/generated'
-import type { Row } from '@/api/types'
+import type { AuditEvent, Grant } from '@/api/models'
+import type { PageResult } from '@/api/types'
 import { scopeLabels, type GrantScope } from '@/domain/access'
 import { errorMessage, formatValue } from '@/domain/format'
 import { useSession } from '@/stores/session'
@@ -11,9 +12,9 @@ import { useSession } from '@/stores/session'
 const props = defineProps<{ account?: AccountListItem }>()
 const emit = defineEmits<{ close: []; edit: []; reset: []; toggle: [] }>()
 const session = useSession()
-const grants = ref<Row[]>([])
+const grants = ref<Grant[]>([])
 const grantTotal = ref(0)
-const events = ref<Row[]>([])
+const events = ref<AuditEvent[]>([])
 const loading = ref(false)
 const error = ref('')
 const canAudit = computed(() => session.global('audit.view'))
@@ -32,8 +33,8 @@ watch(() => props.account?.id, async (id) => {
   loading.value = true
   try {
     const [bindings, audit] = await Promise.all([
-      api.get<{ items: Row[]; total: number }>('/api/bindings', { user_id: id, limit: 50 }, current.signal),
-      canAudit.value ? api.get<{ items: Row[] }>('/api/audit', { username: props.account.username, limit: 6 }, current.signal) : undefined,
+      api.get<PageResult<Grant>>('/api/bindings', { user_id: id, limit: 50 }, current.signal),
+      canAudit.value ? api.get<PageResult<AuditEvent>>('/api/audit', { username: props.account.username, limit: 6 }, current.signal) : undefined,
     ])
     if (current.signal.aborted) return
     grants.value = bindings.items
@@ -47,7 +48,7 @@ watch(() => props.account?.id, async (id) => {
 }, { immediate: true })
 
 const initial = computed(() => (props.account?.display_name || props.account?.username || '?').slice(0, 1).toUpperCase())
-function scopeText(row: Row) {
+function scopeText(row: Grant) {
   if (row.scope_type === 'global') return scopeLabels.global
   const name = row.cluster_name ? `${row.cluster_name} / ${row.scope_name}` : row.scope_name || `#${row.scope_id}`
   return `${scopeLabels[row.scope_type as GrantScope]} · ${name}`
@@ -101,7 +102,7 @@ const statusText: Record<string, string> = { active: '有效', expired: '已过�
             </div>
             <div class="account-grant-state">
               <el-tag size="small" :type="grant.status === 'active' ? (grant.expiring ? 'warning' : 'success') : 'info'">
-                {{ grant.status === 'active' && grant.expiring ? '即将到期' : statusText[grant.status] }}
+                {{ grant.status === 'active' && grant.expiring ? '即将到期' : statusText[grant.status || ''] }}
               </el-tag>
               <small>{{ grant.expires_at ? formatValue('expires_at', grant.expires_at) + ' 到期' : '长期有效' }}</small>
             </div>

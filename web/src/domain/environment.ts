@@ -150,3 +150,12 @@ export function environmentRedirect(path: string, query: LocationQuery) {
     return { path: '/environments', query: next }
   }
 }
+
+/** The ERP base image fields of an environment draft (create or edit). */
+export interface ERPBaseDraft {
+  id?: number
+  tier?: string
+  erp_base_image?: string
+  erp_base_registry_id?: number | null
+  erp_base_registry_version?: number | null
+}

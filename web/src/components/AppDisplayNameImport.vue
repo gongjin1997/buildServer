@@ -2,14 +2,18 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
 import { errorMessage } from '@/domain/format'
 import { invalidateWorkspace } from '@/stores/workspace'
 import EditorDialog from './EditorDialog.vue'
 
 const props = defineProps<{ modelValue: boolean; projectId?: number }>()
 const emit = defineEmits<{ 'update:modelValue': [boolean]; applied: [number] }>()
-const text = ref(''), preview = ref<Row>(), busy = ref(false), error = ref('')
+interface DisplayNameImport {
+  counts: Record<string, number>
+  applied?: number
+  items: { app_name?: string; project_name?: string; action: string; message?: string; name?: string; display_name?: string }[]
+}
+const text = ref(''), preview = ref<DisplayNameImport>(), busy = ref(false), error = ref('')
 const actions: Record<string, { label: string; type: 'success' | 'info' | 'warning' | 'danger' | 'primary' }> = {
   update: { label: '将更新', type: 'primary' },
   unchanged: { label: '无变化', type: 'info' },
@@ -27,7 +31,7 @@ async function send(apply: boolean) {
   busy.value = true
   error.value = ''
   try {
-    const result = await api.post('/api/apps/display-names', { text: text.value, apply, project_id: props.projectId || undefined })
+    const result = await api.post<DisplayNameImport>('/api/apps/display-names', { text: text.value, apply, project_id: props.projectId || undefined })
     if (apply) {
       invalidateWorkspace()
       ElMessage.success(`已更新 ${result.applied} 个应用的中文名称`)

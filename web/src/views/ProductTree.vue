@@ -1,22 +1,25 @@
 <script setup lang="ts">
+import type { CatalogUnit } from '@/api/models'
+import type { ProductApp, ProductProject, BuildJob } from '@/api/generated'
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { Folder, FolderOpened, Grid, Plus, Search } from '@element-plus/icons-vue'
 import { useRouter, useRoute } from 'vue-router'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
 import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import { useWorkspaceStore } from '@/stores/workspace'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import RowMenu from '@/components/RowMenu.vue'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import AppDisplayNameImport from '@/components/AppDisplayNameImport.vue'
 import { recycleObject } from '@/composables/useRecycle'
+import type { ProductTree } from '@/api/generated'
 const router = useRouter(),
   route = useRoute(),
   session = useSession()
-const projects = ref<Row[]>([]),
+const projects = ref<ProductProject[]>([]),
   error = ref(''),
   loading = ref(false)
 const query = ref(typeof route.query.tree_q === 'string' ? route.query.tree_q : '')
@@ -37,23 +40,23 @@ const matches = (s: string) => s.toLowerCase().includes(query.value.trim().toLow
 const visible = computed(() =>
   projects.value
     .map(
-      (p): Row => ({ ...p, filtered: matches(p.name) ? p.apps : p.apps.filter((a: Row) => matches(a.name) || matches(a.display_name || '')) }),
+      p => ({ ...p, filtered: matches(p.name) ? p.apps : p.apps.filter(a => matches(a.name) || matches(a.display_name || '')) }),
     )
     .filter((p) => matches(p.name) || p.filtered.length),
 )
 const selected = computed(
   () => visible.value.find((p) => p.id === Number(route.query.project_id)) || visible.value[0],
 )
-const app = computed(() => selected.value?.filtered.find((a: Row) => a.id === Number(route.query.app_id)))
+const app = computed(() => selected.value?.filtered.find(a => a.id === Number(route.query.app_id)))
 const filters = computed(() => ({ project_id: selected.value?.id, app_id: app.value?.id }))
-const serviceTable = ref<InstanceType<typeof DataTable>>()
-const jobTable = ref<InstanceType<typeof DataTable>>()
-const appTable = ref<InstanceType<typeof DataTable>>()
+const serviceTable = ref<TableHandle>()
+const jobTable = ref<TableHandle>()
+const appTable = ref<TableHandle>()
 const namingOpen = ref(false)
 async function namesApplied() {
   await Promise.all([load(), appTable.value?.reload()])
 }
-function choose(p: Row, a?: Row) {
+function choose(p: ProductProject, a?: ProductApp) {
   void router.replace({ path: '/products', query: { ...route.query, project_id: p.id, app_id: a?.id } })
 }
 let pending: AbortController | undefined
@@ -64,7 +67,7 @@ async function load() {
   pending = request
   loading.value = true
   try {
-    const result = await api.get('/api/product-tree', {}, request.signal)
+    const result = await api.get<ProductTree>('/api/product-tree', {}, request.signal)
     if (!request.signal.aborted) { projects.value = result.items; error.value = '' }
   } catch (e) {
     if (!request.signal.aborted) error.value = errorMessage(e, '产品树加载失败')
@@ -173,6 +176,7 @@ onMounted(load)
 
           </div>
         </section>
+        <!-- @vue-generic {CatalogUnit} -->
         <DataTable
           v-if="app"
           ref="serviceTable"
@@ -188,6 +192,7 @@ onMounted(load)
             <el-button link type="primary" @click="router.push('/services/' + row.id)">查看服务</el-button>
             <el-button v-if="row.permissions?.['service.delete']" link type="danger" @click="remove('service', row.id)">删除</el-button>
           </template></DataTable>
+        <!-- @vue-generic {BuildJob} -->
         <DataTable
           v-if="app && session.scoped('project', selected.id, 'job.view')"
           ref="jobTable"
@@ -210,6 +215,7 @@ onMounted(load)
             ></template
           ></DataTable
         >
+        <!-- @vue-generic {ProductApp} -->
         <DataTable v-if="!app && session.scoped('project', selected.id, 'app.view')" ref="appTable"
           endpoint="/api/apps" :params="{ project_id: selected.id }" title="项目应用" empty-title="项目下暂无应用"
           :actions="session.scoped('project', selected.id, 'app.manage')" :columns="[

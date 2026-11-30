@@ -1,18 +1,12 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends ERPBaseDraft">
 import { computed, shallowRef, watch } from 'vue'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { ERPBaseConnection, ERPBaseConnections } from '@/api/generated'
+import type { ERPBaseDraft } from '@/domain/environment'
 
 defineProps<{ disabled?: boolean }>()
-const model = defineModel<Row>({ required: true })
-interface Connection {
-  id: number
-  version: number
-  name: string
-  server: string
-  endpoint?: string
-}
-const connections = shallowRef<Connection[]>([])
+const model = defineModel<T>({ required: true })
+const connections = shallowRef<ERPBaseConnection[]>([])
 const error = shallowRef('')
 const loading = shallowRef(false)
 const host = (value: string) => value.trim().replace(/^https?:\/\//, '').split('/')[0]
@@ -27,7 +21,7 @@ watch([() => model.value.id, () => model.value.tier], async ([id, tier], _, onCl
   error.value = ''
   connections.value = []
   try {
-    const result = await api.get<{ items: Connection[] }>('/api/environments/erp-base-connections', {
+    const result = await api.get<ERPBaseConnections>('/api/environments/erp-base-connections', {
       environment_id: id, tier,
     }, controller.signal)
     if (!controller.signal.aborted) connections.value = result.items

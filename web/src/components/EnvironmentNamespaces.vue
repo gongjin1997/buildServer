@@ -8,29 +8,30 @@ import type { EnvironmentNamespaceCandidates, NamespaceCandidate } from '@/api/g
 import { useDraft, confirmAction } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import { recycleObject } from '@/composables/useRecycle'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { useWorkspaceContext } from '@/composables/useWorkspace'
 import { useSession } from '@/stores/session'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
 import { EditPen, Connection, Document, Camera } from '@element-plus/icons-vue'
 import { useListLocation } from '@/composables/useListLocation'
 import EditorDialog from './EditorDialog.vue'
 import ClusterSnapshotDialog from './ClusterSnapshotDialog.vue'
-const props = defineProps<{ environment: Row }>(),
+const props = defineProps<{ environment: LegacyFields }>(),
   emit = defineEmits<{ updated: [] }>()
 const base = computed(() => '/api/environments/' + props.environment.id),
   session = useSession(),
   route = useRoute(),
   workspace = useWorkspaceContext()
-const table = ref<InstanceType<typeof DataTable>>()
+const table = ref<TableHandle>()
 const location = useListLocation('namespace_')
 const search = ref('')
 const query = computed(() => location.value('q'))
 watch(query, (value) => { search.value = value }, { immediate: true })
-const allocation = ref<Row>(), selectedProject = ref<number>()
+const allocation = ref<LegacyFields>(), selectedProject = ref<number>()
 const allocationError = ref(''), allocationBusy = ref(false)
-const snapshotNS = ref<Row>(), snapshotOpen = ref(false)
-function openSnapshot(row: Row) {
+const snapshotNS = ref<LegacyFields>(), snapshotOpen = ref(false)
+function openSnapshot(row: LegacyFields) {
   snapshotNS.value = row
   snapshotOpen.value = true
 }
@@ -42,7 +43,7 @@ const allocatedProjects = computed(() => workspace.data.value.projects.filter((p
 const unallocatedProjects = computed(() => workspace.data.value.projects.filter(
   (project) => !allocatedProjects.value.some((item) => item.id === project.id),
 ))
-async function openAllocation(row: Row) {
+async function openAllocation(row: LegacyFields) {
   if (busy.value || allocationBusy.value || !await allowed()) return
   closeNs()
   allocation.value = row
@@ -50,7 +51,7 @@ async function openAllocation(row: Row) {
   selectedProject.value = unallocatedProjects.value.some((p) => p.id === project) ? project : undefined
   allocationError.value = ''
 }
-async function updateAllocation(project: Row | undefined, remove = false) {
+async function updateAllocation(project: LegacyFields | undefined, remove = false) {
   const namespace = allocation.value
   if (!namespace || allocationBusy.value || !project) return
   if (remove && !(await confirmAction('取消项目的命名空间分配？', project.name + ' / ' + namespace.name))) return
@@ -78,8 +79,8 @@ const bindingLink = computed(() => ({
   query: { tab: 'units', panel: 'units', project_id: route.query.project_id, app_id: route.query.app_id },
 }))
 const nsOpen = ref(false),
-  ns = ref<Row>({}),
-  clusters = ref<Row[]>([]),
+  ns = ref<LegacyFields>({}),
+  clusters = ref<LegacyFields[]>([]),
   error = ref(''),
   busy = ref(false)
 const boundCluster = ref<number>()
@@ -149,7 +150,7 @@ async function cancelNs() {
   if (dirty.value && !(await allowed())) return
   closeNs()
 }
-async function editRegistration(row: Row) {
+async function editRegistration(row: LegacyFields) {
   if (busy.value || allocationBusy.value || !session.global('cluster.manage') || !await allowed()) return
   allocation.value = undefined
   ns.value = { id: row.id, name: row.name, mode: 'edit' }
@@ -165,9 +166,9 @@ async function openNs() {
   const path = base.value
   busy.value = true
   try {
-    const req = await api.get(path + '/resource-request')
+    const req = await api.get<LegacyFields>(path + '/resource-request')
     if (path !== base.value) return
-    const cluster = req.items.find((r: Row) => r.key === 'cluster')
+    const cluster = req.items.find((r: LegacyFields) => r.key === 'cluster')
     boundCluster.value = req.selections.cluster || undefined
     clusters.value = cluster?.options || []
     if (boundCluster.value && !clusters.value.some((item) => item.id === boundCluster.value)) {
@@ -237,6 +238,7 @@ async function removeRegistration(id = ns.value.id) {
 <template>
   <div class="stack">
     <el-alert v-if="error && !nsOpen && !registrationId" type="error" :title="error" :closable="false" />
+    <!-- @vue-generic {LegacyFields} -->
     <DataTable
       v-if="session.can('namespace.view', 'project.manage')"
       ref="table"

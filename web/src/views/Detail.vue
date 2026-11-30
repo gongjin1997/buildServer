@@ -9,7 +9,7 @@ import ReleasePlanPreview from "@/components/ReleasePlanPreview.vue";
 import { formatValue, formatBytes, errorMessage } from "@/domain/format";
 import { clone } from "@/domain/forms";
 import PageHeader from "@/components/PageHeader.vue";
-import type { Row } from "@/api/types";
+import type { LegacyFields } from "@/api/legacy"
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage as message } from "element-plus";
@@ -28,13 +28,13 @@ const route = useRoute(),
   session = useSession(),
   entity = computed(() => route.params.environmentId ? "namespaces" : route.path.split("/")[1] || ""),
   id = computed(() => Number(route.params.id)),
-  record = ref<Row>({}),
-  draft = ref<Row>({}),
+  record = ref<LegacyFields>({}),
+  draft = ref<LegacyFields>({}),
   error = ref(""),
   busy = ref(false),
   loading = ref(false),
 
-  ingressResources = ref<Row[]>([]);
+  ingressResources = ref<LegacyFields[]>([]);
 const tab = computed({
   get: () => String(route.query.tab || "overview"),
   set: (value: string) => { void router.replace({ query: { ...route.query, tab: value } }) },
@@ -48,7 +48,7 @@ const endpoint = computed(() =>
 let detailController: AbortController | undefined;
 onBeforeUnmount(() => detailController?.abort());
 async function load(signal?: AbortSignal) {
-  const data = await loadWorkspaceRecord(`${endpoint.value}/${id.value}`, Number(route.params.environmentId), signal);
+  const data = await loadWorkspaceRecord<LegacyFields & { environment_id?: number }>(`${endpoint.value}/${id.value}`, Number(route.params.environmentId), signal);
   if (signal?.aborted) return;
   record.value = data;
   if (entity.value === "presets") {
@@ -73,7 +73,7 @@ function nextPollDelay(moreLog: boolean): boolean | number {
 }
 const polling = usePolling(async (signal) => {
   if (entity.value !== "jobs" && entity.value !== "releases") return false;
-  const nextRecord = await api.get(`${endpoint.value}/${id.value}`, {}, signal);
+  const nextRecord = await api.get<LegacyFields>(`${endpoint.value}/${id.value}`, {}, signal);
   if (signal.aborted) return false;
   record.value = nextRecord;
   const moreLog = await pullLog(signal);
@@ -118,7 +118,7 @@ async function initialize() {
     }
 
     if (entity.value === "namespaces") {
-      const p = await api.get(`/api/namespaces/${id.value}/profile`, {}, current.signal);
+      const p = await api.get<LegacyFields>(`/api/namespaces/${id.value}/profile`, {}, current.signal);
       if (current.signal.aborted) return;
       draft.value = {
         ...p,
@@ -127,7 +127,7 @@ async function initialize() {
         policy: record.value.policy || {},
       };
       ingressResources.value = (
-        await fetchAll("/api/resources", { environment_id: record.value.environment_id }, current.signal)
+        await fetchAll<LegacyFields>("/api/resources", { environment_id: record.value.environment_id }, current.signal)
       ).filter(
         (r) =>
           r.scope_type === "platform" ||
@@ -143,7 +143,7 @@ async function initialize() {
 onMounted(initialize);
 watch([entity, id], initialize);
 const operationKeys = new Map<string, string>();
-async function action(path: string, data: Row = {}) {
+async function action(path: string, data: LegacyFields = {}) {
   if (busy.value) return;
   if(path.endsWith('/reject')&&!String(data.comment||'').trim()){error.value='请填写拒绝原因';return}
   if(path.endsWith('/resolve')&&!String(data.comment||'').trim()){error.value='请填写核对结论';return}
@@ -236,7 +236,7 @@ async function savePreset() {
     const body = {
       ...draft.value,
       base_version: record.value.version,
-      default_config_sets: (draft.value.default_config_sets || []).map((set: Row) => ({
+      default_config_sets: (draft.value.default_config_sets || []).map((set: LegacyFields) => ({
         ...set,
         entries: entryPayload(set.entries || [], set.kind),
       })),
@@ -254,15 +254,15 @@ async function savePreset() {
 }
 
 const importSource = ref(""),
-  importAnalysis = ref<Row | null>(null),
-  importResults = ref<Row[]>([]),
-  importApps = ref<{ label: string; value: any }[]>([]);
+  importAnalysis = ref<LegacyFields | null>(null),
+  importResults = ref<LegacyFields[]>([]),
+  importApps = ref<{ label: string; value: string | number }[]>([]);
 async function analyzeImport() {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
   try {
-    importAnalysis.value = await api.post(`/api/namespaces/${id.value}/imports/analyze`, {
+    importAnalysis.value = await api.post<LegacyFields>(`/api/namespaces/${id.value}/imports/analyze`, {
       source: importSource.value,
     });
     const context = await useWorkspaceStore().ensure()
@@ -278,8 +278,8 @@ async function analyzeImport() {
 async function applyImport() {
   if (busy.value || !importAnalysis.value) return;
   const selections = importAnalysis.value.items
-    .filter((r: Row) => r.app_id)
-    .map((r: Row) => ({
+    .filter((r: LegacyFields) => r.app_id)
+    .map((r: LegacyFields) => ({
       name: r.name,
       kind: r.kind,
       app_id: r.app_id,
@@ -294,7 +294,7 @@ async function applyImport() {
   busy.value = true;
   error.value = "";
   try {
-    const result = await api.post(`/api/namespaces/${id.value}/imports/apply`, {
+    const result = await api.post<LegacyFields>(`/api/namespaces/${id.value}/imports/apply`, {
       source: importSource.value,
       source_hash: importAnalysis.value.source_hash,
       selections,

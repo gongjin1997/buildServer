@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api, request } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { templateBases, type TemplateDefinition, type TemplateObject } from '@/domain/workload-template-meta'
 import { errorMessage } from '@/domain/format'
 import { useWorkspaceContext } from '@/composables/useWorkspace'
 import WorkloadObjectConditions from './WorkloadObjectConditions.vue'
 
 const props = defineProps<{
-  edition: Row
+  edition: LegacyFields
   definition: TemplateDefinition
   environmentId?: number
-  units?: Row[]
+  units?: LegacyFields[]
 }>()
 const workspace = useWorkspaceContext()
 const tab = ref<'structure' | 'unit'>('structure')
@@ -35,20 +35,20 @@ function condition(o: TemplateObject) {
 
 const chosenEnvironment = shallowRef<number>()
 const env = computed(() => props.environmentId || chosenEnvironment.value)
-const remoteUnits = shallowRef<Row[]>([])
+const remoteUnits = shallowRef<LegacyFields[]>([])
 const units = computed(() => props.environmentId ? (props.units || []) : remoteUnits.value)
 const unit = shallowRef<number>()
 const unitRecord = computed(() => units.value.find(v => v.id === unit.value))
 const image = ref('')
-const result = shallowRef<Row>()
+const result = shallowRef<LegacyFields>()
 const waiting = ref(false), finding = ref(false), error = ref('')
 const retry = ref(0), reload = ref(0)
 const activeResource = ref('')
-const resources = computed<Row[]>(() => (result.value?.resources || []).filter((v: Row) => v.change !== 'removed'))
+const resources = computed<LegacyFields[]>(() => (result.value?.resources || []).filter((v: LegacyFields) => v.change !== 'removed'))
 const resource = computed(() => resources.value.find(v => resourceKey(v) === activeResource.value)
   || resources.value.find(v => ['Deployment','DaemonSet'].includes(v.kind)) || resources.value[0])
 const selectedImage = shallowRef('')
-function resourceKey(v: Row) { return v.kind + '/' + v.name }
+function resourceKey(v: LegacyFields) { return v.kind + '/' + v.name }
 watch([() => workspace.data.value.environments, () => props.environmentId], ([items, fixed]) => {
   if (!fixed && items.length === 1 && !chosenEnvironment.value) chosenEnvironment.value = items[0]?.id
 }, { immediate: true })
@@ -64,7 +64,7 @@ watch([env, tab, retry], async ([id, active], _, invalidate) => {
   invalidate(() => controller.abort())
   finding.value = true
   try {
-    const data = await api.get('/api/environments/'+id+'/app-bindings', {}, controller.signal)
+    const data = await api.get<LegacyFields>('/api/environments/'+id+'/app-bindings', {}, controller.signal)
     if (!controller.signal.aborted) remoteUnits.value = data.units || []
   } catch (e) {
     if (!controller.signal.aborted) error.value = errorMessage(e, '加载部署单元失败')
@@ -85,7 +85,7 @@ watch([env, unit, tab, selectedImage, reload, () => props.edition.id], async ([e
   error.value = ''
   waiting.value = true
   try {
-    const data = await request<Row>('/api/workload-templates/'+props.edition.template_id+'/versions/'+props.edition.id+'/preview',
+    const data = await request<LegacyFields>('/api/workload-templates/'+props.edition.template_id+'/versions/'+props.edition.id+'/preview',
       { method:'POST', data:{ environment_id:eid, unit_id:uid, image:selectedImage.value }, signal:controller.signal })
     if (!controller.signal.aborted) result.value = data
   } catch (e) { if (!controller.signal.aborted) error.value = errorMessage(e, '模板渲染失败') }
@@ -95,7 +95,7 @@ function render() {
   if (selectedImage.value === image.value.trim()) reload.value++
   else selectedImage.value = image.value.trim()
 }
-function configLink(gap?: Row) {
+function configLink(gap?: LegacyFields) {
   const panel = gap?.secret ? 'sensitive' : 'unit'
   return { path: '/environments/' + env.value, query: {
     tab: 'config', panel, unit_id: unit.value, ...(gap?.key && { ['system_' + panel + '_key']:gap.key, artifact_key:gap.key }),

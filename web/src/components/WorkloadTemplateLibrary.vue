@@ -2,7 +2,7 @@
 import { computed, provide, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { confirmAction, useDraft } from '@/composables/workflow'
 import { recycleObject } from '@/composables/useRecycle'
 import { editorReturnLabel } from '@/composables/useEditorPages'
@@ -15,16 +15,16 @@ import PublishedWorkload from './PublishedWorkload.vue'
 import EmptyState from './EmptyState.vue'
 import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
 
-const props = defineProps<{ environmentId?: number; units?: Row[] }>()
+const props = defineProps<{ environmentId?: number; units?: LegacyFields[] }>()
 provide(editorReturnLabel, computed(() => props.environmentId ? '环境模板库' : '工作负载模板库'))
 const emit = defineEmits<{ published: [] }>()
 const session = useSession()
 const workspace = useWorkspaceContext()
 const base = '/api/workload-templates'
-const templates = shallowRef<Row[]>([])
+const templates = shallowRef<LegacyFields[]>([])
 const loading = shallowRef(false)
 const listError = shallowRef('')
-const active = shallowRef<Row>()
+const active = shallowRef<LegacyFields>()
 const draft = ref<TemplateDefinition>()
 const { clean, dirty, allowed } = useDraft(draft)
 const open = shallowRef(false)
@@ -33,7 +33,7 @@ const inspectLoading = shallowRef(false)
 const busy = shallowRef(false)
 const error = shallowRef('')
 const revision = shallowRef<number>()
-const edition = shallowRef<Row>()
+const edition = shallowRef<LegacyFields>()
 const canEdit = computed(() => !!active.value && !active.value.builtin && (active.value.environment_id ? session.global('environment.config') : session.global('config.manage')))
 const activeObject = shallowRef(0)
 const editorTab = shallowRef('fields')
@@ -44,8 +44,8 @@ const sourceVersion = shallowRef<number>()
 const sourceChoice = shallowRef<'new' | 'derived'>('new')
 const previewUnit = shallowRef<number>()
 const previewEnvironment = shallowRef<number>()
-const platformUnits = shallowRef<Row[]>([])
-const preview = shallowRef<Row>()
+const platformUnits = shallowRef<LegacyFields[]>([])
+const preview = shallowRef<LegacyFields>()
 const draftWritable = computed(() => {
   if (!active.value || active.value.builtin || revision.value) return false
   return active.value.environment_id ? session.global('environment.config') : session.global('config.manage')
@@ -91,7 +91,7 @@ function fill(definition?: TemplateDefinition) {
   editorTab.value = 'fields'
   clean()
 }
-async function inspect(row: Row) {
+async function inspect(row: LegacyFields) {
   editRequest?.abort()
   const controller = new AbortController()
   editRequest = controller
@@ -105,11 +105,11 @@ async function inspect(row: Row) {
   inspectLoading.value = true
   error.value = ''
   try {
-    const result = await api.get(base + '/' + row.id, {}, controller.signal)
+    const result = await api.get<LegacyFields>(base + '/' + row.id, {}, controller.signal)
     if (controller.signal.aborted) return
     active.value = result
     if (result.version_id) {
-      const published = await api.get(base + '/' + row.id + '/versions/' + result.version_id, {}, controller.signal)
+      const published = await api.get<LegacyFields>(base + '/' + row.id + '/versions/' + result.version_id, {}, controller.signal)
       if (controller.signal.aborted) return
       revision.value = published.id
       edition.value = published
@@ -137,7 +137,7 @@ async function create() {
   busy.value = true
   error.value = ''
   try {
-    const result = await api.post(base, {
+    const result = await api.post<LegacyFields>(base, {
       name: newName.value.trim(), environment_id: props.environmentId,
       source_version_id: sourceChoice.value === 'derived' ? sourceVersion.value : undefined,
     })
@@ -159,12 +159,12 @@ async function chooseRevision(id?: number) {
   try {
     const path = base + '/' + active.value.id
     if (id) {
-      const result = await api.get(path + '/versions/' + id)
+      const result = await api.get<LegacyFields>(path + '/versions/' + id)
       edition.value = result
       fill(result.definition)
     } else {
       edition.value = undefined
-      const result = await api.get(path)
+      const result = await api.get<LegacyFields>(path)
       active.value = result
       fill(result.definition)
     }
@@ -235,7 +235,7 @@ async function saveDraft() {
   busy.value = true
   error.value = ''
   try {
-    const saved = await api.put(base + '/' + active.value.id + '/draft', {
+    const saved = await api.put<LegacyFields>(base + '/' + active.value.id + '/draft', {
       base_version: active.value.draft_version, definition: draft.value,
     })
     active.value = { ...active.value, ...saved }
@@ -259,7 +259,7 @@ async function publish() {
   error.value = ''
   try {
     await api.post(base + '/' + active.value.id + '/versions', { base_version: active.value.draft_version })
-    const result = await api.get(base + '/' + active.value.id)
+    const result = await api.get<LegacyFields>(base + '/' + active.value.id)
     active.value = result
     fill(result.definition)
     await reload()
@@ -280,7 +280,7 @@ watch(previewEnvironment, async (id, _, onCleanup) => {
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   try {
-    const result = await api.get('/api/environments/' + id + '/app-bindings', {}, controller.signal)
+    const result = await api.get<LegacyFields>('/api/environments/' + id + '/app-bindings', {}, controller.signal)
     if (!controller.signal.aborted) platformUnits.value = result.units || []
   } catch (reason) {
     if (!controller.signal.aborted) error.value = errorMessage(reason, '加载部署单元失败')
@@ -292,7 +292,7 @@ async function renderDraft() {
   busy.value = true
   error.value = ''
   try {
-    preview.value = await api.post(base + '/' + active.value.id + '/preview', {
+    preview.value = await api.post<LegacyFields>(base + '/' + active.value.id + '/preview', {
       environment_id: env, unit_id: previewUnit.value, definition: draft.value,
     })
   } catch (reason) {
@@ -301,10 +301,10 @@ async function renderDraft() {
     busy.value = false
   }
 }
-function canRecycle(row: Row) {
+function canRecycle(row: LegacyFields) {
   return !row.builtin && (row.environment_id ? session.global('environment.config') : session.global('config.manage'))
 }
-async function remove(row: Row) {
+async function remove(row: LegacyFields) {
   if (await recycleObject('workload_template', row.id)) await reload()
 }
 </script>

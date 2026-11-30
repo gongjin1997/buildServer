@@ -1,15 +1,15 @@
 <script setup lang="ts">
+import type { ReleasePlan, ManifestResource } from '@/api/generated'
 import { computed, shallowRef, watch } from 'vue'
-import type { Row } from '@/api/types'
 
-const props = defineProps<{ plan: Row }>()
+const props = defineProps<{ plan: ReleasePlan }>()
 const selection = shallowRef('')
-const objects = computed<Row[]>(() => props.plan.resources || [])
+const objects = computed(() => props.plan.resources || [])
 const selected = computed(() => objects.value.find((row) => objectKey(row) === selection.value) || objects.value[0])
 const selectionKey = computed({ get: () => selected.value ? objectKey(selected.value) : '', set: (key: string) => { selection.value = key } })
-const dependencies = computed<Row[]>(() => props.plan.dependencies || [])
-const diagnostics = computed<Row[]>(() => props.plan.diagnostics || [])
-const steps = computed<Row[]>(() => props.plan.steps || [])
+const dependencies = computed(() => props.plan.dependencies || [])
+const diagnostics = computed(() => props.plan.diagnostics || [])
+const steps = computed(() => props.plan.steps || [])
 const configWarnings = computed<string[]>(() => props.plan.config_warnings || [])
 const changes: Record<string, string> = { added: '新增', changed: '有变更', unchanged: '未变更', removed: '移除' }
 const dependencyStates: Record<string, string> = { available: '可用', missing: '缺少对象', missing_key: '缺少键', invalid_secret_type: '拉取凭据类型无效', unavailable: '无法核验', invalid_reference: '引用无效' }
@@ -24,7 +24,7 @@ const effectText = computed(() => {
 })
 const codes: Record<string, string> = { FIELD_REJECTED: '字段未被集群接收', API_WARNING: '集群返回警告', METRICS_UNAVAILABLE: '指标 API 不可用', INPUT_UNAVAILABLE: '固定配置引用不可用', DRY_RUN_FAILED: '集群预检失败' }
 
-function objectKey(row: Row) {
+function objectKey(row: Pick<ManifestResource, "namespace" | "kind" | "name">) {
   return [row.namespace, row.kind, row.name].join('/')
 }
 
@@ -71,7 +71,7 @@ watch(() => props.plan.baseline_id, () => { selection.value = '' })
       <ul class="plan-body">
         <li v-for="(row, index) in dependencies" :key="[objectKey(row), row.path, row.key, index].join('/')">
           {{ row.kind }}/{{ row.name }}<template v-if="row.key"> · {{ row.key }}</template>
-          · {{ row.purpose }} · {{ dependencyStates[row.status] || '待预检' }}<template v-if="row.optional">（可选）</template>
+          · {{ row.purpose }} · {{ dependencyStates[row.status ?? ''] || '待预检' }}<template v-if="row.optional">（可选）</template>
         </li>
       </ul>
     </details>

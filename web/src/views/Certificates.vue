@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Download, Upload, UploadFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import type { UploadFile } from 'element-plus'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { api } from '@/api/http'
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
@@ -13,6 +13,7 @@ import { recycleObject } from "@/composables/useRecycle"
 import { useListLocation } from '@/composables/useListLocation'
 import { downloadFile, type DownloadFile } from '@/domain/download'
 import { errorMessage, formatBytes, formatValue } from '@/domain/format'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import EditorDialog from '@/components/EditorDialog.vue'
 import EnvironmentUnitPicker from '@/components/EnvironmentUnitPicker.vue'
@@ -92,9 +93,9 @@ function queryCertificates(reset = false) {
 const session = useSession()
 const managed = computed(() => props.canManage ?? session.can('certificate.manage'))
 const canDownload = computed(() => session.global('secret.view') && session.global('certificate.view'))
-const table = ref<InstanceType<typeof DataTable>>()
-const draft = ref<Row>({})
-const editing = ref<Row>()
+const table = ref<TableHandle>()
+const draft = ref<LegacyFields>({})
+const editing = ref<LegacyFields>()
 const error = shallowRef('')
 const busy = shallowRef(false)
 const reading = shallowRef(false)
@@ -103,15 +104,15 @@ const { clean, allowed } = useDraft(draft)
 const reload = () => table.value?.reload()
 defineExpose({ reload })
 
-const detail = ref<Row>()
+const detail = ref<LegacyFields>()
 const versionsOpen = shallowRef(false)
 const versionError = shallowRef('')
 const versionLoading = shallowRef(false)
-const mounts = shallowRef<Row>()
+const mounts = shallowRef<LegacyFields>()
 const mountsOpen = shallowRef(false)
 const downloading = shallowRef<number>()
 const deleting = shallowRef<number>()
-async function download(row: Row) {
+async function download(row: LegacyFields) {
   if (!canDownload.value || downloading.value) return
   const endpoint = props.endpoint
   downloading.value = row.id
@@ -124,7 +125,7 @@ async function download(row: Row) {
     downloading.value = undefined
   }
 }
-async function remove(row: Row) {
+async function remove(row: LegacyFields) {
   if (!managed.value || deleting.value) return
   const endpoint = props.endpoint
   deleting.value = row.id
@@ -136,7 +137,7 @@ async function remove(row: Row) {
 }
 let fileTicket = 0
 const uploadFiles = ref<UploadFile[]>([])
-function open(row?: Row) {
+function open(row?: LegacyFields) {
   fileTicket++
   reading.value = false
   editing.value = row
@@ -210,13 +211,13 @@ async function save() {
     busy.value = false
   }
 }
-async function openVersions(row: Row) {
+async function openVersions(row: LegacyFields) {
   detail.value = row
   versionsOpen.value = true
   versionError.value = ''
   versionLoading.value = true
   try {
-    const result = await api.get(props.endpoint + '/' + row.id)
+    const result = await api.get<LegacyFields>(props.endpoint + '/' + row.id)
     if (detail.value?.id === row.id) detail.value = result
   } catch (e) {
     if (detail.value?.id === row.id) versionError.value = e instanceof Error ? e.message : '版本加载失败'
@@ -229,6 +230,7 @@ async function openVersions(row: Row) {
 <template>
   <div class="stack" :class="{ 'collection-page': !embedded }">
     <PageHeader v-if="!embedded" title="证书管理" :refresh="reload" />
+    <!-- @vue-generic {LegacyFields} -->
     <DataTable
       ref="table"
       aria-label="证书列表"

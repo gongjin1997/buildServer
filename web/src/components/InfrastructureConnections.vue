@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { Connection } from '@/api/generated'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, request } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { useListLocation } from '@/composables/useListLocation'
 import { useDraft } from '@/composables/workflow'
 import { recycleObject } from "@/composables/useRecycle"
@@ -12,6 +13,7 @@ import { tiers } from '@/domain/environment'
 import { registryEndpoint, registryUsesHTTP } from '@/domain/registry-connection'
 import { useSession } from '@/stores/session'
 import { useWorkspaceStore } from '@/stores/workspace'
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
 import InfrastructureConnectionForm from './InfrastructureConnectionForm.vue'
 import ClusterConnectionTest from './ClusterConnectionTest.vue'
@@ -25,7 +27,7 @@ const registry = computed(() => props.kind === 'registry')
 const noun = computed(() => registry.value ? '镜像仓库' : '集群连接')
 const endpoint = computed(() => registry.value ? '/api/registries' : '/api/clusters')
 const location = useListLocation()
-const table = ref<InstanceType<typeof DataTable>>()
+const table = ref<TableHandle>()
 const search = ref(location.value('q'))
 const tierDraft = ref(''), statusDraft = ref('')
 watch(() => [registry.value, location.value('q'), location.value('tier'), location.value('status')], () => {
@@ -40,7 +42,7 @@ function queryConnections(reset = false) {
 const statusLabels: Record<string, string> = { draft: '待配置', unverified: '待验证', connected: '连接正常', error: '连接失败' }
 const authLabels: Record<string, string> = { sa_token: '服务账号令牌', client_cert: '客户端证书', cce_cert: 'CCE 证书直连', cce_ak_sk: 'CCE API 网关' }
 const usageLabels: Record<string, string> = { namespace: '命名空间', environment: '环境', deployment: '发布', build: '构建', project: '项目', resource: '资源', service: '服务' }
-function credentialExpiryNote(expiresAt?: string): { text: string; type: 'danger' | 'warning' } | undefined {
+function credentialExpiryNote(expiresAt?: string | null): { text: string; type: 'danger' | 'warning' } | undefined {
   if (!expiresAt) return undefined
   const ms = Date.parse(expiresAt)
   if (!Number.isFinite(ms)) return undefined
@@ -49,7 +51,7 @@ function credentialExpiryNote(expiresAt?: string): { text: string; type: 'danger
   if (diff <= 7 * 86400 * 1000) return { text: '凭据即将到期', type: 'warning' }
   return undefined
 }
-function normalizeEndpoint(value?: string) {
+function normalizeEndpoint(value?: string | null) {
   return String(value || '').trim().replace(/\/+$/, '')
 }
 const tierOptions = tiers
@@ -63,24 +65,24 @@ const columns = computed(() => [
   { field: 'status', title: '验证状态', minWidth: 105 },
   { field: 'last_test_at', title: '最近检测', minWidth: 150 },
 ])
-const editing = ref<Row>()
-const draft = ref<Row>({})
+const editing = ref<Connection>()
+const draft = ref<LegacyFields>({})
 const editorOpen = ref(false)
 const error = ref('')
 const saving = ref(false)
 const testing = ref<number>()
-const cceTestTarget = ref<Row>()
-const snapshotTarget = ref<Row>()
+const cceTestTarget = ref<Connection>()
+const snapshotTarget = ref<LegacyFields>()
 const snapshotOpen = ref(false)
-function openSnapshot(row: Row) {
+function openSnapshot(row: Connection) {
   snapshotTarget.value = row
   snapshotOpen.value = true
 }
 const usageOpen = ref(false)
 const usageLoading = ref(false)
 const usageError = ref('')
-const usage = ref<Row>()
-const usageItems = ref<Row[]>([])
+const usage = ref<Connection>()
+const usageItems = ref<LegacyFields[]>([])
 const usageTotal = ref(0)
 let usageRequest: AbortController | undefined
 onScopeDispose(() => usageRequest?.abort())
@@ -92,7 +94,7 @@ const changing = ref(false)
 const reload = () => table.value?.reload()
 defineExpose({ reload })
 
-async function edit(row?: Row) {
+async function edit(row?: Connection) {
   if (saving.value || testingDraft.value || changing.value || (editorOpen.value && editing.value?.id === row?.id)) return
   changing.value = true
   try {
@@ -100,7 +102,7 @@ async function edit(row?: Row) {
     initialize(row)
   } finally { changing.value = false }
 }
-function initialize(row?: Row) {
+function initialize(row?: Connection) {
   editing.value = row
   draft.value = row ? { name: row.name, tiers: [...(row.tiers || [])], enabled: row.enabled !== false,
     ...(registry.value && { server: row.server || '', timeout: row.timeout || 30, organization: row.organization || '', auth_server: row.auth_server || '',
@@ -143,7 +145,7 @@ async function cancelInlineEdit() {
   if (saving.value || testingDraft.value) return
   if (await allowed()) dismissed(false)
 }
-function registryPayload(): Row | undefined {
+function registryPayload(): LegacyFields | undefined {
   const row = editing.value
   const data = { ...draft.value }
   data.insecure = registryUsesHTTP(data)
@@ -169,7 +171,7 @@ async function testDraft() {
   const row = editing.value
   testingDraft.value = true
   try {
-    const result = await request(row ? endpoint.value + '/' + row.id + '/test-draft' : endpoint.value + '/test-draft', {
+    const result = await request<LegacyFields>(row ? endpoint.value + '/' + row.id + '/test-draft' : endpoint.value + '/test-draft', {
       method: 'POST', data: { ...data, ...(row ? { base_version: row.version } : {}) },
       timeoutMs: (Number(data.timeout) || 30) * 1000 + 5000,
     })
@@ -201,7 +203,7 @@ async function save() {
     saving.value = false
   }
 }
-function clusterPayload(): Row | undefined {
+function clusterPayload(): LegacyFields | undefined {
   const { name, tiers, enabled, provider, access_mode, kubeconfig, insecure_skip_tls_verify, cce_cluster_id, cert_duration_days } = draft.value
   const data = { name, tiers, enabled, provider, access_mode }
   if (provider === 'generic') return { ...data, kubeconfig, insecure_skip_tls_verify }
@@ -225,7 +227,7 @@ function clusterPayload(): Row | undefined {
   }
   return { ...data, ...cloud, cce_cluster_id, ...(access_mode === 'direct' ? { cert_duration_days } : {}) }
 }
-async function test(row: Row) {
+async function test(row: Connection) {
   if (row.provider === 'cce') {
     cceTestTarget.value = row
     return
@@ -233,7 +235,7 @@ async function test(row: Row) {
   if (testing.value != null) return
   testing.value = row.id
   try {
-    const result = await request(endpoint.value + '/' + row.id + '/test', { method: 'POST', timeoutMs: registry.value ? (Number(row.timeout) || 30) * 1000 + 5000 : 35000 })
+    const result = await request<LegacyFields>(endpoint.value + '/' + row.id + '/test', { method: 'POST', timeoutMs: registry.value ? (Number(row.timeout) || 30) * 1000 + 5000 : 35000 })
     if (result?.status === 'error' || result?.ok === false) ElMessage.error(result.message || result.last_test_message || '连接测试失败')
     else ElMessage.success(result?.message || '连接测试通过')
   } catch (reason) {
@@ -243,13 +245,13 @@ async function test(row: Row) {
     await reload()
   }
 }
-async function remove(row: Row) {
+async function remove(row: Connection) {
   if (await recycleObject(registry.value ? 'registry' : 'cluster', row.id)) {
     useWorkspaceStore().invalidate()
     await reload()
   }
 }
-async function inspect(row: Row) {
+async function inspect(row: Connection) {
   usageRequest?.abort()
   const request = new AbortController()
   usageRequest = request
@@ -260,7 +262,7 @@ async function inspect(row: Row) {
   usageLoading.value = true
   usageOpen.value = true
   try {
-    const data = await api.get(endpoint.value + '/' + row.id + '/usage', {}, request.signal)
+    const data = await api.get<LegacyFields>(endpoint.value + '/' + row.id + '/usage', {}, request.signal)
     if (!request.signal.aborted) {
       usageItems.value = data.items || []
       usageTotal.value = data.total ?? usageItems.value.length
@@ -280,7 +282,7 @@ watch([() => route.query.create, () => route.query.edit], async ([create, editId
   await router.replace({ query: { ...route.query, create: undefined, edit: undefined } })
   try {
     if (!id) { await edit(); return }
-    const row = await api.get(endpoint.value + '/' + id)
+    const row = await api.get<Connection>(endpoint.value + '/' + id)
     const targetPage = await table.value?.findRowPage(row.id)
     if (targetPage == null) { ElMessage.info('当前筛选范围内没有这条连接'); return }
     if (targetPage !== location.page.value) await location.paginate(targetPage, location.size.value)
@@ -289,10 +291,10 @@ watch([() => route.query.create, () => route.query.edit], async ([create, editId
     ElMessage.error(reason instanceof Error ? reason.message : '连接加载失败')
   }
 }, { immediate: true, flush: 'post' })
-function audit(row: Row) {
+function audit(row: Connection) {
   return { path: '/audit', query: { object_type: registry.value ? 'registry' : 'cluster', object_id: String(row.id) } }
 }
-function usageLink(row: Row) {
+function usageLink(row: { id?: number; type?: string }) {
   if (!row.id) return
   if (row.type === 'project' && session.scoped('project', row.id, 'project.view')) return '/projects/' + row.id
   if (row.type === 'environment' && session.can('environment.config', 'namespace.view')) return { path: '/environments/' + row.id, query: { tab: 'infra', panel: 'registry' } }
@@ -303,6 +305,7 @@ function usageLink(row: Row) {
 </script>
 
 <template>
+  <!-- @vue-generic {Connection} -->
   <DataTable ref="table" :aria-label="noun" :endpoint="endpoint" :params="{ q: location.value('q'), status: statusFilter, tier: tierFilter }"
     :columns="columns" :editing-row-key="editorOpen ? editing?.id : undefined" :mobile-fields="['name', 'server', 'tiers', ...(registry ? [] : ['auth_type']), 'status', 'last_test_at']" :action-width="235"
     :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate">
@@ -341,7 +344,7 @@ function usageLink(row: Row) {
     </template>
     <template #cell-auth_type="{ row, value }">
       <template v-if="row.provider === 'cce'">{{ row.access_mode === 'direct' ? 'CCE 证书直连' : 'CCE API 网关' }}</template>
-      <template v-else>{{ authLabels[value] || '—' }}</template>
+      <template v-else>{{ authLabels[String(value)] || '—' }}</template>
       <el-tag v-if="credentialExpiryNote(row.credential_expires_at)" :type="credentialExpiryNote(row.credential_expires_at)!.type" size="small" class="expiry-badge">
         {{ credentialExpiryNote(row.credential_expires_at)!.text }}
       </el-tag>

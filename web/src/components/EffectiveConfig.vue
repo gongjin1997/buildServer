@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount, computed } from 'vue'
-import type { Row } from '@/api/types'
+import type { ConfigOrigin, EffectiveConfigView } from '@/api/models'
 import { formatValue, errorMessage } from '@/domain/format'
 import { api } from '@/api/http'
-const props=defineProps<{endpoint:string}>(),data=ref<Row>({}),error=ref(''),busy=ref(false)
+const props=defineProps<{endpoint:string}>(),data=ref<EffectiveConfigView>({}),error=ref(''),busy=ref(false)
 let controller:AbortController|undefined
-async function load(){controller?.abort();const c=new AbortController();controller=c;busy.value=true;error.value='';try{const r=await api.get(props.endpoint,{},c.signal);if(!c.signal.aborted)data.value=r}catch(e){if(!c.signal.aborted)error.value=errorMessage(e,'无法加载有效配置')}finally{if(!c.signal.aborted)busy.value=false}}
+async function load(){controller?.abort();const c=new AbortController();controller=c;busy.value=true;error.value='';try{const r=await api.get<EffectiveConfigView>(props.endpoint,{},c.signal);if(!c.signal.aborted)data.value=r}catch(e){if(!c.signal.aborted)error.value=errorMessage(e,'无法加载有效配置')}finally{if(!c.signal.aborted)busy.value=false}}
 watch(()=>props.endpoint,load,{immediate:true});onBeforeUnmount(()=>controller?.abort())
-const rows=computed(()=>['env','secret_env'].flatMap(kind=>(data.value[kind]||[]).map((r:Row)=>({...r,kind}))))
-function originLabel(origin?:Row){
+const rows=computed(()=>(['env','secret_env'] as const).flatMap(kind=>(data.value[kind]||[]).map((r)=>({...r,kind}))))
+function originLabel(origin?:ConfigOrigin){
   if(!origin)return '—'
   if(origin.source_label && !origin.config_set_id) return [formatValue('scope_type',origin.scope_type)+(origin.scope_id?' #'+origin.scope_id:''),origin.source_label].filter(Boolean).join(' · ')
   return [formatValue('scope_type',origin.scope_type)+(origin.scope_id?' #'+origin.scope_id:''),formatValue('level',origin.level),origin.source_label || ('配置集 #'+origin.config_set_id),origin.version?'v'+origin.version:''].filter(Boolean).join(' · ')

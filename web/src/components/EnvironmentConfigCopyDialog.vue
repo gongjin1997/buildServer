@@ -2,8 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api, ApiError, fetchAll } from '@/api/http'
-import type { Row } from '@/api/types'
-import type { ConfigCopyPreview } from '@/api/generated'
+import type { ConfigCopyPreview, ConfigCopyEnvironment } from '@/api/generated'
 import { errorMessage, formatValue } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
 
@@ -17,7 +16,7 @@ const emit = defineEmits<{
   copied: []
 }>()
 
-const environments = ref<Row[]>([])
+const environments = ref<ConfigCopyEnvironment[]>([])
 const loadingEnvs = ref(false)
 const sourceEnvId = ref<number>()
 const mode = ref<'missing_only' | 'overwrite'>('missing_only')
@@ -39,8 +38,8 @@ const actionLabels: Record<string, { label: string; type: 'success' | 'primary' 
   unchanged: { label: '无变化', type: 'info' },
 }
 
-const actionableItems = computed<Row[]>(() =>
-  (preview.value?.items || []).filter((item: Row) => item.action === 'create' || item.action === 'update'),
+const actionableItems = computed(() =>
+  (preview.value?.items || []).filter(item => item.action === 'create' || item.action === 'update'),
 )
 const allChecked = computed(() => actionableItems.value.length > 0 && selectedKeys.value.length === actionableItems.value.length)
 
@@ -55,7 +54,7 @@ watch(
     mode.value = 'missing_only'
     loadingEnvs.value = true
     try {
-      environments.value = (await fetchAll('/api/environments')).filter((e) => e.id !== props.environmentId)
+      environments.value = (await fetchAll<ConfigCopyEnvironment>('/api/environments')).filter((e) => e.id !== props.environmentId)
     } catch (e) {
       error.value = errorMessage(e, '加载环境列表失败')
     } finally {
@@ -93,8 +92,8 @@ async function runPreview() {
     })
     preview.value = res
     selectedKeys.value = (res.items || [])
-      .filter((item: Row) => item.action === 'create' || item.action === 'update')
-      .map((item: Row) => String(item.key))
+      .filter(item => item.action === 'create' || item.action === 'update')
+      .map(item => String(item.key))
   } catch (e) {
     error.value = errorMessage(e, '预览跨环境复制失败')
   } finally {

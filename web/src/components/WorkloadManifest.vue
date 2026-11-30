@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { RenderManifestResult } from '@/api/generated'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import ReleasePlanPreview from './ReleasePlanPreview.vue'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { confirmAction, useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import ServiceConfigArtifact from './ServiceConfigArtifact.vue'
@@ -11,9 +12,9 @@ import ImageOnlyPreview from './ImageOnlyPreview.vue'
 import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
 import WorkloadObjectConditions from './WorkloadObjectConditions.vue'
 
-const props = defineProps<{ environmentId: number; unit: Row }>()
+const props = defineProps<{ environmentId: number; unit: LegacyFields }>()
 const base = computed(() => '/api/environments/' + props.environmentId + '/units/' + props.unit.id)
-const current = shallowRef<Row>()
+const current = shallowRef<LegacyFields>()
 const loading = shallowRef(false)
 const busy = shallowRef(false)
 const error = shallowRef('')
@@ -21,18 +22,18 @@ const updated = shallowRef(0)
 const selected = shallowRef('')
 const dryImage = shallowRef('')
 const dryResult = shallowRef('')
-const dryReport = shallowRef<Row>()
-const candidate = ref<Row>({ template_version_id: undefined, parameters: {} })
+const dryReport = shallowRef<LegacyFields>()
+const candidate = ref<LegacyFields>({ template_version_id: undefined, parameters: {} })
 const { clean, dirty, allowed } = useDraft(candidate)
-const parameterDefs = shallowRef<Row[]>([])
-const upgrade = shallowRef<Row>()
+const parameterDefs = shallowRef<LegacyFields[]>([])
+const upgrade = shallowRef<LegacyFields>()
 const upgradeOpen = shallowRef(false)
-const currentResources = computed<Row[]>(() => {
-  const currentRows: Row[] = current.value?.resources || []
+const currentResources = computed<LegacyFields[]>(() => {
+  const currentRows: LegacyFields[] = current.value?.resources || []
   if (!upgrade.value) return currentRows
   if (!upgrade.value.ready) return []
   const before = new Map(currentRows.filter((row) => row.yaml).map((row) => [objectKey(row), row]))
-  const next = (upgrade.value.resources || []).filter((row: Row) => row.yaml).map((row: Row) => {
+  const next = (upgrade.value.resources || []).filter((row: LegacyFields) => row.yaml).map((row: LegacyFields) => {
     const key = objectKey(row)
     const previous = before.get(key)
     before.delete(key)
@@ -44,9 +45,9 @@ const active = computed(() => currentResources.value.find((row) => objectKey(row
 const writable = computed(() => !!(current.value?.permissions || props.unit.permissions)?.['service.config'])
 const canValidate = computed(() => writable.value && current.value?.can_validate !== false && current.value?.ready)
 const changeLabel: Record<string, string> = { added: '新增', changed: '有变更', unchanged: '未变更', removed: '移除' }
-function objectKey(row: Row) { return [row.namespace, row.kind, row.name].join('/') }
+function objectKey(row: LegacyFields) { return [row.namespace, row.kind, row.name].join('/') }
 // A missing value is filled in on the unit's own configuration view.
-function gapLink(gap: Row) {
+function gapLink(gap: LegacyFields) {
   const view = gap.secret ? 'sensitive' : 'unit'
   return { path: '/environments/' + props.environmentId + '/services/' + props.unit.id,
     query: { tab: 'config', sub: gap.secret ? 'sensitive' : 'values', ['system_' + view + '_key']: gap.key, artifact_key: gap.key } }
@@ -60,7 +61,7 @@ watch([base, updated], async ([path], _, onCleanup) => {
   dryResult.value = ''
   dryReport.value = undefined
   try {
-    const result = await api.get(path + '/manifest', {}, controller.signal)
+    const result = await api.get<LegacyFields>(path + '/manifest', {}, controller.signal)
     if (!controller.signal.aborted) {
       current.value = result
       if (!dryImage.value && !result.placeholder) dryImage.value = result.image || ''
@@ -84,7 +85,7 @@ async function cancelUpgrade() {
   upgrade.value = undefined
   clean()
 }
-function selectVersion(version?: Row) {
+function selectVersion(version?: LegacyFields) {
   parameterDefs.value = version?.definition?.parameters || []
   candidate.value.parameters = Object.fromEntries(parameterDefs.value.flatMap((parameter) => {
     const old = current.value?.parameters?.[parameter.name]
@@ -93,7 +94,7 @@ function selectVersion(version?: Row) {
 }
 const hasOverride = (name: string) => Object.prototype.hasOwnProperty.call(candidate.value.parameters, name)
 const parameterValue = (name: string) => hasOverride(name) ? candidate.value.parameters[name] : undefined
-function updateParam(definition: Row, value: string | boolean | number | undefined) {
+function updateParam(definition: LegacyFields, value: string | boolean | number | undefined) {
   if (value == null || (definition.type !== 'string' && value === '')) delete candidate.value.parameters[definition.name]
   else candidate.value.parameters = { ...candidate.value.parameters, [definition.name]: definition.type === 'integer' ? Number(value) : value }
 }
@@ -102,7 +103,7 @@ async function preview() {
   busy.value = true
   error.value = ''
   try {
-    upgrade.value = await api.post(base.value + '/workload-template/preview', {
+    upgrade.value = await api.post<LegacyFields>(base.value + '/workload-template/preview', {
       template_version_id: candidate.value.template_version_id, parameters: candidate.value.parameters, base_version: current.value.version,
     })
   } catch (reason) {
@@ -139,7 +140,7 @@ async function validateOnCluster() {
   dryResult.value = ''
   dryReport.value = undefined
   try {
-    const result = await api.post('/api/services/' + props.unit.id + '/render', { dry_run: true, image: dryImage.value.trim() })
+    const result = await api.post<RenderManifestResult>('/api/services/' + props.unit.id + '/render', { dry_run: true, image: dryImage.value.trim() })
     dryReport.value = result
     dryResult.value = result.validated ? '集群预检通过' : result.message || '集群预检未通过'
   } catch (reason) {
@@ -219,7 +220,7 @@ function download() {
         <el-button :disabled="!dryImage.trim()" :loading="busy" @click="validateOnCluster">集群预检</el-button>
         <el-tag v-if="dryResult" :type="dryReport?.validated ? 'success' : 'danger'" effect="light" role="status">{{ dryResult }}</el-tag>
       </div>
-      <ReleasePlanPreview v-if="dryReport || current.dependencies?.length" :plan="{ dependencies: dryReport?.dependencies || current.dependencies, diagnostics: dryReport?.diagnostics }" />
+      <ReleasePlanPreview v-if="dryReport || current.dependencies?.length" :plan="{ resources: [], dependencies: dryReport?.dependencies || current.dependencies, diagnostics: dryReport?.diagnostics }" />
       <WorkloadObjectConditions :items="(upgrade || current).object_conditions" />
       <div v-if="currentResources.length" class="manifest-objects">
         <nav aria-label="Kubernetes 对象" class="object-list">

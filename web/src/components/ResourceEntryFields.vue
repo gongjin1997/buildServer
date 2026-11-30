@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import type { Field } from '@/domain/forms'
 import { useSession } from '@/stores/session'
 import Fields from './Fields.vue'
 import ScopePicker from './ScopePicker.vue'
 import FormSection from './FormSection.vue'
-const draft = defineModel<Row>({ required: true })
+const draft = defineModel<LegacyFields>({ required: true })
 const props = defineProps<{
-  editing: Row | null; environmentId?: number; platformOnly: boolean; busy: boolean; canCreate: boolean
-  platformRegistryDraft: boolean; types: Record<string, Row>; parents: { label: string; value: number }[]
-  creationDependencies: Row[]; attrFields: Field[]; writable: (row: Row) => boolean
+  editing: LegacyFields | null; environmentId?: number; platformOnly: boolean; busy: boolean; canCreate: boolean
+  platformRegistryDraft: boolean; types: Record<string, LegacyFields>; parents: { label: string; value: number }[]
+  creationDependencies: LegacyFields[]; attrFields: Field[]; writable: (row: LegacyFields) => boolean
 }>()
 const session = useSession()
 const basicFields = computed<Field[]>(() => [

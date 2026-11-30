@@ -3,7 +3,7 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage as message } from 'element-plus'
 import { api, optionsFor } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { configDeliveryProfileLabel, defaultERPBaseImage, descriptionField, environmentExtendedFields, environmentFields, platformName } from '@/domain/environment'
 import { errorMessage, formatValue } from '@/domain/format'
 import { validateFields } from '@/domain/forms'
@@ -14,9 +14,10 @@ import Fields from '@/components/Fields.vue'
 import EnvironmentRequirements from '@/components/EnvironmentRequirements.vue'
 import TaskWizard from '@/components/TaskWizard.vue'
 import ERPBaseImageFields from '@/components/ERPBaseImageFields.vue'
+import type { Environment } from '@/api/generated'
 const router = useRouter(),
   route = useRoute()
-const draft = ref<Row>({
+const draft = ref<LegacyFields>({
   tier: 'test', platform: 'kubernetes', arch: 'arm64',
   config_delivery_profile: 'swr-spring-secret',
   erp_base_image: defaultERPBaseImage, selections: {},
@@ -24,7 +25,7 @@ const draft = ref<Row>({
 const step = ref(0),
   busy = ref(false),
   error = ref(''),
-  plan = ref<Row | null>(null)
+  plan = ref<LegacyFields | null>(null)
 const presets = ref<Awaited<ReturnType<typeof optionsFor>>>([])
 const { clean } = useDraft(draft)
 let createKey = ''
@@ -46,8 +47,8 @@ const basicFields = computed(() => [
 const selectedPresetLabel = computed(() => presets.value.find(p => p.value === draft.value.preset_id)?.label)
 const missingLabels = computed(() =>
   (plan.value?.readiness?.items || [])
-    .filter((r: Row) => plan.value?.missing?.includes(r.key))
-    .map((r: Row) => r.label)
+    .filter((r: LegacyFields) => plan.value?.missing?.includes(r.key))
+    .map((r: LegacyFields) => r.label)
     .join('、'),
 )
 onMounted(async () => {
@@ -83,10 +84,10 @@ async function next() {
   error.value = ''
   try {
     if (draft.value.preset_id && !draft.value.preset_version) {
-      const p = await api.get(`/api/presets/${draft.value.preset_id}`)
+      const p = await api.get<LegacyFields>(`/api/presets/${draft.value.preset_id}`)
       draft.value.preset_version = p.version
     }
-    plan.value = await api.post('/api/environments/preview', draft.value)
+    plan.value = await api.post<LegacyFields>('/api/environments/preview', draft.value)
     step.value = Math.min(3, step.value + 1)
   } catch (e) {
     error.value = errorMessage(e, '检查失败')
@@ -109,7 +110,7 @@ async function create() {
       submittedPayload = fingerprint
       createKey = requestId()
     }
-    const result = await api.post(
+    const result = await api.post<Environment>(
       '/api/environments',
       body,
       { 'Idempotency-Key': createKey },

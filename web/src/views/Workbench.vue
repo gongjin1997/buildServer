@@ -12,7 +12,7 @@ import {
   Promotion,
 } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { usePolling } from '@/composables/workflow'
 import { useContextQuery } from '@/composables/useWorkspace'
 import { useSession } from '@/stores/session'
@@ -25,12 +25,12 @@ const router = useRouter(),
   session = useSession(),
   inbox = useInboxStore(),
   context = useContextQuery(),
-  data = ref<Row>(),
+  data = ref<LegacyFields>(),
   loading = ref(false)
 const polling = usePolling(async (signal) => {
   loading.value = !data.value
   try {
-    const result = await api.get('/api/workspace/overview', context.value, signal)
+    const result = await api.get<LegacyFields>('/api/workspace/overview', context.value, signal)
     if (!signal.aborted) {
       data.value = result
       if (!Object.keys(context.value).length && typeof result.counts?.pending_approvals === 'number') {
@@ -100,17 +100,17 @@ const pipeline = computed(() =>
   ].filter((m) => m.visible),
 )
 const activity = computed(() => {
-  const builds: Row[] = session.can('job.view')
-    ? (data.value?.jobs || []).map((r: Row) => ({ ...r, kind: 'build' }))
+  const builds: LegacyFields[] = session.can('job.view')
+    ? (data.value?.jobs || []).map((r: LegacyFields) => ({ ...r, kind: 'build' }))
     : []
-  const releases: Row[] = releaseEnabled.value
-    ? (data.value?.deployments || []).map((r: Row) => ({ ...r, kind: 'release' }))
+  const releases: LegacyFields[] = releaseEnabled.value
+    ? (data.value?.deployments || []).map((r: LegacyFields) => ({ ...r, kind: 'release' }))
     : []
   return [...builds, ...releases]
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
     .slice(0, 10)
 })
-function go(path: string, query: Row = {}) {
+function go(path: string, query: LegacyFields = {}) {
   void router.push({ path, query: { ...context.value, ...query } })
 }
 </script>

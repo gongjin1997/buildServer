@@ -2,11 +2,12 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { request } from '@/api/http'
-import type { Row } from '@/api/types'
 import { requestErrorText } from '@/domain/format'
 
+interface DriftEntry { object: string; field: string; severity: string; desired: unknown; live: unknown }
+interface ServiceDrift { in_sync: boolean; drifted_count?: number; warnings?: string[]; diffs: DriftEntry[] }
 const props = defineProps<{ serviceId: number }>()
-const data = ref<Row>()
+const data = ref<ServiceDrift>()
 const loading = ref(false)
 const error = ref('')
 let controller: AbortController | undefined
@@ -21,7 +22,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const res = await request<Row>(`/api/services/${props.serviceId}/live-drift`, { signal, timeoutMs: 40000 })
+    const res = await request<ServiceDrift>(`/api/services/${props.serviceId}/live-drift`, { signal, timeoutMs: 40000 })
     if (!signal.aborted) data.value = res
   } catch (e) {
     if (!signal.aborted) {
@@ -38,7 +39,7 @@ watch(() => props.serviceId, () => {
   void load()
 }, { immediate: true })
 
-const diffs = computed<Row[]>(() => data.value?.diffs || [])
+const diffs = computed<DriftEntry[]>(() => data.value?.diffs || [])
 const statusType = computed(() => {
   if (!data.value) return 'info'
   return data.value.in_sync ? 'success' : 'warning'

@@ -1,15 +1,16 @@
 <script setup lang="ts">
+import type { WorkloadTemplateVersion, WorkloadTemplateInfo } from '@/api/generated'
 import { computed, shallowRef, watch } from 'vue'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { listWorkloadTemplates } from '@/domain/workload-template-meta'
 import { errorMessage } from '@/domain/format'
 
 const props = defineProps<{ environmentId: number; modelValue?: number; templateId?: number; label?: string; disabled?: boolean; inherit?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [id: number]; 'change': [version?: Row] }>()
-const templates = shallowRef<Row[]>([])
+const emit = defineEmits<{ 'update:modelValue': [id: number]; 'change': [version?: LegacyFields] }>()
+const templates = shallowRef<LegacyFields[]>([])
 const selection = shallowRef<number>()
-const versions = shallowRef<Row[]>([])
+const versions = shallowRef<LegacyFields[]>([])
 const loading = shallowRef(false)
 const resolving = shallowRef(false)
 const error = shallowRef('')
@@ -45,9 +46,9 @@ watch([published, () => props.modelValue, () => props.templateId], async ([avail
   resolving.value = true
   try {
     for (const template of available) {
-      const record = await api.get('/api/workload-templates/' + template.id, {}, request.signal)
+      const record = await api.get<WorkloadTemplateInfo>('/api/workload-templates/' + template.id, {}, request.signal)
       if (request.signal.aborted || selection.value) return
-      if (record.versions?.some((item: Row) => item.id === version)) {
+      if (record.versions?.some((item: LegacyFields) => item.id === version)) {
         selection.value = template.id
         return
       }
@@ -65,8 +66,8 @@ watch(selection, async (id, _, onCleanup) => {
   onCleanup(() => request.abort())
   error.value = ''
   try {
-    const template = await api.get('/api/workload-templates/' + id, {}, request.signal)
-    if (!request.signal.aborted) versions.value = (template.versions || []).slice().sort((a: Row, b: Row) => b.number - a.number)
+    const template = await api.get<WorkloadTemplateInfo>('/api/workload-templates/' + id, {}, request.signal)
+    if (!request.signal.aborted) versions.value = (template.versions || []).slice().sort((a: LegacyFields, b: LegacyFields) => b.number - a.number)
   } catch (reason) {
     if (!request.signal.aborted) error.value = errorMessage(reason, '加载模板版本列表失败')
   }
@@ -82,7 +83,7 @@ async function choose(id: number) {
   if (!template) return
   error.value = ''
   try {
-    const version = await api.get('/api/workload-templates/' + template + '/versions/' + id)
+    const version = await api.get<WorkloadTemplateVersion>('/api/workload-templates/' + template + '/versions/' + id)
     if (selection.value !== template) return
     emit('update:modelValue', id)
     emit('change', version)

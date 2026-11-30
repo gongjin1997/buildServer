@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { Environment } from '@/api/generated'
 import { computed, defineAsyncComponent, onScopeDispose, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, ArrowLeft, House, MoreFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { useSession } from '@/stores/session'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { editorReturnLabel } from '@/composables/useEditorPages'
@@ -37,10 +38,10 @@ const route = useRoute(),
   workspace = useWorkspaceStore()
 const id = computed(() => Number(route.params.id))
 const base = computed(() => '/api/environments/' + id.value)
-const env = ref<Row | null>(null),
+const env = ref<Environment & LegacyFields | null>(null),
   error = ref(''),
   loading = ref(false),
-  review = ref<Row | null>(null)
+  review = ref<LegacyFields | null>(null)
 provide(environmentIdentityKey, computed(() => env.value ? { name: env.value.name, code: env.value.code } : undefined))
 const infoEditor = ref<{ openEditor?: () => void }>()
 const directory = ref<{ reload?: () => Promise<unknown> }>()
@@ -152,7 +153,7 @@ async function load() {
   error.value = ''
   loading.value = true
   try {
-    const result = await api.get(path, {}, controller.signal)
+    const result = await api.get<Environment & LegacyFields>(path, {}, controller.signal)
     if (!controller.signal.aborted && path === base.value) {
       env.value = result
     }
@@ -182,12 +183,12 @@ watch(
   },
   { immediate: true },
 )
-const presetChoices = ref<Row[]>([]),
+const presetChoices = ref<LegacyFields[]>([]),
   presetChoice = ref<number>(),
-  presetDiff = ref<Row>(),
+  presetDiff = ref<LegacyFields>(),
   presetOpen = ref(false),
   presetError = ref('')
-const upgrade = ref<Row>(),
+const upgrade = ref<LegacyFields>(),
   governanceBusy = ref(false)
 async function choosePreset() {
   if (governanceBusy.value) return
@@ -195,10 +196,10 @@ async function choosePreset() {
   error.value = ''
   presetError.value = ''
   try {
-    const items: Row[] = []
+    const items: LegacyFields[] = []
     let total = 1
     while (items.length < total) {
-      const page = await api.get('/api/presets', { limit: 100, offset: items.length })
+      const page = await api.get<LegacyFields>('/api/presets', { limit: 100, offset: items.length })
       if (!page.items.length) break
       items.push(...page.items)
       total = page.total
@@ -221,7 +222,7 @@ async function applyTemplate() {
   try {
     const body = { preset_id: preset.id, preset_version: preset.version }
     if (!presetDiff.value) {
-      presetDiff.value = await api.post(base.value + '/apply-preset/preview', body)
+      presetDiff.value = await api.post<LegacyFields>(base.value + '/apply-preset/preview', body)
       return
     }
     await api.post(base.value + '/apply-preset', { ...body, checksum: presetDiff.value.checksum })
@@ -241,7 +242,7 @@ async function inspectDirectory() {
   governanceBusy.value = true
   error.value = ''
   try {
-    upgrade.value = await api.get(base.value + '/catalog-upgrade')
+    upgrade.value = await api.get<LegacyFields>(base.value + '/catalog-upgrade')
   } catch (e) {
     error.value = errorMessage(e, '检查目录更新失败')
   } finally {
@@ -255,7 +256,7 @@ async function applyDirectory() {
   try {
     await api.post(base.value + '/catalog-upgrade', { checksum: upgrade.value.checksum })
     workspace.invalidate()
-    upgrade.value = await api.get(base.value + '/catalog-upgrade')
+    upgrade.value = await api.get<LegacyFields>(base.value + '/catalog-upgrade')
     await load()
     ElMessage.success('目录更新已应用')
   } catch (e) {
@@ -283,7 +284,7 @@ async function migration() {
   governanceBusy.value = true
   error.value = ''
   try {
-    review.value = await api.get(base.value + '/migration-review')
+    review.value = await api.get<LegacyFields>(base.value + '/migration-review')
   } catch (e) {
     error.value = errorMessage(e, '配置迁移检查失败')
   } finally {
@@ -421,6 +422,7 @@ function namespacesUpdated() {
                 >应用目录更新</el-button
               >
             </div>
+            <!-- @vue-generic {LegacyFields} -->
             <DataTable
               :endpoint="base + '/inherited-copies'"
               title="已复制到本环境的配置"

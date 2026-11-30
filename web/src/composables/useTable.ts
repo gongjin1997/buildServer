@@ -1,15 +1,15 @@
 import { onScopeDispose, ref, shallowRef } from 'vue'
-import type { PageResult, Row } from '@/api/types'
+import type { PageResult, Query } from '@/api/types'
 
-export function useTable(fetcher: (params: Row, signal: AbortSignal) => Promise<PageResult>, pageSize = 20) {
-  const rows = shallowRef<Row[]>([]), total = ref(0), page = ref(1), size = ref(pageSize)
+export function useTable<T, P extends PageResult<T> = PageResult<T>>(fetcher: (params: Query, signal: AbortSignal) => Promise<P>, pageSize = 20) {
+  const rows = shallowRef<T[]>([]), total = ref(0), page = ref(1), size = ref(pageSize)
   // The latest full response, for endpoints that return more than rows and a total (such as summary counts).
-  const latest = shallowRef<PageResult>()
+  const latest = shallowRef<P>()
   const loading = ref(false), error = ref('')
   let request: AbortController | undefined
   let disposed = false
 
-  async function load(params: Row = {}, silent = false): Promise<number | undefined> {
+  async function load(params: Query = {}, silent = false): Promise<number | undefined> {
     if (disposed) return
     request?.abort()
     const current = new AbortController()

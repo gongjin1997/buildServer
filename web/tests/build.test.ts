@@ -8,8 +8,8 @@ it('预览只发送构建方式、版本和累加基线字段', () => {
     .toEqual({ mode: 'full', tag: '2.0' })
 })
 it('无应用或无文件不能提交构建', () => {
-  expect(() => buildPreview({})).toThrow('请选择应用')
-  expect(() => buildUpload({ app_id: 2 }, [])).toThrow('上传构建文件')
+  expect(() => buildPreview({ mode: 'full', tag: '' })).toThrow('请选择应用')
+  expect(() => buildUpload({ app_id: 2, mode: 'full', tag: '' }, [])).toThrow('上传构建文件')
 })
 it('路由和记忆中的选择必须是正整数', () => {
   expect(buildSelectionId('9')).toBe(9)

@@ -1,5 +1,5 @@
 import { api } from '@/api/http'
-import type { PageResult, Row } from '@/api/types'
+import type { WorkloadTemplateInfo, WorkloadTemplatePage } from '@/api/generated'
 
 export interface TemplateParameter {
   name: string
@@ -67,10 +67,10 @@ export const commonFields: Record<TemplateObject['base'], ObjectField[]> = {
   ],
 }
 export async function listWorkloadTemplates(environmentId: number | undefined, signal: AbortSignal) {
-  const templates: Row[] = []
+  const templates: WorkloadTemplateInfo[] = []
   let total = 1
   while (templates.length < total) {
-    const page = await api.get<PageResult>('/api/workload-templates', { environment_id: environmentId, limit: 100, offset: templates.length }, signal)
+    const page = await api.get<WorkloadTemplatePage>('/api/workload-templates', { environment_id: environmentId, limit: 100, offset: templates.length }, signal)
     if (!page.items.length) break
     templates.push(...page.items)
     total = page.total

@@ -1,6 +1,6 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends object">
 import { computed, inject, onMounted, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
-import type { Row, PageResult } from '@/api/types'
+import type { PageResult, Query } from '@/api/types'
 import { api } from '@/api/http'
 import { environmentIdentityKey } from '@/composables/environmentIdentity'
 import { useTable } from '@/composables/useTable'
@@ -11,7 +11,7 @@ import ListPager from './ListPager.vue'
 const props = withDefaults(
   defineProps<{
     endpoint: string
-    params?: Row
+    params?: Query
     title?: string
     emptyTitle?: string
     columns: { field: string; title: string; minWidth?: number; overflowTooltip?: boolean }[]
@@ -23,20 +23,35 @@ const props = withDefaults(
     mobileFields?: string[]
     inlineEdit?: boolean
     editingRowKey?: string | number | null
-    rowKey?: (row: Row) => string | number
+    rowKey?: (row: T) => string | number
   }>(),
   { actions: true },
 )
 const environmentList = !!inject(environmentIdentityKey, undefined)
 const operationWidth = computed(() => props.actionWidth ?? (environmentList ? 136 : 168))
-const emit = defineEmits<{ paginate: [page: number, size: number]; loaded: [result: PageResult] }>()
+const emit = defineEmits<{ paginate: [page: number, size: number]; loaded: [result: PageResult<T>] }>()
+type RowSlot = (props: { row: T }) => unknown
+defineSlots<{
+  [cell: `cell-${string}`]: (props: { row: T; value: unknown }) => unknown
+  actions?: RowSlot
+  'row-editor'?: RowSlot
+  toolbar?: () => unknown
+  filters?: () => unknown
+  operations?: () => unknown
+  feedback?: () => unknown
+  empty?: () => unknown
+}>()
+// Element Plus types table rows loosely; rows here are always the T loaded from the endpoint.
+const asRow = (row: unknown) => row as T
+const cellSlot = (name: string): `cell-${string}` => `cell-${name}`
 const mobileColumns = computed(() => props.mobileFields ? props.mobileFields.flatMap(field => props.columns.filter(c => c.field === field)) : props.columns)
-const getRowKey = (row: Row) => props.rowKey?.(row) ?? row.id ?? row.code
-const { rows, total, page, size, loading, error, load, clear, latest } = useTable((p, s) =>
-  api.get<PageResult>(props.endpoint, p, s),
+const field = (row: T, name: string): unknown => (row as Record<string, unknown>)[name]
+const getRowKey = (row: T): string | number => props.rowKey?.(row) ?? (field(row, 'id') as number | undefined) ?? String(field(row, 'code') ?? '')
+const { rows, total, page, size, loading, error, load, clear, latest } = useTable<T>((p, s) =>
+  api.get<PageResult<T>>(props.endpoint, p, s),
 )
 watch(latest, (result) => { if (result) emit('loaded', result) })
-const isEditing = (row: Row) => props.editingRowKey != null && String(getRowKey(row)) === String(props.editingRowKey)
+const isEditing = (row: T) => props.editingRowKey != null && String(getRowKey(row)) === String(props.editingRowKey)
 // Only the record action opens the editor. The marker column supplies Element Plus's expanded-row slot.
 function editorCellSpan({ column }: { column: { type: string; property?: string } }) {
   if (column.type === 'expand') return [0, 0]
@@ -44,16 +59,16 @@ function editorCellSpan({ column }: { column: { type: string; property?: string 
   if (lastField && column.property === lastField) return [1, 2]
   return [1, 1]
 }
-function editingRowClass({ row }: { row: Row }) { return isEditing(row) ? "editing-record" : "" }
+function editingRowClass({ row }: { row: T }) { return isEditing(row) ? "editing-record" : "" }
 const expandedKeys = computed(() => props.inlineEdit ? [] : rows.value.filter(isEditing).map(row => String(getRowKey(row))))
 async function findRowPage(key: string | number, signal?: AbortSignal) {
-  const matches = (row: Row) => String(getRowKey(row)) === String(key)
+  const matches = (row: T) => String(getRowKey(row)) === String(key)
   if (!loading.value && rows.value.some(matches)) return page.value
   const limit = size.value
   const params = { ...props.params }
   const endpoint = props.endpoint
   for (let offset = 0; !signal?.aborted; offset += limit) {
-    const result = await api.get<PageResult>(endpoint, { ...params, limit, offset }, signal)
+    const result = await api.get<PageResult<T>>(endpoint, { ...params, limit, offset }, signal)
     if (result.items.some(matches)) return Math.floor(offset / limit) + 1
     if (result.items.length < limit || offset + limit >= result.total) return
   }
@@ -159,9 +174,9 @@ defineExpose({ reload, findRowPage })
             <div v-for="col in mobileColumns" :key="col.field">
               <dt>{{ col.title }}</dt>
               <dd>
-                <slot :name="'cell-' + col.field" :row="row" :value="row[col.field]"
-                  ><StatusTag v-if="col.field === 'status'" :status="row.status" /><template v-else>{{
-                    formatValue(col.field, row[col.field])
+                <slot :name="cellSlot(col.field)" :row="row" :value="field(row, col.field)"
+                  ><StatusTag v-if="col.field === 'status'" :status="String(field(row, 'status') ?? '')" /><template v-else>{{
+                    formatValue(col.field, field(row, col.field))
                   }}</template></slot
                 >
               </dd>
@@ -176,7 +191,7 @@ defineExpose({ reload, findRowPage })
         :class="{ 'table-head-only': !rows.length, 'inline-edit-table': inlineEdit }"
         :stripe="environmentList" :max-height="sheetHeight"
         :data="rows"
-        :row-key="getRowKey"
+        :row-key="(row: T) => String(getRowKey(row))"
         :expand-row-keys="expandedKeys"
         :row-expandable="isEditing"
         :span-method="$slots['row-editor'] ? editorCellSpan : undefined"
@@ -192,20 +207,20 @@ defineExpose({ reload, findRowPage })
           :min-width="col.minWidth || 120"
           :show-overflow-tooltip="col.overflowTooltip !== false"
           ><template #default="{ row }"
-            ><slot :name="'cell-' + col.field" :row="row" :value="row[col.field]"
-              ><StatusTag v-if="col.field === 'status'" :status="row.status" /><span v-else>{{
-                formatValue(col.field, row[col.field])
+            ><slot :name="cellSlot(col.field)" :row="asRow(row)" :value="field(asRow(row), col.field)"
+              ><StatusTag v-if="col.field === 'status'" :status="String(field(asRow(row), 'status') ?? '')" /><span v-else>{{
+                formatValue(col.field, field(asRow(row), col.field))
               }}</span></slot
             ></template
           ></el-table-column
         >
         <el-table-column v-if="$slots['row-editor']" type="expand" width="1" class-name="record-expander" label-class-name="record-expander">
-          <template #default="{ row }"><div v-if="isEditing(row)" class="table-record-editor"><slot name="row-editor" :row="row" /></div></template>
+          <template #default="{ row }"><div v-if="isEditing(asRow(row))" class="table-record-editor"><slot name="row-editor" :row="asRow(row)" /></div></template>
         </el-table-column>
         <el-table-column v-if="actions && $slots.actions" label="操作" :width="operationWidth" :fixed="mobile ? false : 'right'"
           :align="inlineEdit ? 'right' : undefined"
           ><template #default="{ row }"
-            ><div class="row-actions" :data-record-key="getRowKey(row)" :class="{'env-row-actions': environmentList}"><slot name="actions" :row="row" /></div></template
+            ><div class="row-actions" :data-record-key="getRowKey(asRow(row))" :class="{'env-row-actions': environmentList}"><slot name="actions" :row="asRow(row)" /></div></template
         ></el-table-column>
       </el-table>
       <EmptyState v-if="!rows.length && !loading" :title="empty"><slot name="empty" /></EmptyState>

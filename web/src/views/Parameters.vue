@@ -3,7 +3,7 @@ import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { Row } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import PageHeader from '@/components/PageHeader.vue'
 import ScopePicker from '@/components/ScopePicker.vue'
 import { environmentOwnsScope, useWorkspaceContext } from '@/composables/useWorkspace'
@@ -16,7 +16,7 @@ const props = defineProps<{ environmentId?: number }>()
 const route = useRoute(),
   session = useSession(),
   context = useWorkspaceContext({ eager: !!props.environmentId || route.query.scope_type !== 'platform' })
-const target = ref<Row>(
+const target = ref<LegacyFields>(
   props.environmentId
     ? { scope_type: 'environment', scope_id: props.environmentId }
     : {
@@ -24,10 +24,10 @@ const target = ref<Row>(
         scope_id: Number(route.query.scope_id) || 0,
       },
 )
-const draft = ref<Row>({ entries: [], inherit_enabled: false, version: 0 })
-const savedSnapshot = ref<Row>({ entries: [], inherit_enabled: false, version: 0 })
+const draft = ref<LegacyFields>({ entries: [], inherit_enabled: false, version: 0 })
+const savedSnapshot = ref<LegacyFields>({ entries: [], inherit_enabled: false, version: 0 })
 const { clean, allowed, dirty } = useDraft(draft)
-const catalog = ref<Row[]>([]),
+const catalog = ref<LegacyFields[]>([]),
   selected = ref<string>(),
   error = ref(''),
   busy = ref(false),
@@ -49,7 +49,7 @@ const canSave = computed(() => {
   return !!service && session.scoped('namespace', service.namespace_id, 'service.config')
 })
 const available = computed(() =>
-  catalog.value.filter((f) => !draft.value.entries.some((e: Row) => e.key === f.key)),
+  catalog.value.filter((f) => !draft.value.entries.some((e: LegacyFields) => e.key === f.key)),
 )
 const field = (key: string) => catalog.value.find((f) => f.key === key) || {}
 let controller: AbortController | undefined
@@ -69,7 +69,7 @@ async function load() {
   if (scope_type !== 'platform' && !scope_id) return
   loading.value = true
   try {
-    const data = await api.get('/api/parameters', { scope_type, scope_id }, signal)
+    const data = await api.get<LegacyFields>('/api/parameters', { scope_type, scope_id }, signal)
     if (!signal.aborted) {
       draft.value = data
       savedSnapshot.value = structuredClone(data)
@@ -90,7 +90,7 @@ async function refresh() {
   if (!(await allowed())) return
   loading.value = true
   try {
-    catalog.value = (await api.get('/api/parameters/catalog')).items
+    catalog.value = (await api.get<LegacyFields>('/api/parameters/catalog')).items
     await load()
   } catch (e) {
     error.value = errorMessage(e, '加载参数目录失败')
@@ -99,7 +99,7 @@ async function refresh() {
   }
 }
 onMounted(refresh)
-async function select(value: Row) {
+async function select(value: LegacyFields) {
   if (busy.value || !(await allowed())) return
   target.value = { scope_type: value.scope_type, scope_id: Number(value.scope_id) || 0 }
   await load()

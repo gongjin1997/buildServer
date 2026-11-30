@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import type { Environment } from '@/api/generated'
 import { errorMessage, formatValue } from "@/domain/format";
 import { clone } from "@/domain/forms";
 import PageHeader from "@/components/PageHeader.vue";
 import EditorDialog from "@/components/EditorDialog.vue";
 import TaskActions from "@/components/TaskActions.vue";
 import FormSection from "@/components/FormSection.vue";
-import type { Row } from "@/api/types";
+import type { LegacyFields } from "@/api/legacy"
 import { computed, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute,useRouter } from "vue-router";
 import { ElMessage as message } from "element-plus";
 import { api } from "@/api/http";
+import type { TableHandle } from '@/components/dataTable'
 import DataTable from "@/components/DataTable.vue";
 import ListSearch from "@/components/ListSearch.vue";
 import ScopePicker from "@/components/ScopePicker.vue";
@@ -34,7 +36,7 @@ const platformOnly = computed(() => !props.environmentId && route.query.scope_ty
 const scopes = computed(() => props.environmentId ? ['environment','namespace','service'] : undefined);
 const filterScope = computed({
   get: () => ({scope_type: String(route.query.scope_type || ''), scope_id: Number(route.query.scope_id) || 0}),
-  set: (value: Row) => { void router.replace({query: {...route.query, scope_type: value.scope_type || undefined, scope_id: value.scope_id || undefined}}) },
+  set: (value: LegacyFields) => { void router.replace({query: {...route.query, scope_type: value.scope_type || undefined, scope_id: value.scope_id || undefined}}) },
 });
 const filterLabel = computed(() => {
   const {scope_type, scope_id} = filterScope.value;
@@ -47,9 +49,9 @@ function setFilter(key: string, value?: string) {
   void router.replace({query: {...route.query, [key]: value || undefined}});
 }
 const session = useSession(),
-  table = ref<InstanceType<typeof DataTable>>(),
-  draft = ref<Row>({ entries: [] }),
-  editing = ref<Row | null>(null),
+  table = ref<TableHandle>(),
+  draft = ref<LegacyFields>({ entries: [] }),
+  editing = ref<LegacyFields | null>(null),
   error = ref(""),
   busy = ref(false);
 const { clean } = useDraft(draft);
@@ -57,7 +59,7 @@ const ready=ref(false), loading=ref(false), environmentName=ref("");
 const listRoute=computed(()=>props.environmentId
   ? {path:'/environments/'+props.environmentId,query:{...route.query,tab:'tools',panel:'sets'}}
   : {path:'/configs',query:route.query})
-function edit(row?:Row) {
+function edit(row?:LegacyFields) {
   const base=props.environmentId?'/environments/'+props.environmentId+'/config-sets/':'/configs/'
   void router.push({path:base+(row?.id || 'new'),query:route.query})
 }
@@ -71,7 +73,7 @@ watch(() => draft.value.scope_type, scope => {
   if (!editing.value) draft.value.level = scope === 'service' ? 'service' : scope === 'environment' && route.query.level !== 'default' ? 'global' : 'default';
 },{flush:'sync'});
 const levelOptions=computed(()=>draft.value.scope_type==='service'?[{label:'服务',value:'service'}]:draft.value.scope_type==='environment'?[{label:'默认',value:'default'},{label:'环境全局',value:'global'}]:[{label:'默认',value:'default'}]);
-function populate(row?: Row) {
+function populate(row?: LegacyFields) {
   editing.value = row || null;
   let scope = filterScope.value;
   if (props.environmentId && !environmentOwnsScope(context.data.value, props.environmentId, scope)) {
@@ -93,14 +95,14 @@ async function loadEditor(){
   try {
     await context.ensure()
     if(context.error.value)throw Error(context.error.value)
-    if(props.environmentId)environmentName.value=(await api.get('/api/environments/'+props.environmentId)).name
+    if(props.environmentId)environmentName.value=(await api.get<Environment>('/api/environments/'+props.environmentId)).name
     if(route.params.setId==='new'){
       if(!canWrite.value)throw Error('当前账号没有新增配置集的权限')
       populate()
     } else {
-      const row=await api.get('/api/config-sets/'+route.params.setId,{environment_id:props.environmentId})
+      const row=await api.get<LegacyFields>('/api/config-sets/'+route.params.setId,{environment_id:props.environmentId})
       if(props.environmentId){
-        const matches=await api.get('/api/config-sets',{environment_id:props.environmentId,scope_type:row.scope_type,scope_id:row.scope_id,limit:1})
+        const matches=await api.get<LegacyFields>('/api/config-sets',{environment_id:props.environmentId,scope_type:row.scope_type,scope_id:row.scope_id,limit:1})
         if(!matches.total)throw Error('配置集不属于当前环境')
       } else if(platformOnly.value && row.scope_type!=='platform'){
         throw Error('配置集不属于平台默认配置')
@@ -144,12 +146,12 @@ async function save() {
     busy.value = false;
   }
 }
-async function remove(row: Row) {
+async function remove(row: LegacyFields) {
   if (await recycleObject('config_set', row.id)) await table.value?.reload()
 }
 const versionsOpen=ref(false),versionId=ref(0);
-function showVersions(row:Row){ versionId.value=row.id; versionsOpen.value=true }
-function writable(row:Row){
+function showVersions(row:LegacyFields){ versionId.value=row.id; versionsOpen.value=true }
+function writable(row:LegacyFields){
  if (props.environmentId && !environmentOwnsScope(context.data.value, props.environmentId, row)) return false;
  if(row.scope_type==='platform'||row.scope_type==='project') return row.scope_type==='project'?session.scoped('project',Number(row.scope_id),'config.manage'):session.global('config.manage');
  if(row.scope_type==='namespace')return session.scoped('namespace',Number(row.scope_id),'environment.config');
@@ -173,6 +175,7 @@ function writable(row:Row){
     </template>
   </div>
 <div v-else class="stack" :class="{'collection-page':!environmentId}"><PageHeader :compact="!!environmentId" :title="platformOnly ? '平台默认配置' : '应用配置'" :refresh="()=>table?.reload()"/>
+  <!-- @vue-generic {LegacyFields} -->
   <DataTable ref="table" :title="environmentId ? '配置集' : undefined" endpoint="/api/config-sets" :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate" :params="{scope_type:route.query.scope_type,scope_id:route.query.scope_id,environment_id:environmentId,level:route.query.level,sensitive:route.query.sensitive,q:location.value('q')||undefined}" :columns="[{field:'name',title:'配置名称'},{field:'scope_type',title:'作用域'},{field:'scope_name',title:'范围对象',minWidth:220},{field:'kind',title:'内容类型'},{field:'level',title:'优先级'},{field:'version',title:'版本'}]">
     <template #toolbar>
       <ListSearch v-model="search" label="搜索配置集" placeholder="按配置集名称搜索" @submit="applySearch()" @reset="applySearch(true)" />

@@ -201,6 +201,8 @@ func (s *Server) OpenAPI() store.Row {
 			responseType = "RenderManifestResult"
 		case "/api/deployments/{id}":
 			responseType = "ReleaseDetail"
+		case "/api/deployments/{id}/approve", "/api/deployments/{id}/reject":
+			responseType = "ApprovalDecisionResult"
 		case "/api/deployments/{id}/resume", "/api/deployments/{id}/resolve":
 			responseType = "DeploymentResume"
 		}

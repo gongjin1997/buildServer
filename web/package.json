@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 12822 --strictPort",
     "build": "vite build",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "typecheck": "node scripts/check-api-types.mjs && vue-tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "preview": "vite preview"
   },

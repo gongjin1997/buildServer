@@ -182,7 +182,7 @@ async function save(register: boolean) {
 .artifact-editor h2{font-size:17px;margin:0}.artifact-editor .field-help{margin:4px 0 0}
 .artifact-file-tools,.source-heading,.source-actions,.source-actions form,.source-actions label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .artifact-file-tools,.source-heading,.source-actions{justify-content:space-between}.source-heading code{font-size:13px;overflow-wrap:anywhere}
-.source-text :deep(textarea){font-family:var(--el-font-family-monospace,monospace);font-size:13px;line-height:1.65;padding:10px 12px}
+.source-text :deep(textarea){font-family:var(--hi-font-mono);font-size:13px;line-height:1.65;padding:10px 12px}
 .source-placeholder{padding:16px;border:1px dashed var(--hi-border);border-radius:4px}.source-placeholder p{margin:0 0 10px}
 .source-actions form{margin-left:auto}.source-actions label{font-size:13px}.source-actions .el-input{width:150px}
 @media(max-width:600px){.artifact-editor{padding:12px}.source-actions form{width:100%;margin:0}.source-actions label{flex:1;min-width:116px}.source-actions .el-input{width:100%}.source-actions form{align-items:flex-end}}

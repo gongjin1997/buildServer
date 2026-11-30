@@ -2,7 +2,8 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import type { PageResult, Row } from '@/api/types'
+import type { PageResult } from '@/api/types'
+import type { LegacyFields } from '@/api/legacy'
 import { confirmAction, useDraft } from '@/composables/workflow'
 import EmptyState from './EmptyState.vue'
 
@@ -15,7 +16,7 @@ interface CertificateReference {
 const props = defineProps<{ environmentId: number; unitId: number; writable: boolean }>()
 const base = computed(() => '/api/environments/' + props.environmentId)
 const unitPath = computed(() => base.value + '/units/' + props.unitId)
-const unit = ref<Row>()
+const unit = ref<LegacyFields>()
 const loadError = shallowRef('')
 const loading = shallowRef(false)
 const reloadCount = shallowRef(0)
@@ -26,7 +27,7 @@ watch([unitPath, reloadCount], async ([path], _, onCleanup) => {
   loadError.value = ''
   loading.value = true
   try {
-    const result = await api.get(path, {}, controller.signal)
+    const result = await api.get<LegacyFields>(path, {}, controller.signal)
     if (!controller.signal.aborted) unit.value = result
   } catch (e) {
     if (!controller.signal.aborted) loadError.value = e instanceof Error ? e.message : '证书引用加载失败'
@@ -43,8 +44,8 @@ const draft = ref<CertificateReference>({ certificate_id: 0, version: 0, mount_p
 const retained = shallowRef<CertificateReference[]>([])
 const editing = shallowRef<number | 'new'>()
 const confirmationPending = shallowRef(false)
-const certificates = ref<Row[]>([])
-const versions = ref<Record<number, Row[]>>({})
+const certificates = ref<LegacyFields[]>([])
+const versions = ref<Record<number, LegacyFields[]>>({})
 const error = shallowRef('')
 const busy = shallowRef(false)
 const editorVersion = shallowRef(0)
@@ -69,7 +70,7 @@ async function cancelEditor() {
 async function loadVersions(id: number) {
   if (!id || versions.value[id]) return
   const path = certificatePath.value
-  const result = await api.get(path + '/' + id)
+  const result = await api.get<LegacyFields>(path + '/' + id)
   if (path === certificatePath.value) versions.value[id] = result.versions || []
 }
 async function changeCertificate(id: number) {
@@ -106,10 +107,10 @@ async function open(certificateId?: number) {
   certificates.value = []
   busy.value = true
   try {
-    const items: Row[] = []
+    const items: LegacyFields[] = []
     let total = 1
     while (items.length < total) {
-      const page = await api.get<PageResult>(path, { limit: 100, offset: items.length })
+      const page = await api.get<PageResult<LegacyFields>>(path, { limit: 100, offset: items.length })
       if (!page.items.length) break
       items.push(...page.items)
       total = page.total
@@ -164,7 +165,7 @@ async function remove(certificateId: number) {
   editorVersion.value = version
   await persist({ certificates: pins })
 }
-async function persist(change: Row) {
+async function persist(change: LegacyFields) {
   const path = editorPath.value
   busy.value = true
   error.value = ''
