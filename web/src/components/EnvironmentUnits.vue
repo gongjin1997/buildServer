@@ -244,16 +244,18 @@ function canVerify(unit: CatalogUnit) {
                 <RouterLink :to="unitLink(activeUnit)">打开单元详情</RouterLink></div></header>
             <div class="unit-state"><small v-if="activeUnit.latest_image || activeUnit.observed_image" class="mono">{{ activeUnit.latest_image || activeUnit.observed_image }}</small><span :title="readiness(activeUnit).title">{{ readiness(activeUnit).label }}</span>
               <el-button v-if="canVerify(activeUnit)" link type="primary" :loading="verifying === activeUnit.id" @click="verify(activeUnit)">在线核验</el-button>
-              <RouterLink :to="{ query: { ...route.query, tab: 'config', panel: 'unit', unit_id: String(activeUnit.id) } }">配置覆盖</RouterLink>
+              <RouterLink :to="{ query: { ...route.query, tab: 'config', panel: 'unit', unit_id: String(activeUnit.id) } }">部署单元配置</RouterLink>
             </div>
             <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"><el-button link @click="loadDetail">重试</el-button></el-alert>
             <template v-if="detail" :key="activeUnit.id">
-              <UnitIdentity :environment-id="environmentId" :unit="detail" :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
               <UnitBindingsEditor :environment-id="environmentId" :unit="detail" :resources="catalog.resources" @saved="saved" />
+              <details class="identity-details"><summary>部署单元属性</summary>
+              <UnitIdentity :environment-id="environmentId" :unit="detail" :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
+              </details>
             </template>
           </template>
           <template v-else-if="activeNode"><h2>{{ activeNode.label }}</h2>
-            <p class="muted">{{ activeNode.children?.length ? '在树中选择部署单元，查看属性和资源绑定。' : '本产品暂未登记部署单元。' }}</p>
+            <p class="muted">{{ activeNode.children?.length ? '选择部署单元，查看所需资源及绑定实例。' : '本产品暂未登记部署单元。' }}</p>
             <div v-if="productApps.length" class="unit-create"><label>所属应用
               <el-select v-model="selectedApp" filterable aria-label="新增部署单元的应用"><el-option v-for="app in productApps" :key="app.id" :label="app.display_name || app.name" :value="app.id" /></el-select></label>
               <template v-if="createApp"><RouterLink :to="createLink(createApp,'new')">新增托管单元</RouterLink><RouterLink :to="createLink(createApp,'import')">登记已有工作负载</RouterLink></template>
@@ -290,6 +292,7 @@ function canVerify(unit: CatalogUnit) {
 .unit-tree h2,.unit-pane h2 { margin:0 0 8px; font-size:16px; overflow-wrap:anywhere; }
 .unit-tree :deep(.el-tree-node__content) { min-height:36px; }
 .unit-tree :deep(.el-tree-node__content > span) { overflow:hidden; text-overflow:ellipsis; }
+.identity-details summary { cursor:pointer; color:var(--hi-text-2); padding:6px 0; }
 .unit-tree small { color:var(--hi-text-2); margin-left:6px; }
 .unit-pane { display:grid; gap:16px; }
 .unit-pane-head p { margin:0; color:var(--hi-text-2); }

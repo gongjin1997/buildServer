@@ -75,7 +75,8 @@ func (s *Server) sharedCCEFiles(ctx context.Context, env, ns int64) (sharedCCECo
 		}
 		inputs = append(inputs, delivery.BoundResourceInput{ID: store.Int(r["id"]), Type: kind, Name: store.String(r["name"]), Order: i, Attrs: public})
 	}
-	for _, d := range delivery.DeriveXACConfig(inputs, nil, nil) {
+	// SERVER_PORT comes from the DU TLS switch, independently of environment infrastructure.
+	for _, d := range delivery.DeriveXACConfig(inputs, nil, map[string]string{"SERVER_PORT": ""}) {
 		if !d.Secret && !sensitiveCatalogKeys[d.Key] && strings.TrimSpace(d.Value) != "" {
 			result.Infrastructure[d.Key] = d.Value
 		}

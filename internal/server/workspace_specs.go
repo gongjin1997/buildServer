@@ -35,6 +35,9 @@ func seedWorkspaceSpecs(ctx context.Context, tx *sql.Tx, env int64) error {
 			return err
 		}
 	}
+	if err := seedInfrastructureParameters(ctx, tx, env); err != nil {
+		return err
+	}
 	return seedCommonRenderReferences(ctx, tx, env)
 }
 

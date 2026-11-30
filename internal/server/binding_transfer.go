@@ -378,15 +378,6 @@ func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c ma
 		if err != nil {
 			return nil, "", err
 		}
-	} else if svc == nil {
-		def, e := s.environmentDefaultPins(ctx, tx, q.ID(), nid)
-		if e != nil {
-			return nil, "", e
-		}
-		pins, err = s.validatedPins(q, tx, nid, asArray(def))
-		if err != nil {
-			return nil, "", err
-		}
 	}
 	if svc != nil {
 		// An alias change does not repin the parent chain of an unchanged resource version.

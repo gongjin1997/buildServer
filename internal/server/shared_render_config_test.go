@@ -61,7 +61,7 @@ func TestSharedRenderKeysAndNamespacePackage(t *testing.T) {
 	}
 
 	r := hit("POST", "/api/resources", store.Row{"name": "cache", "type": "redis", "scope_type": "environment", "scope_id": env["id"], "attributes": store.Row{"host": "cache.example.test", "port": 6379, "password": "isolated-sensitive-fixture"}}, 200)
-	hit("POST", base+"/resource-slots", store.Row{"type": "redis", "required": false}, 200)
+	hit("POST", base+"/resource-slots", store.Row{"type": "redis", "required": false}, 409)
 	request := hit("GET", base+"/resource-request", nil, 200)
 	hit("PUT", base+"/resource-request", store.Row{"base_version": request["version"], "entries": []any{}, "selections": store.Row{"redis": r["id"]}}, 200)
 	pack, err := configartifact.FromFiles(map[string][]byte{"config_global": []byte("redis.url=${REDIS_URL}\nservice.name=${UNIT_INPUT}\nlevel=${LOG_LEVEL}\n"), "config_secret": []byte("secret.key=${PASSWORD}\n")}, "1.0")
@@ -106,7 +106,7 @@ func TestSharedRenderKeysAndNamespacePackage(t *testing.T) {
 	}
 	a, b := build("orders-a", true), build("orders-b", false)
 	if a.shared != b.shared || !strings.Contains(a.shared, "application-iac.properties") || !strings.Contains(a.shared, "cache.example.test") || !strings.Contains(a.shared, "LOG_LEVEL=info") ||
-		strings.Contains(a.shared, "orders-") || strings.Contains(a.shared, "sensitive-fixture") || strings.Contains(a.shared, "private-fixture") {
+		strings.Contains(a.shared, "SERVER_PORT=") || strings.Contains(a.shared, "orders-") || strings.Contains(a.shared, "sensitive-fixture") || strings.Contains(a.shared, "private-fixture") {
 		t.Fatal("shared package isolation failed")
 	}
 	if !strings.Contains(a.unit, "UNIT_INPUT=orders-a") || strings.Contains(b.unit, "orders-a") || !strings.Contains(a.unit, "log4j2-std.xml") || strings.Contains(b.unit, "log4j2-std.xml") ||

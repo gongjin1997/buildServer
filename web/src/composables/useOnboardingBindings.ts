@@ -18,25 +18,14 @@ export function useOnboardingBindings(catalog: Readonly<Ref<Catalog | undefined>
   }
   const bindingOverrides = computed(() => {
     if (!editingBindings.value) return
-    const draft = bindings.value.map(bindingValues)
-    const inherited = defaults.value.map(bindingValues)
-    return JSON.stringify(draft) !== JSON.stringify(inherited) ? draft : undefined
+    return bindings.value.map(bindingValues)
   })
-  function copyDefaults() {
-    bindings.value = defaults.value.map(binding => ({
-      key: ++bindingKey,
-      resource_id: binding.resource_id,
-      alias: binding.alias || '',
-      version: binding.version,
-    }))
-  }
   function restoreDefaults() {
-    copyDefaults()
+    bindings.value = []
     editingBindings.value = false
   }
   watch([environmentId, namespaceId], restoreDefaults)
   function editBindings() {
-    copyDefaults()
     editingBindings.value = true
   }
   function addBinding() {

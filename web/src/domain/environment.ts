@@ -61,7 +61,7 @@ const legacyPanels: Record<string, [string, string?]> = {
   '/resources': ['infra', 'resources'],
   '/parameters': ['config', 'global'],
   '/namespaces': ['infra', 'namespaces'],
-  '/certificates': ['infra', 'certificates'],
+  '/certificates': ['config', 'certificates'],
 }
 // The environment page follows the delivery main line (overview → infra → units → config → release).
 // Links written for the earlier step layout are rewritten here, before the page loads.
@@ -70,12 +70,14 @@ const legacyEnvironmentLocations: Record<string, [string, string?]> = {
   'resources/namespaces': ['infra', 'namespaces'], 'resources/bindings': ['units', 'units'], resources: ['infra'],
   'bindings/applications': ['units', 'units'], bindings: ['units', 'units'],
   'system/global': ['config', 'global'], 'system/control': ['config', 'control'], 'system/unit': ['config', 'unit'],
-  'system/sensitive': ['config', 'sensitive'], 'system/certificates': ['infra', 'certificates'], 'system/directory': ['config', 'directory'],
-  'system/governance': ['config', 'governance'], 'system/sets': ['tools', 'sets'], 'system/sources': ['tools', 'sources'],
+  'system/sensitive': ['config', 'sensitive'], 'system/certificates': ['config', 'certificates'], 'system/directory': ['config', 'directory'],
+  'system/governance': ['tools', 'governance'], 'system/sets': ['tools', 'sets'], 'system/sources': ['tools', 'sources'],
   'system/cce-baseline': ['tools', 'cce-baseline'], 'system/releases': ['release', 'releases'], system: ['config'],
   'application-resources/preparations': ['infra', 'preparations'], 'application-resources/manifests': ['units', 'units'], 'units/manifests': ['units', 'units'],
   'application-resources/templates': ['units', 'templates'], 'application-resources/releases': ['release', 'releases'],
   'application-resources': ['units'],
+  'config/common': ['tools','common'], 'config/inputs': ['tools','inputs'], 'config/governance': ['tools','governance'],
+  'infra/certificates': ['config','certificates'],
   // Even older single-page tabs.
   request: ['infra', 'request'], application: ['infra', 'namespaces'], releases: ['release', 'releases'],
   'config/sets': ['tools', 'sets'], 'config/sources': ['tools', 'sources'], 'config/parameters': ['config', 'global'],
@@ -98,6 +100,14 @@ export function environmentRedirect(path: string, query: LocationQuery) {
     // Object previews moved onto each unit's page.
     if (environmentId && ['units/manifests', 'application-resources/manifests'].includes(`${query.tab}/${query.panel}`) && environmentNumber(query.unit_id)) {
       return { path: '/environments/' + environmentId + '/services/' + query.unit_id, query: { tab: 'workload', sub: 'manifest' } }
+    }
+    if (['config/control','system/control'].includes(`${query.tab}/${query.panel}`)) {
+      const next: LocationQueryRaw = { ...query, tab: 'config', panel: 'global', system_global_state: 'locked' }
+      for (const key of Object.keys(query).filter(k => k.startsWith('system_control_'))) {
+        next[key.replace('system_control_', 'system_global_')] = query[key]
+        delete next[key]
+      }
+      return { path, query: next }
     }
     if (['config/directory', 'system/directory'].includes(`${query.tab}/${query.panel}`)) {
       const { tab, panel, catalog_category, catalog_q, ...rest } = query

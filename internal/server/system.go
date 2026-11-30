@@ -146,7 +146,7 @@ func (s *Server) OpenAPI() store.Row {
 			}
 		case "/api/environments/{id}/resource-slots/{slot}":
 			responseType = "ResourceSlotChange"
-		case "/api/environments/{id}/system-config/batch":
+		case "/api/environments/{id}/system-config/batch", "/api/environments/{env}/certificates/batch":
 			responseType = "SystemFieldsSaved"
 		}
 		switch r.Path {
@@ -296,6 +296,8 @@ func (s *Server) OpenAPI() store.Row {
 				requestType = "WorkloadDraftPreview"
 			case "/api/environments/{id}/workload-template", "/api/environments/{id}/units/{unit}/workload-template", "/api/environments/{id}/units/{unit}/workload-template/preview":
 				requestType = "WorkloadSelection"
+			case "/api/environments/{env}/certificates/batch":
+				requestType = "CertificateMetadataBatch"
 			case "/api/environments/{id}/system-config/batch":
 				requestType = "SystemFieldsBatch"
 			case "/api/environments/{id}/app-bindings", "/api/environments/{id}/app-bindings/preview":

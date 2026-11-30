@@ -136,7 +136,7 @@ const columns = [
   { field: 'enabled', title: '状态', minWidth: 96 },
 ]
 const activeColumns = computed(() => props.fixedCategory
-  ? columns.filter((column) => !['category', 'level'].includes(column.field))
+  ? ['key','value','enabled','description','groups'].map(field => { const column = columns.find(c => c.field === field)!; return { ...column, title: field === 'groups' ? '分组' : field === 'value' ? '值' : column.title } })
   : category.value ? columns.filter((column) => column.field !== 'category') : columns)
 const availableFields = computed(() => {
   const r = possible.value.find((r: LegacyFields) => targetKeys.value.includes(targetKey(r)))
@@ -267,7 +267,7 @@ async function save(remove = false) {
       ref="table"
       :endpoint="base"
       :params="{ category, q, state }"
-      :columns="activeColumns"
+      :columns="activeColumns" :hide-index="!!fixedCategory"
       :aria-label="fixedCategory ? '申请参数' : '环境配置目录'"
       :current-page="location.page.value" :page-size="location.size.value"
       @paginate="location.paginate"

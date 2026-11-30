@@ -4,13 +4,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { api, fetchAll } from '@/api/http'
-import { editableRequest, registrationFields, type EnvironmentSlot, type ResourceRequestState, type ResourceTypeDefinition } from '@/domain/environmentInfrastructure'
+import { editableRequest, registrationFields, type EnvironmentSlot, type ResourceRequestState, type ResourceDefinitions, type ResourceTypeDefinition } from '@/domain/environmentInfrastructure'
 import type { RequestParameter } from '@/api/generated'
 import { confirmAction, useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import EnvironmentResourceSelection from './EnvironmentResourceSelection.vue'
 import EnvironmentSlotDialog from './EnvironmentSlotDialog.vue'
+import ResourceConfigKeys from './ResourceConfigKeys.vue'
 import ClusterSnapshotDialog from './ClusterSnapshotDialog.vue'
 
 const props = defineProps<{ environmentId: number; namespaces?: { id: number }[] }>()
@@ -19,6 +20,7 @@ const route = useRoute(), router = useRouter(), session = useSession()
 const base = computed(() => '/api/environments/' + props.environmentId)
 const canRegister = computed(() => session.global('resource.manage') || props.namespaces?.some(ns => session.scoped('namespace', ns.id, 'resource.manage')))
 const types = ref<Record<string, ResourceTypeDefinition>>({})
+const configKeys = ref<ResourceDefinitions['config_keys']>({})
 const canEdit = computed(() => session.global('environment.config'))
 const canNamespace = computed(() => session.can('environment.config', 'namespace.view', 'project.manage'))
 const canPrepare = computed(() => session.can('environment.config', 'namespace.view'))
@@ -102,9 +104,10 @@ async function reload() {
     const [items, data, catalog] = await Promise.all([
       fetchAll<EnvironmentSlot>(base.value + '/resource-slots', {}, request.signal),
       api.get<ResourceRequestState>(base.value + '/resource-request', {}, request.signal),
-      api.get<{ types: Record<string, ResourceTypeDefinition> }>('/api/resource-types', {}, request.signal),
+      api.get<ResourceDefinitions>('/api/resource-types', {}, request.signal),
     ])
     if (!request.signal.aborted) {
+      configKeys.value = catalog.config_keys || {}
       types.value = catalog.types
       slots.value = items
       state.value = data
@@ -215,8 +218,9 @@ async function remove(slot: EnvironmentSlot) {
         <div class="baseline-row">
           <div class="baseline-item"><strong>{{ slot.readiness.label }}</strong>
             <small>{{ hint }}</small><small>用于
-              <RouterLink v-if="output === 'application-iac.properties'" :to="{query:{tab:'config',panel:'inputs',output_file:output}}">{{ output }}</RouterLink>
-              <template v-else>{{ output }}</template></small></div>
+              <RouterLink v-if="output === 'application-iac.properties'" :to="{query:{tab:'tools',panel:'inputs',output_file:output}}">{{ output }}</RouterLink>
+              <template v-else>{{ output }}</template></small>
+            <ResourceConfigKeys :items="configKeys[slot.type] || []" :definition="types[slot.type]" /></div>
           <div class="baseline-target"><el-tag :type="rowState.tone" size="small">{{ rowState.label }}</el-tag>
             <span v-if="target">{{ target }}</span><span v-if="slot.key === 'swr' && slot.target?.id">目标组织 · {{ slot.target_organization || '沿用构建组织' }}</span></div>
           <div class="baseline-actions">
@@ -239,7 +243,7 @@ async function remove(slot: EnvironmentSlot) {
       </li></ul>
     </section>
     <nav class="baseline-related" aria-label="基础设施维护">
-      <RouterLink v-if="session.can('certificate.view')" :to="panel('certificates')">管理证书文件</RouterLink>
+      <RouterLink v-if="session.can('certificate.view')" :to="{query:{tab:'config',panel:'certificates'}}">证书配置</RouterLink>
       <RouterLink v-if="canPrepare" :to="panel('preparations')">查看集群准备记录</RouterLink>
       <el-button v-if="cluster && session.global('cluster.manage')" link @click="snapshot = true">采集集群现状</el-button>
     </nav>

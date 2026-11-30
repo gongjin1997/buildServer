@@ -61,8 +61,8 @@ const inventory = computed(() => {
     { label: '资源台账', icon: Connection, count: resources.total, to: props.panelLink('infra', 'resources'),
       notes: resources.unchecked ? ['未检测 ' + resources.unchecked] : [],
       alerts: [{ count: resources.failed, label: '项检测失败', to: props.panelLink('infra', 'resources') }] },
-    { label: '证书', icon: Collection, count: certificates.total, to: props.panelLink('infra', 'certificates'), notes: [],
-      alerts: [{ count: certificates.expiring, label: '份已到期或将在 30 天内到期', to: props.panelLink('infra', 'certificates') }] },
+    { label: '证书', icon: Collection, count: certificates.total, to: props.panelLink('config', 'certificates'), notes: [],
+      alerts: [{ count: certificates.expiring, label: '份已到期或将在 30 天内到期', to: props.panelLink('config', 'certificates') }] },
   ]
 })
 const namespaceLink = computed(() => props.panelLink('infra', 'namespaces'))

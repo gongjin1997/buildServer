@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { Check, Delete, EditPen, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
@@ -7,6 +7,8 @@ import type { DeploymentUnit, UnitBinding, UnitBindingOption } from "@/api/servi
 import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
+import type { ResourceDefinitions } from '@/domain/environmentInfrastructure'
+import ResourceConfigKeys from './ResourceConfigKeys.vue'
 import BindingCheckStatus from './BindingCheckStatus.vue'
 
 // Ordered resource bindings of one deployment unit. Rows inherited from the application's deployment
@@ -22,29 +24,67 @@ const error = ref('')
 const editingIndex = ref<number>()
 const pendingChecks = ref(new Set<string>())
 const checkErrors = ref<Record<string, string>>({})
-const { clean, dirty } = useDraft(draft)
+const needs = ref<string[]>([])
+const needForm = ref(false), needType = ref(''), needName = ref('')
+const bindingType = ref('')
+const definitions = shallowRef<ResourceDefinitions>()
+const definitionError = ref('')
+const controller = new AbortController()
+async function loadTypes() {
+  definitionError.value = ''
+  try { definitions.value = await api.get<ResourceDefinitions>('/api/resource-types', {}, controller.signal) }
+  catch (reason) { if (!controller.signal.aborted) definitionError.value = errorMessage(reason, '资源定义加载失败') }
+}
+onMounted(loadTypes)
+onScopeDispose(() => controller.abort())
+const { clean, dirty } = useDraft(computed(() => ({bindings:draft.value, needs:needs.value})), {canNavigate: () => !busy.value})
+
 defineExpose({ dirty })
 
-const resourceTypeNames: Record<string, string> = {
-  gauss_cluster: 'GaussDB 实例', gauss_db: 'GaussDB 数据库', gauss_user: 'GaussDB 账号', gauss_schema: 'GaussDB Schema',
-  mysql: 'MySQL', postgres: 'PostgreSQL', redis: 'Redis 缓存', kafka: 'Kafka', rocketmq: 'RocketMQ',
-  obs: 'OBS 对象存储', sfs: 'SFS 文件存储', elb: 'ELB 负载均衡', elb_certificate: 'ELB 证书',
-  iam_endpoint: 'IAM 认证端点', nacos: 'Nacos 注册中心', elasticsearch: 'Elasticsearch',
-  swr: 'SWR 镜像仓库', cluster: 'CCE 集群', custom: '自定义资源',
-}
 const appResourceTypes = new Set(['gauss_db', 'gauss_user', 'gauss_schema', 'image_secret', 'namespace', 'kafka_app'])
 function typeLabel(type?: string) {
-  return type ? resourceTypeNames[type] || type : '—'
+  return type ? definitions.value?.types?.[type]?.label || type : '—'
 }
 function categoryLabel(type?: string) {
   return type ? appResourceTypes.has(type) ? '应用资源' : '基础设施' : ''
 }
 const candidates = computed(() => props.resources.filter((r) => r.scope_type !== 'namespace' || r.scope_id === record.value.namespace_id))
 const lookup = (id?: number) => candidates.value.find((r) => r.id === id)
-const writable = computed(() => record.value.mode !== 'image_only'
-  && (record.value.permissions?.['service.config'] ?? session.scoped('namespace', record.value.namespace_id, 'service.config')))
+const writable = computed(() => record.value.permissions?.['service.config'] ?? session.scoped('namespace', record.value.namespace_id, 'service.config'))
 const inherited = computed<UnitBinding[]>(() => (record.value.bindings || []).filter((row: UnitBinding) => row.architecture))
 const rows = computed(() => [...draft.value, ...inherited.value])
+const requiredRows = computed(() => {
+  const inherited = (record.value.resource_needs || []).filter(r => r.source !== '部署单元')
+  const inheritedKeys = new Set(inherited.map(r => r.key))
+  return [...inherited, ...needs.value.filter(k => !inheritedKeys.has(k)).map(key => {
+    const [type, name] = key.split('/')
+    return { key, type, name, source: '部署单元', bound: false }
+  })].map(r => ({ ...r, bound: ['cluster','namespace','image_secret'].includes(r.type) ? r.bound : rows.value.some(b =>
+    (lookup(b.resource_id)?.type || b.type) === r.type && (!r.name || b.alias === r.name || lookup(b.resource_id)?.name === r.name || b.name === r.name)) }))
+})
+const eligibleResources = computed(() => candidates.value.filter(r => !bindingType.value || r.type === bindingType.value))
+function declareNeed() {
+  const k = [needType.value, needName.value.trim()].filter(Boolean).join('/')
+  if (!needType.value || needName.value.includes('/') || requiredRows.value.some(row => row.key === k)) { error.value = '请选择资源类型，并确保名称和资源要求有效且唯一。'; return }
+  needs.value.push(k)
+  needForm.value = false
+  error.value = ''
+}
+function reorder(index: number, direction: number) {
+  const row = draft.value[index], type = lookup(row.resource_id)?.type
+  if (!type) return
+  let other = index + direction
+  while (other >= 0 && other < draft.value.length && lookup(draft.value[other].resource_id)?.type !== type) other += direction
+  if (other >= 0 && other < draft.value.length) {
+    draft.value[index] = draft.value[other]
+    draft.value[other] = row
+    editingIndex.value = undefined
+  }
+}
+function canMove(index: number, direction: number) {
+  const type = lookup(draft.value[index]?.resource_id)?.type
+  return type && draft.value.some((b,i) => (direction < 0 ? i < index : i > index) && lookup(b.resource_id)?.type === type)
+}
 const checkScope = computed(() => base.value + '/bindings/')
 const checking = computed(() => [...pendingChecks.value].some((key) => key.startsWith(checkScope.value)))
 
@@ -54,6 +94,9 @@ function stored(source: DeploymentUnit) {
 }
 function reset() {
   editingIndex.value = undefined
+  bindingType.value = ''
+  needForm.value = false
+  needs.value = [...(record.value.unit_resource_requirements || [])]
   draft.value = stored(record.value)
   clean()
 }
@@ -87,8 +130,9 @@ function name(binding: UnitBinding) {
 function pin(binding: UnitBinding) {
   binding.version = lookup(binding.resource_id)?.version
 }
-function add() {
-  draft.value.push({ resource_id: undefined, alias: '' })
+function add(type = '', alias = '') {
+  bindingType.value = type
+  draft.value.push({ resource_id: undefined, alias })
   editingIndex.value = draft.value.length - 1
 }
 function remove(index: number) {
@@ -126,6 +170,7 @@ async function save() {
   try {
     const saved = await api.put<Partial<DeploymentUnit>>(base.value, {
       base_version: record.value.base_version ?? record.value.version,
+      ...(JSON.stringify(needs.value) !== JSON.stringify(record.value.unit_resource_requirements || []) && { unit_resource_requirements: needs.value }),
       bindings: draft.value.map((binding) => ({ ...binding, alias: binding.alias?.trim() || undefined })),
     })
     record.value = { ...record.value, ...saved }
@@ -145,14 +190,33 @@ async function save() {
     <div class="panel-heading">
       <div>
         <h3>资源绑定</h3>
-        <p class="muted">按顺序引用环境资源；同类型的第 2 个起生成 _N 后缀键。继承自应用部署架构的绑定在应用模板中维护。</p>
+        <p class="muted">{{ record.mode === 'image_only' ? '登记此单元依赖的资源。当前发布模式只更新镜像；接管工作负载后使用绑定渲染配置。' : '为当前单元选择资源实例并固定版本。同类型数据库可按使用顺序绑定多份。' }}</p>
       </div>
-      <el-button v-if="writable && candidates.length" :disabled="busy" :icon="Plus" @click="add">添加资源</el-button>
+      <div class="table-actions">
+      <el-button v-if="writable" :disabled="busy || !definitions?.types" @click="needForm = true; needType = ''; needName = ''">添加资源要求</el-button>
+      <el-button v-if="writable && candidates.length" type="primary" :disabled="busy" :icon="Plus" @click="add()">绑定实例</el-button>
       <RouterLink v-else-if="!candidates.length && session.can('resource.view')"
         :to="{ path: '/environments/' + environmentId, query: { tab: 'infra', panel: 'resources' } }">前往环境资源台账</RouterLink>
+      </div>
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <div class="env-sheet-scroll"><table class="env-sheet binding-sheet">
+    <el-alert v-if="definitionError" :title="definitionError" type="error" :closable="false"><el-button link @click="loadTypes">重试</el-button></el-alert>
+    <form v-if="needForm" class="need-form" @submit.prevent="declareNeed">
+      <label>所需资源类型<select v-model="needType" aria-label="所需资源类型" required>
+        <option value="" disabled>选择类型</option><option v-for="(def, type) in definitions?.types" :key="type" :value="type">{{ def.label }}</option>
+      </select></label>
+      <label>实例名或别名（可选）<el-input v-model="needName" aria-label="所需实例名或别名" maxlength="128" placeholder="留空表示任一该类型实例" /></label>
+      <div class="table-actions"><el-button @click="needForm = false">取消</el-button><el-button type="primary" native-type="submit">加入要求</el-button></div>
+    </form>
+    <ul v-if="requiredRows.length" class="unit-needs" aria-label="本单元所需资源">
+      <li v-for="r in requiredRows" :key="r.key"><strong>{{ typeLabel(r.type) }}<template v-if="r.name"> / {{ r.name }}</template></strong>
+        <small>{{ r.source }}</small><el-tag size="small" :type="r.bound ? 'success' : 'warning'">{{ r.bound ? '已满足' : '待绑定' }}</el-tag>
+        <el-button v-if="!r.bound && writable && candidates.some(c => c.type === r.type)" link type="primary" @click="add(r.type, r.name)">选择实例</el-button>
+        <RouterLink v-else-if="!r.bound && session.can('resource.manage') && definitions?.types?.[r.type]" :to="{path:'/environments/'+environmentId,query:{tab:'infra',panel:'resources',type:r.type}}">登记实例</RouterLink>
+        <el-button v-if="writable && r.source === '部署单元'" link :disabled="busy" :aria-label="'移除要求 ' + r.key" @click="needs = needs.filter(k => k !== r.key)">移除要求</el-button>
+      </li>
+    </ul>
+    <div v-if="rows.length" class="env-sheet-scroll"><table class="env-sheet binding-sheet">
       <thead><tr><th scope="col">资源名称</th><th scope="col">资源类型</th><th scope="col">用途 / 别名</th><th scope="col">固定版本</th><th scope="col">检测结果</th><th v-if="writable" scope="col" class="action-column">操作</th></tr></thead>
       <tbody>
         <tr v-for="(binding, index) in rows" :key="binding.architecture ? 'app-' + binding.resource_id : 'unit-' + index">
@@ -160,9 +224,10 @@ async function save() {
             <el-select v-if="editingIndex === index && !binding.architecture" v-model="binding.resource_id" aria-label="绑定资源" placeholder="选择资源"
               filterable :disabled="busy || !writable" @change="pin(binding)">
               <el-option v-if="binding.resource_id && !lookup(binding.resource_id)" :value="binding.resource_id" :label="name(binding)" disabled />
-              <el-option v-for="resource in candidates" :key="resource.id" :value="resource.id" :label="resource.name + ' · ' + typeLabel(resource.type)" />
+              <el-option v-for="resource in eligibleResources" :disabled="rows.some(other => other !== binding && other.resource_id === resource.id)" :key="resource.id" :value="resource.id" :label="resource.name + ' · ' + typeLabel(resource.type)" />
             </el-select>
             <span v-else>{{ binding.resource_id ? name(binding) : '待选择资源' }}</span>
+            <ResourceConfigKeys v-if="definitions" :items="definitions.config_keys?.[lookup(binding.resource_id)?.type || binding.type || ''] || []" />
             <small v-if="binding.architecture" class="binding-origin">继承应用部署架构</small>
           </th>
           <td data-label="资源类型">
@@ -184,8 +249,10 @@ async function save() {
             <span v-else class="muted">待保存</span></td>
           <td v-if="writable" data-label="操作">
             <div v-if="!binding.architecture" class="row-icons">
-              <el-button v-if="editingIndex !== index" link :icon="EditPen" :aria-label="'编辑绑定 ' + name(binding)" title="编辑绑定" :disabled="busy" @click="editingIndex = index" />
+              <el-button v-if="editingIndex !== index" link :icon="EditPen" :aria-label="'编辑绑定 ' + name(binding)" title="编辑绑定" :disabled="busy" @click="bindingType = ''; editingIndex = index" />
               <el-button v-else link type="primary" :icon="Check" title="完成行编辑" aria-label="完成行编辑" :disabled="busy || !binding.resource_id" @click="editingIndex = undefined" />
+              <el-button v-if="canMove(index, -1)" link :disabled="busy" aria-label="上移同类型实例" @click="reorder(index,-1)">上移</el-button>
+              <el-button v-if="canMove(index, 1)" link :disabled="busy" aria-label="下移同类型实例" @click="reorder(index,1)">下移</el-button>
               <el-button link :icon="Delete" :aria-label="'移除绑定 ' + name(binding)" title="移除绑定" :disabled="busy" @click="remove(index)" />
             </div>
             <span v-else class="muted">由模板维护</span>
@@ -193,7 +260,7 @@ async function save() {
         </tr>
       </tbody>
     </table></div>
-    <p v-if="!rows.length" class="empty-binding">尚无资源绑定</p>
+    <p v-if="!rows.length" class="empty-binding">此单元尚未绑定实例</p>
     <footer v-if="writable && dirty" class="table-actions binding-save">
       <el-button :disabled="busy" @click="reset">撤销修改</el-button>
       <el-button type="primary" :disabled="checking" :loading="busy" @click="save">保存绑定</el-button>
@@ -205,6 +272,13 @@ async function save() {
 .unit-bindings .panel-heading { margin: 0; align-items: flex-start; }
 .unit-bindings h3 { margin: 0; }
 .unit-bindings .panel-heading p { margin: 4px 0 0; font-size: 12px; }
+.need-form,.unit-needs li { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.need-form { padding:12px; background:var(--hi-bg-soft); align-items:end; }
+.need-form label { display:grid; gap:4px; min-width:0; flex:1 1 160px; }
+.need-form select { width:100%; padding:6px; border:1px solid var(--hi-border); border-radius:4px; background:white; color:inherit; }
+.unit-needs { list-style:none; padding:0; margin:0; }
+.unit-needs li { padding:8px 0; border-bottom:1px solid var(--hi-border-light); }
+.unit-needs small { color:var(--hi-text-2); }
 .binding-origin { display: block; margin-top: 3px; color: var(--hi-text-3); font-weight: 400; }
 .binding-sheet th, .binding-sheet td { padding: 8px 10px; }
 .binding-sheet tbody th { min-width: min(140px, 18vw); }

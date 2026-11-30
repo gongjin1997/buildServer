@@ -357,13 +357,6 @@ func (s *Server) bindApplication(q *Request) (any, error) {
 		return nil, e
 	}
 	raw := store.Array(m["bindings"])
-	if _, ok := m["bindings"]; !ok {
-		p, err := s.environmentDefaultPins(ctx, s.DB.SQL, q.ID(), nid)
-		if err != nil {
-			return nil, err
-		}
-		raw = asArray(p)
-	}
 	pins, e := s.validatedPins(q, s.DB.SQL, nid, raw)
 	if e != nil {
 		return nil, e
@@ -408,15 +401,7 @@ func (s *Server) bindApplication(q *Request) (any, error) {
 		if _, err = tx.ExecContext(ctx, "LOCK TABLE resources, environment_selections, config_sets, parameter_sets, project_namespaces IN SHARE MODE"); err != nil {
 			return err
 		}
-		actualRaw := raw
-		if _, explicit := m["bindings"]; !explicit {
-			defaults, err := s.environmentDefaultPins(ctx, tx, q.ID(), nid)
-			if err != nil {
-				return err
-			}
-			actualRaw = asArray(defaults)
-		}
-		actual, err := s.validatedPins(q, tx, nid, actualRaw)
+		actual, err := s.validatedPins(q, tx, nid, raw)
 		if err != nil {
 			return err
 		}
@@ -478,6 +463,16 @@ func (s *Server) unitRecord(q *Request, id int64) (store.Row, error) {
 		return nil, e
 	}
 	out["bindings"] = pins
+	out["unit_resource_requirements"] = store.Strings(svc["unit_resource_requirements"])
+	target, e := s.fieldTarget(q.Context(), q.ID(), id)
+	if e != nil {
+		return nil, e
+	}
+	needs, e := s.unitResourceNeeds(q.Context(), svc, store.Row{"id": svc["namespace_id"], "environment_id": q.ID()}, target.Profile, pins)
+	if e != nil {
+		return nil, e
+	}
+	out["resource_needs"] = needs
 	attrs, err := s.deploymentAttributes(q.Context(), unitTarget{Environment: q.ID(), App: store.Int(svc["app_id"]), Service: id})
 	if err != nil {
 		return nil, err
@@ -502,13 +497,28 @@ func (s *Server) unitRecord(q *Request, id int64) (store.Row, error) {
 }
 func (s *Server) editUnit(q *Request) (any, error) {
 	id := routeID(q, "unit")
-	svc, e := s.workspaceUnit(q, id, true)
-	if e != nil {
-		return nil, e
-	}
 	m, e := q.Body()
 	if e != nil {
 		return nil, e
+	}
+	// A recorded dependency can be maintained before an image-only workload is taken over.
+	bindingsOnly := false
+	if !strings.HasSuffix(q.R.URL.Path, "/certificates") {
+		_, pins := m["bindings"]
+		_, needs := m["unit_resource_requirements"]
+		bindingsOnly = pins || needs
+		for k := range m {
+			if k != "bindings" && k != "unit_resource_requirements" && k != "base_version" {
+				bindingsOnly = false
+			}
+		}
+	}
+	svc, e := s.workspaceUnit(q, id, !bindingsOnly)
+	if e != nil {
+		return nil, e
+	}
+	if bindingsOnly && !s.serviceAllowed(q, svc, "service.config") {
+		return nil, forbidden()
 	}
 	ctx := q.Context()
 	certOnly := strings.HasSuffix(q.R.URL.Path, "/certificates")
@@ -562,6 +572,13 @@ func (s *Server) editUnit(q *Request) (any, error) {
 				}
 			}
 			duPatch := store.Row{}
+			if raw, exists := m["unit_resource_requirements"]; exists {
+				needs, err := unitRequirementInput(raw)
+				if err != nil {
+					return err
+				}
+				duPatch["unit_resource_requirements"] = store.JSON(needs)
+			}
 			originDU, realDU, err := duIdentityInput(m)
 			if err != nil {
 				return err

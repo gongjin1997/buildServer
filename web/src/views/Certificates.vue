@@ -21,6 +21,20 @@ import Fields from '@/components/Fields.vue'
 import FormSection from '@/components/FormSection.vue'
 import PageHeader from '@/components/PageHeader.vue'
 
+interface CertificateRow {
+  id: number
+  name: string
+  kind: string
+  description?: string
+  filename?: string
+  config_group?: string
+  metadata_version: number
+  version: number
+  size?: number
+  not_after?: string
+  versions?: { number: number; filename: string; size: number; sha256?: string; note?: string; not_after?: string; created_at?: string }[]
+  mounts?: { project_name?: string; app_name?: string; unit_name?: string; mount_path: string; version: number }[]
+}
 const props = withDefaults(defineProps<{
   endpoint?: string
   embedded?: boolean
@@ -50,10 +64,15 @@ const kinds = [
   { value: 'jks', label: 'JKS' },
   { value: 'file', label: '其他文件' },
 ]
-const columns = computed(() => [
+const columns = computed(() => props.embedded ? [
+  { field: 'name', title: '配置键', minWidth: 159 },
+  { field: 'file', title: '值', minWidth: 144 },
+  { field: 'state', title: '状态', minWidth: 108 },
+  { field: 'description', title: '描述', minWidth: 144 },
+  { field: 'config_group', title: '分组', minWidth: 96 },
+] : [
   { field: 'name', title: '证书名称', minWidth: 168 },
   { field: 'kind', title: '证书类型', minWidth: 108 },
-  ...(props.embedded ? [{ field: 'mounts', title: '应用与部署单元', minWidth: 150 }] : []),
   { field: 'version', title: '当前版本', minWidth: 100 },
   { field: 'not_after', title: '到期时间', minWidth: 185, overflowTooltip: false },
   { field: 'description', title: '描述', minWidth: 156 },
@@ -104,15 +123,54 @@ const { clean, allowed } = useDraft(draft)
 const reload = () => table.value?.reload()
 defineExpose({ reload })
 
-const detail = ref<LegacyFields>()
+const picking = shallowRef(false)
+const checked = ref(new Map<number, CertificateRow>())
+const pageRows = shallowRef<CertificateRow[]>([])
+const allOnPage = computed(() => !!pageRows.value.length && pageRows.value.every(row => checked.value.has(row.id)))
+function selectRow(row: CertificateRow, on: boolean) {
+  if (on) checked.value.set(row.id, row)
+  else checked.value.delete(row.id)
+}
+const metadataOpen = shallowRef(false)
+const metadataRows = shallowRef<CertificateRow[]>([])
+const metadata = ref({ group: '', description: '' })
+const metadataError = shallowRef('')
+const metadataBusy = shallowRef(false)
+const metadataDraft = useDraft(metadata, { canNavigate: () => !metadataBusy.value })
+watch([() => props.endpoint, selectedUnit, filterQuery, filterKind], () => { checked.value.clear(); picking.value = false; metadataOpen.value = false; metadataDraft.clean() })
+function editMetadata(rows: CertificateRow[]) {
+  if (!rows.length || !managed.value) return
+  metadataRows.value = rows
+  metadata.value = { group: rows.length === 1 ? rows[0].config_group || '' : '', description: rows.length === 1 ? rows[0].description || '' : '' }
+  metadataError.value = ''
+  metadataDraft.clean()
+  metadataOpen.value = true
+}
+async function saveMetadata() {
+  if (metadataBusy.value || !metadataRows.value.length) return
+  metadataBusy.value = true
+  metadataError.value = ''
+  try {
+    await api.put(props.endpoint + '/batch', { items: metadataRows.value.map(({ id, metadata_version }) => ({ id, metadata_version })),
+      group: metadata.value.group.trim(), ...(metadataRows.value.length === 1 && { description: metadata.value.description.trim() }) })
+    metadataDraft.clean()
+    metadataOpen.value = false
+    picking.value = false
+    checked.value.clear()
+    await reload()
+    ElMessage.success('证书信息已保存')
+  } catch (reason) { metadataError.value = errorMessage(reason, '证书信息保存失败') }
+  finally { metadataBusy.value = false }
+}
+const detail = ref<CertificateRow>()
 const versionsOpen = shallowRef(false)
 const versionError = shallowRef('')
 const versionLoading = shallowRef(false)
-const mounts = shallowRef<LegacyFields>()
+const mounts = shallowRef<CertificateRow>()
 const mountsOpen = shallowRef(false)
 const downloading = shallowRef<number>()
 const deleting = shallowRef<number>()
-async function download(row: LegacyFields) {
+async function download(row: CertificateRow) {
   if (!canDownload.value || downloading.value) return
   const endpoint = props.endpoint
   downloading.value = row.id
@@ -125,7 +183,7 @@ async function download(row: LegacyFields) {
     downloading.value = undefined
   }
 }
-async function remove(row: LegacyFields) {
+async function remove(row: CertificateRow) {
   if (!managed.value || deleting.value) return
   const endpoint = props.endpoint
   deleting.value = row.id
@@ -137,7 +195,7 @@ async function remove(row: LegacyFields) {
 }
 let fileTicket = 0
 const uploadFiles = ref<UploadFile[]>([])
-function open(row?: LegacyFields) {
+function open(row?: CertificateRow) {
   fileTicket++
   reading.value = false
   editing.value = row
@@ -211,13 +269,13 @@ async function save() {
     busy.value = false
   }
 }
-async function openVersions(row: LegacyFields) {
+async function openVersions(row: CertificateRow) {
   detail.value = row
   versionsOpen.value = true
   versionError.value = ''
   versionLoading.value = true
   try {
-    const result = await api.get<LegacyFields>(props.endpoint + '/' + row.id)
+    const result = await api.get<CertificateRow>(props.endpoint + '/' + row.id)
     if (detail.value?.id === row.id) detail.value = result
   } catch (e) {
     if (detail.value?.id === row.id) versionError.value = e instanceof Error ? e.message : '版本加载失败'
@@ -230,7 +288,7 @@ async function openVersions(row: LegacyFields) {
 <template>
   <div class="stack" :class="{ 'collection-page': !embedded }">
     <PageHeader v-if="!embedded" title="证书管理" :refresh="reload" />
-    <!-- @vue-generic {LegacyFields} -->
+    <!-- @vue-generic {CertificateRow} -->
     <DataTable
       ref="table"
       aria-label="证书列表"
@@ -238,9 +296,11 @@ async function openVersions(row: LegacyFields) {
       :endpoint="endpoint"
       :params="params"
       :columns="columns"
-      :mobile-fields="embedded ? ['name', 'kind', 'mounts', 'version', 'not_after', 'description'] : ['name', 'kind', 'version', 'not_after', 'description']"
+      :hide-index="embedded"
+      @loaded="pageRows = $event.items"
+      :mobile-fields="embedded ? undefined : ['name', 'kind', 'version', 'not_after', 'description']"
       :action-width="embedded ? 148 : managed && canDownload ? 216 : 140"
-      :actions="managed || canDownload"
+      :actions="embedded || managed || canDownload"
       :current-page="list.page.value"
       :page-size="list.size.value"
       :inactive="embedded && !!selectedUnit && (unitsLoading || invalidUnit)"
@@ -250,7 +310,7 @@ async function openVersions(row: LegacyFields) {
         <SearchForm label="证书查询条件" @submit="queryCertificates()" @reset="queryCertificates(true)">
           <div class="search-keyword">
             <label for="certificate-name">证书名称</label>
-            <el-input id="certificate-name" v-model="nameDraft" placeholder="请输入证书名称" clearable />
+            <el-input id="certificate-name" v-model="nameDraft" placeholder="名称、文件或分组" clearable />
           </div>
           <EnvironmentUnitPicker v-if="embedded" id="certificate-unit" :value="unitDraft" :units="units || []"
             :loading="unitsLoading" placeholder="查看整个环境" @change="unitDraft = $event" />
@@ -265,10 +325,25 @@ async function openVersions(row: LegacyFields) {
       </template>
       <template #operations>
         <el-button v-if="managed" type="primary" @click="open()">上传证书</el-button>
+        <el-button v-if="embedded && managed" @click="picking = !picking; checked.clear()">{{ picking ? '退出批量' : '批量修改' }}</el-button>
         <slot name="operations" />
       </template>
       <template v-if="invalidUnit" #empty><slot name="filter-status" /></template>
+      <template #feedback v-if="picking">
+        <div class="certificate-batch env-tool-group"><el-checkbox :model-value="allOnPage" :indeterminate="!allOnPage && pageRows.some(row => checked.has(row.id))"
+          @update:model-value="pageRows.forEach(row => selectRow(row, !!$event))">选择本页</el-checkbox>
+          <span>已选 {{ checked.size }} 项</span><el-button size="small" :disabled="!checked.size" @click="editMetadata([...checked.values()])">设置分组</el-button></div>
+      </template>
+      <template #cell-file="{ row }"><span>{{ row.filename || '—' }}</span><small class="cert-meta">v{{ row.version }} · {{ formatBytes(row.size) }}</small></template>
+      <template #cell-state="{ row }">
+        <el-tag size="small" :type="expiryBadge(row.not_after)?.type || (row.mounts?.length ? 'success' : 'info')" :title="row.not_after && formatValue('not_after', row.not_after)">
+          {{ expiryBadge(row.not_after)?.text || (row.mounts?.length ? '已挂载' : '未挂载') }}
+        </el-tag>
+        <el-button v-if="row.mounts?.length" link type="primary" @click="mounts = row; mountsOpen = true">{{ row.mounts.length }} 处引用</el-button>
+      </template>
+      <template #cell-config_group="{ row }">{{ row.config_group || kinds.find(k => k.value === row.kind)?.label || '—' }}</template>
       <template #cell-name="{ row }">
+        <el-checkbox v-if="picking" class="cert-check" :model-value="checked.has(row.id)" :aria-label="'选择 ' + row.name" @update:model-value="selectRow(row, !!$event)" />
         <el-button link type="primary" class="certificate-name" :title="row.name + ' · 版本记录'" @click="openVersions(row)">{{ row.name }}</el-button>
       </template>
       <template #cell-kind="{ row }">{{ kinds.find((kind) => kind.value === row.kind)?.label || '—' }}</template>
@@ -283,6 +358,18 @@ async function openVersions(row: LegacyFields) {
         <span v-else class="muted">—</span>
       </template>
       <template #actions="{ row }">
+        <template v-if="embedded">
+          <el-button link type="primary" @click="managed ? editMetadata([row]) : openVersions(row)">{{ managed ? '编辑' : '版本记录' }}</el-button>
+          <el-dropdown v-if="managed || canDownload" trigger="click"><el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
+            <template #dropdown><el-dropdown-menu>
+              <el-dropdown-item @click="openVersions(row)">版本记录</el-dropdown-item>
+              <el-dropdown-item v-if="managed" @click="open(row)">上传新版本</el-dropdown-item>
+              <el-dropdown-item v-if="canDownload" :disabled="!!downloading" @click="download(row)">下载原文件</el-dropdown-item>
+              <el-dropdown-item v-if="managed" divided class="danger-item" @click="remove(row)">删除证书</el-dropdown-item>
+            </el-dropdown-menu></template>
+          </el-dropdown>
+        </template>
+        <template v-else>
         <el-button v-if="managed" :icon="embedded ? Upload : undefined" link type="primary" title="上传新版本"
           :aria-label="'上传新版本 ' + row.name" :disabled="deleting === row.id" @click="open(row)"><span v-if="!embedded">上传新版本</span></el-button>
         <el-button v-if="canDownload" :icon="embedded ? Download : undefined" link type="primary" title="下载原文件" :aria-label="'下载原文件 ' + row.name"
@@ -291,8 +378,17 @@ async function openVersions(row: LegacyFields) {
           <el-button link :disabled="!!deleting" :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
           <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除证书</el-dropdown-item></el-dropdown-menu></template>
         </el-dropdown>
+        </template>
       </template>
     </DataTable>
+    <EditorDialog v-model="metadataOpen" :title="metadataRows.length === 1 ? '编辑证书配置' : '批量设置证书分组'" :busy="metadataBusy"
+      :error="metadataError" :before-close="metadataDraft.allowed" @save="saveMetadata">
+      <el-form label-position="top">
+        <p>{{ metadataRows.length === 1 ? metadataRows[0]?.name : '所选 ' + metadataRows.length + ' 个证书' }}</p>
+        <el-form-item v-if="metadataRows.length === 1" label="描述"><el-input v-model="metadata.description" aria-label="证书描述" /></el-form-item>
+        <el-form-item label="分组"><el-input v-model="metadata.group" aria-label="证书分组" placeholder="留空时按证书类型分组" /></el-form-item>
+      </el-form>
+    </EditorDialog>
     <EditorDialog
       v-model="visible"
       :title="editing ? '上传证书新版本' : '上传证书'"
@@ -346,6 +442,9 @@ async function openVersions(row: LegacyFields) {
   </div>
 </template>
 <style scoped>
+.cert-meta { display:block; color:var(--hi-text-2); }
+.cert-check { margin-right:6px; }
+.certificate-batch { margin-bottom:10px; }
 .mount-list { margin: 0; padding: 0; list-style: none; }
 .mount-list li { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--hi-border-light); overflow-wrap: anywhere; }
 .certificate-filter-status { width: 100%; }

@@ -34,7 +34,6 @@ import Certificates from '@/views/Certificates.vue'
 // batch edits are staged by useConfigBatch; this component keeps the row editor.
 const props = defineProps<{
   environmentId: number
-  localOnly?: boolean
   view: SystemConfigView
   // Embedded in a deployment unit's page: the unit is fixed and the unit pickers are hidden.
   fixedUnit?: number
@@ -86,19 +85,19 @@ async function reload() {
 defineExpose({ reload })
 
 const kindChoices = computed(() => configKinds.filter((kind) => (props.view === 'sensitive') === kind.value.startsWith('secret_')))
-const columns = computed(() => [
-  { field: 'key', title: '配置键', minWidth: 200 },
-  { field: 'value', title: '值', minWidth: 238 },
-  { field: 'enabled', title: props.view === 'sensitive' && unitId.value ? '引用状态' : '状态', minWidth: 90 },
-  { field: 'source', title: '来源与用途', minWidth: 124 },
-  { field: 'groups', title: '分组与流程', minWidth: 148 },
-])
+const columns = [
+  { field: 'key', title: '配置键', minWidth: 170 },
+  { field: 'value', title: '值', minWidth: 148 },
+  { field: 'enabled', title: '状态', minWidth: 90 },
+  { field: 'description', title: '描述', minWidth: 144 },
+  { field: 'groups', title: '分组', minWidth: 100 },
+]
 const label = computed(() => ({
   global: '全局配置',
   control: '控制配置（锁定）',
   unit: '部署单元配置',
   sensitive: '敏感配置',
-  certificates: '环境证书',
+  certificates: '证书配置',
 })[props.view])
 const transferView = computed<'global' | 'unit' | 'sensitive' | undefined>(() =>
   props.view === 'certificates' ? undefined : props.view === 'control' ? 'global' : props.view,
@@ -136,10 +135,10 @@ const { active: batchMode, changes: batchChanges, busy: batchBusy, error: batchE
 const controlsDisabled = computed(() => busy.value || changingEditor.value || batch.busy.value)
 const isEditing = (row: SystemConfigRow) => selected.value?.id === row.id
 const { clean, allowed } = useDraft(draft, {
-  watchQuery: (key) => !!selected.value && key.startsWith('system_' + props.view + '_'),
+  watchQuery: (key) => (!!selected.value || visible.value) && key.startsWith('system_' + props.view + '_'),
   canNavigate: () => !busy.value && !changingEditor.value && !batch.busy.value,
 })
-const canBatch = computed(() => canWriteConfig.value && (props.view === 'global' || props.view === 'control' || props.view === 'unit'))
+const canBatch = computed(() => validView.value && canWriteConfig.value && props.view !== 'certificates')
 const copying = shallowRef(false)
 const isReference = computed(() => props.view === 'sensitive' && !!unitId.value)
 const isSecret = computed(() => props.view === 'sensitive' || !!selected.value && secretRow(selected.value))
@@ -182,8 +181,9 @@ async function revealSecret(row: SystemConfigRow) {
   revealingId.value = row.id
   try {
     const revealPath = endpoint.value + '/' + row.id + '/reveal' + (unitId.value ? '?unit_id=' + unitId.value : '')
+    const target = contextKey.value
     const res = await api.post<{ value?: string }>(revealPath, { unit_id: unitId.value })
-    showRevealed(row.id, res.value ?? '')
+    if (target === contextKey.value && pageRows.value.some(item => item.id === row.id)) showRevealed(row.id, res.value ?? '')
   } catch (e) {
     ElMessage.error(errorMessage(e, '无法读取敏感配置明文'))
   } finally {
@@ -220,6 +220,10 @@ async function open(row?: SystemConfigRow) {
     if ('value' in pending) Object.assign(draft.value, { valueMode: 'replace', value: String(pending.value ?? '') })
     if (pending.enabled !== undefined) draft.value.enabled = pending.enabled
     if (pending.locked !== undefined) draft.value.locked = pending.locked
+    if (pending.description !== undefined) draft.value.description = pending.description
+    if (pending.groups !== undefined) draft.value.groupsText = pending.groups.join('、')
+    if (pending.flows !== undefined) draft.value.flowsText = pending.flows.join('、')
+    if (pending.referenced !== undefined) draft.value.referenced = pending.referenced
   }
   error.value = ''
   clean()
@@ -243,6 +247,20 @@ const inlineValue = (row: SystemConfigRow) => {
   if (pending !== undefined) return String(pending)
   return row.has_value ? String(row.value ?? '') : ''
 }
+const pageRows = shallowRef<SystemConfigRow[]>([])
+const checked = ref(new Map<number, SystemConfigRow>())
+const selectable = (row: SystemConfigRow) => editableRow(row) && row.support !== 'inventory' && !(isReference.value && row.required)
+const eligiblePage = computed(() => pageRows.value.filter(selectable))
+const pageSelected = computed(() => eligiblePage.value.length > 0 && eligiblePage.value.every(row => checked.value.has(row.id)))
+function checkRow(row: SystemConfigRow, on: boolean) {
+  if (on) checked.value.set(row.id, row)
+  else checked.value.delete(row.id)
+}
+function stageSelected(on: boolean) {
+  for (const row of checked.value.values()) batch.setInline(row, isReference.value ? 'referenced' : 'enabled', on)
+  checked.value.clear()
+}
+watch([contextKey, batchMode, () => JSON.stringify(params.value)], () => checked.value.clear())
 async function saveBatch() {
   if (!canBatch.value || selected.value) return
   const saved = await batch.save()
@@ -379,7 +397,7 @@ async function recycleField(row: SystemConfigRow) {
         </template>
         <template #operations>
           <div v-if="validView && !imageOnly" class="env-tool-group" role="group" aria-label="证书挂载导入导出">
-            <EnvironmentConfigTransfer :environment-id="environmentId" view="certificates" :unit-id="unitId"
+            <EnvironmentConfigTransfer :environment-id="environmentId" view="certificates" compact :unit-id="unitId"
               :target="selectedUnitLabel ? '证书挂载 · ' + selectedUnitLabel : '环境内的证书挂载'"
               :query="typeof route.query.certificates_q === 'string' ? route.query.certificates_q : undefined"
               :kind="typeof route.query.certificates_kind === 'string' ? route.query.certificates_kind : undefined"
@@ -403,9 +421,11 @@ async function recycleField(row: SystemConfigRow) {
       ref="table"
       :aria-label="label"
       :endpoint="endpoint"
-      :params="{ ...params, scope_view: localOnly ? 'local' : undefined }"
+      :params="params"
+      hide-index
+      @loaded="pageRows = $event.items"
       :columns="columns"
-      :action-width="view !== 'global' && unitId ? 208 : 144"
+      :action-width="selected ? 174 : 110"
       :inactive="!validView || imageOnly"
       :current-page="list.page.value"
       :page-size="list.size.value"
@@ -449,14 +469,18 @@ async function recycleField(row: SystemConfigRow) {
           </template>
         </div>
         <div v-if="transferView" class="env-tool-group" role="group" aria-label="配置工具与生效">
-          <el-button v-if="canCopyFromEnv" :disabled="batchMode || !!selected" @click="copyDialogOpen = true">跨环境复制</el-button>
-          <EnvironmentConfigTransfer :environment-id="environmentId" :view="transferView"
+          <EnvironmentConfigTransfer :environment-id="environmentId" :view="transferView" compact
             :target="transferTarget" :unit-id="unitId" :category="list.value('category')" :query="list.value('q')"
             :flow="list.value('flow')" :group="list.value('group')" :config-key="list.value('key')"
             :description="list.value('description')" :state="view === 'control' ? 'locked' : list.value('state')"
             :kind="view === 'sensitive' ? list.value('kind') : undefined"
             :config-value="view !== 'sensitive' ? list.value('value') : undefined"
-            :writable="canWriteConfig && !batchMode && !selected" @applied="reload" />
+            :writable="canWriteConfig && !batchMode && !selected" @applied="reload">
+            <template #menu>
+              <el-dropdown-item v-if="canCopyFromEnv" :disabled="batchMode || !!selected" @click="copyDialogOpen = true">跨环境复制</el-dropdown-item>
+              <el-dropdown-item @click="router.push({path:'/environments/'+environmentId,query:{tab:'tools',panel:'inputs',unit_id:unitId}})">查看渲染模板</el-dropdown-item>
+            </template>
+          </EnvironmentConfigTransfer>
           <el-button v-if="canEffectConfig" type="success" plain :disabled="batchMode || !!selected" @click="openConfigEffect">配置生效</el-button>
         </div>
       </template>
@@ -464,23 +488,33 @@ async function recycleField(row: SystemConfigRow) {
         <el-alert v-if="selected && error" class="config-feedback" :title="error" type="error" show-icon :closable="false" />
         <div v-if="batchMode" class="batch-feedback">
           <el-alert v-if="batchError" type="error" :title="batchError" :closable="false" />
-          <span v-if="!batchChanges.length" class="muted">编辑或复制配置项，将变更加入待保存列表。</span>
-          <div v-else class="env-tool-group" aria-label="待保存配置">
+          <div class="env-tool-group batch-select">
+            <el-checkbox :model-value="pageSelected" :indeterminate="!pageSelected && eligiblePage.some(row => checked.has(row.id))" :disabled="batchBusy || !eligiblePage.length"
+              @update:model-value="eligiblePage.forEach(row => checkRow(row, !!$event))">选择本页</el-checkbox>
+            <span>已选 {{ checked.size }} 项</span>
+            <el-button size="small" :disabled="!checked.size || batchBusy || !!selected" @click="stageSelected(true)">{{ isReference ? '批量引用' : '批量启用' }}</el-button>
+            <el-button size="small" :disabled="!checked.size || batchBusy || !!selected" @click="stageSelected(false)">{{ isReference ? '取消引用' : '批量停用' }}</el-button>
+          </div>
+          <div v-if="batchChanges.length" class="env-tool-group" aria-label="待保存配置">
             <el-tag v-for="(change, index) in batchChanges" :key="change.key" :closable="!batchBusy" @close="batchChanges.splice(index, 1)">{{ change.label }}</el-tag>
           </div>
         </div>
       </template>
 
       <template #cell-key="{ row }">
-        <span class="config-key">{{ row.key }}</span>
-        <span v-if="row.label || row.description" class="config-group muted">{{ [row.label, row.description].filter(Boolean).join(' · ') }}</span>
+        <div class="key-line">
+          <el-checkbox v-if="batchMode && selectable(row)" :model-value="checked.has(row.id)" :aria-label="'选择 ' + row.key"
+            :disabled="batchBusy" @update:model-value="checkRow(row, !!$event)" />
+          <span class="config-key">{{ row.key }}</span>
+        </div>
+      </template>
+      <template #cell-description="{ row }">
+        <el-input v-if="isEditing(row) && !unitId" v-model="draft.description" aria-label="描述" :disabled="controlsDisabled" />
+        <span v-else>{{ row.description || (row.label !== row.key && row.label) || row.target_path || '—' }}</span>
       </template>
       <template #cell-groups="{ row }">
-        <code v-if="isEditing(row) && row.mount_path" :title="'挂载路径 ' + row.mount_path">{{ row.mount_path }}</code>
-        <template v-else>
-          {{ row.groups?.join('、') || '—' }}
-          <span v-if="row.flows?.length" class="config-group muted">{{ row.flows.join('、') }}</span>
-        </template>
+        <el-input v-if="isEditing(row) && !unitId" v-model="draft.groupsText" aria-label="分组" placeholder="多个分组用逗号分隔" :disabled="controlsDisabled" />
+        <span v-else :title="row.flows?.join('、')">{{ row.groups?.join('、') || '—' }}</span>
       </template>
       <template #cell-value="{ row }">
         <div v-if="isEditing(row)" class="config-controls">
@@ -512,11 +546,6 @@ async function recycleField(row: SystemConfigRow) {
           :batch-busy="batchBusy" :can-reveal-secret="canRevealSecret" :revealed="revealedValues[row.id]"
           :revealing="revealingId === row.id" @reveal="revealSecret(row)" @stage="batch.setInline(row, 'value', $event)" />
       </template>
-      <template #cell-source="{ row }">
-        <el-switch v-if="isEditing(row) && !unitId && !isInventory" v-model="draft.locked"
-          aria-label="锁定环境值" active-text="锁定" title="锁定值在此环境的所有部署单元生效" :disabled="controlsDisabled" />
-        <template v-else>{{ rowSourceLabel(row) }}<span class="config-group muted">{{ kindLabel(row) }}</span></template>
-      </template>
       <template #cell-enabled="{ row }">
         <template v-if="isEditing(row)">
           <el-switch v-if="isReference" v-model="draft.referenced" aria-label="引用环境敏感配置"
@@ -533,6 +562,8 @@ async function recycleField(row: SystemConfigRow) {
         <el-tag v-else :type="row.enabled ? 'success' : 'info'" size="small">
           {{ row.enabled ? '已启用' : '未启用' }}
         </el-tag>
+        <el-switch v-if="isEditing(row) && !unitId && !isInventory" v-model="draft.locked" aria-label="锁定环境值" active-text="锁定" :disabled="controlsDisabled" />
+        <small v-else-if="row.locked || row.inherits_common || unitId || row.read_only_source" class="config-group muted" :title="kindLabel(row)">{{ rowSourceLabel(row) }}</small>
       </template>
       <template #actions="{ row }">
         <RouterLink v-if="row.read_only_source && row.source_url" :to="row.source_url">查看来源</RouterLink>
@@ -549,7 +580,8 @@ async function recycleField(row: SystemConfigRow) {
         <el-dropdown v-if="selected?.id !== row.id && !batchMode && !row.read_only_source && (canCopyRow(row) || row.can_recycle || !unitId && globalWrite && editableRow(row))" trigger="click">
           <el-button link :aria-label="'更多 ' + row.key + ' 操作'">更多</el-button>
           <template #dropdown><el-dropdown-menu>
-            <el-dropdown-item @click="router.push({path:'/environments/'+environmentId,query:{tab:'config',panel:'governance',reference_key:row.key}})">查看引用与废弃规则</el-dropdown-item>
+            <el-dropdown-item v-if="row.has_common" @click="router.push({path:'/environments/'+environmentId,query:{tab:'tools',panel:'common',common_q:row.key}})">公共默认值</el-dropdown-item>
+            <el-dropdown-item @click="router.push({path:'/environments/'+environmentId,query:{tab:'tools',panel:'governance',reference_key:row.key}})">查看引用与废弃规则</el-dropdown-item>
             <el-dropdown-item v-if="canCopyRow(row)" @click="copy(row)">复制配置项</el-dropdown-item>
             <el-dropdown-item v-if="!unitId && globalWrite && row.has_common && !row.inherits_common" @click="restoreCommon(row)">恢复公共默认</el-dropdown-item>
             <el-dropdown-item v-if="row.can_recycle" divided class="danger-item" @click="recycleField(row)">删除配置项</el-dropdown-item>
@@ -574,6 +606,9 @@ async function recycleField(row: SystemConfigRow) {
 </template>
 
 <style scoped>
+.key-line { display:flex; align-items:center; gap:8px; }
+.key-line .el-checkbox { margin:0; height:auto; }
+.batch-select { flex-wrap:wrap; }
 .config-key { font-family: var(--hi-font-mono); overflow-wrap: anywhere; }
 .config-group { display: block; line-height: 17px; overflow: hidden; text-overflow: ellipsis; }
 .config-controls { display: flex; align-items: center; gap: 8px; }

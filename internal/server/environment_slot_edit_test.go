@@ -30,7 +30,7 @@ func TestEnvironmentBaselineItemLifecycle(t *testing.T) {
 		return out
 	}
 	builtins := slots()
-	if len(builtins) != 7 || builtins["nginx"]["required"] != false || store.Object(builtins["nginx"]["readiness"])["status"] != "optional" || builtins["cluster"]["source"] != "平台预置" {
+	if len(builtins) != 15 || builtins["nginx"]["required"] != false || store.Object(builtins["nginx"]["readiness"])["status"] != "optional" || builtins["cluster"]["source"] != "平台预置" {
 		t.Fatal(builtins)
 	}
 	hit("DELETE", path+"/"+store.String(builtins["cluster"]["id"]), nil, 409)
@@ -55,10 +55,10 @@ func TestEnvironmentBaselineItemLifecycle(t *testing.T) {
 		}
 	}
 	hit("POST", path, store.Row{"type": "endpoint", "name": "orders", "required": false}, 409)
-	hit("POST", path, store.Row{"type": "redis", "required": false}, 200)
+	hit("POST", path, store.Row{"type": "redis", "name": "cache", "required": false}, 200)
 	rows := slots()
 	k := "endpoint/orders"
-	if len(rows) != 9 || rows[k]["source"] != "环境自定义" || store.Object(rows[k]["readiness"])["status"] != "missing" || store.Object(rows["redis"]["readiness"])["status"] != "optional" {
+	if len(rows) != 17 || rows[k]["source"] != "环境自定义" || store.Object(rows[k]["readiness"])["status"] != "missing" || store.Object(rows["redis/cache"]["readiness"])["status"] != "optional" {
 		t.Fatal(rows)
 	}
 	hit("DELETE", "/api/environments/"+store.String(other)+"/resource-slots/"+store.String(rows[k]["id"]), nil, 404)
@@ -78,14 +78,14 @@ func TestEnvironmentBaselineItemLifecycle(t *testing.T) {
 	preset := hit("POST", "/api/presets", store.Row{"name": "有入口和数据库", "required_resources": []any{"gauss_db", item}}, 200)
 	apply := store.Row{"preset_id": preset["id"], "preset_version": 1}
 	preview := hit("POST", base+"/apply-preset/preview", apply, 200)
-	hit("POST", path, store.Row{"type": "obs", "required": false}, 200)
+	hit("POST", path, store.Row{"type": "obs", "name": "files", "required": false}, 200)
 	apply["checksum"] = preview["checksum"]
 	hit("POST", base+"/apply-preset", apply, 409)
 	delete(apply, "checksum")
 	apply["checksum"] = hit("POST", base+"/apply-preset/preview", apply, 200)["checksum"]
 	hit("POST", base+"/apply-preset", apply, 200)
 	rows = slots()
-	if rows[k]["status"] != "linked" || rows["redis"]["source"] != "环境自定义" || rows["gauss_db"]["source"] != "环境预置" {
+	if rows[k]["status"] != "linked" || rows["redis/cache"]["source"] != "环境自定义" || rows["gauss_db"]["source"] != "环境预置" {
 		t.Fatal(rows)
 	}
 	hit("DELETE", path+"/"+store.String(rows[k]["id"]), nil, 200)
@@ -93,18 +93,18 @@ func TestEnvironmentBaselineItemLifecycle(t *testing.T) {
 	if rows[k]["source"] != "环境预置" || rows[k]["status"] != "linked" {
 		t.Fatal("active preset lost selection", rows[k])
 	}
-	if code, _, _ := call(t, s, "DELETE", path+"/"+store.String(rows["redis"]["id"]), nil, viewer, true); code != 403 {
+	if code, _, _ := call(t, s, "DELETE", path+"/"+store.String(rows["redis/cache"]["id"]), nil, viewer, true); code != 403 {
 		t.Fatalf("unprivileged removal: %d", code)
 	}
-	hit("DELETE", path+"/"+store.String(rows["redis"]["id"]), nil, 200)
-	if slots()["redis"] != nil {
+	hit("DELETE", path+"/"+store.String(rows["redis/cache"]["id"]), nil, 200)
+	if slots()["redis/cache"] != nil {
 		t.Fatal("removed item survived")
 	}
 	hit("GET", "/api/resources/"+store.String(resource["id"]), nil, 200)
 	// The legacy no-preview preset application also preserves environment-local entries.
 	delete(apply, "checksum")
 	hit("POST", base+"/apply-preset", apply, 200)
-	if slots()["obs"]["source"] != "环境自定义" {
+	if slots()["obs/files"]["source"] != "环境自定义" {
 		t.Fatal("legacy preset application lost local requirement")
 	}
 }

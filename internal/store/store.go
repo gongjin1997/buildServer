@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const SchemaVersion = 33
+const SchemaVersion = 34
 
 type Row map[string]any
 type DB struct{ SQL *sql.DB }
@@ -32,6 +32,9 @@ var migrationData []byte
 
 //go:embed seeds/033_render_keys.sql
 var renderKeySeedSQL string
+
+//go:embed seeds/034_infrastructure_keys.sql
+var infrastructureKeySeedSQL string
 
 type Migration struct {
 	Version int      `json:"version"`
@@ -310,7 +313,10 @@ func Migrations() ([]Migration, error) {
 	}
 	for i, migration := range migrations {
 		for j, statement := range migration.SQL {
-			if statement == "@033_render_keys.sql" {
+			switch statement {
+			case "@034_infrastructure_keys.sql":
+				migrations[i].SQL[j] = infrastructureKeySeedSQL
+			case "@033_render_keys.sql":
 				migrations[i].SQL[j] = renderKeySeedSQL
 			}
 		}

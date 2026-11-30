@@ -29,9 +29,10 @@ type UnitCertificate struct {
 	MountPath     string `json:"mount_path"`
 }
 type UnitWrite struct {
-	BaseVersion int64             `json:"base_version"`
-	Bindings    []UnitBinding     `json:"bindings,omitempty"`
-	Attributes  map[string]string `json:"attributes,omitempty"`
+	UnitResourceRequirements []string          `json:"unit_resource_requirements,omitempty"`
+	BaseVersion              int64             `json:"base_version"`
+	Bindings                 []UnitBinding     `json:"bindings,omitempty"`
+	Attributes               map[string]string `json:"attributes,omitempty"`
 }
 type UnitCertificatesWrite struct {
 	BaseVersion  int64             `json:"base_version"`
@@ -261,6 +262,16 @@ type EnvironmentUnitManifest struct {
 	Resources         []ManifestResource        `json:"resources"`
 	Dependencies      []ManifestDependency      `json:"dependencies,omitempty"`
 	PreviewToken      string                    `json:"preview_token,omitempty"`
+}
+
+type CertificateMetadataItem struct {
+	ID              int64 `json:"id"`
+	MetadataVersion int64 `json:"metadata_version"`
+}
+type CertificateMetadataBatch struct {
+	Items       []CertificateMetadataItem `json:"items"`
+	Group       *string                   `json:"group,omitempty"`
+	Description *string                   `json:"description,omitempty"`
 }
 
 type SystemFieldsBatch struct {

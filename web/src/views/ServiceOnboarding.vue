@@ -79,7 +79,7 @@ const namespaces = computed(() => {
   ) || []
 })
 const selectedNamespace = computed(() => namespaces.value.find(namespace => namespace.id === form.value.namespace_id))
-const { candidates, defaults, bindings, editingBindings, bindingOverrides, restoreDefaults, editBindings, addBinding, chooseResource, bindingLabel } =
+const { candidates, bindings, editingBindings, bindingOverrides, restoreDefaults, editBindings, addBinding, chooseResource, bindingLabel } =
   useOnboardingBindings(catalog, selectedNamespace, environmentId, () => form.value.namespace_id)
 const { source, yaml, importPreview, workloadKey, container, workload, selectedContainer, chooseWorkload, clear, analyze, importSource } = useWorkloadImport()
 const matchedApp = computed(() => {
@@ -474,8 +474,8 @@ function leave() {
           </dl>
         <div class="binding-header">
           <h3>资源绑定</h3>
-          <el-button v-if="editingBindings" :disabled="busy" @click="restoreDefaults">恢复环境默认</el-button>
-          <el-button v-else-if="candidates.length" :disabled="busy" @click="editBindings">调整绑定</el-button>
+          <el-button v-if="editingBindings" :disabled="busy" @click="restoreDefaults">清空选择</el-button>
+          <el-button v-else-if="candidates.length" :disabled="busy" @click="editBindings">选择所需资源</el-button>
         </div>
         <template v-if="editingBindings">
           <div v-for="(binding, index) in bindings" :key="binding.key" class="binding-row">
@@ -495,14 +495,7 @@ function leave() {
           </div>
           <el-button link type="primary" :disabled="busy" @click="addBinding">新增资源绑定</el-button>
         </template>
-        <ul v-else-if="defaults.length" class="binding-summary">
-          <li v-for="binding in defaults" :key="binding.resource_id + ':' + binding.alias">
-            <span>{{ bindingLabel(binding) }}</span>
-            <small v-if="binding.alias || binding.requirement || binding.type" class="muted">{{ binding.alias || binding.requirement || binding.type }}</small>
-            <el-tag v-if="binding.version" size="small" type="info">v{{ binding.version }}</el-tag>
-          </li>
-        </ul>
-        <p v-else class="muted no-bindings">该命名空间暂无默认资源绑定。<RouterLink :to="workspaceLink('infra', 'resources')">查看资源台账</RouterLink></p>
+        <p v-else class="muted no-bindings">当前单元尚未选择资源。<RouterLink :to="workspaceLink('infra', 'resources')">查看资源台账</RouterLink></p>
         </template>
 
         <template v-else-if="step === 3">

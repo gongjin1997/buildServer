@@ -83,7 +83,7 @@ var auditActions = map[string]string{
 	"config.common.update": "更新公共渲染配置", "environment.slot.add": "添加环境铺底项", "environment.slot.remove": "移除环境铺底项",
 	"environment.request.save": "保存初始化参数或资源关联", "environment.resource.check": "检测资源",
 	"environment.catalog.update": "编辑目录配置", "environment.catalog.upgrade": "升级环境目录", "environment.config_deprecation.save": "保存废弃配置规则", "environment.config_deprecation.delete": "删除废弃配置规则",
-	"environment.isolation.retry": "重试环境隔离", "environment.fields.batch": "批量保存环境配置", "environment.field.save": "保存环境配置项",
+	"environment.isolation.retry": "重试环境隔离", "environment.certificates.metadata": "修改证书分组与描述", "environment.fields.batch": "批量保存环境配置", "environment.field.save": "保存环境配置项",
 	"namespace.profile.save": "保存命名空间部署档案", "resource.save": "保存资源", "resource.delete": "删除资源", "resource.reveal": "读取敏感资源",
 	"certificate.save": "保存证书版本", "certificate.delete": "删除证书", "certificate.reveal": "下载证书原文件",
 	"config.save": "保存配置集", "config.delete": "删除配置集", "config.reveal": "读取敏感配置",

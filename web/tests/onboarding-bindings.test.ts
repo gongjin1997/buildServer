@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import type { Catalog, Namespace } from '../src/domain/serviceOnboarding'
 import { useOnboardingBindings } from '../src/composables/useOnboardingBindings'
 
-it('托管接入仅提交有变化的绑定，切换命名空间后恢复新范围的默认值', async () => {
+it('托管接入只绑定单元选择的实例，切换命名空间后清除旧选择', async () => {
   const env = ref(1)
   const space = ref<Namespace>({ id: 1, name: 'first' })
   const catalog = ref<Catalog>({
@@ -15,7 +15,9 @@ it('托管接入仅提交有变化的绑定，切换命名空间后恢复新范�
   try {
     const state = scope.run(() => useOnboardingBindings(catalog, space, env, () => space.value.id))!
     state.editBindings()
-    expect(state.bindingOverrides.value).toBeUndefined()
+    expect(state.bindingOverrides.value).toEqual([])
+    state.addBinding()
+    state.chooseResource(state.bindings.value[0], 7)
     state.bindings.value[0].alias = 'cache'
     expect(state.bindingOverrides.value).toEqual([{ resource_id: 7, alias: 'cache', version: 3 }])
     space.value = { id: 2, name: 'second' }

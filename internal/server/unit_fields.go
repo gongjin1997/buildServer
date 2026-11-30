@@ -291,63 +291,26 @@ func (s *Server) unitCertificateRows(ctx context.Context, sid int64) ([]store.Ro
 
 func (s *Server) unitMissing(ctx context.Context, svc, ns, profile, config store.Row) ([]string, error) {
 	result := []string{}
-	if !store.Bool(svc["environment_bound"]) {
+	if !store.Bool(svc["environment_bound"]) && len(store.Array(svc["unit_resource_requirements"])) == 0 {
 		return result, nil
-	}
-	env, e := s.get(ctx, "environments", store.Int(ns["environment_id"]))
-	if e != nil {
-		return nil, e
 	}
 	pins, e := s.serviceBindingPins(ctx, store.Int(svc["id"]))
 	if e != nil {
 		return nil, e
 	}
-	available := map[string]bool{"cluster": true, "namespace": true, "image_secret": store.String(profile["image_pull_secret"]) != ""}
-	for _, p := range pins {
-		k := store.String(p["type"])
-		available[k] = true
-		available[k+"/"+store.String(p["name"])] = true
-		available[k+"/"+store.String(p["alias"])] = true
-	}
-	app := store.Int(svc["app_id"])
-	req := append(store.Array(env["required_resources"]), store.Array(profile["required_resources"])...)
-	appReq, e := templateRequirements(store.Object(store.Object(profile["applications"])[fmt.Sprint(app)])["required_resources"])
+	needs, e := s.unitResourceNeeds(ctx, svc, ns, profile, pins)
 	if e != nil {
 		return nil, e
 	}
-	req = append(req, appReq...)
-	for _, raw := range req {
-		decl := store.Object(raw)
-		typ := store.String(decl["type"])
-		if val, ok := raw.(string); ok {
-			typ = val
-		}
-		if decl["required"] != nil && !store.Bool(decl["required"]) {
-			continue
-		}
-		if typ == "" {
-			typ = store.String(decl["name"])
-		}
-		if v := architectureTypes[typ]; v != "" {
-			typ = v
-		}
-		if typ == "image_secret" {
-			r, err := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM environment_preparations WHERE environment_id=$1 AND namespace_id=$2 AND status='success' AND secret_mode IN ('reference','manage') AND secret_name=$3", ns["environment_id"], ns["id"], store.String(profile["image_pull_secret"]))
-			if err != nil {
-				return nil, err
-			}
-			available["image_secret"] = store.Int(r["n"]) > 0
-			available["image_secret/"+store.String(profile["image_pull_secret"])] = available["image_secret"]
-		}
-		if typ == "registry" {
-			typ = "swr"
-		}
-		for _, r := range requirements([]any{raw}, "") {
-			if r.Type == typ && r.Required && !available[r.Key] {
-				result = append(result, "资源 · "+r.Key)
-			}
+	for _, need := range needs {
+		if !need.Bound {
+			result = append(result, "资源 · "+need.Key)
 		}
 	}
+	if !store.Bool(svc["environment_bound"]) {
+		return result, nil
+	}
+	app := store.Int(svc["app_id"])
 	keys := map[string]bool{}
 	for _, kind := range []string{"env", "secret_env", "files"} {
 		for _, v := range store.Array(config[kind]) {

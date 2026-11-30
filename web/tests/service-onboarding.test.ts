@@ -95,7 +95,7 @@ it('生成已有预置的托管清单，并可幂等重试登记待补服务', a
   expect(view.get('h2').text()).toBe('工作负载')
   await next()
   expect(view.text()).toContain('订单区域')
-  expect(view.text()).toContain('订单数据库')
+  expect(view.text()).toContain('当前单元尚未选择资源')
   await button('预览清单').trigger('click')
   await flushPromises()
 
@@ -173,7 +173,7 @@ it('选择同名的不同工作负载类型时，纳管只提交选定容器', a
   })
 })
 
-it('只选择目标范围资源，保留固定版本并可恢复环境默认', async () => {
+it('只选择目标范围资源，保留固定版本并可清空单元选择', async () => {
   mockCatalog({
     ...catalog,
     resources: [
@@ -188,17 +188,18 @@ it('只选择目标范围资源，保留固定版本并可恢复环境默认', a
   })
   await start()
   await next(); await next()
-  await button('调整绑定').trigger('click')
+  await button('选择所需资源').trigger('click')
+  await button('新增资源绑定').trigger('click')
   expect(selector('资源 1').findAllComponents({ name: 'ElOption' }).map(option => option.props('value'))).toEqual([41, 42])
   selector('资源 1').vm.$emit('update:modelValue', 42)
   await button('预览清单').trigger('click')
   await flushPromises()
   expect(api.post).toHaveBeenNthCalledWith(1, base + '/preview', expect.objectContaining({
-    bindings: [{ resource_id: 42, alias: 'gauss_db', version: 7 }],
+    bindings: [{ resource_id: 42, alias: undefined, version: 7 }],
   }))
   await button('上一步').trigger('click')
   expect(selector('资源 1').props('modelValue')).toBe(42)
-  await button('恢复环境默认').trigger('click')
+  await button('清空选择').trigger('click')
   await button('预览清单').trigger('click')
   await flushPromises()
   const [, input] = vi.mocked(api.post).mock.calls[1]!

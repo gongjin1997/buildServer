@@ -70,17 +70,16 @@ const sections = computed(() =>
       panels: [
         { key: 'baseline', label: '资源清单', show: session.can('environment.config', 'resource.view', 'resource.manage', 'namespace.view') },
         { key: 'resources', label: '资源台账', show: session.can('resource.view', 'resource.manage') },
-        { key: 'request', label: '初始化参数', show: session.can('environment.config', 'resource.view', 'namespace.view') },
+        { key: 'request', label: '基础设施配置项', show: session.can('environment.config', 'resource.view', 'namespace.view') },
         { key: 'namespaces', label: '集群与命名空间', parent: 'baseline', show: session.can('namespace.view', 'environment.config', 'project.manage') },
         { key: 'preparations', label: '集群准备记录', parent: 'baseline', show: session.can('namespace.view', 'environment.config') },
-        { key: 'certificates', label: '证书文件', parent: 'baseline', show: session.can('certificate.view') },
       ],
     },
     {
       key: 'units', step: 2,
       label: '部署单元',
       panels: [
-        { key: 'units', label: '单元', show: canViewUnits.value },
+        { key: 'units', label: '资源绑定', show: canViewUnits.value },
         { key: 'templates', label: '应用预置', show: canViewUnits.value || profiles.value },
         { key: 'architecture', label: '架构字段', parent: 'templates', show: profiles.value },
       ],
@@ -89,13 +88,10 @@ const sections = computed(() =>
       key: 'config', step: 3,
       label: '配置',
       panels: [
-        { key: 'global', label: '配置项', show: profiles.value },
-        { key: 'inputs', label: '渲染模板', show: profiles.value },
-        { key: 'common', label: '公共配置', parent: 'global', show: profiles.value },
-        { key: 'control', label: '已锁定', parent: 'global', show: profiles.value },
-        { key: 'unit', label: '单元覆盖', parent: 'global', show: profiles.value },
-        { key: 'sensitive', label: '敏感项', parent: 'global', show: profiles.value },
-        { key: 'governance', label: '废弃与引用', parent: 'global', show: profiles.value },
+        { key: 'global', label: '全局配置', show: profiles.value },
+        { key: 'unit', label: '部署单元配置', show: profiles.value },
+        { key: 'sensitive', label: '敏感配置', show: profiles.value },
+        { key: 'certificates', label: '证书配置', show: session.can('certificate.view') },
       ],
     },
     { key: 'release', step: 4, label: '发布', panels: [{ key: 'releases', label: '配置生效', show: !!canPublish.value }] },
@@ -104,6 +100,9 @@ const sections = computed(() =>
     .filter((s) => s.key === 'overview' || s.panels.length),
 )
 const tools = computed(() => [
+  { key: 'inputs', label: '渲染模板', show: profiles.value },
+  { key: 'common', label: '公共默认值', show: profiles.value },
+  { key: 'governance', label: '废弃与引用', show: profiles.value },
   { key: 'cce-baseline', label: '导入集群快照', show: session.global('platform.admin') },
   { key: 'sources', label: '预置升级与迁移', show: session.global('environment.config') },
   { key: 'sets', label: '旧配置集（兼容）', show: profiles.value },
@@ -184,13 +183,6 @@ watch([env, infoEditor, () => route.query.edit_env], ([loadedEnv, editor, editEn
   void router.replace({ query: rest })
 })
 // Narrow screens scroll the panel strip; keep the current panel's tab in view after navigation.
-const configRange = computed(() => panel.value === 'common' ? 'common' : panel.value === 'unit' || panel.value === 'sensitive' && route.query.unit_id ? 'unit'
-  : route.query.scope_view === 'all' ? 'all' : 'local')
-function changeRange(range: string) {
-  const next = range === 'common' ? 'common' : range === 'unit' ? 'unit' : 'global'
-  const target = destination('config', next)
-  void router.push({ ...target, query: { ...target.query, unit_id: range === 'unit' ? route.query.unit_id : undefined, scope_view: range === 'all' ? 'all' : undefined } })
-}
 const panelNav = ref<HTMLElement>()
 watch([panel, panelNav], () => {
   panelNav.value?.querySelector<HTMLElement>('[aria-current]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -398,19 +390,6 @@ function namespacesUpdated() {
           </nav>
         </div>
         <div role="tabpanel" id="environment-panel" :data-step="section?.key || 'tools'" :aria-labelledby="'env-tab-' + (section?.key || 'overview')" class="stack environment-panel">
-        <div v-if="section?.key === 'config' && panel !== 'inputs' && panel !== 'governance'" class="config-scope">
-          <div class="config-range" role="group" aria-label="配置范围">
-            <button type="button" :aria-pressed="configRange === 'local' || configRange === 'all'" @click="changeRange('local')">本环境</button>
-            <button type="button" :aria-pressed="configRange === 'common'" @click="changeRange('common')">公共默认值</button>
-            <button type="button" :aria-pressed="configRange === 'unit'" @click="changeRange('unit')">部署单元</button>
-          </div>
-          <el-checkbox v-if="panel === 'global'" :model-value="configRange === 'all'" @update:model-value="changeRange($event ? 'all' : 'local')">包含继承值</el-checkbox>
-          <label v-if="configRange !== 'common'">筛选<select :value="panel" aria-label="筛选配置项"
-            @change="router.push(destination('config', ($event.target as HTMLSelectElement).value))">
-            <option :value="configRange === 'unit' ? 'unit' : 'global'">普通配置</option><option v-if="configRange !== 'unit'" value="control">已锁定</option><option value="sensitive">敏感项</option>
-          </select></label>
-          <RouterLink :to="destination('config','governance')">废弃与引用</RouterLink>
-        </div>
         <RouterLink v-if="panel === 'templates' && profiles" :to="destination('units','architecture')">维护资源绑定的架构字段</RouterLink>
         <EnvironmentOverview v-if="section?.key === 'overview'" :key="id" ref="overview" :environment-id="id" :panel-link="overviewLink" />
         <EnvironmentNamespaces v-else-if="panel === 'namespaces'" :environment="env" @updated="namespacesUpdated" />
@@ -420,7 +399,7 @@ function namespacesUpdated() {
         <EnvironmentRequest v-else-if="panel === 'request'" :key="id + '/parameters'" ref="requests" :environment-id="id" @saved="load" />
         <EnvironmentUnits v-else-if="panel === 'units'" :key="id" ref="bindings" :environment-id="id" />
         <EnvironmentApplicationResources v-else-if="panel === 'templates'" :key="id" ref="applicationResources" :environment-id="id" />
-        <EnvironmentSystemConfig v-else-if="systemView" :key="id" ref="system" :environment-id="id" :view="systemView" :local-only="systemView === 'global' && configRange === 'local' && !route.query.artifact_key" />
+        <EnvironmentSystemConfig v-else-if="systemView" :key="id" ref="system" :environment-id="id" :view="systemView" />
         <EnvironmentCatalog ref="directory" v-else-if="panel === 'architecture'" :environment-id="id" fixed-category="architecture" />
         <EnvironmentRenderConfig v-else-if="panel === 'common' || panel === 'inputs'" :key="id + '/' + panel" ref="system" :environment-id="id" :view="panel" />
         <EnvironmentConfigGovernance v-else-if="panel === 'governance'" :key="id" :environment-id="id" />

@@ -136,7 +136,7 @@ async function save() {
       <el-button link type="primary" @click="load()">重试</el-button>
     </el-alert>
     <el-alert v-if="error && !editing" :title="error" type="error" show-icon :closable="false" />
-    <header class="init-heading"><h2>初始化参数</h2><p>维护当前环境的区域、环境标识等输入值。保存后供初始化流程读取。</p></header>
+    <header class="init-heading"><h2>基础设施配置项</h2><p>预置的区域、云账号和资源空间参数供资源申请读取。各类实例的连接键在资源清单中维护。</p></header>
     <EnvironmentCatalog ref="directory" :environment-id="environmentId" fixed-category="request" :editing-request="!!editing" @saved="load">
       <template #operations>
         <el-button v-if="writable" type="primary" :disabled="!ready || busy || changingEditor || editing" @click="edit()" aria-label="新增自定义申请参数" title="新增自定义申请参数">新增<span class="visually-hidden">自定义申请</span>参数</el-button>

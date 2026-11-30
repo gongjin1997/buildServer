@@ -57,6 +57,8 @@ export type CCEDiscovery = { "items": Array<CCECluster> };
 export type CatalogBinding = { "field"?: string; "id": number; "keep"?: boolean; "type": string; "version": unknown };
 export type CatalogPage = { "catalog_version": number; "items": Array<Record<string, unknown>>; "total": number };
 export type CatalogWrite = { "app_id"?: number; "base_version": number; "bindings"?: Array<CatalogBinding>; "description"?: string; "enabled": boolean; "key"?: string; "secret"?: boolean; "value"?: string | null };
+export type CertificateMetadataBatch = { "description"?: string | null; "group"?: string | null; "items": Array<CertificateMetadataItem> };
+export type CertificateMetadataItem = { "id": number; "metadata_version": number };
 export type ClusterCapability = { "message"?: string; "resource": string; "status": string; "verb": string };
 export type ClusterCheck = { "capabilities"?: Array<ClusterCapability>; "message": string; "stage": string; "status": string };
 export type ClusterTestResult = { "checks"?: Array<ClusterCheck>; "message": string; "ok": boolean; "status": string };
@@ -160,7 +162,7 @@ export type TemplateInput = { "editable"?: boolean; "key": string; "missing"?: b
 export type UnitBinding = { "alias"?: string; "resource_id": number; "version"?: number };
 export type UnitCertificate = { "certificate_id": number; "mount_path": string; "version": number };
 export type UnitCertificatesWrite = { "base_version": number; "certificates"?: Array<UnitCertificate>; "inherit"?: boolean };
-export type UnitWrite = { "attributes"?: Record<string, string>; "base_version": number; "bindings"?: Array<UnitBinding> };
+export type UnitWrite = { "attributes"?: Record<string, string>; "base_version": number; "bindings"?: Array<UnitBinding>; "unit_resource_requirements"?: Array<string> };
 export type WorkloadDefinition = { "java_opts_refs"?: boolean; "list_merge"?: string; "objects": Array<WorkloadObject>; "parameters": Array<WorkloadParameter>; "pre_stop_action"?: string };
 export type WorkloadDraftPreview = { "definition": WorkloadDefinition; "environment_id": number; "parameters"?: Record<string, unknown>; "unit_id": number };
 export type WorkloadDraftWrite = { "base_version": number; "definition": WorkloadDefinition };
@@ -276,6 +278,7 @@ export interface ApiEndpointResponses {
     [path: `/api/clusters/${number}`]: Connection
     "/api/config-artifact-template": ArtifactEditor
     [path: `/api/environments/${number}`]: Environment
+    [path: `/api/environments/${number}/certificates/batch`]: SystemFieldsSaved
     [path: `/api/environments/${number}/system-config/batch`]: SystemFieldsSaved
     [path: `/api/environments/${number}/units/${number}/workload-template`]: EnvironmentUnitManifest
     [path: `/api/environments/${number}/workload-template`]: EnvironmentTemplateSelection

@@ -27,15 +27,15 @@ export function useConfigBatch(endpoint: () => string, unitId: () => number | un
   }
   const pendingBody = (row: SystemConfigRow) => changes.value.find((item) => item.key === 'id/' + row.id)?.body
   /** Stages an inline value or switch change; returning a row to its saved state drops the staged entry. */
-  function setInline(row: SystemConfigRow, field: 'value' | 'enabled', value: string | boolean) {
+  function setInline(row: SystemConfigRow, field: 'value' | 'enabled' | 'referenced', value: string | boolean) {
     const key = 'id/' + row.id
     const body: SystemConfigWrite = { id: row.id, unit_id: unitId(), base_version: versionFor(row), ...pendingBody(row) }
     delete body.inherit
-    const same = field === 'enabled' ? value === !!row.enabled : !!row.has_value && String(value) === String(row.value ?? '')
+    const same = field === 'value' ? !!row.has_value && String(value) === String(row.value ?? '') : value === !!row[field]
     if (same) delete body[field]
-    else if (field === 'enabled') body.enabled = value as boolean
+    else if (field !== 'value') body[field] = !!value
     else body.value = value
-    if ('enabled' in body || 'value' in body || 'locked' in body) stage(key, row.key, body)
+    if (Object.keys(body).some(key => !['id', 'unit_id', 'base_version'].includes(key))) stage(key, row.key, body)
     else unstage(key)
   }
   function reset() {

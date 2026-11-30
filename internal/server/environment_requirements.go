@@ -85,7 +85,7 @@ func requirements(raw any, platform string) []requirement {
 		index[key] = len(result)
 		result = append(result, requirement{Key: key, Type: typ, Name: name, Label: label, Required: required, Hint: hints[typ], Actions: resourceActions(typ)})
 	}
-	for _, t := range []string{"cluster", "namespace", "swr", "image_secret", "elb", "elb_certificate", "nginx"} {
+	for _, t := range []string{"cluster", "namespace", "swr", "image_secret", "elb", "elb_certificate", "nginx", "gauss_cluster", "gauss_db", "redis", "etcd", "kafka", "mqs", "obs", "iam_endpoint"} {
 		add(t, "", t == "cluster" || t == "namespace" || t == "image_secret")
 	}
 	for _, item := range store.Array(raw) {

@@ -299,7 +299,11 @@ func (s *Server) saveResourceRecord(q *Request, tx *sql.Tx, id int64, m, attrs s
 
 func (s *Server) resourceRoutes() {
 	s.Handle("GET", "/api/resource-types", "authenticated", false, false, func(q *Request) (any, error) {
-		result := store.Row{"types": delivery.ResourceTypes}
+		keys, err := s.infrastructureKeyDefinitions(q.Context())
+		if err != nil {
+			return nil, err
+		}
+		result := store.Row{"types": delivery.ResourceTypes, "config_keys": keys}
 		if id := q.Int("environment_id"); id > 0 {
 			if !s.envVisible(q.Context(), q.User, id) {
 				return nil, missing()
@@ -594,6 +598,9 @@ func (s *Server) certificateRoutes() {
 				return fn(q)
 			})
 		}
+		if prefix == "/api/environments/{env}/certificates" {
+			register("PUT", "/batch", "certificate.manage", s.batchCertificateMetadata)
+		}
 		register("GET", "", "certificate.view", func(q *Request) (any, error) {
 			rows, e := s.DB.Query(q.Context(), "SELECT c.*,v.number AS version,v.filename,v.size,v.sha256,v.metadata,v.not_after FROM certificates c LEFT JOIN certificate_versions v ON v.id=c.current_version_id WHERE c.deleted_at IS NULL AND COALESCE(c.environment_id,0)=$1 ORDER BY c.id DESC", routeID(q, "env"))
 			if e != nil {
@@ -750,7 +757,7 @@ func (s *Server) certificateRoutes() {
 
 func certificateMatches(q *Request, r store.Row) bool {
 	kind := q.R.URL.Query().Get("kind")
-	return (kind == "" || kind == store.String(r["kind"])) && matchSearch(q, r, "name", "filename")
+	return (kind == "" || kind == store.String(r["kind"])) && matchSearch(q, r, "name", "filename", "description", "config_group")
 }
 
 var _ = fmt.Sprint

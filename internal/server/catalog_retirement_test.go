@@ -41,6 +41,10 @@ func TestCatalogUpgradeRemovesUnusedSeedsFromEveryOldVersion(t *testing.T) {
 		if version <= 1 {
 			legacy = indexCatalogDefinitions(delivery.RetiredEnvironmentCatalog, delivery.RetiredAnalyticsCatalog, delivery.APSeedCatalog)
 		}
+		// Build an actual pre-34 environment, before adding the earlier version's seed definitions.
+		if _, err := s.DB.Exec(ctx, "DELETE FROM environment_catalog WHERE environment_id=$1 AND category='request' AND key_name NOT IN ('REGION','ENVIRONMENT','ENVIRONMENT_UPPER')", eid); err != nil {
+			t.Fatal(err)
+		}
 		for _, d := range legacy {
 			insertCatalogSeed(t, s, eid, d)
 		}
@@ -59,7 +63,7 @@ func TestCatalogUpgradeRemovesUnusedSeedsFromEveryOldVersion(t *testing.T) {
 		for version, eid := range envs {
 			row, err := s.DB.One(ctx, `SELECT e.catalog_version,e.isolation_status,(SELECT COUNT(*) FROM environment_catalog c WHERE c.environment_id=e.id) AS total
 				FROM environments e WHERE e.id=$1`, eid)
-			if err != nil || store.Int(row["catalog_version"]) != delivery.CatalogVersion || store.Int(row["total"]) != 68 || row["isolation_status"] != "ready" {
+			if err != nil || store.Int(row["catalog_version"]) != delivery.CatalogVersion || store.Int(row["total"]) != 78 || row["isolation_status"] != "ready" {
 				t.Fatal(version, row, err)
 			}
 		}

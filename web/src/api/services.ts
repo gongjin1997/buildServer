@@ -69,6 +69,8 @@ export interface DeploymentUnit extends ServiceRecord {
   own_origin_du?: string
   own_real_du_name?: string
   env_config_delivery_profile?: string
+  unit_resource_requirements?: string[]
+  resource_needs?: { key: string; type: string; name?: string; source: string; bound: boolean }[]
   bindings: UnitBinding[]
 }
 

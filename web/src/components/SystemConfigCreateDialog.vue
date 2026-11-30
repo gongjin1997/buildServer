@@ -41,15 +41,6 @@ const emit = defineEmits<{ close: []; save: [] }>()
           <el-option v-for="kind in kinds" :key="kind.value" :value="kind.value" :label="kind.label" />
         </el-select>
       </el-form-item>
-      <el-form-item label="说明" class="wide">
-        <el-input v-model="draft.description" aria-label="说明" />
-      </el-form-item>
-      <el-form-item label="分组（可选）">
-        <el-input v-model="draft.groupsText" aria-label="分组" placeholder="多个分组用顿号或逗号分隔" />
-      </el-form-item>
-      <el-form-item label="业务流程类型（可选）">
-        <el-input v-model="draft.flowsText" aria-label="业务流程类型" placeholder="多个流程用顿号或逗号分隔" />
-      </el-form-item>
       <el-form-item v-if="file" label="文件名" required>
         <el-input v-model="draft.filename" aria-label="文件名" />
       </el-form-item>
@@ -60,6 +51,15 @@ const emit = defineEmits<{ close: []; save: [] }>()
         :model-value="draft.value" class="wide" :secret="secret" :file="file"
         @update:model-value="draft.value = String($event ?? '')"
       />
+      <el-form-item label="描述" class="wide">
+        <el-input v-model="draft.description" aria-label="描述" />
+      </el-form-item>
+      <el-form-item label="分组（可选）">
+        <el-input v-model="draft.groupsText" aria-label="分组" placeholder="多个分组用顿号或逗号分隔" />
+      </el-form-item>
+      <el-form-item label="业务流程类型（可选）">
+        <el-input v-model="draft.flowsText" aria-label="业务流程类型" placeholder="多个流程用顿号或逗号分隔" />
+      </el-form-item>
       <el-form-item label="启用">
         <el-switch v-model="draft.enabled" aria-label="启用" />
       </el-form-item>

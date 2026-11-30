@@ -30,6 +30,7 @@ const props = defineProps<{
   serviceId?: number
   projectId?: number
   appId?: number
+  compact?: boolean
   writable: boolean
 }>()
 const emit = defineEmits<{ applied: [] }>()
@@ -208,8 +209,18 @@ function displayValue(value: string | undefined, secret: boolean | undefined) {
 </script>
 
 <template>
+  <el-dropdown v-if="compact" trigger="click">
+    <el-button aria-label="更多配置操作">更多操作</el-button>
+    <template #dropdown><el-dropdown-menu>
+      <el-dropdown-item v-if="writable" @click="openImport">导入</el-dropdown-item>
+      <el-dropdown-item :disabled="!!downloading" @click="download('export')">导出</el-dropdown-item>
+      <slot name="menu" />
+    </el-dropdown-menu></template>
+  </el-dropdown>
+  <template v-else>
   <el-button v-if="writable" :icon="Upload" @click="openImport">导入</el-button>
   <el-button :icon="Download" :loading="downloading === 'export'" :disabled="!!downloading" @click="download('export')">导出</el-button>
+  </template>
   <el-alert v-if="downloadError" class="transfer-download-error" type="error" :title="downloadError" show-icon
     @close="downloadError = ''" />
   <EditorDialog :model-value="open" presentation="modal" :title="'导入' + target" :description="targetDescription" :size="preview ? 'wide' : 'medium'" :busy="submitting" :error="error"

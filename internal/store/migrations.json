@@ -574,5 +574,16 @@
       "ALTER TABLE environments ALTER COLUMN config_delivery_profile SET DEFAULT 'cce-cnnc-shared'",
       "ALTER TABLE services ALTER COLUMN config_delivery_profile SET DEFAULT 'cce-cnnc-shared'"
     ]
+  },
+  {
+    "version": 34,
+    "name": "xac-unit-resource-requirements-and-infrastructure-keys",
+    "sql": [
+      "ALTER TABLE services ADD COLUMN unit_resource_requirements TEXT NOT NULL DEFAULT '[]'",
+      "CREATE TABLE infrastructure_config_keys (resource_type TEXT NOT NULL, key_name TEXT NOT NULL, source_fields TEXT NOT NULL, output_file TEXT NOT NULL, description TEXT NOT NULL, sensitive BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY(resource_type,key_name))",
+      "ALTER TABLE certificates ADD COLUMN config_group TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE certificates ADD COLUMN metadata_version INTEGER NOT NULL DEFAULT 1",
+      "@034_infrastructure_keys.sql"
+    ]
   }
 ]

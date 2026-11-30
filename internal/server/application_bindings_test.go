@@ -34,9 +34,7 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 	if _, err = s.DB.Exec(ctx, "UPDATE namespaces SET environment_id=$1 WHERE id=$2", env, nid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.DB.Exec(ctx, "UPDATE environments SET required_resources=$1 WHERE id=$2", `["endpoint"]`, env); err != nil {
-		t.Fatal(err)
-	}
+	hit("PUT", base+"/app-bindings/"+store.String(aid)+"/template", store.Row{"base_version": 0, "workload_kind": "Deployment", "required_resources": []string{"endpoint"}, "required_params": []string{}, "secret_refs": []string{}, "certificate_refs": []any{}}, 200)
 	list := hit("GET", base+"/app-bindings", nil, 200)
 	if len(store.Array(list["apps"])) == 0 || len(store.Array(list["project_namespaces"])) == 0 {
 		t.Fatal("缺少应用或命名空间")
@@ -88,6 +86,31 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 	}
 	editResource(primary)
 	editResource(worker)
+	// An environment can need a cache without every DU consuming it. A DU-specific
+	// declaration participates in the same readiness check as a named application requirement.
+	cache := hit("POST", "/api/resources", store.Row{"type": "redis", "scope_type": "environment", "scope_id": env, "name": "cache29", "attributes": store.Row{"host": "cache.example.test", "port": 6379}}, 200)
+	req := hit("GET", base+"/resource-request", nil, 200)
+	hit("PUT", base+"/resource-request", store.Row{"base_version": req["version"], "entries": []any{}, "selections": store.Row{"redis": cache["id"]}}, 200)
+	isolated := hit("GET", url(primary), nil, 200)
+	need := hit("PUT", url(primary), store.Row{"base_version": isolated["version"], "unit_resource_requirements": []string{"redis/CACHE"}}, 200)
+	if store.Bool(need["ready"]) || !strings.Contains(store.JSON(need["missing"]), "redis/CACHE") || !store.Bool(hit("GET", url(worker), nil, 200)["ready"]) {
+		t.Fatal("DU-specific resource requirement leaked or failed to block", need["missing"])
+	}
+	hit("PUT", url(primary), store.Row{"base_version": isolated["version"], "unit_resource_requirements": []string{}}, 409)
+	hit("PUT", url(primary), store.Row{"base_version": need["version"], "unit_resource_requirements": []string{"redis", "redis"}}, 400)
+	need = hit("PUT", url(primary), store.Row{"base_version": need["version"], "bindings": []any{store.Row{"resource_id": resource["id"], "alias": "MAIN"}, store.Row{"resource_id": cache["id"], "alias": "CACHE"}}}, 200)
+	if !store.Bool(need["ready"]) || len(store.Array(need["resource_needs"])) != 2 {
+		t.Fatal("bound requirement did not resolve", need["resource_needs"], need["missing"])
+	}
+	for _, item := range store.Array(need["resource_needs"]) {
+		if !store.Bool(store.Object(item)["bound"]) {
+			t.Fatal("binding and release disagree")
+		}
+	}
+	newPreview := hit("POST", base+"/app-bindings/preview", store.Row{"name": "no-copy", "project_id": pid, "app_id": aid, "namespace_id": nid}, 200)
+	if len(store.Array(newPreview["bindings"])) != 0 {
+		t.Fatal("environment inventory auto-bound to a new DU")
+	}
 	otherURL := "/api/environments/" + store.String(other)
 	hit("GET", fmt.Sprintf("%s/units/%d", otherURL, primary), nil, 404)
 	fields := base + "/system-config"
@@ -169,7 +192,7 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 		t.Fatal("证书意外向前移动")
 	}
 	template := base + "/app-bindings/" + store.String(aid) + "/template"
-	dto := store.Row{"base_version": 0, "workload_kind": "DaemonSet", "required_params": []string{"TEAM_FLAG"}, "secret_refs": []string{key}, "required_resources": []string{"endpoint/db"}, "certificate_refs": []any{store.Row{"certificate_id": cert["id"], "version": 2, "mount_path": "/etc/unit/trust.crt"}}}
+	dto := store.Row{"base_version": 1, "workload_kind": "DaemonSet", "required_params": []string{"TEAM_FLAG"}, "secret_refs": []string{key}, "required_resources": []string{"endpoint/db"}, "certificate_refs": []any{store.Row{"certificate_id": cert["id"], "version": 2, "mount_path": "/etc/unit/trust.crt"}}}
 	hit("PUT", template, dto, 200)
 	hit("PUT", template, dto, 409)
 	foreign := store.Clone(dto)

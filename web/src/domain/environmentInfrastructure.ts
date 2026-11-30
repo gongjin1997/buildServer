@@ -46,3 +46,16 @@ export interface ResourceTypeDefinition {
 export function registrationFields(definition?: ResourceTypeDefinition) {
   return Object.values(definition?.attributes || {}).filter(field => field.required).map(field => field.label).join('、')
 }
+
+
+export interface InfrastructureKey {
+  key_name: string
+  source_fields: string
+  output_file: string
+  description: string
+  sensitive: boolean
+}
+export interface ResourceDefinitions {
+  types: Record<string, ResourceTypeDefinition>
+  config_keys: Record<string, InfrastructureKey[]>
+}

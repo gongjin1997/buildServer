@@ -16,6 +16,7 @@ const props = withDefaults(
     title?: string
     emptyTitle?: string
     columns: { field: string; title: string; minWidth?: number; overflowTooltip?: boolean }[]
+    hideIndex?: boolean
     inactive?: boolean
     actions?: boolean
     actionWidth?: number
@@ -201,7 +202,7 @@ defineExpose({ reload, findRowPage })
         :row-class-name="editingRowClass"
         style="width: 100%"
       >
-        <el-table-column v-if="environmentList" type="index" label="序号" :index="(i: number) => (page - 1) * size + i + 1" :width="60" :fixed="mobile ? false : 'left'" />
+        <el-table-column v-if="environmentList && !hideIndex" type="index" label="序号" :index="(i: number) => (page - 1) * size + i + 1" :width="60" :fixed="mobile ? false : 'left'" />
         <el-table-column
           v-for="col in columns"
           :key="col.field"
