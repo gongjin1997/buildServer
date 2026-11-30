@@ -21,6 +21,7 @@ const namespaceDiscoveryTimeout = 8 * time.Second
 
 func (s *Server) environmentNamespaceRoutes() {
 	s.Handle("GET", "/api/environments/{id}/namespace-candidates", "environment.config", false, false, s.environmentNamespaceCandidates)
+	s.Handle("POST", "/api/environments/{id}/namespaces/batch", "environment.config", false, false, s.bindEnvironmentNamespaces)
 	s.Handle("POST", "/api/environments/{id}/namespace-registrations", "cluster.manage", false, false, s.registerEnvironmentNamespace)
 }
 

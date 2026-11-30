@@ -221,7 +221,7 @@ func Schemas() map[string]any {
 	out := map[string]any{}
 	types = append(types, CCEBaselineInput{}, CCEBaselineConfirmation{}, CCEBaselineAction{}, CCEBaselinePreview{}, CCEBaselineResult{}, CCEBaselineRecord{}, CCEBaselineView{})
 	types = append(types, RegistryTestResult{})
-	types = append(types, NamespaceCandidate{}, EnvironmentNamespaceCandidates{}, EnvironmentNamespaceRegistrationWrite{}, EnvironmentNamespaceRegistration{})
+	types = append(types, NamespaceCandidate{}, EnvironmentNamespaceCandidates{}, EnvironmentNamespaceRegistrationWrite{}, EnvironmentNamespaceRegistration{}, NamespaceBindingTarget{}, EnvironmentNamespaceBatch{}, EnvironmentNamespaceBatchResult{})
 	types = append(types, ArtifactEditorFile{}, ArtifactEditor{}, ArtifactEditorWrite{}, ArtifactDraftPublish{}, ArtifactDraftRevision{})
 	types = append(types, ArtifactManifest{}, ConfigArtifactInfo{}, ConfigArtifactPage{}, ArtifactSelectionWrite{}, ArtifactSelection{}, SubmitImageDeployment{})
 	types = append(types, CCEDiscoverWrite{}, CCECluster{}, CCEDiscovery{}, ClusterTestWrite{}, ClusterCapability{}, ClusterCheck{}, ClusterTestResult{})

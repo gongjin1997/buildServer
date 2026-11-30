@@ -67,9 +67,14 @@ async function poll() {
 }
 async function edit() {
   try {
-    request.value = await api.get<LegacyFields>('/api/environments/' + props.environment.id + '/resource-request')
+    const environmentId = props.environment.id
+    const state = await api.get<LegacyFields>('/api/environments/' + environmentId + '/resource-request')
+    if (environmentId !== props.environment.id) return
+    request.value = state
+    const namespaces: { id: number }[] = props.environment.namespaces || []
+    const preferred = namespaces.find(ns => ns.id === state.selections?.namespace)
     draft.value = {
-      namespace_id: request.value.selections.namespace || props.environment.namespaces?.[0]?.id,
+      namespace_id: preferred?.id ?? (namespaces.length === 1 ? namespaces[0]?.id : undefined),
       secret_mode: 'reference',
       secret_name: '',
       registry_id: request.value.selections.swr,
@@ -175,13 +180,14 @@ async function retry(row: LegacyFields) {
       @save="submit"
       ><el-form label-position="top">
         <el-form-item label="目标命名空间"
-          ><el-select v-model="draft.namespace_id" aria-label="目标命名空间"
+          ><el-select v-model="draft.namespace_id" aria-label="目标命名空间" placeholder="选择本次准备的命名空间"
             ><el-option
               v-for="n in environment.namespaces"
               :key="n.id"
               :label="n.name"
-              :value="n.id" /></el-select
-        ></el-form-item>
+              :value="n.id" /></el-select>
+          <p v-if="environment.namespaces?.length > 1" class="field-help">每次准备一个命名空间，拉取凭据分别保存。</p>
+        </el-form-item>
         <el-form-item label="准备方式"
           ><el-radio-group v-model="draft.secret_mode"
             ><el-radio-button value="namespace">仅准备命名空间</el-radio-button

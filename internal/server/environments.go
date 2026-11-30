@@ -289,9 +289,6 @@ func (s *Server) environmentRoutes() {
 			if err != nil {
 				return err
 			}
-			if env := store.Int(ns["environment_id"]); env != 0 && env != q.ID() {
-				return conflict("命名空间已属于其他环境，请先解除关联")
-			}
 			clusterID := store.Int(ns["cluster_id"])
 			if requested, present := m["cluster_id"]; present && store.Int(requested) != clusterID {
 				return conflict("命名空间不属于所选集群，请刷新后重试")
@@ -302,7 +299,7 @@ func (s *Server) environmentRoutes() {
 			if err = clusterTier(ctx, tx, ns["cluster_id"], store.String(env["tier"])); err != nil {
 				return err
 			}
-			return store.Update(ctx, tx, "namespaces", id, store.Row{"environment_id": q.ID(), "tier": env["tier"], "updated_at": now()})
+			return attachNamespace(ctx, tx, q.ID(), id, store.String(env["tier"]), ns)
 		})
 		if e == nil {
 			q.Audit("environment.namespace.add", q.ID())

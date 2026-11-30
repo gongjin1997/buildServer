@@ -2,7 +2,7 @@
 import type { Environment } from '@/api/generated'
 import { computed, defineAsyncComponent, onScopeDispose, provide, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
-import { ArrowDown, ArrowLeft, MoreFilled } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowLeft, House, MoreFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { LegacyFields } from '@/api/legacy'
@@ -61,9 +61,9 @@ const canViewUnits = computed(() => session.can('namespace.view', 'app.view', 's
 type Panel = { key: string; label: string; show: boolean }
 const sections = computed(() =>
   [
-    { key: 'overview', label: '交付概览', panels: [] as Panel[] },
+    { key: 'overview', step: 0, label: '交付概览', panels: [] as Panel[] },
     {
-      key: 'infra',
+      key: 'infra', step: 1,
       label: '基础设施',
       panels: [
         { key: 'namespaces', label: '集群与命名空间', show: session.can('namespace.view', 'environment.config', 'project.manage') },
@@ -75,7 +75,7 @@ const sections = computed(() =>
       ],
     },
     {
-      key: 'units',
+      key: 'units', step: 2,
       label: '部署单元',
       panels: [
         { key: 'units', label: '单元', show: canViewUnits.value },
@@ -83,7 +83,7 @@ const sections = computed(() =>
       ],
     },
     {
-      key: 'config',
+      key: 'config', step: 3,
       label: '配置',
       panels: [
         { key: 'global', label: '环境配置', show: profiles.value },
@@ -94,7 +94,7 @@ const sections = computed(() =>
         { key: 'governance', label: '废弃与反查', show: profiles.value },
       ],
     },
-    { key: 'release', label: '发布', panels: [{ key: 'releases', label: '配置生效', show: !!canPublish.value }] },
+    { key: 'release', step: 4, label: '发布', panels: [{ key: 'releases', label: '配置生效', show: !!canPublish.value }] },
   ]
     .map((s) => ({ ...s, panels: s.panels.filter((p) => p.show) }))
     .filter((s) => s.key === 'overview' || s.panels.length),
@@ -358,10 +358,11 @@ function namespacesUpdated() {
         </div>
         <div role="tablist" aria-label="环境交付主线" class="environment-steps" @keydown="focusSection">
           <button v-for="s in sections" :key="s.key" type="button" role="tab"
-            :aria-label="s.label" :id="'env-tab-' + s.key" aria-controls="environment-panel"
+            :aria-label="s.label" :aria-description="s.step ? '第 ' + s.step + ' 步' : undefined" :id="'env-tab-' + s.key" aria-controls="environment-panel"
             :aria-selected="s.key === section?.key" :tabindex="s.key === (section?.key || 'overview') ? 0 : -1"
             @click="s.key !== section?.key && router.push(destination(s.key))">
-            {{ s.label }}
+            <span class="step-index" aria-hidden="true"><template v-if="s.step">{{ s.step }}</template><el-icon v-else><House /></el-icon></span>
+            <span>{{ s.label }}</span>
           </button>
         </div>
       </div>

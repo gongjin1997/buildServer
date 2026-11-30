@@ -3197,6 +3197,37 @@
         ],
         "type": "object"
       },
+      "EnvironmentNamespaceBatch": {
+        "properties": {
+          "cluster_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NamespaceBindingTarget"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cluster_id",
+          "items"
+        ],
+        "type": "object"
+      },
+      "EnvironmentNamespaceBatchResult": {
+        "properties": {
+          "associated": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "associated"
+        ],
+        "type": "object"
+      },
       "EnvironmentNamespaceCandidates": {
         "properties": {
           "cluster_id": {
@@ -3787,6 +3818,21 @@
           "yaml",
           "change",
           "sources"
+        ],
+        "type": "object"
+      },
+      "NamespaceBindingTarget": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "namespace_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -11847,6 +11893,62 @@
           }
         ],
         "summary": "/api/environments/{id}/namespaces",
+        "x-permission": "environment.config"
+      }
+    },
+    "/api/environments/{id}/namespaces/batch": {
+      "post": {
+        "operationId": "POST_api_environments_id_namespaces_batch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentNamespaceBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentNamespaceBatchResult"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/namespaces/batch",
         "x-permission": "environment.config"
       }
     },

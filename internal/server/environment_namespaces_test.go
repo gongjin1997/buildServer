@@ -16,7 +16,7 @@ func TestEnvironmentNamespaceCandidatesAndRegistration(t *testing.T) {
 	admin := loginTest(t, s)
 	ctx := t.Context()
 	var pages, confirmations atomic.Int32
-	var denyDiscovery atomic.Bool
+	var denyDiscovery, batchDiscovery atomic.Bool
 	remote := func(name, phase string) store.Row {
 		return store.Row{"metadata": store.Row{"name": name}, "status": store.Row{"phase": phase}}
 	}
@@ -44,7 +44,11 @@ func TestEnvironmentNamespaceCandidatesAndRegistration(t *testing.T) {
 			case next:
 				deleted := remote("being-deleted", "Active")
 				store.Object(deleted["metadata"])["deletionTimestamp"] = "2026-01-02T00:00:00Z"
-				_ = json.NewEncoder(w).Encode(store.Row{"items": []store.Row{remote("live-new", "Active"), deleted, remote("ending-live", "Terminating")}})
+				rows := []store.Row{remote("live-new", "Active"), deleted, remote("ending-live", "Terminating")}
+				if batchDiscovery.Load() {
+					rows = append(rows, remote("live-batch", "Active"))
+				}
+				_ = json.NewEncoder(w).Encode(store.Row{"items": rows})
 			default:
 				t.Error("discovery passed an unexpected pagination cursor")
 				w.WriteHeader(http.StatusBadRequest)
@@ -160,4 +164,39 @@ func TestEnvironmentNamespaceCandidatesAndRegistration(t *testing.T) {
 	if confirmations.Load() != 3 {
 		t.Fatal("manual registration or local association queried Kubernetes")
 	}
+
+	t.Run("mixed batch, rollback, and replay", func(t *testing.T) {
+		batchPath := base + "/namespaces/batch"
+		first := newRegistration("batch-a", cluster, nil)
+		second := newRegistration("batch-b", cluster, nil)
+		a := store.Row{"name": "batch-a", "namespace_id": first}
+		b := store.Row{"name": "batch-b", "namespace_id": second}
+		discovered := store.Row{"name": "live-batch"}
+		batch := func(items ...store.Row) store.Row { return store.Row{"cluster_id": cluster, "items": items} }
+		hit(admin, "POST", batchPath, batch(), 400)
+		hit(admin, "POST", batchPath, batch(a, a), 400)
+		hit(admin, "POST", batchPath, store.Row{"cluster_id": otherCluster, "items": []store.Row{a}}, 409)
+		hit(operator, "POST", batchPath, batch(a, discovered), 403)
+		hit(operator, "POST", batchPath, batch(a, store.Row{"name": "other-environment", "namespace_id": occupied}), 409)
+		hit(admin, "POST", batchPath, batch(a, discovered), 502)
+		owner, err := s.DB.One(ctx, "SELECT environment_id FROM namespaces WHERE id=$1", first)
+		if err != nil || owner["environment_id"] != nil {
+			t.Fatal("a rejected batch partially attached a namespace", owner, err)
+		}
+		startPages := pages.Load()
+		if saved := hit(operator, "POST", batchPath, batch(a), 200); store.Int(saved["associated"]) != 1 || pages.Load() != startPages {
+			t.Fatal("a local-only batch must work without discovery", saved)
+		}
+		denyDiscovery.Store(false)
+		batchDiscovery.Store(true)
+		hit(admin, "POST", batchPath, batch(b, store.Row{"name": "ending-live"}), 409)
+		if saved := hit(admin, "POST", batchPath, batch(a, b, discovered), 200); store.Int(saved["associated"]) != 2 {
+			t.Fatal("mixed batch did not keep the existing association and append both new ones", saved)
+		}
+		denyDiscovery.Store(true)
+		startPages = pages.Load()
+		if saved := hit(admin, "POST", batchPath, batch(a, b, discovered), 200); store.Int(saved["associated"]) != 0 || pages.Load() != startPages {
+			t.Fatal("replay should reuse the committed associations", saved)
+		}
+	})
 }

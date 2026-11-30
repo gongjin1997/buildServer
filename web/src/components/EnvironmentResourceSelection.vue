@@ -20,6 +20,8 @@ const updates = computed(() => props.items.filter(row =>
 
 <template>
   <EnvironmentRequirements :items="items" v-model:selections="selections" :only-key="onlyKey" editable />
+  <RouterLink v-if="(!onlyKey || onlyKey === 'namespace') && session.can('environment.config', 'namespace.view', 'project.manage')"
+    :to="{ query: { ...route.query, tab: 'infra', panel: 'namespaces', focus_slot: undefined } }">管理环境关联的命名空间</RouterLink>
   <el-form-item v-if="showRegistry && selections.swr" label="目标镜像组织">
     <el-input v-model="organization" aria-label="目标镜像组织" placeholder="留空沿用构建产物的组织" />
   </el-form-item>

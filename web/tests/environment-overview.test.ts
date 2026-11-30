@@ -81,6 +81,23 @@ it('将两类交付按时间排序，链接保持环境范围并携带待核验�
   view.unmount()
 })
 
+it('展示环境的多条命名空间关联，单个默认检测结果不覆盖其他命名空间', async () => {
+  vi.mocked(api.get).mockResolvedValue({ ...empty, readiness: [
+    { key: 'namespace', type: 'namespace', label: '环境命名空间', required: true, status: 'configured', namespace_count: 2,
+      default_target: 'orders', default_check_status: 'success', check_status: 'untested' },
+    { key: 'image_secret', type: 'image_secret', label: '镜像拉取 Secret', required: true, status: 'missing',
+      prepared_namespace_count: 1, reason: '1 / 2 个命名空间已有有效准备回执' },
+  ] })
+  const view = await render()
+  const checks = view.get('[aria-labelledby="readiness-title"]')
+  expect(checks.text()).toContain('1 项必需资源待处理')
+  expect(checks.text()).toContain('已关联 2 个')
+  expect(checks.text()).toContain('默认目标 orders（检测通过）')
+  expect(checks.text()).toContain('1 / 2 个命名空间已有有效准备回执')
+  expect(checks.get('a[aria-label="环境命名空间，查看命名空间"]').attributes('href')).toContain('panel=namespaces')
+  view.unmount()
+})
+
 it('空数据和只读权限下正常展示状态，不给出检测成功或不可访问入口', async () => {
   vi.mocked(api.get).mockResolvedValue({ ...empty, namespaces: null, deployments: null, config_releases: null })
   const view = await render(() => undefined, false)

@@ -51,6 +51,9 @@ func requirements(raw any, platform string) []requirement {
 		if label == "" {
 			label = typ
 		}
+		if typ == "namespace" && name == "" {
+			label = "默认检测命名空间"
+		}
 		if name != "" {
 			key += "/" + name
 			label += " · " + name
@@ -149,6 +152,32 @@ func (s *Server) environmentSelection(ctx context.Context, env int64) (store.Row
 	return selected, nil
 }
 
+// The active profile and current registry version, not a historical receipt alone, determine readiness.
+func (s *Server) environmentPullSecrets(q *Request, env int64) ([]store.Row, error) {
+	rows, err := s.DB.Query(q.Context(), `SELECT p.id,p.secret_name AS name,p.namespace_id,p.registry_id,p.registry_version,p.secret_mode,ep.profile AS effective_profile,ep.version
+		FROM environment_preparations p JOIN environment_profiles ep ON ep.namespace_id=p.namespace_id
+		JOIN namespaces n ON n.id=p.namespace_id AND n.environment_id=p.environment_id AND n.deleted_at IS NULL
+		WHERE p.environment_id=$1 AND p.status='success' AND p.secret_mode<>'namespace' ORDER BY p.id DESC`, env)
+	if err != nil {
+		return nil, err
+	}
+	current := []store.Row{}
+	seen := map[int64]bool{}
+	for _, row := range rows {
+		ns := store.Int(row["namespace_id"])
+		if seen[ns] || (!q.User.Can("environment.config") && !q.User.In("namespace", ns, "namespace.view")) {
+			continue
+		}
+		if store.Object(row["effective_profile"])["image_pull_secret"] != row["name"] {
+			continue
+		}
+		seen[ns] = true
+		delete(row, "effective_profile")
+		current = append(current, row)
+	}
+	return current, nil
+}
+
 func (s *Server) readiness(q *Request, env int64, raw any, platform string, selected store.Row, tier string) (store.Row, error) {
 	candidates, e := s.requirementCandidates(q, env)
 	if e != nil {
@@ -177,6 +206,13 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 	items, missingKeys := []any{}, []any{}
 	var defaultNamespace int64
 	var inferredRegistry store.Row
+	var pullSecrets []store.Row
+	if env > 0 {
+		pullSecrets, err = s.environmentPullSecrets(q, env)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, req := range requirements(raw, platform) {
 		options := []store.Row{}
 		var chosen store.Row
@@ -241,38 +277,24 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 		if req.Key == "swr" && chosen != nil {
 			inferredRegistry = chosen
 		}
+		preparedCount := 0
 		if req.Type == "image_secret" {
 			reason = "需要在目标命名空间准备或引用拉取 Secret"
-			if env > 0 && defaultNamespace > 0 {
-				where := ""
-				args := []any{env}
-				if n := defaultNamespace; n > 0 {
-					where = " AND p.namespace_id=$2"
-					args = append(args, n)
-				}
-				prepared, err := s.DB.Query(q.Context(), "SELECT p.id,p.secret_name AS name,p.namespace_id,p.registry_id,p.registry_version,p.secret_mode,ep.profile AS effective_profile,ep.version FROM environment_preparations p JOIN environment_profiles ep ON ep.namespace_id=p.namespace_id JOIN namespaces n ON n.id=p.namespace_id AND n.environment_id=p.environment_id AND n.deleted_at IS NULL WHERE p.environment_id=$1 AND p.status='success' AND p.secret_mode<>'namespace'"+where+" ORDER BY p.id DESC", args...)
-				if err != nil {
-					return nil, err
-				}
-				for _, r := range prepared {
-					if !q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view") && !q.User.Can("environment.config") {
-						continue
-					}
-					if store.Object(r["effective_profile"])["image_pull_secret"] != r["name"] {
-						continue
-					}
-					effectiveSWRVersion := store.Int(inferredRegistry["version"])
-					if r["secret_mode"] == "manage" && inferredRegistry != nil && (store.Int(r["registry_id"]) != store.Int(inferredRegistry["id"]) || store.Int(r["registry_version"]) != effectiveSWRVersion) {
+			for _, receipt := range pullSecrets {
+				ns := store.Int(receipt["namespace_id"])
+				if receipt["secret_mode"] == "manage" && inferredRegistry != nil &&
+					(store.Int(receipt["registry_id"]) != store.Int(inferredRegistry["id"]) || store.Int(receipt["registry_version"]) != store.Int(inferredRegistry["version"])) {
+					if ns == defaultNamespace {
 						reason = "拉取仓库配置已变更，需要重新准备"
-						break
 					}
-					delete(r, "effective_profile")
-					if req.Name != "" && req.Name != store.String(r["name"]) {
-						continue
-					}
-					chosen = r
-					status, reason = "configured", "已有准备回执"
-					break
+					continue
+				}
+				if req.Name != "" && req.Name != store.String(receipt["name"]) {
+					continue
+				}
+				preparedCount++
+				if ns == defaultNamespace {
+					chosen, status, reason = receipt, "configured", "已有准备回执"
 				}
 			}
 		}
@@ -284,6 +306,9 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 			missingKeys = append(missingKeys, req.Key)
 		}
 		item := store.Row{"key": req.Key, "type": req.Type, "label": req.Label, "hint": req.Hint, "actions": req.Actions, "required": req.Required, "options": options, "selected_id": id, "target": chosen, "status": status, "reason": reason, "check_status": "untested"}
+		if req.Key == "image_secret" {
+			item["prepared_namespace_count"] = preparedCount
+		}
 		if req.Key == "swr" && organizations[req.Key] != nil {
 			item["target_organization"] = organizations[req.Key]
 		}

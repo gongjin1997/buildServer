@@ -10,6 +10,10 @@ export interface ReadinessItem {
   check_status?: string
   reason?: string
   target?: string | null
+  namespace_count?: number
+  prepared_namespace_count?: number
+  default_target?: string
+  default_check_status?: string
 }
 export type EnvironmentPanelLink = (tab: string, panel: string, filters?: LocationQueryRaw) => RouteLocationRaw | undefined
 </script>
@@ -36,7 +40,15 @@ const summary = computed(() => {
   return allChecked.value ? '必需资源均已通过检测' : '必需资源均已关联'
 })
 function state(item: ReadinessItem) {
+  if (item.key === 'namespace' && item.namespace_count !== undefined) {
+    if (!item.namespace_count) return { label: '待关联', tone: 'warning', icon: Warning }
+    const failed = item.default_check_status === 'failed'
+    return { label: `已关联 ${item.namespace_count} 个`, tone: failed ? 'danger' : 'neutral', icon: failed ? CircleClose : InfoFilled }
+  }
   if (item.check_status === 'failed') return { label: '检测失败', tone: 'danger', icon: CircleClose }
+  if (item.key === 'image_secret' && item.prepared_namespace_count !== undefined) {
+    return item.status === 'configured' ? { label: '已准备', tone: 'success', icon: CircleCheck } : { label: '待准备', tone: 'warning', icon: Warning }
+  }
   if (item.status === 'configured') {
     if (item.check_status === 'success') return { label: '检测通过', tone: 'success', icon: CircleCheck }
     return { label: '已关联，未验证', tone: 'neutral', icon: InfoFilled }
@@ -45,7 +57,20 @@ function state(item: ReadinessItem) {
   if (item.status === 'optional') return { label: '按需选择', tone: 'neutral', icon: InfoFilled }
   return { label: '待配置', tone: 'warning', icon: Warning }
 }
+function detail(item: ReadinessItem) {
+  if (item.key === 'namespace' && item.namespace_count !== undefined) {
+    if (!item.namespace_count) return '环境可以关联多个命名空间'
+    if (!item.default_target) return '暂无可用的默认检测目标'
+    const check = item.default_check_status === 'failed' ? '检测失败' : item.default_check_status === 'success' ? '检测通过' : '未验证'
+    return `默认目标 ${item.default_target}（${check}）`
+  }
+  return item.target || (['尚未选择可用资源', '按需选择'].includes(item.reason || '') ? '' : item.reason)
+}
 function action(item: ReadinessItem) {
+  if (item.key === 'namespace' && item.namespace_count !== undefined) {
+    const label = session.global('environment.config') ? item.namespace_count ? '管理命名空间' : '关联命名空间' : '查看命名空间'
+    return { label, to: props.panelLink('infra', 'namespaces') }
+  }
   if (item.status === 'unsupported' || (item.status === 'configured' && item.check_status === 'success')) return
   if (item.type === 'image_secret') return { label: '环境准备', to: props.panelLink('infra', 'preparations') }
   const writable = session.global('environment.config')
@@ -66,7 +91,9 @@ const groups = computed(() => [true, false].map(mandatory => {
     .sort((a, b) => Number(b.check_status === 'failed') - Number(a.check_status === 'failed') || Number(needsWork(b)) - Number(needsWork(a)))
     .map(item => ({
       ...item, state: state(item), action: action(item),
-      detail: item.target || (['尚未选择可用资源', '按需选择'].includes(item.reason || '') ? '' : item.reason),
+      detail: detail(item),
+      defaultLink: item.key === 'namespace' && item.namespace_count && session.global('environment.config')
+        ? props.panelLink('infra', 'registry', { focus_slot: 'namespace' }) : undefined,
     }))
   return { mandatory, items, hasFailure: items.some(item => item.check_status === 'failed') }
 }).filter(group => group.items.length))
@@ -91,7 +118,7 @@ const groups = computed(() => [true, false].map(mandatory => {
           <el-icon class="state-icon" :data-tone="item.state.tone" aria-hidden="true"><component :is="item.state.icon" /></el-icon>
           <div class="check-copy">
             <strong>{{ item.label }}</strong>
-            <p><span :data-tone="item.state.tone">{{ item.state.label }}</span><template v-if="item.detail"> · {{ item.detail }}</template></p>
+            <p><span :data-tone="item.state.tone">{{ item.state.label }}</span><template v-if="item.detail"> · {{ item.detail }}</template> <RouterLink v-if="item.defaultLink" :to="item.defaultLink" class="default-link">设置默认检测目标</RouterLink></p>
           </div>
           <RouterLink v-if="item.action?.to" :to="item.action.to" :aria-label="item.label + '，' + item.action.label">
             {{ item.action.label }}<el-icon aria-hidden="true"><ArrowRight /></el-icon>
@@ -120,6 +147,7 @@ const groups = computed(() => [true, false].map(mandatory => {
 .check-copy { overflow-wrap: anywhere; }
 .check-copy strong { font-size: 14px; font-weight: 600; }
 .check-list a { display: inline-flex; align-items: center; gap: 3px; min-height: 32px; font-size: 13px; }
+.check-copy a.default-link { display: inline; min-height: 0; margin-inline-start: 4px; }
 .optional-resources summary { width: fit-content; max-width: 100%; padding: 12px 2px 4px; cursor: pointer; color: var(--hi-text-2); font-weight: 500; }
 .optional-count { margin-left: 4px; color: var(--hi-text-3); }
 @container environment (max-width: 500px) {

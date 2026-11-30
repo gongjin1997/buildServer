@@ -4,7 +4,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, ApiError } from '@/api/http'
-import type { EnvironmentNamespaceCandidates, NamespaceCandidate } from '@/api/generated'
+import type { EnvironmentNamespaceBatch, EnvironmentNamespaceBatchResult, EnvironmentNamespaceCandidates, NamespaceCandidate } from '@/api/generated'
 import { useDraft, confirmAction } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import { recycleObject } from '@/composables/useRecycle'
@@ -78,12 +78,20 @@ const filteredProject = computed(() => workspace.data.value.projects.find((p) =>
 const bindingLink = computed(() => ({
   query: { tab: 'units', panel: 'units', project_id: route.query.project_id, app_id: route.query.app_id },
 }))
+interface NamespaceDraft {
+  id?: number
+  name?: string
+  mode?: 'select' | 'manual' | 'edit'
+  cluster_id?: number
+  selection: string[]
+}
 const nsOpen = ref(false),
-  ns = ref<LegacyFields>({}),
+  ns = ref<NamespaceDraft>({ selection: [] }),
   clusters = ref<LegacyFields[]>([]),
   error = ref(''),
   busy = ref(false)
 const boundCluster = ref<number>()
+const unavailableCluster = ref(false)
 const candidates = ref<NamespaceCandidate[]>([])
 const candidateLoading = ref(false)
 const candidateError = ref('')
@@ -93,13 +101,17 @@ const candidateLabels: Record<string, string> = {
   associate: '可关联',
   register: '可登记',
 }
-const selectedCandidate = computed(() => candidates.value.find((item) => item.name === ns.value.selection))
+function selectable(item: NamespaceCandidate) {
+  return item.kind === 'associate' || (item.kind === 'register' && session.global('cluster.manage'))
+}
+const selectedCandidates = computed(() => {
+  const selected = new Set(ns.value.selection)
+  return candidates.value.filter(item => selected.has(item.name) && selectable(item))
+})
 const canSaveRegistration = computed(() => {
   if (!ns.value.cluster_id) return false
   if (ns.value.mode === 'manual') return session.global('cluster.manage') && Boolean(ns.value.name?.trim())
-  if (candidateLoading.value) return false
-  const kind = selectedCandidate.value?.kind
-  return kind === 'associate' || (kind === 'register' && session.global('cluster.manage'))
+  return !candidateLoading.value && selectedCandidates.value.length > 0 && selectedCandidates.value.length === ns.value.selection.length
 })
 watch([base, () => nsOpen.value && ns.value.mode === 'select' ? ns.value.cluster_id : undefined, candidateAttempt],
   async ([path, clusterId], _, onCleanup) => {
@@ -115,9 +127,8 @@ watch([base, () => nsOpen.value && ns.value.mode === 'select' ? ns.value.cluster
       if (controller.signal.aborted) return
       candidates.value = result.items
       candidateError.value = result.discovery_error || ''
-      if (ns.value.selection && !result.items.some((item) => item.name === ns.value.selection && item.kind !== 'associated')) {
-        ns.value.selection = undefined
-      }
+      const available = new Set(result.items.filter(selectable).map(item => item.name))
+      ns.value.selection = ns.value.selection.filter(name => available.has(name))
     } catch (e) {
       if (!controller.signal.aborted) candidateError.value = e instanceof Error ? e.message : '加载命名空间候选失败'
     } finally {
@@ -142,7 +153,7 @@ watch([base, query, location.page, location.size], () => {
 })
 function closeNs() {
   nsOpen.value = false
-  ns.value = {}
+  ns.value = { selection: [] }
   error.value = ''
   clean()
 }
@@ -153,7 +164,7 @@ async function cancelNs() {
 async function editRegistration(row: LegacyFields) {
   if (busy.value || allocationBusy.value || !session.global('cluster.manage') || !await allowed()) return
   allocation.value = undefined
-  ns.value = { id: row.id, name: row.name, mode: 'edit' }
+  ns.value = { id: row.id, name: row.name, mode: 'edit', selection: [] }
   error.value = ''
   clean()
   await nextTick()
@@ -171,11 +182,12 @@ async function openNs() {
     const cluster = req.items.find((r: LegacyFields) => r.key === 'cluster')
     boundCluster.value = req.selections.cluster || undefined
     clusters.value = cluster?.options || []
-    if (boundCluster.value && !clusters.value.some((item) => item.id === boundCluster.value)) {
+    unavailableCluster.value = !!boundCluster.value && !clusters.value.some((item) => item.id === boundCluster.value)
+    if (unavailableCluster.value) {
       clusters.value = [{ id: boundCluster.value, name: '环境已选集群' }]
     }
     ns.value = {
-      mode: 'select',
+      mode: 'select', selection: [],
       cluster_id: boundCluster.value || cluster?.target?.id || (clusters.value.length === 1 ? clusters.value[0].id : undefined),
     }
     clean()
@@ -196,7 +208,8 @@ async function saveNs() {
     return
   }
   if (ns.value.mode !== 'edit' && !canSaveRegistration.value) return
-  const selected = selectedCandidate.value
+  const path = base.value
+  let notice = '命名空间登记已保存'
   busy.value = true
   error.value = ''
   try {
@@ -206,28 +219,31 @@ async function saveNs() {
         tier: props.environment.tier,
         environment_id: props.environment.id,
       })
-    } else if (ns.value.mode === 'select' && selected?.kind === 'associate') {
-      await api.post(base.value + '/namespaces', { namespace_id: selected.namespace_id, cluster_id: ns.value.cluster_id })
-    } else {
-      const manual = ns.value.mode === 'manual'
-      await api.post(base.value + '/namespace-registrations', {
-        name: manual ? name : selected?.name,
+    } else if (ns.value.mode === 'select') {
+      if (!ns.value.cluster_id) return
+      const body: EnvironmentNamespaceBatch = {
         cluster_id: ns.value.cluster_id,
-        mode: manual ? 'manual' : 'discover',
-      })
+        items: selectedCandidates.value.map(({ name, namespace_id }) => ({ name, namespace_id })),
+      }
+      const result = await api.post<EnvironmentNamespaceBatchResult>(path + '/namespaces/batch', body)
+      notice = result.associated ? `已关联 ${result.associated} 个命名空间` : '所选命名空间均已关联'
+    } else {
+      await api.post(path + '/namespace-registrations', { name, cluster_id: ns.value.cluster_id, mode: 'manual' })
     }
+    if (path !== base.value) return
     closeNs()
     await table.value?.reload()
     emit('updated')
-    ElMessage.success('命名空间登记已保存')
+    ElMessage.success(notice)
   } catch (e) {
+    if (path !== base.value) return
     error.value = errorMessage(e, '保存命名空间登记失败')
     if (ns.value.mode === 'select' && e instanceof ApiError && e.status === 409) candidateAttempt.value++
   } finally {
     busy.value = false
   }
 }
-async function removeRegistration(id = ns.value.id) {
+async function removeRegistration(id: number) {
   if (busy.value || allocationBusy.value || !session.global('cluster.manage') || !(await allowed()) || !(await recycleObject('namespace', id))) return
   closeNs()
   allocation.value = undefined
@@ -237,6 +253,7 @@ async function removeRegistration(id = ns.value.id) {
 </script>
 <template>
   <div class="stack">
+    <p class="namespace-intro">命名空间是 Kubernetes 集群内放置工作负载和配置的范围。一个环境可以关联多个命名空间，每个部署单元选择其中一个。</p>
     <el-alert v-if="error && !nsOpen && !registrationId" type="error" :title="error" :closable="false" />
     <!-- @vue-generic {LegacyFields} -->
     <DataTable
@@ -330,6 +347,8 @@ async function removeRegistration(id = ns.value.id) {
     <EditorDialog
       :model-value="nsOpen"
       title="登记或关联命名空间"
+      description="选择同一集群中的一个或多个命名空间，追加到当前环境。"
+      :confirm-text="ns.mode === 'select' ? (ns.selection.length ? `关联所选（${ns.selection.length}）` : '关联所选') : '保存'"
       size="small"
       :before-close="allowed"
       :error="error"
@@ -341,10 +360,13 @@ async function removeRegistration(id = ns.value.id) {
       <el-form label-position="top" @submit.prevent="saveNs">
         <el-form-item label="集群">
           <el-select v-model="ns.cluster_id" aria-label="登记目标集群" filterable placeholder="选择集群"
-            :disabled="busy || !!boundCluster" no-data-text="暂无适用集群连接" @change="ns.selection = undefined">
+            :disabled="busy || !!boundCluster" no-data-text="暂无适用集群连接" @change="ns.selection = []">
             <el-option v-for="c in clusters" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
         </el-form-item>
+        <p v-if="unavailableCluster" class="field-help">环境原先选择的集群当前不可用。
+          <RouterLink :to="{ query: { ...route.query, tab: 'infra', panel: 'registry', focus_slot: 'cluster' } }">调整环境目标集群</RouterLink>
+        </p>
         <el-form-item v-if="session.global('cluster.manage')">
           <el-radio-group v-model="ns.mode" aria-label="命名空间登记方式" :disabled="busy" @change="error = ''">
             <el-radio-button value="select">选择命名空间</el-radio-button>
@@ -356,10 +378,10 @@ async function removeRegistration(id = ns.value.id) {
             <el-button link type="primary" :disabled="busy" @click="candidateAttempt++">重试</el-button>
           </el-alert>
           <el-form-item label="命名空间">
-            <el-select v-model="ns.selection" aria-label="命名空间候选" filterable clearable
+            <el-select v-model="ns.selection" aria-label="命名空间候选" multiple filterable clearable collapse-tags collapse-tags-tooltip :max-collapse-tags="3"
               :disabled="busy || !ns.cluster_id" :loading="candidateLoading" loading-text="正在加载命名空间"
-              :placeholder="ns.cluster_id ? '搜索命名空间' : '请先选择集群'" no-data-text="当前集群暂无命名空间候选">
-              <el-option v-for="item in candidates" :key="item.name" :value="item.name" :disabled="item.kind === 'associated'"
+              :placeholder="ns.cluster_id ? '选择命名空间（可多选）' : '请先选择集群'" no-data-text="当前集群暂无命名空间候选">
+              <el-option v-for="item in candidates" :key="item.name" :value="item.name" :disabled="!selectable(item)"
                 :label="item.name + ' · ' + candidateLabels[item.kind]" />
             </el-select>
           </el-form-item>
@@ -380,6 +402,7 @@ async function removeRegistration(id = ns.value.id) {
 </template>
 
 <style scoped>
+.namespace-intro { margin: 0; color: var(--hi-text-2); font-size: 13px; line-height: 1.6; }
 .allocation-return { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
 .namespace-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .namespace-editor-actions .el-button { margin: 0; }

@@ -90,6 +90,8 @@ export type Environment = { "arch"?: string; "catalog_version"?: number; "code":
 export type EnvironmentCreate = { "catalog_version"?: number; "code": string; "description"?: string; "entries"?: Array<RequestParameter>; "erp_base_image"?: string; "erp_base_registry_id"?: number | null; "erp_base_registry_version"?: number | null; "name": string; "platform"?: string; "preset_id"?: number | null; "preset_version"?: number | null; "region"?: string; "selections"?: Record<string, number>; "target_organization"?: string; "tier": string };
 export type EnvironmentFieldWrite = { "base_version"?: unknown; "description"?: string; "enabled"?: boolean | null; "filename"?: string; "inherit"?: boolean; "key"?: string; "kind"?: string; "locked"?: boolean | null; "mount_path"?: string; "referenced"?: boolean | null; "unit_id"?: number; "value"?: string | null };
 export type EnvironmentNamespace = { "cluster_id": number; "id": number; "name": string; "tier": string };
+export type EnvironmentNamespaceBatch = { "cluster_id": number; "items": Array<NamespaceBindingTarget> };
+export type EnvironmentNamespaceBatchResult = { "associated": number };
 export type EnvironmentNamespaceCandidates = { "cluster_id": number; "discovery_error"?: string; "items": Array<NamespaceCandidate> };
 export type EnvironmentNamespaceRegistration = { "cluster_id": number; "environment_id": number; "id": number; "name": string; "tier": string };
 export type EnvironmentNamespaceRegistrationWrite = { "cluster_id": number; "mode": "discover" | "manual"; "name": string };
@@ -106,6 +108,7 @@ export type LiveSettingsView = { "build": Record<string, unknown>; "general": Re
 export type ManifestDependency = { "consumer": string; "key"?: string; "kind": string; "name": string; "namespace": string; "optional": boolean; "path": string; "purpose": string; "status"?: string };
 export type ManifestDiagnostic = { "code": string; "field"?: string; "level": string; "message"?: string; "object": string };
 export type ManifestResource = { "change": string; "kind": string; "name": string; "namespace": string; "previous_yaml"?: string; "sources": Array<Record<string, unknown>>; "yaml": string };
+export type NamespaceBindingTarget = { "name": string; "namespace_id"?: number };
 export type NamespaceCandidate = { "kind": "associated" | "associate" | "register"; "name": string; "namespace_id"?: number; "phase"?: string };
 export type PreparationWrite = { "namespace_id": number; "registry_id"?: number; "registry_version"?: number; "secret_mode": string; "secret_name"?: string };
 export type ProductApp = { "display_name"?: string; "id": number; "name": string; "project_id": number; "repository"?: string };
@@ -234,6 +237,7 @@ export interface ApiEndpointResponses {
     [path: `/api/environments/${number}/config-transfer/apply`]: ConfigImportResult
     [path: `/api/environments/${number}/config-transfer/preview`]: ConfigImportPreview
     [path: `/api/environments/${number}/namespace-registrations`]: EnvironmentNamespaceRegistration
+    [path: `/api/environments/${number}/namespaces/batch`]: EnvironmentNamespaceBatchResult
     [path: `/api/environments/${number}/units/${number}/workload-template/preview`]: EnvironmentUnitManifest
     "/api/recycle/apply": RecycleResult
     "/api/recycle/preview": RecyclePreview

@@ -26,3 +26,17 @@ type EnvironmentNamespaceRegistration struct {
 	ClusterID     int64  `json:"cluster_id"`
 	Tier          string `json:"tier"`
 }
+
+type NamespaceBindingTarget struct {
+	Name        string `json:"name"`
+	NamespaceID int64  `json:"namespace_id,omitempty"`
+}
+
+type EnvironmentNamespaceBatch struct {
+	ClusterID int64                    `json:"cluster_id"`
+	Items     []NamespaceBindingTarget `json:"items"`
+}
+
+type EnvironmentNamespaceBatchResult struct {
+	Associated int `json:"associated"`
+}

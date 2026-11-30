@@ -30,6 +30,7 @@ function options(row: LegacyFields) {
       <div class="requirement-label">
         <b :title="row.hint">{{ row.label }}</b
         ><small v-if="row.required">必需</small><small v-if="row.pinned_version && row.type !== 'swr' && row.type !== 'cluster'">固定版本 {{row.pinned_version}}{{row.version_available?' · 有新版本':''}}</small>
+        <span v-if="row.key === 'namespace'" class="namespace-hint">此处单选检测目标，环境可关联多个命名空间。</span>
       </div>
       <div class="requirement-target">
         <el-select
@@ -60,6 +61,7 @@ function options(row: LegacyFields) {
   </ul>
 </template>
 <style scoped>
+.namespace-hint { flex-basis: 100%; color: var(--hi-text-2); font-size: 12px; line-height: 1.5; }
 .requirements {
   list-style: none;
   padding: 0;

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -20,18 +21,18 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	readiness := []store.Row{}
-	for _, raw := range store.Array(state["items"]) {
-		item := store.Object(raw)
-		target := store.Object(item["target"])
-		readiness = append(readiness, store.Row{"key": item["key"], "type": item["type"], "label": item["label"], "required": item["required"],
-			"status": item["status"], "reason": item["reason"], "check_status": item["check_status"], "target": target["name"]})
-	}
 	namespaces, err := s.DB.Query(ctx, `SELECT n.id,n.name,c.name AS cluster_name,
 		(SELECT COUNT(*) FROM project_namespaces pn WHERE pn.namespace_id=n.id) AS projects
 		FROM namespaces n JOIN clusters c ON c.id=n.cluster_id WHERE n.environment_id=$1 AND n.deleted_at IS NULL ORDER BY n.name`, env)
 	if err != nil {
 		return nil, err
+	}
+	namespaces = slices.DeleteFunc(namespaces, func(n store.Row) bool {
+		return !q.User.Can("environment.config") && !q.User.In("namespace", store.Int(n["id"]), "namespace.view")
+	})
+	readiness := []store.Row{}
+	for _, raw := range store.Array(state["items"]) {
+		readiness = append(readiness, overviewRequirement(store.Object(raw), len(namespaces)))
 	}
 	units, err := s.DB.Query(ctx, `SELECT s.id,s.lifecycle_mode,s.active_deployment_id,r.spec_json,
 		(SELECT d.status FROM deployments d WHERE d.service_id=s.id ORDER BY d.id DESC LIMIT 1) AS last_status
@@ -103,4 +104,44 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 		"certificates":    store.Row{"total": store.Int(certificates["total"]), "expiring": store.Int(certificates["expiring"])},
 		"config_releases": releases, "deployments": deployments,
 	}, nil
+}
+
+// The resource editor checks one default namespace. The overview describes the environment's entire association list.
+func overviewRequirement(item store.Row, namespaceCount int) store.Row {
+	target := store.Object(item["target"])
+	row := store.Row{"key": item["key"], "type": item["type"], "label": item["label"], "required": item["required"],
+		"status": item["status"], "reason": item["reason"], "check_status": item["check_status"], "target": target["name"]}
+	switch item["key"] {
+	case "namespace":
+		row["label"], row["target"], row["check_status"] = "环境命名空间", nil, "untested"
+		row["namespace_count"] = namespaceCount
+		if namespaceCount == 0 {
+			row["status"], row["reason"] = "missing", "尚未关联命名空间"
+			break
+		}
+		row["status"], row["reason"] = "configured", fmt.Sprintf("已关联 %d 个", namespaceCount)
+		if target["name"] != nil {
+			row["default_target"], row["default_check_status"] = target["name"], item["check_status"]
+			// Never present a single successful check as verification of every associated namespace.
+			if namespaceCount == 1 || item["check_status"] == "failed" {
+				row["check_status"] = item["check_status"]
+			}
+		}
+	case "image_secret":
+		if namespaceCount > 1 {
+			count := store.Int(item["prepared_namespace_count"])
+			row["prepared_namespace_count"] = count
+			row["target"] = nil
+			row["reason"] = fmt.Sprintf("%d / %d 个命名空间已有有效准备回执", count, namespaceCount)
+			if count < int64(namespaceCount) {
+				row["status"] = "missing"
+			} else {
+				row["status"] = "configured"
+			}
+			if row["check_status"] != "failed" {
+				row["check_status"] = "untested"
+			}
+		}
+	}
+	return row
 }

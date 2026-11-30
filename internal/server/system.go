@@ -161,6 +161,8 @@ func (s *Server) OpenAPI() store.Row {
 			responseType = "ConfigArtifactInfo"
 		case "/api/environments/{id}/namespace-candidates":
 			responseType = "EnvironmentNamespaceCandidates"
+		case "/api/environments/{id}/namespaces/batch":
+			responseType = "EnvironmentNamespaceBatchResult"
 		case "/api/environments/{id}/namespace-registrations":
 			responseType = "EnvironmentNamespaceRegistration"
 		case "/api/apps/{id}/config-artifacts":
@@ -301,6 +303,8 @@ func (s *Server) OpenAPI() store.Row {
 				requestType = "ArtifactDraftRevision"
 			case appArtifactDraft + "/publish":
 				requestType = "ArtifactDraftPublish"
+			case "/api/environments/{id}/namespaces/batch":
+				requestType = "EnvironmentNamespaceBatch"
 			case "/api/environments/{id}/namespace-registrations":
 				requestType = "EnvironmentNamespaceRegistrationWrite"
 			case "/api/clusters", "/api/clusters/{id}":
