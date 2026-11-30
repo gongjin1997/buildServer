@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"swr.local/swr-builder/internal/access"
@@ -179,6 +180,10 @@ func planRecycle(ctx context.Context, tx *sql.Tx, principal *access.Principal, i
 			}
 			if admin {
 				plan.block(target, "请先撤销管理员身份")
+			} else if within, err := accountWithinActor(ctx, tx, principal, target.ID); err != nil {
+				return recyclePlan{}, err
+			} else if !within {
+				plan.block(target, "账号的权限超出你的管理范围，请联系平台管理员")
 			}
 		}
 		refs, err := recycleReferences(ctx, tx, object, selected)
@@ -298,7 +303,15 @@ func (s *Server) applyRecycle(q *Request, input contracts.RecycleRequest, key st
 }
 
 func (s *Server) deleteBusinessObject(q *Request, kind string, id int64) (any, error) {
-	_, err := s.applyRecycle(q, contracts.RecycleRequest{Target: contracts.RecycleTarget{Type: kind, ID: id}}, security.Random(24))
+	// The DELETE shortcut recycles an object without children; an Idempotency-Key makes a retry replay the
+	// first result instead of answering 404 (OLD-SEC-19). Cascading removals go through preview/apply.
+	key := strings.TrimSpace(q.R.Header.Get("Idempotency-Key"))
+	if key == "" {
+		key = security.Random(24)
+	} else if len(key) < 8 || len(key) > 128 {
+		return nil, invalid("Idempotency-Key 长度必须为 8–128 个字符")
+	}
+	_, err := s.applyRecycle(q, contracts.RecycleRequest{Target: contracts.RecycleTarget{Type: kind, ID: id}}, key)
 	return nil, err
 }
 
@@ -367,9 +380,12 @@ func recycleAudit(q *Request, tx *sql.Tx, object recycleObject, batch int64, res
 	}
 	fields := auditContext(store.Row{"actor_id": q.User.ID(), "object_name": object.Name, "scope_type": object.ScopeType, "scope_id": object.ScopeID, "recycle_batch_id": batch})
 	_, err := tx.ExecContext(q.Context(), "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP,$1,$2,$3,$4,$5)",
-		q.User.User["username"], action, store.String(object.ID), store.JSON(fields), auditHost(q.R.RemoteAddr))
+		q.User.User["username"], action, store.String(object.ID), store.JSON(fields), q.ClientIP())
 	return err
 }
+
+// recycleListLimit bounds how many removed objects of one type the recycle bin reads per request.
+const recycleListLimit = 2000
 
 func (s *Server) recycleList(q *Request) (any, error) {
 	if !slices.ContainsFunc([]string{"project.manage", "cluster.manage", "settings.manage", "certificate.manage", "user.manage", "role.manage",
@@ -418,7 +434,8 @@ func (s *Server) recycleList(q *Request) (any, error) {
 			continue
 		}
 		table := recycleTypes[name]
-		rows, err := s.DB.Query(ctx, "SELECT "+recycleColumns(name)+" FROM "+table.table+" WHERE deleted_at IS NOT NULL"+table.predicate+" ORDER BY id")
+		// The list shows the most recent removals of each type; older tombstones stay restorable by batch (OLD-SEC-12).
+		rows, err := s.DB.Query(ctx, "SELECT "+recycleColumns(name)+" FROM "+table.table+" WHERE deleted_at IS NOT NULL"+table.predicate+" ORDER BY deleted_at DESC,id DESC LIMIT "+strconv.Itoa(recycleListLimit))
 		if err != nil {
 			return nil, err
 		}

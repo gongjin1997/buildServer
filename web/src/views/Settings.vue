@@ -196,6 +196,23 @@ const sections: { key: SectionKey; title: string; description: string; icon: typ
         }],
       },
       {
+        label: '记住登录有效期',
+        help: '登录时勾选“记住登录”后的有效期；短于会话有效期时按会话有效期计算。',
+        fields: [{
+          key: 'remember_hours',
+          kind: 'number',
+          min: 1,
+          max: 720,
+          unit: '小时',
+          hint: hours,
+          presets: [
+            { label: '1 天', value: 24 },
+            { label: '7 天', value: 168 },
+            { label: '30 天', value: 720 },
+          ],
+        }],
+      },
+      {
         label: '登录失败锁定',
         help: '同一账号在同一来源连续输错密码达到阈值后，临时锁定登录。',
         fields: [
@@ -207,6 +224,23 @@ const sections: { key: SectionKey; title: string; description: string; icon: typ
         label: '默认初始密码',
         help: '用于新增普通账号和批量导入，首次登录须强制修改；留空表示保持现有密码不变。',
         fields: [{ key: 'initial_password', kind: 'password' }],
+      },
+      {
+        label: '初始密码有效期',
+        help: '新建、导入或重置后的账号须在此时间内首次登录并改密，超时须由管理员重新重置。',
+        fields: [{
+          key: 'initial_password_hours',
+          kind: 'number',
+          min: 1,
+          max: 720,
+          unit: '小时',
+          hint: hours,
+          presets: [
+            { label: '1 天', value: 24 },
+            { label: '3 天', value: 72 },
+            { label: '7 天', value: 168 },
+          ],
+        }],
       },
     ],
   },
@@ -220,6 +254,8 @@ const labels: Record<string, string> = {
   timeout_seconds: '构建超时',
   password_min_length: '密码最少长度',
   session_hours: '会话有效期',
+  remember_hours: '记住登录有效期',
+  initial_password_hours: '初始密码有效期',
   max_login_failures: '失败次数',
   lock_minutes: '锁定时长',
   initial_password: '默认初始密码',

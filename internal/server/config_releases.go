@@ -85,7 +85,7 @@ func (s *Server) configReleaseRoutes() {
 			if _, err = tx.ExecContext(q.Context(), "UPDATE config_release_items SET status='skipped',message='批次已取消',finished_at=CURRENT_TIMESTAMP WHERE release_id=$1 AND status='waiting'", q.ID()); err != nil {
 				return err
 			}
-			return insertAudit(q.Context(), tx, q.User, "config_release.cancel", store.String(q.ID()), q.R.RemoteAddr, nil)
+			return insertAudit(q.Context(), tx, q.User, "config_release.cancel", store.String(q.ID()), q.ClientIP(), nil)
 		})
 		if e != nil {
 			return nil, e

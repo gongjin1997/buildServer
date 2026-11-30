@@ -78,6 +78,22 @@ wait_db() {
 }
 
 psql_db() { docker exec -i "$DB" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d "$1"; }
+# Single-transaction variant: database renames either all happen or none do.
+psql_db1() { docker exec -i "$DB" psql -X -qAt -1 -v ON_ERROR_STOP=1 -U postgres -d "$1"; }
+db_exists() { [[ $(psql_db postgres <<<"SELECT count(*) FROM pg_database WHERE datname='$1'") == 1 ]]; }
+
+# Space for a backup (data/ plus a compressed dump) under $ROOT/backups, and for a second restored copy of the
+# database in Docker's data root, which rollback and failed-update recovery both need.
+check_backup_space() {
+    local data_mb db_mb docker_root
+    data_mb=$(du -sm "$ROOT/data" 2>/dev/null | awk '{print $1}')
+    db_mb=$(psql_db swr_v4 <<<"SELECT (pg_database_size('swr_v4')/1048576)::bigint")
+    check_disk_space "$ROOT/backups" $(( ${data_mb:-0} + ${db_mb:-0} * 12 / 10 + 1024 ))
+    docker_root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)
+    if [[ -n $docker_root && -d $docker_root ]]; then
+        check_disk_space "$docker_root" $(( ${db_mb:-0} * 2 + 1024 ))
+    fi
+}
 
 current_id() { basename -- "$(readlink "$ROOT/current")"; }
 
@@ -87,7 +103,20 @@ switch_current() {
     sync -f "$ROOT"
 }
 
-probe() { "$ROOT/tools/swrctl" probe --origin http://127.0.0.1:18180 --source "$ROOT/releases/$1/web/dist/index.html"; }
+probe() { "$ROOT/tools/swrctl" probe --origin http://127.0.0.1:18180 --source "$ROOT/releases/$1/web/dist/index.html" --release "$1"; }
+
+# Listen address of the published port. Behind an HTTPS reverse proxy on the same host set SWR_BIND_ADDR=127.0.0.1
+# in config/host.env (and BUILDER_SECURE_COOKIE=true in config/runtime.env). Docker-published ports bypass the host
+# firewall's INPUT chain; restrict sources in the DOCKER-USER chain when the port must stay on all interfaces.
+bind_addr() {
+    local addr=0.0.0.0 line
+    if [[ -f $ROOT/config/host.env ]]; then
+        while IFS= read -r line; do
+            [[ $line =~ ^SWR_BIND_ADDR=([0-9a-fA-F.:]+)$ ]] && addr=${BASH_REMATCH[1]}
+        done < "$ROOT/config/host.env"
+    fi
+    printf '%s' "$addr"
+}
 
 remove_container() {
     if owns container "$1"; then docker rm -fv "$1" >/dev/null; fi
@@ -125,7 +154,7 @@ launch() {
     app_args "$v"
     docker run -d --name "$APP" "${ARGS[@]}" --restart=no --label "io.swr.v4.release=$v" \
         --log-driver json-file --log-opt max-size=50m --log-opt max-file=5 \
-        -p 18180:18180 --mount "type=bind,src=$ROOT/data,dst=/var/lib/swr-v4" \
+        -p "$(bind_addr):18180:18180" --mount "type=bind,src=$ROOT/data,dst=/var/lib/swr-v4" \
         --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \
         "$RUNTIME" >/dev/null
     wait_app "$v"
@@ -272,6 +301,13 @@ backup_instance() {
 restore_snapshot() {
     local snap=$1 work entry rel
     (cd "$snap" && sha256sum -c SHA256SUMS >/dev/null)
+    # A previous attempt may have stopped between the two renames: put the live name back first.
+    if ! db_exists swr_v4 && db_exists swr_v4_displaced; then
+        psql_db postgres <<<'ALTER DATABASE swr_v4_displaced RENAME TO swr_v4' >/dev/null
+    fi
+    if db_exists swr_v4; then
+        psql_db postgres <<<'ALTER DATABASE swr_v4 WITH ALLOW_CONNECTIONS true' >/dev/null
+    fi
     work=$(mktemp -d "$ROOT/.restore-XXXXXXXX")
     if ! (
         tar -xzf "$snap/files.tgz" -C "$work" &&
@@ -288,13 +324,14 @@ restore_snapshot() {
     fi
     psql_db swr_v4_restore <<<'SELECT max(version) FROM schema_migrations' >/dev/null
     docker exec "$DB" dropdb -U postgres --if-exists --force swr_v4_displaced
-    psql_db postgres <<'SQL' >/dev/null
+    psql_db1 postgres <<'SQL' >/dev/null
 ALTER DATABASE swr_v4 WITH ALLOW_CONNECTIONS false;
 SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname='swr_v4' AND pid<>pg_backend_pid();
 ALTER DATABASE swr_v4 RENAME TO swr_v4_displaced;
 ALTER DATABASE swr_v4_restore RENAME TO swr_v4;
 SQL
-    if [[ -e $ROOT/data ]]; then mv -T "$ROOT/data" "$work/previous-data"; fi
+    # The replaced files are kept until recover_pending has decided whether they must be archived.
+    if [[ -e $ROOT/data ]]; then rm -rf "$ROOT/.displaced-data"; mv -T "$ROOT/data" "$ROOT/.displaced-data"; fi
     mv -T "$work/data" "$ROOT/data"
     # Keep the PostgreSQL bootstrap secret's host path and inode stable when unchanged.
     while IFS= read -r -d '' entry; do
@@ -330,7 +367,61 @@ recover_pending() {
         launch "$old"
         switch_current "$old"
     fi
-    if [[ $mode == rollback || -f $j/changing ]]; then docker exec "$DB" dropdb -U postgres --if-exists --force swr_v4_displaced; fi
+    if [[ $mode == rollback ]]; then archive_displaced "$new"; fi
+    if [[ $mode == rollback || -f $j/changing ]]; then
+        docker exec "$DB" dropdb -U postgres --if-exists --force swr_v4_displaced
+        rm -rf "$ROOT/.displaced-data"
+    fi
     mv -T "$j" "$ROOT/.done-$$"
     rm -rf "$ROOT/.done-$$"
+}
+
+# A deliberate rollback discards what happened after the update; keep that state as a backup so it can still be
+# inspected or restored. Only the three most recent of these are kept.
+archive_displaced() {
+    local new=$1 keep old
+    db_exists swr_v4_displaced || return 0
+    keep="$ROOT/backups/$(date -u +%Y%m%dT%H%M%SZ)-displaced-$new"
+    [[ -d $keep ]] && return 0
+    mkdir -m 700 "$keep.creating"
+    if ! (
+        docker exec "$DB" pg_dump -U postgres -Fc swr_v4_displaced > "$keep.creating/database.dump" &&
+        { [[ ! -d $ROOT/.displaced-data ]] || tar -czf "$keep.creating/files.tgz" -C "$ROOT/.displaced-data" .; } &&
+        (cd "$keep.creating" && sha256sum -- * > SHA256SUMS)
+    ); then
+        rm -rf "$keep.creating"
+        fail '回退前的数据归档失败，被替换的数据库与文件仍保留，请检查磁盘后执行 rollback.sh --recover。'
+    fi
+    mv -T "$keep.creating" "$keep"
+    sync -f "$keep"
+    note "回退前的数据库与上传文件已归档到 $keep"
+    for old in $(ls -1d "$ROOT"/backups/*-displaced-* 2>/dev/null | sort | head -n -3); do
+        rm -rf -- "$old"
+    done
+}
+
+# Rehearse the migrations and SQL groups of a staged release on a scratch copy of the live database while the
+# service keeps running, so bad SQL shows up before the maintenance window.
+check_sql() {
+    local v=$1 group rc=0 envfile
+    [[ -f $ROOT/config/app-password ]] || { note '未找到应用数据库口令，跳过 SQL 演练。'; return 0; }
+    docker exec "$DB" dropdb -U postgres --if-exists --force swr_v4_check
+    docker exec "$DB" createdb -U postgres -O swr -T template0 swr_v4_check
+    docker exec "$DB" sh -c 'pg_dump -U postgres -Fc swr_v4 | pg_restore -U postgres --exit-on-error --single-transaction -d swr_v4_check' || rc=$?
+    # The scratch URL goes through a private env file so the password never appears on a command line.
+    envfile=$(mktemp "$ROOT/.check-env-XXXXXXXX")
+    printf 'BUILDER_DATABASE_URL=postgres://swr:%s@db:5432/swr_v4_check?sslmode=disable\n' "$(<"$ROOT/config/app-password")" > "$envfile"
+    app_args "$v"
+    ARGS+=(--env-file "$envfile")
+    remove_container "$MIG-check"
+    if ((rc == 0)); then docker run --rm --name "$MIG-check" "${ARGS[@]}" "$RUNTIME" db upgrade || rc=$?; fi
+    for group in "$ROOT/releases/$v/sql/"*; do
+        ((rc == 0)) || break
+        docker run --rm --name "$MIG-check" "${ARGS[@]}" "$RUNTIME" db apply-sql \
+            --dir "$MOUNT/sql/${group##*/}" --patch "offline/${group##*/}" || rc=$?
+    done
+    rm -f "$envfile"
+    ARGS=()
+    docker exec "$DB" dropdb -U postgres --if-exists --force swr_v4_check
+    return "$rc"
 }

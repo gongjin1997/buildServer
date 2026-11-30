@@ -11,7 +11,8 @@ import (
 var tableOrder = []string{"projects", "users", "custom_roles", "role_bindings", "sessions", "api_tokens", "settings", "audit_logs", "apps", "jobs", "project_registry_orgs", "clusters", "environment_presets", "environments", "namespaces", "project_namespaces", "services", "service_revisions", "service_secrets", "deploy_targets", "deployments", "approvals", "ingress_profiles", "environment_profiles", "certificates", "certificate_versions", "config_sets", "config_set_versions", "config_certificate_refs", "deployment_manifests", "patch_scripts", "resources", "resource_versions", "service_resource_bindings", "config_releases", "config_release_items", "parameter_sets", "parameter_versions"}
 
 // copyDatabase 保持源库只读快照，分行流式复制到一个目标事务，兼容 PG 与 openGauss。
-func copyDatabase(ctx context.Context, source, target *store.DB) (map[string]int64, error) {
+// beforeCommit runs inside the target transaction after everything was copied; its error rolls the copy back.
+func copyDatabase(ctx context.Context, source, target *store.DB, beforeCommit func() error) (map[string]int64, error) {
 	src, e := source.SQL.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if e != nil {
 		return nil, e
@@ -104,7 +105,13 @@ func copyDatabase(ctx context.Context, source, target *store.DB) (map[string]int
 				return e
 			}
 		}
-		return store.MigrateSchema(ctx, dst, store.SchemaVersion)
+		if err := store.MigrateSchema(ctx, dst, store.SchemaVersion); err != nil {
+			return err
+		}
+		if beforeCommit != nil {
+			return beforeCommit()
+		}
+		return nil
 	})
 	if e != nil {
 		return nil, e

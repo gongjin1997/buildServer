@@ -3,9 +3,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
+	"swr.local/swr-builder/internal/config"
 	"swr.local/swr-builder/internal/store"
 )
 
@@ -262,5 +266,74 @@ func TestBindingResolvesPinnedGraph(t *testing.T) {
 	}
 	if store.JSON(before) != store.JSON(after) || !strings.Contains(store.JSON(after), "old-db:5432") {
 		t.Fatalf("pinned graph drifted: %v → %v", before, after)
+	}
+}
+
+// OLD-SEC-15: logged errors drop ciphertexts, DSN passwords and tokens.
+func TestRedactError(t *testing.T) {
+	got := redactError(fmt.Errorf("dial postgres://app:hunter2@db:5432/x failed; value enc:v2:QUJDREVG; header Bearer abc.def; token swrb_123456"))
+	for _, leak := range []string{"hunter2", "QUJDREVG", "abc.def", "123456"} {
+		if strings.Contains(got, leak) {
+			t.Fatalf("leaked %q in %q", leak, got)
+		}
+	}
+}
+
+func TestClientIPHonoursOnlyTrustedProxies(t *testing.T) {
+	var c config.Config
+	c.Server.TrustedProxies = []string{"10.0.0.0/8", "192.168.1.5"}
+	nets, err := c.TrustedProxyNets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{trustedProxies: nets}
+	cases := []struct{ remote, forwarded, want string }{
+		{"203.0.113.9:4000", "198.51.100.1", "203.0.113.9"},
+		{"10.1.2.3:4000", "198.51.100.1", "198.51.100.1"},
+		{"10.1.2.3:4000", "6.6.6.6, 198.51.100.1, 192.168.1.5", "198.51.100.1"},
+		{"10.1.2.3:4000", "", "10.1.2.3"},
+		{"10.1.2.3:4000", "garbage, 10.9.9.9", "10.9.9.9"},
+	}
+	for _, c := range cases {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = c.remote
+		if c.forwarded != "" {
+			r.Header.Set("X-Forwarded-For", c.forwarded)
+		}
+		if got := s.clientIP(r); got != c.want {
+			t.Fatalf("%s via %q: %s, want %s", c.remote, c.forwarded, got, c.want)
+		}
+	}
+	c.Server.TrustedProxies = []string{"not-an-ip"}
+	if _, err := c.TrustedProxyNets(); err == nil {
+		t.Fatal("invalid proxy entries are rejected")
+	}
+}
+
+// Concurrent wrong passwords are counted as they arrive, so a burst cannot get more guesses than the limit.
+func TestConcurrentLoginFailuresRespectTheLimit(t *testing.T) {
+	s := testServer(t)
+	limit := s.current().Security.MaxLoginFailures
+	if limit <= 0 {
+		t.Skip("lockout disabled in this configuration")
+	}
+	var wg sync.WaitGroup
+	var guesses atomic.Int32
+	for range limit * 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"admin","password":"WrongFixture1234"}`))
+			r.Header.Set("X-Requested-With", "XMLHttpRequest")
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, r)
+			if w.Code == 401 {
+				guesses.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := int(guesses.Load()); n > limit {
+		t.Fatalf("%d password checks ran, limit %d", n, limit)
 	}
 }

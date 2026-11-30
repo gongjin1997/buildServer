@@ -275,7 +275,7 @@ func (s *Server) artifactEditor(q *Request) (any, error) {
 		if app == 0 {
 			action = "artifact_template.reveal"
 		}
-		if err = insertAudit(ctx, s.DB.SQL, q.User, action, strconv.FormatInt(app, 10), q.R.RemoteAddr, auditContext(scope)); err != nil {
+		if err = insertAudit(ctx, s.DB.SQL, q.User, action, strconv.FormatInt(app, 10), q.ClientIP(), auditContext(scope)); err != nil {
 			return nil, err
 		}
 		return d.view(true, true), nil

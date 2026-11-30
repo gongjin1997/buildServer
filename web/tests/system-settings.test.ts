@@ -28,7 +28,7 @@ const settings = {
   general: { site_name: '构建平台', deploy_enabled: true },
   registry: {},
   build: { max_concurrent: 2, max_upload_mb: 1024, timeout_seconds: 3600 },
-  security: { password_min_length: 10, session_hours: 8, max_login_failures: 5, lock_minutes: 15, initial_password_set: true, initial_password_usable: true },
+  security: { password_min_length: 10, session_hours: 8, remember_hours: 168, initial_password_hours: 72, max_login_failures: 5, lock_minutes: 15, initial_password_set: true, initial_password_usable: true },
 }
 
 async function mountPage(path: string, component: object, permissions = ['settings.manage', 'user.manage', 'platform.admin', 'audit.view']) {

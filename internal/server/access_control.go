@@ -167,9 +167,11 @@ func (s *Server) saveRole(q *Request) (any, error) {
 				return fail(409, "CONFLICT", "角色编码已存在")
 			}
 			fields["code"], fields["scope_type"] = code, scope
-			id, err = store.Insert(q.Context(), tx, "custom_roles", fields)
+			if id, err = store.Insert(q.Context(), tx, "custom_roles", fields); err != nil {
+				return err
+			}
 			audit["changed_fields"], audit["permissions_added"] = []string{"name", "description", "permissions", "enabled"}, perms
-			return err
+			return q.AuditTx(tx, "role.create", code, audit)
 		}
 		current, err := store.One(q.Context(), tx, "SELECT id,name,description,permissions,enabled FROM custom_roles WHERE code=$1 AND scope_type=$2 AND deleted_at IS NULL FOR UPDATE", code, scope)
 		if err != nil {
@@ -209,17 +211,13 @@ func (s *Server) saveRole(q *Request) (any, error) {
 			return nil
 		}
 		audit["changed_fields"], audit["changes"], audit["permissions_added"], audit["permissions_removed"] = changed, values, added, removed
-		return store.Update(q.Context(), tx, "custom_roles", id, fields)
+		if err := store.Update(q.Context(), tx, "custom_roles", id, fields); err != nil {
+			return err
+		}
+		return q.AuditTx(tx, "role.update", code, audit)
 	})
 	if e != nil {
 		return nil, e
-	}
-	if audit["changed_fields"] != nil {
-		action := "role.update"
-		if creating {
-			action = "role.create"
-		}
-		q.AuditContext(action, code, audit)
 	}
 	return store.Row{"id": id, "code": code}, nil
 }
@@ -466,6 +464,12 @@ func (s *Server) createBindings(q *Request) (any, error) {
 			}
 			return conflict("所选账号均已有此范围的角色授权")
 		}
+		for _, grant := range granted {
+			if err := q.AuditTx(tx, "binding.create", grant.id, store.Row{"object_name": store.String(grant.account["username"]) + " · " + role.Name,
+				"user_id": grant.account["id"], "role": role.Code, "scope_type": scope, "scope_id": sid, "scope_name": scopeName}); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if e != nil {
@@ -474,8 +478,6 @@ func (s *Server) createBindings(q *Request) (any, error) {
 	result := store.Row{"id": granted[0].id, "ids": []int64{}, "created": len(granted), "skipped": skipped}
 	for _, grant := range granted {
 		result["ids"] = append(result["ids"].([]int64), grant.id)
-		q.AuditContext("binding.create", grant.id, store.Row{"object_name": store.String(grant.account["username"]) + " · " + role.Name,
-			"user_id": grant.account["id"], "role": role.Code, "scope_type": scope, "scope_id": sid, "scope_name": scopeName})
 	}
 	if skipped == nil {
 		result["skipped"] = []store.Row{}
@@ -508,7 +510,6 @@ func (s *Server) updateBinding(q *Request) (any, error) {
 	}
 	var binding, account store.Row
 	var role access.Role
-	audit := store.Row{}
 	e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
 		ctx := q.Context()
 		var err error
@@ -558,20 +559,18 @@ func (s *Server) updateBinding(q *Request) (any, error) {
 		if len(fields) == 0 {
 			return nil
 		}
-		audit = store.Row{"object_name": store.String(account["username"]) + " · " + role.Name, "user_id": account["id"], "role": role.Code,
-			"scope_type": scope, "scope_id": sid, "changed_fields": changed, "changes": values}
-		return store.Update(ctx, tx, "role_bindings", q.ID(), fields)
+		if err := store.Update(ctx, tx, "role_bindings", q.ID(), fields); err != nil {
+			return err
+		}
+		var target store.Row
+		if scope != "global" {
+			target, _ = store.One(ctx, tx, "SELECT * FROM "+scope+"s WHERE id=$1", sid)
+		}
+		return q.AuditTx(tx, "binding.update", q.ID(), store.Row{"object_name": store.String(account["username"]) + " · " + role.Name, "user_id": account["id"], "role": role.Code,
+			"scope_type": scope, "scope_id": sid, "scope_name": grantScopeName(target, scope), "changed_fields": changed, "changes": values})
 	})
 	if e != nil {
 		return nil, e
-	}
-	if len(audit) > 0 {
-		var target store.Row
-		if scope := store.String(binding["scope_type"]); scope != "global" {
-			target, _ = s.get(q.Context(), scope+"s", store.Int(binding["scope_id"]))
-		}
-		audit["scope_name"] = grantScopeName(target, store.String(binding["scope_type"]))
-		q.AuditContext("binding.update", q.ID(), audit)
 	}
 	return store.Row{"id": q.ID()}, nil
 }
@@ -592,13 +591,6 @@ func (s *Server) revokeBinding(q *Request) (any, error) {
 	if !canRevokeBinding(q.User, bindingRole(roles, r), scope, store.Int(r["scope_id"])) {
 		return nil, forbidden()
 	}
-	result, e := s.DB.Exec(q.Context(), "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE id=$1 AND revoked_at IS NULL", q.ID())
-	if e != nil {
-		return nil, e
-	}
-	if rows, err := result.RowsAffected(); err != nil || rows != 1 {
-		return nil, conflict("该授权已撤销")
-	}
 	role := bindingRole(roles, r)
 	sid, uid := store.Int(r["scope_id"]), store.Int(r["subject_id"])
 	var target store.Row
@@ -613,7 +605,15 @@ func (s *Server) revokeBinding(q *Request) (any, error) {
 	if role.Name != "" {
 		names = append(names, role.Name)
 	}
-	q.AuditContext("binding.revoke", q.ID(), store.Row{"object_name": strings.Join(names, " · "), "user_id": uid,
-		"role": store.String(r["role"]), "scope_type": scope, "scope_id": sid, "scope_name": grantScopeName(target, scope)})
-	return nil, nil
+	return nil, s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(q.Context(), "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE id=$1 AND revoked_at IS NULL", q.ID())
+		if err != nil {
+			return err
+		}
+		if rows, err := result.RowsAffected(); err != nil || rows != 1 {
+			return conflict("该授权已撤销")
+		}
+		return q.AuditTx(tx, "binding.revoke", q.ID(), store.Row{"object_name": strings.Join(names, " · "), "user_id": uid,
+			"role": store.String(r["role"]), "scope_type": scope, "scope_id": sid, "scope_name": grantScopeName(target, scope)})
+	})
 }

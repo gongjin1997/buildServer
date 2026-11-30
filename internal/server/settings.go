@@ -35,6 +35,8 @@ var liveSettingFields = []settingField{
 	{key: "build.timeout_seconds", kind: "int", min: 30, max: 86400, label: "构建超时"},
 	{key: "security.password_min_length", kind: "int", min: 10, max: 128, label: "密码最少长度"},
 	{key: "security.session_hours", kind: "int", min: 1, max: 720, label: "会话有效期"},
+	{key: "security.remember_hours", kind: "int", min: 1, max: 720, label: "记住登录有效期"},
+	{key: "security.initial_password_hours", kind: "int", min: 1, max: 720, label: "初始密码有效期"},
 	{key: "security.max_login_failures", kind: "int", min: 3, max: 20, label: "登录失败锁定次数"},
 	{key: "security.lock_minutes", kind: "int", min: 1, max: 1440, label: "锁定时长"},
 	{key: accountPasswordSetting, kind: "secret", maxRunes: 512, label: "默认初始密码"},
@@ -105,6 +107,10 @@ func (f settingField) current(c liveSettings) any {
 		return int64(c.Security.PasswordMinLength)
 	case "security.session_hours":
 		return int64(c.Security.SessionHours)
+	case "security.remember_hours":
+		return int64(c.Security.RememberHours)
+	case "security.initial_password_hours":
+		return int64(c.Security.InitialPasswordHours)
 	case "security.max_login_failures":
 		return int64(c.Security.MaxLoginFailures)
 	case "security.lock_minutes":
@@ -147,6 +153,8 @@ func (s *Server) settingsView(q *Request) (any, error) {
 	securityStatus := contracts.LiveSecuritySettingsView{
 		PasswordMinLength:     status.PasswordMinLength,
 		SessionHours:          saved.Security.SessionHours,
+		RememberHours:         saved.Security.RememberHours,
+		InitialPasswordHours:  saved.Security.InitialPasswordHours,
 		MaxLoginFailures:      saved.Security.MaxLoginFailures,
 		LockMinutes:           saved.Security.LockMinutes,
 		InitialPasswordSet:    status.InitialPasswordSet,
@@ -335,8 +343,10 @@ func (s *Server) updateSettings(q *Request) (any, error) {
 				return err
 			}
 		}
-		_, err = tx.ExecContext(q.Context(), "UPDATE settings_revision SET version=$1 WHERE id=1", next.Version)
-		return err
+		if _, err = tx.ExecContext(q.Context(), "UPDATE settings_revision SET version=$1 WHERE id=1", next.Version); err != nil {
+			return err
+		}
+		return q.AuditTx(tx, "settings.update", next.Version, settingsAuditMetadata(next.Version, values, changes))
 	})
 	if e != nil {
 		return nil, e
@@ -345,19 +355,7 @@ func (s *Server) updateSettings(q *Request) (any, error) {
 		return store.Row{"ok": true, "restart_required": false, "version": next.Version, "changed": 0, "message": "设置没有变化"}, nil
 	}
 	s.settings.Store(&next)
-	fields := make([]string, 0, len(values))
-	for field := range values {
-		fields = append(fields, field)
-	}
-	sort.Strings(fields)
-	metadata := store.Row{"scope_type": "global", "version": next.Version, "base_version": next.Version - 1, "changed_fields": fields, "changes": changes}
-	section, _, _ := strings.Cut(fields[0], ".")
-	last, _, _ := strings.Cut(fields[len(fields)-1], ".")
-	if section == last {
-		metadata["setting_section"] = section
-	}
-	q.AuditContext("settings.update", next.Version, metadata)
-	result := store.Row{"ok": true, "restart_required": false, "version": next.Version, "changed": len(fields), "message": "设置已生效"}
+	result := store.Row{"ok": true, "restart_required": false, "version": next.Version, "changed": len(values), "message": "设置已生效"}
 	if len(warnings) > 0 {
 		result["warnings"] = warnings
 	}
@@ -389,4 +387,20 @@ func (s *Server) settingsWorker(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func settingsAuditMetadata(version int64, values store.Row, changes []settingChange) store.Row {
+	fields := make([]string, 0, len(values))
+	for field := range values {
+		fields = append(fields, field)
+	}
+	sort.Strings(fields)
+	metadata := store.Row{"scope_type": "global", "version": version, "base_version": version - 1, "changed_fields": fields, "changes": changes}
+	if len(fields) > 0 {
+		section, _, _ := strings.Cut(fields[0], ".")
+		if last, _, _ := strings.Cut(fields[len(fields)-1], "."); section == last {
+			metadata["setting_section"] = section
+		}
+	}
+	return metadata
 }

@@ -45,7 +45,7 @@ func (s *Server) restoreRecyclePreview(q *Request) (any, error) {
 		if err != nil {
 			return err
 		}
-		view, err = s.planRecycleRestore(ctx, tx, actor, input, selected, false)
+		view, err = s.planRecycleRestore(ctx, tx, actor, input, selected, false, nil)
 		return err
 	})
 	return view, err
@@ -66,6 +66,9 @@ func (s *Server) restoreRecycle(q *Request) (any, error) {
 	hash := store.Digest(input)
 	result := contracts.RecycleResult{BatchID: input.BatchID, Items: input.Items}
 	ctx := q.Context()
+	// Cluster reads happen before the recycle lock is taken; the locked plan compares database state only and
+	// folds the same evidence into its token (OLD-SEC-11).
+	online := s.restoreOnlineChecks(ctx, input)
 	err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
 		if err := lockRecycleTransactions(ctx, tx); err != nil {
 			return err
@@ -84,7 +87,7 @@ func (s *Server) restoreRecycle(q *Request) (any, error) {
 		if err != nil {
 			return err
 		}
-		preview, err := s.planRecycleRestore(ctx, tx, actor, input, selected, true)
+		preview, err := s.planRecycleRestore(ctx, tx, actor, input, selected, true, online)
 		if err != nil {
 			return err
 		}
@@ -112,7 +115,7 @@ func (s *Server) restoreRecycle(q *Request) (any, error) {
 	return result, err
 }
 
-func (s *Server) planRecycleRestore(ctx context.Context, tx *sql.Tx, actor *access.Principal, input contracts.RestoreRequest, selected map[contracts.RecycleTarget]bool, lock bool) (contracts.RestorePreview, error) {
+func (s *Server) planRecycleRestore(ctx context.Context, tx *sql.Tx, actor *access.Principal, input contracts.RestoreRequest, selected map[contracts.RecycleTarget]bool, lock bool, online map[contracts.RecycleTarget]restoreOnline) (contracts.RestorePreview, error) {
 	view := contracts.RestorePreview{Items: []contracts.RecycleObject{}, Blockers: []contracts.RecycleBlocker{}, OnlineChecks: []contracts.RestoreTargetCheck{}}
 	objects := make(map[contracts.RecycleTarget]recycleObject, len(input.Items))
 	locks := maps.Clone(selected)
@@ -197,7 +200,11 @@ func (s *Server) planRecycleRestore(ctx context.Context, tx *sql.Tx, actor *acce
 			continue
 		}
 		if object.Type == "service" {
-			check, evidence, err := s.checkRestoreWorkload(ctx, tx, object)
+			prefetched, ok := online[ref]
+			check, evidence, err := prefetched.check, prefetched.evidence, error(nil)
+			if !ok {
+				check, evidence, err = s.checkRestoreWorkload(ctx, tx, object)
+			}
 			if err != nil {
 				return view, err
 			}
@@ -565,4 +572,28 @@ func restoreRecycleObject(ctx context.Context, tx *sql.Tx, actor int64, object r
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE recycle_items SET restored_at=CURRENT_TIMESTAMP,restored_by=$1 WHERE batch_id=$2 AND object_type=$3 AND object_id=$4 AND restored_at IS NULL", actor, batch, object.Type, object.ID)
 	return err
+}
+
+type restoreOnline struct {
+	check    contracts.RestoreTargetCheck
+	evidence string
+}
+
+// restoreOnlineChecks reads the live workload of every service in a restore request without holding locks.
+func (s *Server) restoreOnlineChecks(ctx context.Context, input contracts.RestoreRequest) map[contracts.RecycleTarget]restoreOnline {
+	online := map[contracts.RecycleTarget]restoreOnline{}
+	for _, ref := range input.Items {
+		if ref.Type != "service" {
+			continue
+		}
+		// Anything that cannot be read here is left to the locked plan, which reports it the usual way.
+		object, err := recycleRead(ctx, s.DB.SQL, ref, false)
+		if err != nil {
+			continue
+		}
+		if check, evidence, err := s.checkRestoreWorkload(ctx, s.DB.SQL, object); err == nil {
+			online[ref] = restoreOnline{check, evidence}
+		}
+	}
+	return online
 }

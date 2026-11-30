@@ -44,7 +44,7 @@ const labels: Record<string, string> = {
   auth_type: '认证类型', permissions: '权限', description: '说明',
   'general.site_name': '平台名称', 'general.deploy_enabled': '应用发布开关',
   'build.max_concurrent': '最大并发', 'build.max_upload_mb': '上传上限（MiB）', 'build.timeout_seconds': '构建超时（秒）',
-  'security.password_min_length': '密码最少长度', 'security.session_hours': '会话有效期（小时）', 'security.initial_password': '默认初始密码',
+  'security.password_min_length': '密码最少长度', 'security.session_hours': '会话有效期（小时）', 'security.remember_hours': '记住登录有效期（小时）', 'security.initial_password_hours': '初始密码有效期（小时）', 'security.initial_password': '默认初始密码',
   'security.max_login_failures': '登录失败锁定次数', 'security.lock_minutes': '锁定时长（分钟）',
   'registry.server': '仓库地址', 'registry.organization': '默认组织', 'registry.username': '仓库账号', 'registry.password': '仓库口令',
 }

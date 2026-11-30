@@ -26,3 +26,23 @@ func TestSortSQLFilesUsesRelativePaths(t *testing.T) {
 		t.Fatalf("sortSQLFiles = %v, want %v", files, want)
 	}
 }
+
+func TestSortSQLFilesKeepsGroupsTogether(t *testing.T) {
+	dir := "/sql"
+	files := []string{
+		"/sql/20260102_001_b/ddl/001_b.sql",
+		"/sql/20260101_001_a/dml/001_a.sql",
+		"/sql/20260102_001_b/dml/001_b.sql",
+		"/sql/20260101_001_a/ddl/001_a.sql",
+	}
+	sortSQLFiles(dir, files)
+	want := []string{
+		"/sql/20260101_001_a/ddl/001_a.sql",
+		"/sql/20260101_001_a/dml/001_a.sql",
+		"/sql/20260102_001_b/ddl/001_b.sql",
+		"/sql/20260102_001_b/dml/001_b.sql",
+	}
+	if !reflect.DeepEqual(files, want) {
+		t.Fatalf("sortSQLFiles = %v, want %v", files, want)
+	}
+}

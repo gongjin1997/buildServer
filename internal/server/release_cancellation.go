@@ -58,7 +58,7 @@ func (s *Server) cancelDeployment(q *Request) (any, error) {
 		if _, err = tx.ExecContext(ctx, "UPDATE deployments SET status='cancelled',finished_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_until=NULL WHERE id=$1", q.ID()); err != nil {
 			return err
 		}
-		return insertAudit(ctx, tx, q.User, "deployment.cancel", store.String(q.ID()), q.R.RemoteAddr, nil)
+		return insertAudit(ctx, tx, q.User, "deployment.cancel", store.String(q.ID()), q.ClientIP(), nil)
 	})
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func (s *Server) abortDeploymentRollout(q *Request) (any, error) {
 			return err
 		}
 		fields := store.Row{"object_name": d["target_name"], "scope_type": "namespace", "scope_id": d["namespace_id"], "deployment_id": q.ID(), "reason": reason}
-		return insertAudit(ctx, tx, q.User, "deployment.abort_rollout", store.String(q.ID()), q.R.RemoteAddr, auditContext(fields))
+		return insertAudit(ctx, tx, q.User, "deployment.abort_rollout", store.String(q.ID()), q.ClientIP(), auditContext(fields))
 	})
 	if err != nil {
 		return nil, err

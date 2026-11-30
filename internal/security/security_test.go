@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestV2Interoperability(t *testing.T) {
@@ -42,5 +43,20 @@ func TestBoxDoesNotReplaceInvalidKey(t *testing.T) {
 	got, _ := os.ReadFile(path)
 	if string(got) != "invalid" {
 		t.Fatal("不能覆盖旧密钥")
+	}
+}
+
+func TestDecryptWithinRejectsExpiredTokens(t *testing.T) {
+	box := NewBox([]byte(strings.Repeat("k", 32)))
+	token, err := box.Encrypt("payload")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := box.DecryptWithin(token, time.Hour); err != nil || v != "payload" {
+		t.Fatalf("fresh token: %q %v", v, err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if _, err := box.DecryptWithin(token, time.Millisecond); err == nil {
+		t.Fatal("an old token is refused")
 	}
 }

@@ -54,16 +54,20 @@ type AccountRecord struct {
 }
 
 type LiveSecuritySettingsUpdate struct {
-	PasswordMinLength int    `json:"password_min_length,omitempty"`
-	SessionHours      int    `json:"session_hours,omitempty"`
-	MaxLoginFailures  int    `json:"max_login_failures,omitempty"`
-	LockMinutes       int    `json:"lock_minutes,omitempty"`
-	InitialPassword   string `json:"initial_password,omitempty"`
+	PasswordMinLength    int    `json:"password_min_length,omitempty"`
+	SessionHours         int    `json:"session_hours,omitempty"`
+	RememberHours        int    `json:"remember_hours,omitempty"`
+	InitialPasswordHours int    `json:"initial_password_hours,omitempty"`
+	MaxLoginFailures     int    `json:"max_login_failures,omitempty"`
+	LockMinutes          int    `json:"lock_minutes,omitempty"`
+	InitialPassword      string `json:"initial_password,omitempty"`
 }
 
 type LiveSecuritySettingsView struct {
 	PasswordMinLength     int  `json:"password_min_length"`
 	SessionHours          int  `json:"session_hours"`
+	RememberHours         int  `json:"remember_hours"`
+	InitialPasswordHours  int  `json:"initial_password_hours"`
 	MaxLoginFailures      int  `json:"max_login_failures"`
 	LockMinutes           int  `json:"lock_minutes"`
 	InitialPasswordSet    bool `json:"initial_password_set"`

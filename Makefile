@@ -5,7 +5,7 @@ BUILD_TIME := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null)$(shell test -n "$$(git status --porcelain 2>/dev/null)" && echo -dirty)
 LDFLAGS := -s -w -X swr.local/swr-builder/internal/version.Version=$(VERSION) -X swr.local/swr-builder/internal/version.Release=$(RELEASE) -X swr.local/swr-builder/internal/version.BuildTime=$(BUILD_TIME) -X swr.local/swr-builder/internal/version.Commit=$(COMMIT)
 
-.PHONY: test build web web-build contract clean distclean
+.PHONY: test build web web-build contract clean distclean verify
 test:
 	go test -race ./...
 	go vet ./...
@@ -21,6 +21,14 @@ build: web-build
 contract:
 	go run ./cmd/swr-builder -openapi api/openapi.json
 	node scripts/generate-contracts.mjs
+# verify: shell syntax, and generated contracts that still match the Go definitions (OLD-OPS-15/20).
+verify:
+	bash -n deploy/offline/*.sh
+	sh -n scripts/package.sh
+	for f in scripts/*.sh; do bash -n "$$f"; done
+	go run ./cmd/swr-builder -openapi /tmp/swr-openapi-check.json
+	cmp -s /tmp/swr-openapi-check.json api/openapi.json || { echo 'api/openapi.json 已过期，请执行 make contract' >&2; exit 1; }
+	node scripts/generate-contracts.mjs --check
 clean:
 	rm -rf bin
 distclean:

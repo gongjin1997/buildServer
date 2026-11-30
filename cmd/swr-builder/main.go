@@ -112,28 +112,54 @@ func run() error {
 		if strings.TrimSpace(*file) == "" {
 			return fmt.Errorf("请通过 --file 指定备份输出文件")
 		}
-		return migration.Backup(ctx, c.Database.URL, *file)
+		return migration.Backup(ctx, c.Database.Driver, c.Database.URL, *file)
 	}
 	if command == "restore" {
 		if strings.TrimSpace(*file) == "" {
 			return fmt.Errorf("请通过 --file 指定恢复文件")
 		}
-		return migration.Restore(ctx, c.Database.URL, *file)
+		return migration.Restore(ctx, c.Database.Driver, c.Database.URL, *file)
 	}
 	db, e := store.Open(ctx, c.Database.URL, c.Database.Driver, c.Database.PoolSize)
 	if e != nil {
 		return e
 	}
 	defer db.SQL.Close()
-	if command == "check" || command == "status" {
+	if command == "status" {
 		rows, e := db.Query(ctx, "SELECT version,name,applied_at FROM schema_migrations ORDER BY version")
 		if e != nil {
 			return e
 		}
 		return json.NewEncoder(os.Stdout).Encode(rows)
 	}
-	// apply-sql --plan 只读分析，不得隐式修改数据库结构。
-	if !(command == "apply-sql" && *dryRun) {
+	if command == "check" {
+		// Exit 2: migrations pending; exit 3: applied migrations differ or the database is newer (OLD-OPS-17).
+		state, e := store.SchemaStatus(ctx, db.SQL)
+		if e != nil {
+			return e
+		}
+		if e = json.NewEncoder(os.Stdout).Encode(state); e != nil {
+			return e
+		}
+		switch {
+		case len(state.Mismatched) > 0 || state.DBVersion > state.ProgramVersion:
+			os.Exit(3)
+		case len(state.Pending) > 0:
+			os.Exit(2)
+		}
+		return nil
+	}
+	// apply-sql --plan 只读分析，不得隐式修改数据库结构。BUILDER_AUTO_MIGRATE=false 时 serve 只核对版本，
+	// 由运维在备份后显式执行 db upgrade（OLD-OPS-03）。
+	if command == "serve" && strings.EqualFold(strings.TrimSpace(os.Getenv("BUILDER_AUTO_MIGRATE")), "false") {
+		state, e := store.SchemaStatus(ctx, db.SQL)
+		if e != nil {
+			return e
+		}
+		if state.DBVersion != store.SchemaVersion || len(state.Pending) > 0 || len(state.Mismatched) > 0 {
+			return fmt.Errorf("数据库 schema（%d）与程序（%d）不一致，请先备份并执行 swr-builder db upgrade", state.DBVersion, store.SchemaVersion)
+		}
+	} else if !(command == "apply-sql" && *dryRun) {
 		if e = db.Migrate(ctx); e != nil {
 			return e
 		}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"net"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -101,8 +101,21 @@ func (s *Server) authenticate(r *http.Request) (*access.Principal, string, error
 	if e != nil {
 		return nil, "", e
 	}
+	s.touchCredential(r, session)
 	p, e := access.Load(r.Context(), s.DB, user)
 	return p, session, e
+}
+
+// touchCredential records activity for the personal session and token lists at most every five minutes, so
+// reads stay cheap and an idle credential is visible (OLD-SEC-08). A failure only loses the activity mark.
+func (s *Server) touchCredential(r *http.Request, session string) {
+	query, key := "UPDATE sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=$1 AND (last_seen_at IS NULL OR last_seen_at<CURRENT_TIMESTAMP-INTERVAL '5 minutes')", session
+	if session == "" {
+		query, key = "UPDATE api_tokens SET last_used_at=CURRENT_TIMESTAMP WHERE token_hash=$1 AND (last_used_at IS NULL OR last_used_at<CURRENT_TIMESTAMP-INTERVAL '5 minutes')", security.HashToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	}
+	if _, err := s.DB.Exec(r.Context(), query, key); err != nil {
+		slog.Debug("记录登录活动失败", "error", err)
+	}
 }
 func publicUser(r store.Row) store.Row {
 	x := store.Clone(r)
@@ -192,10 +205,7 @@ func (s *Server) authRoutes() {
 		if !ok || len(password) > 512 {
 			return nil, invalid("密码格式无效")
 		}
-		ip, _, splitErr := net.SplitHostPort(q.R.RemoteAddr)
-		if splitErr != nil {
-			ip = strings.TrimSpace(q.R.RemoteAddr)
-		}
+		ip := q.ClientIP()
 		lockWindow := time.Duration(s.current().Security.LockMinutes) * time.Minute
 		maxFailures := s.current().Security.MaxLoginFailures
 		key := strings.ToLower(name) + "|" + ip
@@ -226,7 +236,7 @@ func (s *Server) authRoutes() {
 		}
 		s.mu.Unlock()
 		if locked {
-			s.writeAudit(q.Context(), nil, "auth.login_denied", "", ip, store.Row{"result": "denied"})
+			s.writeAudit(q.Context(), nil, "auth.login_denied", "", ip, store.Row{"object_name": attemptedName(name), "result": "denied"})
 			return nil, fail(429, "ACCOUNT_LOCKED", "登录失败次数过多，请稍后再试")
 		}
 		// 口令校验是刻意放慢的计算，限制同时进行的校验数，避免大量随机用户名的并发登录占满 CPU。
@@ -234,7 +244,7 @@ func (s *Server) authRoutes() {
 		case s.loginSlots <- struct{}{}:
 			defer func() { <-s.loginSlots }()
 		case <-time.After(2 * time.Second):
-			s.writeAudit(q.Context(), nil, "auth.login_denied", "", ip, store.Row{"result": "denied"})
+			s.writeAudit(q.Context(), nil, "auth.login_denied", "", ip, store.Row{"object_name": attemptedName(name), "result": "denied"})
 			return nil, fail(429, "RATE_LIMITED", "登录请求过多，请稍后再试")
 		case <-q.Context().Done():
 			return nil, q.Context().Err()
@@ -254,12 +264,19 @@ func (s *Server) authRoutes() {
 				account = &access.Principal{User: user}
 			}
 			// The attempted name is kept even for unknown accounts so failed sign-ins can be traced.
-			s.writeAudit(q.Context(), account, "auth.login_failed", store.String(user["id"]), ip, store.Row{"object_name": name, "result": "failed"})
+			s.writeAudit(q.Context(), account, "auth.login_failed", store.String(user["id"]), ip, store.Row{"object_name": attemptedName(name), "result": "failed"})
 			return nil, fail(401, "AUTH_FAILED", "用户名或密码错误")
 		}
 		if !store.Bool(user["enabled"]) {
 			s.writeAudit(q.Context(), &access.Principal{User: user}, "auth.login_denied", store.String(user["id"]), ip, store.Row{"result": "denied"})
 			return nil, fail(403, "ACCOUNT_DISABLED", "账号已停用，请联系管理员")
+		}
+		// An issued initial password is only good for a limited time, so a shared default cannot be used later to
+		// activate someone else's dormant account (OLD-SEC-07). Bootstrap accounts without an issue time are exempt.
+		if issued, err := time.Parse(time.RFC3339, store.String(user["password_changed_at"])); err == nil && store.Bool(user["must_change_password"]) &&
+			time.Since(issued) > time.Duration(positiveOr(s.current().Security.InitialPasswordHours, 72))*time.Hour {
+			s.writeAudit(q.Context(), &access.Principal{User: user}, "auth.login_denied", store.String(user["id"]), ip, store.Row{"object_name": attemptedName(name), "result": "initial_password_expired"})
+			return nil, fail(403, "INITIAL_PASSWORD_EXPIRED", "初始密码已过期，请联系管理员重置密码")
 		}
 		s.mu.Lock()
 		delete(s.failed, key)
@@ -269,7 +286,8 @@ func (s *Server) authRoutes() {
 		hours := s.current().Security.SessionHours
 		remember := store.Bool(m["remember"])
 		if remember {
-			hours = 24 * 30
+			// "Remember me" follows the configured policy and never shortens a normal session (OLD-SEC-08).
+			hours = max(hours, positiveOr(s.current().Security.RememberHours, 168))
 		}
 		until := time.Now().Add(time.Duration(hours) * time.Hour)
 		e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
@@ -501,4 +519,21 @@ func (s *Server) recordLoginAttempt(key, userKey string, at time.Time, lockWindo
 	}
 	s.failed[key] = append(s.failed[key], at)
 	s.failed[userKey] = append(s.failed[userKey], at)
+}
+
+// attemptedName keeps a login name for the audit only when it looks like an account name, so a password typed
+// into the username field never lands in the audit log (OLD-SEC-06).
+func attemptedName(name string) string {
+	if accountName.MatchString(name) {
+		return strings.ToLower(name)
+	}
+	return "<无效用户名>"
+}
+
+// positiveOr keeps a configured duration, or the documented default when the setting was never written.
+func positiveOr(value, fallback int) int {
+	if value > 0 {
+		return value
+	}
+	return fallback
 }

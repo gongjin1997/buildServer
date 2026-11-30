@@ -593,7 +593,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 			return e
 		}
 		fields := store.Row{"object_name": svc["name"], "scope_type": "namespace", "scope_id": ns["id"], "scope_name": ns["name"], "build_id": jobID, "deployment_id": id}
-		return insertAudit(q.Context(), tx, q.User, "deployment.submit", store.String(id), q.R.RemoteAddr, auditContext(fields))
+		return insertAudit(q.Context(), tx, q.User, "deployment.submit", store.String(id), q.ClientIP(), auditContext(fields))
 	})
 	if e != nil {
 		return nil, e

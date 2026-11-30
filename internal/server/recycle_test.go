@@ -287,3 +287,30 @@ func TestRecycleServicePreservesKubernetesAndChecksUIDForRestore(t *testing.T) {
 		t.Fatal("restore wrote to Kubernetes")
 	}
 }
+
+// An account manager only manages accounts whose permissions it holds itself.
+func TestAccountManagerCannotTakeOverWiderAccounts(t *testing.T) {
+	s := testServer(t)
+	admin := loginTest(t, s)
+	manager := workspaceUser(t, s, admin, "scoped-account-manager", false)
+	hit := func(c *http.Cookie, method, path string, want int, data any) store.Row {
+		t.Helper()
+		return recycleOK(t, s, c, method, path, want, data, "")
+	}
+	managerID := hit(manager, "GET", "/api/auth/me", 200, nil)["id"]
+	hit(admin, "POST", "/api/roles", 200, store.Row{"code": "scoped-account-admin", "name": "账号管理", "scope_type": "global", "permissions": []string{"user.manage"}})
+	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": managerID, "role": "scoped-account-admin", "scope_type": "global"})
+	hit(admin, "POST", "/api/roles", 200, store.Row{"code": "scoped-settings", "name": "设置管理", "scope_type": "global", "permissions": []string{"settings.manage"}})
+	wider := hit(admin, "POST", "/api/users", 200, store.Row{"username": "scoped-settings-owner", "password": "SyntheticAccountPassword9"})
+	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": wider["id"], "role": "scoped-settings", "scope_type": "global"})
+	plain := hit(admin, "POST", "/api/users", 200, store.Row{"username": "scoped-plain", "password": "SyntheticAccountPassword9"})
+	widerPath := "/api/users/" + store.String(wider["id"])
+	if body := hit(manager, "POST", widerPath+"/reset-password", 403, store.Row{"mode": "manual", "password": "UnauthorizedReplacement12"}); !strings.Contains(store.String(body["detail"])+store.String(body["message"]), "管理范围") {
+		t.Fatalf("reset of a wider account: %v", body)
+	}
+	hit(manager, "PUT", widerPath, 403, store.Row{"enabled": false})
+	if status, _, _ := call(t, s, "DELETE", widerPath, nil, manager, true); status < 400 {
+		t.Fatalf("removing a wider account must be refused: %d", status)
+	}
+	hit(manager, "POST", "/api/users/"+store.String(plain["id"])+"/reset-password", 200, store.Row{"mode": "manual", "password": "AllowedReplacement123"})
+}

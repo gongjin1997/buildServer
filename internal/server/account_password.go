@@ -76,6 +76,6 @@ func newAccount(username, displayName, email string, enabled bool, passwordHash 
 	return store.Row{
 		"username": username, "display_name": displayName, "email": email, "enabled": enabled,
 		"role": "member", "password_hash": passwordHash, "must_change_password": true,
-		"created_at": timestamp, "updated_at": timestamp,
+		"created_at": timestamp, "updated_at": timestamp, "password_changed_at": timestamp,
 	}
 }

@@ -387,7 +387,7 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 		if err := saveOperationReceipt(q.Context(), tx, "environment.config.copy", receipt, q.User.ID(), store.String(targetID), store.Row{"keys": appliedKeys}); err != nil {
 			return err
 		}
-		return insertAudit(q.Context(), tx, q.User, "environment.config.copy", store.String(targetID), q.R.RemoteAddr, store.Row{
+		return insertAudit(q.Context(), tx, q.User, "environment.config.copy", store.String(targetID), q.ClientIP(), store.Row{
 			"source_environment_id": sourceID, "view": view, "mode": mode,
 			"applied": len(appliedKeys), "keys": appliedKeys, "receipt": receipt,
 		})

@@ -178,7 +178,7 @@ func (s *Server) cceBaseline(q *Request, apply bool) (any, error) {
 			return e
 		}
 		result["id"], result["already_applied"] = id, false
-		return insertAudit(q.Context(), tx, q.User, "environment.cce_baseline.apply", store.String(q.ID()), q.R.RemoteAddr, store.Row{"baseline_id": id, "source_digest": plan.SourceDigest, "counts": result["counts"]})
+		return insertAudit(q.Context(), tx, q.User, "environment.cce_baseline.apply", store.String(q.ID()), q.ClientIP(), store.Row{"baseline_id": id, "source_digest": plan.SourceDigest, "counts": result["counts"]})
 	})
 	return result, err
 }

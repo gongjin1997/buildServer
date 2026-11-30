@@ -326,9 +326,18 @@ flowchart LR
 - **双数据库**：同一套 SQL 与嵌入式迁移清单（`internal/store/migrations.json`）同时兼容：
   - **PostgreSQL 16**（`pgx/v5/stdlib`）；
   - **openGauss 5.0.3**（`openGauss-connector-go-pq` + `internal/store/compat.go`）。
+  - 迁移 SQL 编写规范（openGauss 适配只覆盖这些写法）：`ALTER TABLE … ADD/DROP COLUMN IF [NOT] EXISTS` 只能单子句，多子句或残留守卫直接拒绝；不依赖自动生成的约束名（历史上唯一需要删除的约束按列集合精确定位，且必须恰好命中一个）；不使用 `CREATE INDEX CONCURRENTLY`。
 - **部署形态**：
   - 默认监听 `127.0.0.1:12821`，ARM64 离线交付默认端口为 `18180`；
   - 独立数据库、独立数据目录与凭据文件（权限 `0600`）。
+
+  | 形态 | 适用 | 生命周期命令 | 配置位置 | 迁移与回退 |
+  | --- | --- | --- | --- | --- |
+  | 离线 ARM64（Docker，生产） | 现场交付 | 只用实例根目录下的 `install.sh` / `update.sh [--check]` / `rollback.sh --recover\|--confirm`；`swrctl` 仅用 `pack`/`stage`/`verify`/`probe`/`doctor`，其 `install`/`upgrade`/`rollback` 在检测到 `.swr-v4` 时拒绝执行 | `<root>/config/config.yaml`、`runtime.env`、`host.env` | 更新前自动全量备份（库 + `config` + `data`）；`--check` 在当前库副本上演练迁移与 SQL，服务不停；回退恢复备份，并把回退前的库与文件归档到 `backups/*-displaced-*`（保留最近 3 份） |
+  | systemd（单机） | 开发、测试机 | `swrctl install/upgrade/rollback [--restart] [--config]` | `/opt/swr-v4/config.yaml`、`runtime.env` | 单元设 `BUILDER_AUTO_MIGRATE=false`，启动只核对 schema；`swrctl upgrade --restart` 依次用旧程序 `db backup`、新程序 `db upgrade`、重启并按发布号探活 60 秒，失败回切程序指针并提示用备份恢复 |
+
+  - 离线实例的发布端口默认绑定 `0.0.0.0:18180`；同机 HTTPS 反代时在 `config/host.env` 设 `SWR_BIND_ADDR=127.0.0.1`，并在 `runtime.env` 设 `BUILDER_SECURE_COOKIE=true`、`server.trusted_proxies`。Docker 发布的端口绕过主机防火墙的 INPUT 链，需限制来源时使用 `DOCKER-USER` 链。应用容器挂载了 `docker.sock`，等同宿主机 root 权限：能登录平台并提交构建的人员属于同一信任边界。
+  - 发布包的运行环境标识只描述宿主约定（离线 `linux-arm64-swr-v4-pg16-docker-v1`，systemd `linux-<arch>-swr-v4-systemd-v1`），依赖升级不改变它；旧版 systemd 包以依赖哈希作标识，首次跨越时须用全量代码包。
 
 ### 6.2 系统分层与并发架构
 
@@ -370,7 +379,7 @@ flowchart LR
 | `offline` | 离线全量 / 差量包、校验与宿主机巡检 |
 | `security` | PBKDF2 / Fernet / HMAC 预览令牌 |
 | `server` | 路由、中间件、4 个 Worker、静态托管与请求日志 |
-| `store` | 双库访问与 Schema 1–31 迁移 |
+| `store` | 双库访问与 Schema 1–32 迁移 |
 | `version` | 版本元信息 |
 
 - **分层现状【部分】**：
@@ -383,6 +392,10 @@ flowchart LR
 - **认证与会话**：
   - 浏览器会话使用同源 `HttpOnly`、`SameSite=Lax` 的 Cookie `swr_v4_session`；HTTPS 反代下配置 `secure_cookie: true` 或 `BUILDER_SECURE_COOKIE=true`。
   - API 令牌使用 `Authorization: Bearer swrb_*`。
+  - 会话有效期 `session_hours`（默认 8，1–720）；勾选“记住登录”时取 `remember_hours`（默认 168，1–720），短于会话有效期时按会话有效期。两者均可在参数设置中在线修改，只影响之后的新登录。
+  - 每次认证成功后节流（5 分钟）刷新 `sessions.last_seen_at` / `api_tokens.last_used_at`，个人会话与令牌列表据此显示最后活动；登录成功写 `users.last_login_at`。
+  - 新建、导入或重置的账号须在 `initial_password_hours`（默认 72，1–720）内首次登录改密，超时返回 `403 INITIAL_PASSWORD_EXPIRED`，由管理员重新重置；空库引导的管理员不受此限。
+  - 客户端地址：默认取连接的 `RemoteAddr`；仅当连接来自 `server.trusted_proxies`（IP 或 CIDR，也可用 `BUILDER_TRUSTED_PROXIES` 逗号分隔）时，才从 `X-Forwarded-For` 自右向左取第一个不可信地址。登录限速、会话来源与全部审计统一使用该地址。
   - `401` 会话过期与 `PASSWORD_CHANGE_REQUIRED` 首次改密门禁，在前端 `fetch` 与 `XHR upload` 两条链路上统一派发 `swr-v4:expired` / `swr-v4:password-required` 事件。
 - **CSRF**：所有浏览器 Cookie 写接口强制校验 `X-Requested-With: XMLHttpRequest`（包括 XHR 上传）；携带 Bearer 令牌的请求豁免。
 - **口令与静态加密**：
@@ -393,13 +406,18 @@ flowchart LR
   - 主密钥取自 `BUILDER_SECRET_KEY`（SHA-256 派生）或 `<data_dir>/secret.key`（32 字节 URL-safe Base64，权限 `0600`）。两者同时存在时以环境变量为准并告警；`secret.key` 权限宽于 `0600` 时告警。
   - 主密钥指纹（HMAC 派生的 16 位十六进制，不可反推密钥）在首次启动时写入 `settings` 的 `system.key_fingerprint`，之后每次启动先比对，不一致即拒绝启动并提示核对 `BUILDER_SECRET_KEY` 或 `secret.key` 备份，避免凭据在构建或发布中途才解密失败。该键不经设置接口返回。
 - **作用域 RBAC**：`Can` 只判断全局权限；`In(scope,id,…)` 判断全局或指定项目 / 命名空间权限。路由层先用 `Any` 预检，处理函数内再按对象作用域鉴权。
+  - 账号管理的委派边界：非平台管理员重置密码、编辑或回收账号时，目标账号（按“若启用”计算）的每一项权限，操作者都须在同一作用域持有，否则返回 `403`，避免账号管理员接管审批人或设置管理员。
 - **写操作幂等**（`Idempotency-Key`，8–128 字符）：
   - **必传**：服务发布、回滚、重启、接管（`deployments` / `rollback` / `restart` / `adopt`），环境准备（`preparations`），应用绑定登记（`app-bindings`），回收站移入与恢复。
-  - **可选**：配置发布批次、新建环境、新建 ERP 应用、ERP 构建提交（`builds`）。
-- **审计来源**：所有审计写入路径统一经 `auditHost()` 去掉客户端端口，只记录主机地址。
+  - **可选**：配置发布批次、新建环境、新建 ERP 应用、ERP 构建提交（`builds`），以及 `DELETE /api/<对象>/{id}` 快捷回收（带键时重试重放首次结果，不带键时每次视为新请求）。快捷回收只移入没有子对象的对象、不经预览令牌；需要级联时走 `/api/recycle/preview` + `/apply`。
+  - 账号导入的预检令牌 24 小时内有效，过期须重新预检；已完成的导入仍按回执重放。回收预览令牌绑定对象状态摘要，状态一变即失效。
+- **审计来源**：所有审计写入路径统一使用上述客户端地址（不含端口）。
+- **审计完整性**：账号新建 / 编辑 / 重置密码、角色保存、授权新建 / 修改 / 撤销、参数设置保存与业务变更写在同一事务内，审计写不进去就整体回滚；其余事务外审计使用不随客户端断开而取消的上下文。登录失败与被拒（锁定、限流、停用、初始密码过期）记录尝试的用户名，不像账号名的输入记为 `<无效用户名>`，避免把误输入的密码写进审计。
+- **静态页面**：前端资源响应带 `Content-Security-Policy`（`default-src 'self'`，脚本仅限同源，`frame-ancestors 'none'`）；以 `.` 开头的路径段（`.well-known` 除外）与经符号链接指向 Web 根目录之外的文件一律 `404`。`/healthz` 免登录返回版本、发布号与提交号，供交付核验；该端口不应直接暴露到公网。
 - **错误与日志**：
   - 所有响应带 `X-Request-ID`；API panic 统一收敛为 `500 INTERNAL_ERROR`，并记录堆栈。
-  - SQLState `23*` 映射为 `409 CONFLICT`。
+  - SQLState 细分：`23505` → `409 CONFLICT`（名称已存在），`23503` → `409 REFERENCED`（仍被引用或依赖对象不存在），`23502` / `23514` → `400 VALIDATION_ERROR`，其余 `23*` → `409 CONFLICT`。
+  - 未分类的内部错误与约束冲突记录脱敏后的原因（去除 `enc:v1/v2` 密文、连接串口令、Bearer / `swrb_` 令牌，截断到 512 字节）与 SQLState，响应只返回通用提示和 `X-Request-ID`。
   - 上游原始响应正文与凭据不回传前端（§9.4）。
 
 ### 6.4 多副本后台 Worker 协同
@@ -988,7 +1006,7 @@ stateDiagram-v2
 
 ## 12. 数据架构
 
-### 12.1 Schema 1–31 演进（`internal/store/migrations.json`）
+### 12.1 Schema 1–32 演进（`internal/store/migrations.json`）
 
 | Schema | 迁移标识 | 核心演进 |
 | --- | --- | --- |
@@ -1015,9 +1033,12 @@ stateDiagram-v2
 | 29 | `unify_environment_units` | 补齐服务的 `environment_id`；环境命名空间中的纳管服务与从未发布的服务统一标记为环境部署单元（§10.9） |
 | 30 | `deployment_approval_clock` | `deployments.approval_requested_at`（最近一次进入待审批的时间，审批超时由此起算）与 `lease_recoveries`（执行租约过期后自动恢复的次数，§8.3） |
 | 31 | `operation_receipts_and_check_index` | `operation_receipts`（导入与跨环境复制的确认回执，按类型、回执与用户回放，§10.2）；`environment_checks (environment_id, requirement, id)` 索引 |
+| 32 | `drop_redundant_indexes` | 删除被 Schema 26 复合索引覆盖的 `idx_jobs_status`、`idx_sessions_user` |
 
 - **迁移防篡改**：`schema_migrations.checksum` 只对迁移名称做哈希（v2 导入要逐行比对第 1–9 版，算法保持不变）。另有 `content_checksum` 覆盖名称与全部 SQL：升级前执行过的版本首次按当前定义登记，之后严格比对，不一致时拒绝启动并提示“已发布的迁移不得修改，请新增迁移版本”。`internal/store/migrations.lock` 登记每个已发布版本的内容哈希，单测 `TestReleasedMigrationsImmutable` 在 CI 阶段拦截对已发布迁移的修改；新增版本时在末尾追加一行。加载清单时还校验版本从 1 连续递增、名称唯一、SQL 非空，且末版本等于 `SchemaVersion`，否则拒绝启动，避免跳号或忘改常量导致迁移被静默跳过。
-- **v2 导入**：源库按连接用户的 `current_schema()` 读取表结构（openGauss 业务用户的表通常在同名 schema 中），第 9 版的任一表缺失即拒绝导入；每张表复制后与源库只读快照的行数核对。
+- **v2 导入**：源库按连接用户的 `current_schema()` 读取表结构（openGauss 业务用户的表通常在同名 schema 中），第 9 版的任一表缺失即拒绝导入；每张表复制后与源库只读快照的行数核对。数据目录在目标事务提交前切换（暂存目录与目标同级，目标不得是挂载点），切换失败则整体回滚，提交失败则把目录退回暂存位置，重试从干净状态开始。
+- **运维命令**：`swr-builder db check` 只读比对，输出 `{db_version, program_version, pending, mismatched}`，有待执行迁移返回 2，已执行迁移不一致或库比程序新返回 3；`db status` 列出已执行版本。`db apply-sql --plan` 把全部文件放在同一外层事务中按序试跑（每个文件一个保存点，便于定位），结束整体回滚，已执行过的文件报 `skipped`；正式执行仍是一个文件一个事务。`--dir` 指向含多个组的 SQL 根目录时按“组 → ddl/dml → 路径”排序。`db backup/restore` 只接受 `postgres://` 形式的连接串（口令只经 `PGPASSWORD` 传递，非 libpq 参数被丢弃），openGauss 请使用 `gs_dump`/`gs_restore`。
+- **契约**：响应中契约结构体的必填数组为 `nil` 时统一输出 `[]`，与生成的 TypeScript 类型一致；`make verify` 检查脚本语法，并比对 `api/openapi.json`、`web/src/api/generated.ts` 是否与 Go 定义同步。
 
 ### 12.2 表分类（业务表共 75 张，另有 schema_migrations 元表；按 2026-11-28 源码与隔离库核对）
 
@@ -1061,7 +1082,7 @@ stateDiagram-v2
 1. **契约、静态分析与文档一致性**：
    - `make contract`：同步生成 `api/openapi.json` 与 `web/src/api/generated.ts`；
    - `go vet ./...`；`cd web && npm run typecheck`；
-   - 脚本语法检查：`bash -n deploy/offline/*.sh scripts/package-arm64.sh scripts/collect-arm64-netfilter.sh`，`sh -n scripts/build-offline-images.sh scripts/offline-build.sh scripts/package.sh`；
+   - 脚本语法检查：`bash -n deploy/offline/*.sh scripts/package-arm64.sh scripts/collect-arm64-netfilter.sh`，`sh -n scripts/build-offline-images.sh scripts/offline-build.sh scripts/package.sh`；`make verify` 同时检查契约漂移；
    - `diff -u /data/swr/DESIGN.md /data/swr/swr-image-builder-v4/DESIGN.md` 必须没有差异。
 2. **双库集成与竞态**：
    - 必须设置 `SWR_TEST_DATABASE_URL`，否则数据库用例会被跳过；只使用 `swr_v4_test*` 临时库，测完清理。
@@ -1087,7 +1108,7 @@ stateDiagram-v2
 
 ### 14.1 实现边界（既有，仍然有效）
 1. **外部联调边界**：代码级测试使用隔离的模拟 OCI 仓库、K8s 与 CCE 桩服务。真实环境中的 Docker 构建、SWR 推送与 CCE 发布须单独留证。
-2. **常驻与回滚**：detached 方式只用于本地验证，长期运行使用 `deploy/swr-builder-v4.service` 或离线安装脚本。`swrctl rollback` 只恢复程序文件；数据库迁移或回滚前须先执行 `db backup` 并评估兼容性。
+2. **常驻与回滚**：detached 方式只用于本地验证，长期运行使用 `deploy/swr-builder-v4.service` 或离线安装脚本（形态对照见 §6.1）。`swrctl rollback` 只恢复程序文件；数据库已迁移时须用升级前备份恢复。
 3. **配置制品投影**：只读的 `Project()` 阶段不解密敏感属性。渲染时在服务端内存中解密敏感输入（不回传、不写日志），只用于发现其中嵌套的 `${...}`：引用的环境值补入物化输入，找不到的键作为待补充敏感项在对象预览与 Dry-run 中报出。真正的展开仍在发布物化（`ResolvePrivate()`）时进行。敏感值中的字面量 `${` 会被当作表达式，含此字符的口令须改写。`runtime_sources` 只能绑定公开的 `config_global` 键。
 4. **导出兼容标识**：环境 JSON 导出保留 `swr-environment-v3` 格式标识，只为兼容迁移协议，并不连接或写入 v3 数据库。
 
@@ -1131,7 +1152,7 @@ stateDiagram-v2
 | CX-1 | P1 | CCE/XAC 铺底：括号别名混入中文名称，名称解析存在两套实现 | §10.7 | **已整改**：统一到 `internal/appnames` |
 | CX-2 | P2 | CCE/XAC 铺底：共享配置文件属性按应用重复登记 | §10.7 | **已整改（新铺底生效）**：本机已导入的存量记录未自动清理 |
 
-报告中的 P2/P3 项（共 120 余项）按模块排入第三阶段，路线可参考报告的“阶段 0–3”。阶段 0 已全部收口：SEC-10 随 `.10` 的 SYS-03 整改，其余 9 项在 `.14` 整改；`.15` 又处理了阶段 1 中 6 项工作量小的 P2；`.16` 收口构建模块，`.18`、`.19` 收口服务（SVC）与发布执行（REL）两个模块，`.20` 收口配置（CFG）与环境（ENV）两个模块。均补了回归测试（`internal/server/phase0_fixes_test.go`、`internal/server/phase1_fixes_test.go`、`internal/server/phase2_release_test.go`、`internal/server/service_api_fixes_test.go`、`internal/config/security_normalize_test.go`、`internal/store/migration_manifest_test.go`）：
+报告中的 P2/P3 项（共 120 余项）按模块排入第三阶段，路线可参考报告的“阶段 0–3”。阶段 0 已全部收口：SEC-10 随 `.10` 的 SYS-03 整改，其余 9 项在 `.14` 整改；`.15` 又处理了阶段 1 中 6 项工作量小的 P2；`.16` 收口构建模块，`.18`、`.19` 收口服务（SVC）与发布执行（REL）两个模块，`.20` 收口配置（CFG）与环境（ENV）两个模块，`.21` 收口安全（SEC）与运维（OPS）模块。均补了回归测试（`internal/server/phase0_fixes_test.go`、`internal/server/phase1_fixes_test.go`、`internal/server/phase2_release_test.go`、`internal/server/service_api_fixes_test.go`、`internal/config/security_normalize_test.go`、`internal/store/migration_manifest_test.go`）：
 
 | 编号 | 级别 | 问题 | 关联章节 | 状态 |
 | --- | --- | --- | --- | --- |
@@ -1145,12 +1166,44 @@ stateDiagram-v2
 | OLD-BLD-10 | P3 | 取消上传后后台记 ERROR，接口返回未分类的 `context canceled` | §7.3 | **已整改**：返回 `409`，日志降为 INFO |
 | OLD-SEC-13 | P2 | `lock_minutes`、`max_login_failures` 为 0 时静默关闭登录锁定；`session_cookie` 可改名；`BUILDER_SECURE_COOKIE` 写错被静默忽略 | §6.3 | **已整改**：回退默认值并告警 |
 | OLD-OPS-08 | P2 | 迁移清单的版本连续性与 `SchemaVersion` 一致性都不校验，可能静默漏执行 | §12.1 | **已整改** |
+| OLD-OPS-03 | P2 | systemd 升级不备份，启动即迁移，重启失败不回切 | §6.1 | **已整改（`.21`）**：`BUILDER_AUTO_MIGRATE=false` + 备份、显式迁移、按发布号探活与回切 |
+| OLD-OPS-04 | P2 | 回退后立即删除被替换的库与数据目录 | §6.1 | **已整改（`.21`）**：归档到 `backups/*-displaced-*`，保留 3 份 |
+| OLD-OPS-05 | P2 | 库名交换非原子，中途失败后 `--recover` 无法自愈 | §6.1 | **已整改（`.21`）**：单事务改名 + 入口自检 |
+| OLD-OPS-06 | P2 | 更新前磁盘检查固定 2 GiB | §6.1 | **已整改（`.21`）**：按 data 与库大小估算，并检查 Docker 数据根 |
+| OLD-OPS-07 | P2 | `update.sh --check` 不演练 SQL | §6.1 | **已整改（`.21`）**：在当前库副本上演练迁移与 SQL |
+| OLD-OPS-09 | P2 | `apply-sql --plan` 逐文件回滚导致跨文件依赖误报 | §12.1 | **已整改（`.21`）** |
+| OLD-OPS-10 | P2 | openGauss 适配覆盖不全且无单测 | §6.1 | **已整改（`.21`）**：纯函数解析 + 单测，未覆盖写法直接拒绝 |
+| OLD-OPS-11 | P2 | `db backup` 的 key=value DSN 口令进入命令行，openGauss 无法备份 | §12.1 | **已整改（`.21`）**：只接受 URL，明确提示 `gs_dump` |
+| OLD-OPS-12 | P2 | 离线实例端口无法配置绑定地址 | §6.1 | **已整改（`.21`）**：`SWR_BIND_ADDR`，写明 Docker 端口与 `docker.sock` 信任边界 |
+| OLD-OPS-13 | P2 | import-v2 提交后才切换数据目录 | §12.1 | **已整改（`.21`）** |
+| OLD-OPS-14 | P2 | systemd 包以依赖哈希作运行环境标识，二进制无发布号 | §6.1 | **已整改（`.21`）** |
+| OLD-OPS-15 | P2 | 数据层、离线交付和脚本缺自动化测试 | §13.2 | **部分补齐（`.21`）**：openGauss 适配、迁移不变量、`ApplySQL` 计划、`db check`、备份连接串、SQL 排序单测与 `make verify`；shell 恢复流程的桩测试未做 |
+| OLD-OPS-16 | P3 | SQL 排序跨组按 ddl/dml 全局分级 | §12.1 | **已整改（`.21`）** |
+| OLD-OPS-17 | P3 | `db check` 与 `db status` 相同 | §12.1 | **已整改（`.21`）** |
+| OLD-OPS-18 | P3 | `swrctl probe` 不校验发布号 | §6.1 | **已整改（`.21`）**：`--release` |
+| OLD-OPS-19 | P3 | systemd 与 Docker 两种形态说明混杂 | §6.1 | **已整改（`.21`）**：形态矩阵，`swrctl` 拒绝操作 Docker 实例；单元仍以 root 运行（需访问 `docker.sock` 与构建目录） |
+| OLD-OPS-20 | P3 | 契约 `nil` 切片输出 `null`，生成结果无漂移检查 | §12.1 | **已整改（`.21`）** |
+| OLD-OPS-21 | P3 | Schema 26 的索引与已有索引前缀重复 | §12.1 | **已整改（`.21`，迁移 32）** |
+| OLD-OPS-22 | P3 | 演练脚本只接受 schema 10/11 | §12.1 | **已整改（`.21`）** |
 | OLD-SVC-05 | P2 | 规格编辑、模板切换、单元登记判断在途接管时漏掉 `unknown`；`adopt` 完成时不复核接管计划 | §3.5 | **已整改（`.15`）** |
 | OLD-SVC-03 | P2 | 待接管修订不继承模板版本与参数，托管服务接管后模板静默回退到内置 v1 | §3.5 | **已整改（`.15`）** |
 | OLD-BLD-03 | P2 | 构建租约续期失败一次就终止构建，数据库抖动会让推送中的任务落入 `unknown` | §6.4 | **已整改（`.15`）** |
 | OLD-BLD-06 | P2 | `push_latest` 阶段执行者离线被回收为 `failed`，已推送并核对的版本镜像无法核对 | §7.3 | **已整改（`.15`）** |
 | OLD-REL-06 | P2 | 就绪后的旧对象清理仍受发布窗口约束，窗口关闭时健康的发布被收敛为 `unknown` | §8.3 | **已整改（`.15`）** |
 | OLD-SEC-14 | P2 | 主密钥来源切换没有指纹校验，`secret.key` 权限不检查 | §6.3 | **已整改（`.15`）** |
+| OLD-SEC-04 | P2 | 账号管理员能重置或接管审批人、设置管理员等权限更大的账号 | §6.3 | **已整改（`.21`）**：目标权限须在操作者范围内 |
+| OLD-SEC-05 | P2 | 客户端 IP 只取 `RemoteAddr`，经反代时可锁死所有人、审计失真 | §6.3 | **已整改（`.21`）**：`trusted_proxies` + 统一客户端地址 |
+| OLD-SEC-06 | P2 | 关键操作事务提交后才写审计；登录被拒不记尝试的用户名 | §6.3 | **已整改（`.21`）**：账号、角色、授权、设置审计入事务；记录尝试的用户名。审计保留期待定（默认不清理） |
+| OLD-SEC-07 | P2 | 默认初始密码长期有效，可抢先激活他人账号 | §6.3 | **已整改（`.21`）**：`initial_password_hours`，默认 72 小时 |
+| OLD-SEC-08 | P2 | “记住登录”固定 30 天；最后活动时间从不更新 | §6.3 | **已整改（`.21`）**：`remember_hours`，节流刷新活动时间 |
+| OLD-SEC-11 | P2 | 恢复回收对象时在持锁事务里读取 Kubernetes | §6.3 | **已整改（`.21`）**：集群读取移到加锁前 |
+| OLD-SEC-12 | P2 | 回收站列表逐条读取、全量扫描且无上限 | §6.3 | **已整改（`.21`）**：按类型整行读取、服务范围缓存，每类只读最近 2000 条；彻底删除与保留期待定 |
+| OLD-SEC-15 | P3 | 未分类错误与约束冲突不留日志 | §6.3 | **已整改（`.21`）**：脱敏后记录原因 |
+| OLD-SEC-16 | P3 | 静态资源无 CSP，隐藏文件与符号链接可被读取 | §6.3 | **已整改（`.21`）** |
+| OLD-SEC-17 | P3 | 账号导入预检令牌、回收预览令牌没有有效期 | §6.3 | **已整改（`.21`）**：导入 24 小时；回收令牌绑定状态摘要 |
+| OLD-SEC-18 | P3 | SQLState `23*` 一律提示“名称已存在或仍被引用” | §6.3 | **已整改（`.21`）** |
+| OLD-SEC-19 | P3 | `DELETE` 快捷回收用随机幂等键、跳过预览令牌 | §6.3 | **已整改（`.21`）**：支持可选 `Idempotency-Key`，写明快捷回收语义 |
+| OLD-SEC-20 | P3 | 安全关键路径缺回归测试 | §13.2 | **已补齐（`.21`）**：并发登录计数、初始密码过期、记住登录、活动时间、委派边界、`unknown` 发布阻塞回收、可信代理 |
 | OLD-BLD-04 | P2 | 仓库拒绝缓存的令牌（401）后仍重复使用，直到本地过期 | §7.4 | **已整改（`.16`）** |
 | OLD-BLD-07 / FE-04 | P2 | 传统构建丢弃幂等键，前端上传也不带键，重试会重复入队并占用新版本号 | §7.4 | **已整改（`.16`）** |
 | OLD-BLD-08 | P2 | `latest_strategy=time` 每次预览都读取全部历史标签 | §7.4 | **已整改（`.16`）**：只读最新 200 个 |

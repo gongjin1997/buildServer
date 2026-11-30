@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"swr.local/swr-builder/internal/config"
 	"swr.local/swr-builder/internal/migration"
 	"swr.local/swr-builder/internal/security"
@@ -102,5 +103,51 @@ func TestV2DatabaseMigrationPreservesAccountsAndKey(t *testing.T) {
 	}
 	if !store.Bool(report["review_required"]) {
 		t.Fatal(report)
+	}
+}
+
+// A plan runs a group's DDL and dependent DML together and leaves nothing behind; applied files report skipped.
+func TestApplySQLPlanSpansFilesAndSchemaStatus(t *testing.T) {
+	ctx := context.Background()
+	db := isolatedTestDB(t)
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"ddl/001_probe.sql": "CREATE TABLE plan_probe (id INTEGER PRIMARY KEY)",
+		"dml/001_probe.sql": "INSERT INTO plan_probe(id) VALUES (1)",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	statuses := func(rows []store.Row) string {
+		out := []string{}
+		for _, row := range rows {
+			out = append(out, store.String(row["status"]))
+		}
+		return strings.Join(out, ",")
+	}
+	plan, err := migration.ApplySQL(ctx, db, dir, "offline/plan-probe", true)
+	if err != nil || statuses(plan) != "checked,checked" {
+		t.Fatalf("plan: %v %v", plan, err)
+	}
+	if _, err := db.One(ctx, "SELECT COUNT(*) AS n FROM plan_probe"); err == nil {
+		t.Fatal("a plan must not leave the table behind")
+	}
+	if applied, err := migration.ApplySQL(ctx, db, dir, "offline/plan-probe", false); err != nil || statuses(applied) != "applied,applied" {
+		t.Fatalf("apply: %v %v", applied, err)
+	}
+	if again, err := migration.ApplySQL(ctx, db, dir, "offline/plan-probe", true); err != nil || statuses(again) != "skipped,skipped" {
+		t.Fatalf("re-plan: %v %v", again, err)
+	}
+	state, err := store.SchemaStatus(ctx, db.SQL)
+	if err != nil || state.DBVersion != store.SchemaVersion || len(state.Pending) != 0 || len(state.Mismatched) != 0 {
+		t.Fatalf("schema status: %+v %v", state, err)
 	}
 }

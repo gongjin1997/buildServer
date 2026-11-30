@@ -235,7 +235,7 @@ func (s *Server) snapshotUnits(q *Request, apply bool) (any, error) {
 		if len(ids) == 0 {
 			return forbidden()
 		}
-		return insertAudit(ctx, tx, q.User, "environment.units.register", store.String(q.ID()), q.R.RemoteAddr, store.Row{"environment_id": q.ID(), "count": len(ids)})
+		return insertAudit(ctx, tx, q.User, "environment.units.register", store.String(q.ID()), q.ClientIP(), store.Row{"environment_id": q.ID(), "count": len(ids)})
 	})
 	if err != nil {
 		return nil, err

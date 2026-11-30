@@ -649,6 +649,10 @@ func (s *Server) settingsFrom(ctx context.Context, db store.Queryer, version int
 			target.Security.PasswordMinLength, _ = strconv.Atoi(value)
 		case "security.session_hours":
 			target.Security.SessionHours, _ = strconv.Atoi(value)
+		case "security.remember_hours":
+			target.Security.RememberHours, _ = strconv.Atoi(value)
+		case "security.initial_password_hours":
+			target.Security.InitialPasswordHours, _ = strconv.Atoi(value)
 		case "security.max_login_failures":
 			target.Security.MaxLoginFailures, _ = strconv.Atoi(value)
 		case "security.lock_minutes":

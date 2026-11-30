@@ -345,23 +345,22 @@ func (s *Server) createAccount(q *Request) (any, error) {
 		if id, err = store.Insert(q.Context(), tx, "users", newAccount(name, displayName, email, enabled, security.HashPassword(password))); err != nil {
 			return err
 		}
+		changes := []string{"username", "display_name", "email", "enabled", "password"}
 		if admin {
-			_, err = store.Insert(q.Context(), tx, "role_bindings", store.Row{"subject_type": "user", "subject_id": id, "role": "platform_admin", "scope_type": "global", "scope_id": 0, "created_at": now(), "created_by": q.User.ID()})
+			changes = append(changes, "platform_admin")
+			if _, err = store.Insert(q.Context(), tx, "role_bindings", store.Row{"subject_type": "user", "subject_id": id, "role": "platform_admin", "scope_type": "global", "scope_id": 0, "created_at": now(), "created_by": q.User.ID()}); err != nil {
+				return err
+			}
 		}
-		return err
+		return q.AuditTx(tx, "user.create", id, store.Row{"object_name": name, "scope_type": "global", "changed_fields": changes})
 	})
 	if e != nil {
 		return nil, e
-	}
-	changes := []string{"username", "display_name", "email", "enabled", "password"}
-	if admin {
-		changes = append(changes, "platform_admin")
 	}
 	r, e := s.get(q.Context(), "users", id)
 	if e != nil {
 		return nil, e
 	}
-	q.AuditContext("user.create", id, store.Row{"object_name": name, "scope_type": "global", "changed_fields": changes})
 	return publicUser(r), nil
 }
 
@@ -433,12 +432,18 @@ func (s *Server) updateAccount(q *Request) (any, error) {
 		if _, e := tx.ExecContext(q.Context(), "LOCK TABLE users IN EXCLUSIVE MODE"); e != nil {
 			return e
 		}
-		if _, err := store.One(q.Context(), tx, "SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id); err != nil {
+		locked, err := store.One(q.Context(), tx, "SELECT id,username FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id)
+		if err != nil {
 			return err
 		}
 		currentAdmin, err := accountHasAdminGrant(q.Context(), tx, id)
 		if err != nil {
 			return err
+		}
+		if within, err := accountWithinActor(q.Context(), tx, q.User, id); err != nil {
+			return err
+		} else if !within {
+			return accountOutsideActor()
 		}
 		if oldAdmin != currentAdmin {
 			return conflict("账号的管理员身份已变化，请重新加载")
@@ -473,7 +478,7 @@ func (s *Server) updateAccount(q *Request) (any, error) {
 				return e
 			}
 		}
-		return nil
+		return q.AuditTx(tx, "user.update", id, store.Row{"object_name": store.String(locked["username"]), "scope_type": "global", "changed_fields": changed, "changes": values})
 	})
 	if e != nil {
 		return nil, e
@@ -482,7 +487,6 @@ func (s *Server) updateAccount(q *Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	q.AuditContext("user.update", id, store.Row{"object_name": store.String(r["username"]), "scope_type": "global", "changed_fields": changed, "changes": values})
 	return publicUser(r), nil
 }
 
@@ -528,6 +532,11 @@ func (s *Server) resetAccountPassword(q *Request) (any, error) {
 		if isAdmin && !q.User.Can("platform.admin") {
 			return forbidden()
 		}
+		if within, err := accountWithinActor(q.Context(), tx, q.User, q.ID()); err != nil {
+			return err
+		} else if !within {
+			return accountOutsideActor()
+		}
 		policy, err := s.lockAccountPasswordPolicy(q.Context(), tx)
 		if err != nil {
 			return err
@@ -544,23 +553,66 @@ func (s *Server) resetAccountPassword(q *Request) (any, error) {
 				return invalid(err.Error())
 			}
 		}
-		if e := store.Update(q.Context(), tx, "users", q.ID(), store.Row{"password_hash": security.HashPassword(password), "must_change_password": true, "updated_at": now()}); e != nil {
+		if e := store.Update(q.Context(), tx, "users", q.ID(), store.Row{"password_hash": security.HashPassword(password), "must_change_password": true, "password_changed_at": now(), "updated_at": now()}); e != nil {
 			return e
 		}
 		if _, e := tx.ExecContext(q.Context(), "DELETE FROM sessions WHERE user_id=$1", q.ID()); e != nil {
 			return e
 		}
-		_, e := tx.ExecContext(q.Context(), "DELETE FROM api_tokens WHERE user_id=$1", q.ID())
-		return e
+		if _, e := tx.ExecContext(q.Context(), "DELETE FROM api_tokens WHERE user_id=$1", q.ID()); e != nil {
+			return e
+		}
+		return q.AuditTx(tx, "user.reset_password", q.ID(), store.Row{"object_name": store.String(user["username"]), "scope_type": "global", "changed_fields": []string{"password"}, "mode": mode})
 	})
 	if e != nil {
 		return nil, e
 	}
-	q.AuditContext("user.reset_password", q.ID(), store.Row{"object_name": store.String(user["username"]), "scope_type": "global", "changed_fields": []string{"password"}, "mode": mode})
 	result := contracts.AccountPasswordResetResult{Mode: mode}
 	// Only a generated password is unknown to the administrator, so only it is returned, once.
 	if mode == "generate" {
 		result.Password = password
 	}
 	return result, nil
+}
+
+// accountWithinActor reports whether every permission the target account would hold if enabled is one the actor
+// holds in the same scope. An account manager therefore cannot reset, re-enable or remove an approver or a
+// settings manager and sign in as them (OLD-SEC-04).
+func accountWithinActor(ctx context.Context, db store.Queryer, actor *access.Principal, target int64) (bool, error) {
+	if actor.Can("platform.admin") {
+		return true, nil
+	}
+	row, err := store.One(ctx, db, "SELECT * FROM users WHERE id=$1", target)
+	if err != nil {
+		return false, err
+	}
+	row["enabled"], row["deleted_at"] = true, nil
+	p, err := access.LoadFrom(ctx, db, row)
+	if err != nil {
+		return false, err
+	}
+	for code := range p.Global {
+		if !actor.Can(code) {
+			return false, nil
+		}
+	}
+	for id, set := range p.Projects {
+		for code := range set {
+			if !actor.In("project", id, code) {
+				return false, nil
+			}
+		}
+	}
+	for id, set := range p.Namespaces {
+		for code := range set {
+			if !actor.In("namespace", id, code) {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+func accountOutsideActor() error {
+	return fail(403, "FORBIDDEN", "目标账号的权限超出你的管理范围，请联系平台管理员")
 }

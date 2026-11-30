@@ -12,7 +12,8 @@ import (
 
 // Probe checks the published port directly (bypassing HTTP proxy env vars),
 // including database readiness and the requested frontend.
-func Probe(origin, indexPath string) error {
+// When release is set the process must also report it, which tells a backend-only update from the old process.
+func Probe(origin, indexPath, release string) error {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	client := &http.Client{Timeout: 4 * time.Second, Transport: transport}
@@ -32,9 +33,12 @@ func Probe(origin, indexPath string) error {
 	if err != nil {
 		return err
 	}
-	var state struct{ Status string }
+	var state struct{ Status, Release string }
 	if json.Unmarshal(health, &state) != nil || state.Status != "ok" {
 		return fmt.Errorf("数据库健康检查失败")
+	}
+	if release != "" && state.Release != release {
+		return fmt.Errorf("运行中的发布号为 %q，预期 %q", state.Release, release)
 	}
 	index, err := os.ReadFile(indexPath)
 	if err != nil {

@@ -78,7 +78,7 @@ func (s *Server) resolveDeployment(q *Request) (any, error) {
 			return err
 		}
 		fields := store.Row{"object_name": d["target_name"], "scope_type": "namespace", "scope_id": d["namespace_id"], "deployment_id": q.ID(), "result": "failed"}
-		return insertAudit(ctx, tx, q.User, "deployment.resolve", store.String(q.ID()), q.R.RemoteAddr, auditContext(fields))
+		return insertAudit(ctx, tx, q.User, "deployment.resolve", store.String(q.ID()), q.ClientIP(), auditContext(fields))
 	})
 	if err != nil {
 		return nil, err

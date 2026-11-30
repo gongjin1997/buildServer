@@ -38,8 +38,13 @@ if [[ $VERSION == "$old" ]]; then
     exit 0
 fi
 compare_version_ge "$old" "$VERSION" || fail '升级包版本较旧，回退请使用 rollback.sh。'
-if $check; then note "校验通过：$old → $VERSION。数据库迁移将在正式更新时执行。"; exit 0; fi
-check_disk_space "$ROOT" 2048
+check_backup_space
+if $check; then
+    note "正在用当前数据库的副本演练 $VERSION 的迁移与 SQL（服务不停）……"
+    check_sql "${STAGE##*/}" || fail 'SQL 演练失败，正式更新会在同一步骤失败；请修正 SQL 后重新打包。'
+    note "校验通过：$old → $VERSION，迁移与 SQL 已在副本上演练成功。"
+    exit 0
+fi
 check_idle
 save_stage
 backup="$(date -u +%Y%m%dT%H%M%SZ)-$$"

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"swr.local/swr-builder/internal/configxlsx"
 	"swr.local/swr-builder/internal/contracts"
@@ -65,6 +66,8 @@ func (s *Server) previewAccountImport(q *Request) (any, error) {
 	return contracts.AccountImportPreview{Rows: rows, DefaultPassword: status, CanApply: canApply, Token: token}, nil
 }
 
+const accountImportTTL = 24 * time.Hour
+
 func (s *Server) applyAccountImport(q *Request) (any, error) {
 	data, token, err := readTransferFile(q)
 	if err != nil {
@@ -80,6 +83,10 @@ func (s *Server) applyAccountImport(q *Request) (any, error) {
 	ctx, actor, receipt := q.Context(), q.User.ID(), security.HashToken(token)
 	if previous, err := loadAccountImport(ctx, s.DB.Reader(ctx), actor, receipt); !errors.Is(err, sql.ErrNoRows) {
 		return previous, err
+	}
+	// A finished import is replayed from its receipt; a new apply must follow its preflight within a day.
+	if _, err := s.Box.DecryptWithin(token, accountImportTTL); err != nil {
+		return nil, conflict("预检已超过 24 小时，请重新预检此文件")
 	}
 	rows, err := readAccountImport(data)
 	if err != nil {
@@ -157,7 +164,7 @@ func (s *Server) applyAccountImport(q *Request) (any, error) {
 			"changed_fields": []string{"username", "display_name", "email", "enabled"},
 		})
 		if _, err = tx.ExecContext(ctx, "INSERT INTO audit_logs(created_at,username,action,target,detail,ip) VALUES(CURRENT_TIMESTAMP,$1,'account_import.apply',$2,$3,$4)",
-			q.User.User["username"], store.String(id), store.JSON(detail), auditHost(q.R.RemoteAddr)); err != nil {
+			q.User.User["username"], store.String(id), store.JSON(detail), q.ClientIP()); err != nil {
 			return err
 		}
 		result = contracts.AccountImportResult{ImportID: id, Created: len(accounts), Accounts: accounts}

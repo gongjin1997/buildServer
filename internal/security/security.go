@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -170,6 +171,18 @@ func (b *Box) BuildMarker(input string) string {
 	h := hmac.New(sha256.New, derive(b.macKey, "swr-builder/build-marker"))
 	h.Write([]byte(input))
 	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// DecryptWithin opens a v2 token that must have been sealed no longer than ttl ago (OLD-SEC-17).
+func (b *Box) DecryptWithin(s string, ttl time.Duration) (string, error) {
+	if !strings.HasPrefix(s, "enc:v2:") || ttl <= 0 {
+		return "", errors.New("令牌格式无效")
+	}
+	v := fernet.VerifyAndDecrypt([]byte(strings.TrimPrefix(s, "enc:v2:")), ttl, []*fernet.Key{b.key})
+	if v == nil || !utf8.Valid(v) {
+		return "", errors.New("令牌已过期或无效")
+	}
+	return string(v), nil
 }
 
 func (b *Box) Decrypt(s string) (string, error) {

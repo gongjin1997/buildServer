@@ -4,6 +4,8 @@ server:
   port: 12821
   # HTTPS 反向代理后部署时设为 true（也可用环境变量 BUILDER_SECURE_COOKIE=true）
   secure_cookie: false
+  # 反向代理的地址或网段；只有来自这些地址的连接才采信 X-Forwarded-For（也可用 BUILDER_TRUSTED_PROXIES）
+  trusted_proxies: []
 database:
   driver: postgres
   url: postgres://swr:<password>@127.0.0.1:5432/swr_v4?sslmode=disable
@@ -41,6 +43,9 @@ build:
 security:
   password_min_length: 10
   session_hours: 8
+  # 勾选“记住登录”时的有效期（小时）；新建/重置账号的初始密码有效期（小时）
+  remember_hours: 168
+  initial_password_hours: 72
   max_login_failures: 5
   lock_minutes: 15
 data_dir: data

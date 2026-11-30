@@ -46,7 +46,7 @@ sudo readlink /opt/swr-v4/current
 curl -fsS http://127.0.0.1:18180/healthz
 ```
 
-`--check` 在临时目录重建并校验目标文件、架构、运行环境、基线及历史 SQL，业务服务继续运行。正式更新请使用维护窗口，等在途构建和发布结束。脚本串行执行以下步骤。
+`--check` 在临时目录重建并校验目标文件、架构、运行环境、基线及历史 SQL，估算备份与回退所需磁盘空间，并把当前数据库复制为临时库 `swr_v4_check`，用目标程序在副本上演练内置迁移和全部业务 SQL，结束后删除副本。业务服务继续运行；演练失败时正式更新会在同一步失败，应先修正 SQL。正式更新请使用维护窗口，等在途构建和发布结束。脚本串行执行以下步骤。
 
 1. 完整校验已安装版本及目标文件，每个发布号对应唯一内容。
 2. 停止应用，备份整个数据库、配置和数据目录。数据库容器和卷贯穿更新。
@@ -68,6 +68,10 @@ sudo /opt/swr-v4/rollback.sh --recover
 ```bash
 sudo /opt/swr-v4/rollback.sh --confirm
 ```
+
+回退会把回退前的数据库与上传文件归档到 `backups/<时间>-displaced-<发布号>/`（含 `SHA256SUMS`），只保留最近 3 份，便于事后核对或找回更新期间的写入。
+
+前置同机 HTTPS 反向代理时，在 `config/host.env` 写入 `SWR_BIND_ADDR=127.0.0.1`，在 `config/runtime.env` 写入 `BUILDER_SECURE_COOKIE=true` 与 `BUILDER_TRUSTED_PROXIES=127.0.0.1`，下次更新或恢复时生效。Docker 发布的端口不经过主机防火墙的 INPUT 链，需要限制来源时使用 `DOCKER-USER` 链。
 
 回退点含密码、主密钥和业务数据，按受限备份保管。建议将 `backups/<回退点>/`、相应 `releases/<发布号>/` 和首装包一起备份到独立介质。数据库损坏、整盘丢失等灾备场景需要另行恢复安装根目录和数据库卷或逻辑备份。运行日志可用 `sudo docker logs --tail 100 swr-v4-app` 和 `sudo docker logs --tail 100 swr-v4-db` 查看。
 

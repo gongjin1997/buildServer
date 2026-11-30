@@ -193,8 +193,9 @@ def prepare():
         return value
 
     with connect("v4") as conn:
-        if conn.execute("SELECT max(version) AS v FROM schema_migrations").fetchone()["v"] not in (10, 11):
-            raise RuntimeError("目标必须是 schema 10 或 11")
+        # import-v2 migrates straight to the program's SchemaVersion, so any schema from 10 on is a valid target.
+        if (conn.execute("SELECT max(version) AS v FROM schema_migrations").fetchone()["v"] or 0) < 10:
+            raise RuntimeError("目标须为 import-v2 迁移后的库（schema 10 及以上）")
         if conn.execute("SELECT count(*) AS n FROM environments").fetchone()["n"]:
             raise RuntimeError("当前准备脚本只接受该 schema 7 备份迁移后的空环境表")
         # 原会话和 API token 属于老环境，不可用于演练登录。

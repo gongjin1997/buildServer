@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"log/slog"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -76,6 +77,8 @@ type Config struct {
 		AdminPassword           string `yaml:"admin_password"`
 		SessionCookie           string `yaml:"session_cookie"`
 		BootstrapPasswordCompat bool   `yaml:"bootstrap_password_compat"`
+		// TrustedProxies lists reverse proxies (IP or CIDR) whose X-Forwarded-For names the real client.
+		TrustedProxies []string `yaml:"trusted_proxies"`
 	} `yaml:"server"`
 	Database struct {
 		URL      string `yaml:"url"`
@@ -97,8 +100,11 @@ type Config struct {
 	Security struct {
 		PasswordMinLength int `yaml:"password_min_length"`
 		SessionHours      int `yaml:"session_hours"`
-		MaxLoginFailures  int `yaml:"max_login_failures"`
-		LockMinutes       int `yaml:"lock_minutes"`
+		RememberHours     int `yaml:"remember_hours"`
+		// InitialPasswordHours bounds how long an issued initial password can still be used to sign in.
+		InitialPasswordHours int `yaml:"initial_password_hours"`
+		MaxLoginFailures     int `yaml:"max_login_failures"`
+		LockMinutes          int `yaml:"lock_minutes"`
 	} `yaml:"security"`
 	General struct {
 		SiteName      string `yaml:"site_name"`
@@ -124,6 +130,8 @@ func Load(path string) (Config, error) {
 	c.Build.LogRetentionDays = 180
 	c.Security.PasswordMinLength = 10
 	c.Security.SessionHours = 8
+	c.Security.RememberHours = 168
+	c.Security.InitialPasswordHours = 72
 	c.Security.MaxLoginFailures = 5
 	c.Security.LockMinutes = 15
 	c.General.SiteName = "SWR 镜像构建平台"
@@ -199,6 +207,12 @@ func Load(path string) (Config, error) {
 	if c.Server.Port < 1 || c.Server.Port > 65535 || c.Build.MaxConcurrent < 1 || c.Build.MaxUploadMB < 1 || c.Security.PasswordMinLength < 8 {
 		return c, fmt.Errorf("端口、并发或安全配置无效")
 	}
+	if v := strings.TrimSpace(os.Getenv("BUILDER_TRUSTED_PROXIES")); v != "" {
+		c.Server.TrustedProxies = strings.Split(v, ",")
+	}
+	if _, err := c.TrustedProxyNets(); err != nil {
+		return c, err
+	}
 	normalizeSecurity(&c)
 	abs, e := filepath.Abs(c.DataDir)
 	if e != nil {
@@ -221,6 +235,8 @@ func normalizeSecurity(c *Config) {
 		fallback int
 	}{
 		{"security.session_hours", &c.Security.SessionHours, 1, 720, 8},
+		{"security.remember_hours", &c.Security.RememberHours, 1, 720, 168},
+		{"security.initial_password_hours", &c.Security.InitialPasswordHours, 1, 720, 72},
 		{"security.max_login_failures", &c.Security.MaxLoginFailures, 1, 100, 5},
 		{"security.lock_minutes", &c.Security.LockMinutes, 1, 1440, 15},
 	} {
@@ -264,4 +280,33 @@ func LoadSource(path string) (Config, error) {
 		c.DataDir = filepath.Join(filepath.Dir(path), c.DataDir)
 	}
 	return c, nil
+}
+
+// TrustedProxyNets parses server.trusted_proxies; a bare address is a single-host network.
+func (c Config) TrustedProxyNets() ([]*net.IPNet, error) {
+	var nets []*net.IPNet
+	for _, raw := range c.Server.TrustedProxies {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		if !strings.Contains(value, "/") {
+			ip := net.ParseIP(value)
+			if ip == nil {
+				return nil, fmt.Errorf("server.trusted_proxies 含无效地址: %s", value)
+			}
+			bits := 128
+			if ip.To4() != nil {
+				ip, bits = ip.To4(), 32
+			}
+			nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+			continue
+		}
+		_, n, err := net.ParseCIDR(value)
+		if err != nil {
+			return nil, fmt.Errorf("server.trusted_proxies 含无效网段: %s", value)
+		}
+		nets = append(nets, n)
+	}
+	return nets, nil
 }

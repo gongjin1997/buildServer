@@ -301,3 +301,48 @@ func TestAccountWorkbookImportAtomicConcurrentAndAuthorized(t *testing.T) {
 		t.Fatal("batch audit is incomplete or exposes credentials")
 	}
 }
+
+// An issued initial password expires, "remember me" follows the configured policy, and activity is recorded.
+func TestInitialPasswordExpiryAndSessionPolicy(t *testing.T) {
+	s := testServer(t)
+	admin := loginTest(t, s)
+	hit := func(want int, method, path string, body store.Row) store.Row {
+		t.Helper()
+		return accountRequest(t, s, admin, want, method, path, body)
+	}
+	const password = "IssuedFixture5432"
+	hit(200, "PUT", "/api/system/settings", store.Row{"security": store.Row{"initial_password_hours": 24, "remember_hours": 48, "session_hours": 8}})
+	created := hit(200, "POST", "/api/users", store.Row{"username": "dormant-user", "password": password})
+	ctx := context.Background()
+	if _, err := s.DB.Exec(ctx, "UPDATE users SET password_changed_at=CURRENT_TIMESTAMP-INTERVAL '25 hours' WHERE id=$1", created["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := accountLogin(t, s, "dormant-user", password, 403); body["code"] != "INITIAL_PASSWORD_EXPIRED" {
+		t.Fatalf("expired initial password: %v", body)
+	}
+	hit(200, "POST", "/api/users/"+store.String(created["id"])+"/reset-password", store.Row{"mode": "manual", "password": password})
+	status, body, cookie := call(t, s, "POST", "/api/auth/login", store.Row{"username": "dormant-user", "password": password, "remember": true}, nil, true)
+	if status != 200 || cookie == nil || cookie.MaxAge != 48*3600 {
+		t.Fatalf("a reset restarts the window and remember-me uses remember_hours: %d %v %v", status, body, cookie)
+	}
+	hash := security.HashToken(cookie.Value)
+	if _, err := s.DB.Exec(ctx, "UPDATE sessions SET last_seen_at=CURRENT_TIMESTAMP-INTERVAL '1 hour' WHERE token_hash=$1", hash); err != nil {
+		t.Fatal(err)
+	}
+	if status, _, _ := call(t, s, "GET", "/api/auth/me", nil, cookie, false); status != 200 {
+		t.Fatalf("me: %d", status)
+	}
+	row, err := s.DB.One(ctx, "SELECT last_seen_at>CURRENT_TIMESTAMP-INTERVAL '1 minute' AS fresh FROM sessions WHERE token_hash=$1", hash)
+	if err != nil || !store.Bool(row["fresh"]) {
+		t.Fatalf("authenticated requests record session activity: %v %v", row, err)
+	}
+	audit, err := s.DB.One(ctx, "SELECT detail FROM audit_logs WHERE action='auth.login_denied' ORDER BY id DESC LIMIT 1")
+	if err != nil || !strings.Contains(store.String(audit["detail"]), `"object_name":"dormant-user"`) {
+		t.Fatalf("denied sign-ins name the account: %v %v", audit, err)
+	}
+	accountLogin(t, s, "Bad Name With Spaces!", "whatever", 401)
+	failed, err := s.DB.One(ctx, "SELECT detail FROM audit_logs WHERE action='auth.login_failed' ORDER BY id DESC LIMIT 1")
+	if err != nil || strings.Contains(store.String(failed["detail"]), "Spaces") {
+		t.Fatalf("an invalid login name is not stored: %v %v", failed, err)
+	}
+}

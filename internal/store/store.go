@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const SchemaVersion = 31
+const SchemaVersion = 32
 
 type Row map[string]any
 type DB struct{ SQL *sql.DB }
@@ -451,4 +451,48 @@ func Update(ctx context.Context, q Queryer, table string, id int64, fields Row) 
 	args = append(args, id)
 	_, e := q.ExecContext(ctx, "UPDATE "+table+" SET "+strings.Join(sets, ",")+fmt.Sprintf(" WHERE id=$%d", len(args)), args...)
 	return e
+}
+
+// SchemaState compares the database's applied migrations with the program's manifest without changing anything.
+type SchemaState struct {
+	DBVersion      int   `json:"db_version"`
+	ProgramVersion int   `json:"program_version"`
+	Pending        []int `json:"pending"`
+	Mismatched     []int `json:"mismatched"`
+}
+
+func SchemaStatus(ctx context.Context, q Queryer) (SchemaState, error) {
+	state := SchemaState{ProgramVersion: SchemaVersion, Pending: []int{}, Mismatched: []int{}}
+	rows, err := Query(ctx, q, "SELECT version,name,checksum,content_checksum FROM schema_migrations ORDER BY version")
+	if err != nil {
+		// Databases from before content checksums only carry the name checksum.
+		if rows, err = Query(ctx, q, "SELECT version,name,checksum FROM schema_migrations ORDER BY version"); err != nil {
+			return state, err
+		}
+	}
+	done := map[int]Row{}
+	for _, row := range rows {
+		v := int(Int(row["version"]))
+		done[v] = row
+		state.DBVersion = max(state.DBVersion, v)
+	}
+	migrations, err := Migrations()
+	if err != nil {
+		return state, err
+	}
+	for _, m := range migrations {
+		row, ok := done[m.Version]
+		if !ok {
+			if m.Version > state.DBVersion || m.Version > 9 {
+				state.Pending = append(state.Pending, m.Version)
+			}
+			continue
+		}
+		sum := sha256.Sum256([]byte(m.Name))
+		content := String(row["content_checksum"])
+		if String(row["name"]) != m.Name || String(row["checksum"]) != hex.EncodeToString(sum[:]) || (content != "" && content != ContentChecksum(m)) {
+			state.Mismatched = append(state.Mismatched, m.Version)
+		}
+	}
+	return state, nil
 }

@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"swr.local/swr-builder/internal/access"
 	buildengine "swr.local/swr-builder/internal/build"
 	"swr.local/swr-builder/internal/config"
+	"swr.local/swr-builder/internal/contracts"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/security"
 	"swr.local/swr-builder/internal/store"
@@ -85,10 +87,16 @@ func (q *Request) Int(name string) int64 {
 	return n
 }
 func (q *Request) Audit(action string, id any) {
-	q.Server.audit(q.Context(), q.User, action, store.String(id), q.R.RemoteAddr)
+	q.Server.audit(q.Context(), q.User, action, store.String(id), q.ClientIP())
+}
+
+// AuditTx records a security-relevant change in the same transaction, so the change and its audit commit or
+// roll back together (OLD-SEC-06).
+func (q *Request) AuditTx(tx *sql.Tx, action string, id any, fields store.Row) error {
+	return insertAudit(q.Context(), tx, q.User, action, store.String(id), q.ClientIP(), auditContext(fields))
 }
 func (q *Request) AuditContext(action string, id any, fields store.Row) {
-	q.Server.writeAudit(q.Context(), q.User, action, store.String(id), q.R.RemoteAddr, auditContext(fields))
+	q.Server.writeAudit(q.Context(), q.User, action, store.String(id), q.ClientIP(), auditContext(fields))
 }
 
 type kubeClientEntry struct {
@@ -157,11 +165,13 @@ type Server struct {
 	cancelDeploy    map[int64]context.CancelFunc
 	WorkerID        string
 	endpointChecks  endpointCheckLimiter
+	trustedProxies  []*net.IPNet
 }
 
 func New(db *store.DB, box *security.Box, c config.Config) *Server {
 	webRoot, _ := filepath.Abs(c.WebDir)
 	s := &Server{DB: db, Box: box, Config: c, webRoot: webRoot, Mux: http.NewServeMux(), failed: map[string][]time.Time{}, loginSlots: make(chan struct{}, max(2, runtime.NumCPU()/2)), cancelBuild: map[int64]context.CancelFunc{}, cancelDeploy: map[int64]context.CancelFunc{}, WorkerID: security.Random(16)}
+	s.trustedProxies, _ = c.TrustedProxyNets()
 	s.authRoutes()
 	s.catalogRoutes()
 	s.recycleRoutes()
@@ -289,7 +299,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func write(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	json.NewEncoder(w).Encode(contracts.WithEmptySlices(v))
 }
 func (s *Server) writeError(w http.ResponseWriter, e error) {
 	a := &APIError{500, "INTERNAL_ERROR", "操作未完成，请稍后重试"}
@@ -301,9 +311,25 @@ func (s *Server) writeError(w http.ResponseWriter, e error) {
 	} else {
 		var sqlState interface{ SQLState() string }
 		if errors.As(e, &sqlState) && strings.HasPrefix(sqlState.SQLState(), "23") {
-			a = &APIError{409, "CONFLICT", "资源名称已存在或仍被引用，请检查后重试"}
+			// Constraint classes map to what actually went wrong (OLD-SEC-18).
+			switch sqlState.SQLState() {
+			case "23505":
+				a = &APIError{409, "CONFLICT", "名称已存在，请换一个名称"}
+			case "23503":
+				a = &APIError{409, "REFERENCED", "对象仍被引用，或依赖的对象不存在"}
+			case "23502", "23514":
+				a = &APIError{400, "VALIDATION_ERROR", "字段缺失或取值不符合约束"}
+			default:
+				a = &APIError{409, "CONFLICT", "数据约束冲突，请检查后重试"}
+			}
+			slog.Warn("数据约束冲突", "request_id", w.Header().Get("X-Request-ID"), "sqlstate", sqlState.SQLState(), "error", redactError(e))
 		} else {
-			slog.Error("业务请求失败", "request_id", w.Header().Get("X-Request-ID"), "error_type", fmt.Sprintf("%T", e))
+			// The cause is logged (redacted) so a production 500 can be traced (OLD-SEC-15).
+			fields := []any{"request_id", w.Header().Get("X-Request-ID"), "error_type", fmt.Sprintf("%T", e), "error", redactError(e)}
+			if errors.As(e, &sqlState) {
+				fields = append(fields, "sqlstate", sqlState.SQLState())
+			}
+			slog.Error("业务请求失败", fields...)
 		}
 	}
 	if out, ok := w.(*apiLogWriter); ok {
@@ -319,8 +345,9 @@ func (s *Server) audit(ctx context.Context, p *access.Principal, action, target,
 	s.writeAudit(ctx, p, action, target, ip, nil)
 }
 func (s *Server) writeAudit(ctx context.Context, p *access.Principal, action, target, ip string, fields store.Row) {
-	if e := insertAudit(ctx, s.DB.SQL, p, action, target, ip, fields); e != nil {
-		slog.Error("审计保存失败", "action", action)
+	// The business change already happened: a client that hangs up must not cancel its audit record (OLD-SEC-06).
+	if e := insertAudit(context.WithoutCancel(ctx), s.DB.SQL, p, action, target, ip, fields); e != nil {
+		slog.Error("审计保存失败", "action", action, "error", redactError(e))
 	}
 }
 func insertAudit(ctx context.Context, db store.Queryer, p *access.Principal, action, target, ip string, fields store.Row) error {
@@ -337,6 +364,43 @@ func insertAudit(ctx context.Context, db store.Queryer, p *access.Principal, act
 }
 
 // auditHost drops the client port from a request address; the audit keeps only the host.
+// clientIP is the address used for login throttling, sessions and audit. X-Forwarded-For is honoured only when
+// the connection comes from a configured proxy, walking right to left past further trusted hops (OLD-SEC-05).
+func (s *Server) clientIP(r *http.Request) string {
+	host := auditHost(strings.TrimSpace(r.RemoteAddr))
+	if !s.trustedProxy(host) {
+		return host
+	}
+	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		ip := strings.TrimSpace(parts[i])
+		if net.ParseIP(ip) == nil {
+			break
+		}
+		if !s.trustedProxy(ip) {
+			return ip
+		}
+		host = ip
+	}
+	return host
+}
+
+func (s *Server) trustedProxy(addr string) bool {
+	ip := net.ParseIP(addr)
+	if ip == nil {
+		return false
+	}
+	for _, n := range s.trustedProxies {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientIP is the caller's address as seen through trusted proxies.
+func (q *Request) ClientIP() string { return q.Server.clientIP(q.R) }
+
 func auditHost(addr string) string {
 	if host, _, err := net.SplitHostPort(addr); err == nil {
 		return host
@@ -363,6 +427,20 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// Hidden files are never served, and a symlink must not lead outside the web root (OLD-SEC-16).
+	for _, part := range strings.Split(clean, "/") {
+		if strings.HasPrefix(part, ".") && part != ".well-known" {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	if real, e := filepath.EvalSymlinks(target); e == nil {
+		if realRoot, err := filepath.EvalSymlinks(root); err == nil && real != realRoot && !strings.HasPrefix(real, realRoot+string(os.PathSeparator)) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 	if st, e := os.Stat(target); e == nil && !st.IsDir() {
 		if clean == "/index.html" {
 			w.Header().Set("Cache-Control", "no-cache")
@@ -484,3 +562,20 @@ func only(m store.Row, keys ...string) error {
 	return nil
 }
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
+
+var (
+	redactCipher = regexp.MustCompile(`enc:v[12]:[A-Za-z0-9+/=_-]+`)
+	redactDSN    = regexp.MustCompile(`(://[^:/@\s]+:)[^@\s]+@`)
+	redactToken  = regexp.MustCompile(`(?i)(bearer\s+|swrb_)[A-Za-z0-9._~+/=-]+`)
+)
+
+// redactError renders an error for logs without ciphertexts, DSN passwords or tokens, capped at 512 bytes.
+func redactError(e error) string {
+	text := redactCipher.ReplaceAllString(e.Error(), "enc:***")
+	text = redactDSN.ReplaceAllString(text, "${1}***@")
+	text = redactToken.ReplaceAllString(text, "${1}***")
+	if len(text) > 512 {
+		text = text[:512]
+	}
+	return strings.ToValidUTF8(text, "")
+}

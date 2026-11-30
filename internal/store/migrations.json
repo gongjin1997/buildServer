@@ -551,5 +551,13 @@
       "CREATE TABLE operation_receipts (kind TEXT NOT NULL, receipt TEXT NOT NULL, user_id BIGINT NOT NULL, target TEXT NOT NULL, result TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (kind, receipt))",
       "CREATE INDEX idx_environment_checks_requirement ON environment_checks (environment_id, requirement, id)"
     ]
+  },
+  {
+    "version": 32,
+    "name": "drop_redundant_indexes",
+    "sql": [
+      "DROP INDEX IF EXISTS idx_jobs_status",
+      "DROP INDEX IF EXISTS idx_sessions_user"
+    ]
   }
 ]

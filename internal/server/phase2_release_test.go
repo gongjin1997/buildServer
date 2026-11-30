@@ -581,3 +581,39 @@ func TestObjectSwitchesCountBaseObjectsOnly(t *testing.T) {
 		t.Fatal("the base Service counts")
 	}
 }
+
+// A release whose outcome is unknown keeps its service out of the recycle bin until someone resolves it, and a
+// keyed DELETE retry replays the first result.
+func TestUnknownReleaseBlocksRecycle(t *testing.T) {
+	s, svc, _, _, _ := deploymentFixture(t, false)
+	cookie := loginTest(t, s)
+	ctx := context.Background()
+	service, err := s.service(ctx, svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := store.Insert(ctx, s.DB.SQL, "deployments", store.Row{"project_id": service["project_id"], "service_id": svc, "namespace_id": service["namespace_id"],
+		"status": "unknown", "image": "registry.invalid/app:1", "created_at": now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, preview, _ := call(t, s, "POST", "/api/recycle/preview", store.Row{"target": store.Row{"type": "service", "id": svc}}, cookie, true)
+	if status != 200 || store.Bool(preview["can_apply"]) || len(store.Array(preview["blockers"])) == 0 {
+		t.Fatalf("an unknown release blocks recycling: %d %v", status, preview)
+	}
+	if _, err := s.DB.Exec(ctx, "UPDATE deployments SET status='failed' WHERE id=$1", release); err != nil {
+		t.Fatal(err)
+	}
+	del := func() int {
+		r := httptest.NewRequest("DELETE", fmt.Sprintf("/api/services/%d", svc), nil)
+		r.Header.Set("X-Requested-With", "XMLHttpRequest")
+		r.Header.Set("Idempotency-Key", "delete-retry-0001")
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w.Code
+	}
+	if first, retry := del(), del(); first >= 300 || retry >= 300 {
+		t.Fatalf("a keyed DELETE is replayed: %d then %d", first, retry)
+	}
+}
