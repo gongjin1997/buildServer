@@ -15,8 +15,9 @@ const props = defineProps<{
   error?: string
 }>()
 const emit = defineEmits<{ check: [] }>()
+const metadataCheck = computed(() => props.status === 'success' && (props.message === '资源版本已核对' || props.message === '非网络资源，已核对类型、作用域及固定版本（无需网络探测）'))
 const label = computed(() => props.unsaved ? '待保存' : ({
-  success: '检测通过', failed: '检测异常', untested: '未检测',
+  success: metadataCheck.value ? '资源版本已核对' : '检测通过', failed: '检测异常', untested: '未检测',
 }[props.status || 'untested'] || '未检测'))
 const style = computed(() => props.unsaved ? 'warning' : props.status === 'success' ? 'success' : props.status === 'failed' ? 'danger' : 'info')
 </script>
@@ -29,7 +30,7 @@ const style = computed(() => props.unsaved ? 'warning' : props.status === 'succe
       <el-button v-if="canCheck && !unsaved" type="primary" link :loading="checking" :disabled="disabled"
         :aria-label="'检测资源 ' + name + '（v' + version + '）'" @click="emit('check')">检测</el-button>
     </div>
-    <p v-if="!unsaved && message" class="binding-check-message" :class="{ 'check-failed': status === 'failed' }">{{ message }}</p>
+    <p v-if="!unsaved && message && !metadataCheck" class="binding-check-message" :class="{ 'check-failed': status === 'failed' }">{{ message }}</p>
     <p v-if="!unsaved && error" class="binding-check-message check-failed" role="alert">{{ error }}</p>
   </div>
 </template>

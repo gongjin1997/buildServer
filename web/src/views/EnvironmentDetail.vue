@@ -68,11 +68,10 @@ const sections = computed(() =>
       key: 'infra', step: 1,
       label: '基础设施',
       panels: [
-        { key: 'baseline', label: '资源清单', show: session.can('environment.config', 'resource.view', 'resource.manage', 'namespace.view') },
-        { key: 'resources', label: '资源台账', show: session.can('resource.view', 'resource.manage') },
+        { key: 'resources', label: '资源台账', show: session.can('resource.view', 'resource.manage', 'environment.config', 'namespace.view') },
         { key: 'request', label: '基础设施配置项', show: session.can('environment.config', 'resource.view', 'namespace.view') },
-        { key: 'namespaces', label: '集群与命名空间', parent: 'baseline', show: session.can('namespace.view', 'environment.config', 'project.manage') },
-        { key: 'preparations', label: '集群准备记录', parent: 'baseline', show: session.can('namespace.view', 'environment.config') },
+        { key: 'namespaces', label: '集群与命名空间', show: session.can('namespace.view', 'environment.config', 'project.manage') },
+        { key: 'preparations', label: '集群准备记录', show: session.can('namespace.view', 'environment.config') },
       ],
     },
     {
@@ -110,6 +109,7 @@ const tools = computed(() => [
 const toolPanel = computed(() => route.query.tab === 'tools' ? tools.value.find((t) => t.key === route.query.panel)?.key : undefined)
 const section = computed(() => toolPanel.value ? undefined : sections.value.find((s) => s.key === route.query.tab) || sections.value[0])
 const panel = computed(() => toolPanel.value || section.value?.panels.find((p) => p.key === route.query.panel)?.key || section.value?.panels[0]?.key)
+const editingResourceTargets = computed(() => panel.value === 'resources' && !!(route.query.focus_slot || route.query.mode === 'targets'))
 const visiblePanels = computed(() => {
   const panels: Panel[] = section.value?.panels || []
   return panels.filter(p => !p.parent || !panels.some(other => other.key === p.parent))
@@ -380,7 +380,7 @@ function namespacesUpdated() {
           <nav class="panel-nav" aria-label="环境工具">
             <RouterLink v-for="t in tools" :key="t.key" :to="destination('tools', t.key)" :aria-current="t.key === toolPanel ? 'page' : undefined">{{ t.label }}</RouterLink>
           </nav>
-          <RouterLink v-if="toolPanel === 'cce-baseline' && overviewLink('infra','baseline')" :to="destination('infra','baseline')" class="tool-close">返回资源清单</RouterLink>
+          <RouterLink v-if="toolPanel === 'cce-baseline' && overviewLink('infra','resources')" :to="destination('infra','resources')" class="tool-close">返回资源台账</RouterLink>
           <RouterLink v-else :to="destination('overview')" class="tool-close">返回交付概览</RouterLink>
         </div>
         <div v-else-if="section && (visiblePanels.length > 1 || currentPanel?.parent)" class="panel-strip">
@@ -393,8 +393,16 @@ function namespacesUpdated() {
         <RouterLink v-if="panel === 'templates' && profiles" :to="destination('units','architecture')">维护资源绑定的架构字段</RouterLink>
         <EnvironmentOverview v-if="section?.key === 'overview'" :key="id" ref="overview" :environment-id="id" :panel-link="overviewLink" />
         <EnvironmentNamespaces v-else-if="panel === 'namespaces'" :environment="env" @updated="namespacesUpdated" />
-        <EnvironmentBaseline v-else-if="panel === 'baseline'" :key="id" ref="requests" :environment-id="id" :namespaces="env.namespaces" @saved="load" />
-        <Resources v-else-if="panel === 'resources'" :environment-id="id" />
+        <template v-else-if="panel === 'resources'">
+          <template v-if="editingResourceTargets">
+            <RouterLink :to="destination('infra','resources')">返回资源台账</RouterLink>
+            <EnvironmentBaseline single-slot :key="id" ref="requests" :environment-id="id" :namespaces="env.namespaces" @saved="load" />
+          </template>
+          <template v-else>
+            <RouterLink v-if="session.can('environment.config', 'namespace.view')" :to="{ ...destination('infra','resources'), query: { ...destination('infra','resources').query, mode: 'targets' } }">环境资源绑定</RouterLink>
+            <Resources v-if="session.can('resource.view', 'resource.manage')" :environment-id="id" />
+          </template>
+        </template>
         <EnvironmentPreparations v-else-if="panel === 'preparations'" :key="id" :environment="env" @updated="load" />
         <EnvironmentRequest v-else-if="panel === 'request'" :key="id + '/parameters'" ref="requests" :environment-id="id" @saved="load" />
         <EnvironmentUnits v-else-if="panel === 'units'" :key="id" ref="bindings" :environment-id="id" />

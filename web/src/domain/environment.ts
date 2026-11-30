@@ -66,7 +66,7 @@ const legacyPanels: Record<string, [string, string?]> = {
 // The environment page follows the delivery main line (overview → infra → units → config → release).
 // Links written for the earlier step layout are rewritten here, before the page loads.
 const legacyEnvironmentLocations: Record<string, [string, string?]> = {
-  'resources/request': ['infra', 'request'], 'resources/catalog': ['infra', 'resources'], 'resources/slots': ['infra', 'baseline'], 'infra/registry': ['infra', 'baseline'],
+  'resources/request': ['infra', 'request'], 'resources/catalog': ['infra', 'resources'], 'infra/baseline': ['infra', 'resources'], 'resources/slots': ['infra', 'resources'], 'infra/registry': ['infra', 'resources'],
   'resources/namespaces': ['infra', 'namespaces'], 'resources/bindings': ['units', 'units'], resources: ['infra'],
   'bindings/applications': ['units', 'units'], bindings: ['units', 'units'],
   'system/global': ['config', 'global'], 'system/control': ['config', 'control'], 'system/unit': ['config', 'unit'],

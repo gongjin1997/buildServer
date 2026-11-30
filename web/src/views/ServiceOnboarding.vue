@@ -367,7 +367,7 @@ function leave() {
       <span v-else>环境尚未绑定{{ item.requirement === 'cluster' ? '集群' : '目标镜像仓库' }}{{ item.target_name ? '（' + item.target_name + '）' : '' }}</span>
       <el-tag v-if="item.done" size="small" type="success" effect="light">已完成</el-tag>
       <el-button v-else-if="item.type === 'environment_slot' && item.allowed" link type="primary"
-        @click="router.push({ path: '/environments/' + item.environment_id, query: { tab: 'infra', panel: 'baseline', focus_slot: item.requirement } })">配置{{ item.requirement === 'cluster' ? '目标集群' : '镜像仓库' }}</el-button>
+        @click="router.push({ path: '/environments/' + item.environment_id, query: { tab: 'infra', panel: 'resources', focus_slot: item.requirement } })">配置{{ item.requirement === 'cluster' ? '目标集群' : '镜像仓库' }}</el-button>
       <el-button v-else-if="item.allowed" type="primary" plain size="small" :loading="busy" @click="applySuggestion(item)">{{ item.type === 'project_registry_grant' ? '授权' : '应用' }}</el-button>
       <small v-else class="muted">需要{{ item.type === 'app_tier_target' ? '应用管理' : item.type === 'project_registry_grant' ? '项目管理' : '环境配置' }}权限</small>
     </div>

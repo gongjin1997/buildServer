@@ -104,6 +104,32 @@ func TestCCEBaselinePreviewApplyPreservesConfigurationAndReplays(t *testing.T) {
 	if err != nil || store.Object(template["spec"])["snapshot_observations"] == nil {
 		t.Fatal("normal template edit erased snapshot provenance", err)
 	}
+	// Import registers both observed workloads as drafts, including their workload target identity.
+	registered, err := environmentUnitTargets(ctx, s.DB.SQL, store.Int(env["id"]))
+	if err != nil || len(registered) != 2 {
+		t.Fatalf("expected two registered targets, got %d: %v", len(registered), err)
+	}
+	seen := map[string]bool{}
+	for _, identity := range registered {
+		id := identity["id"]
+		status, result, _ := call(t, s, "GET", base+"/system-config?view=unit&unit_id="+store.String(id)+"&key=INSTANCE", nil, cookie, false)
+		rows := store.Array(result["items"])
+		if status != 200 || len(rows) != 1 {
+			t.Fatalf("unit scope HTTP %d rows=%d error=%v", status, len(rows), result["message"])
+		}
+		row := store.Object(rows[0])
+		if row["key"] != "INSTANCE" || row["value"] != identity["name"] || row["source"] != "集群快照" {
+			t.Fatal("snapshot value does not match registered workload")
+		}
+		seen[store.String(row["value"])] = true
+	}
+	if len(seen) != 2 {
+		t.Fatal("sibling units shared the same snapshot value")
+	}
+	status, onlyGlobal, _ := call(t, s, "GET", base+"/system-config?view=global&key=INSTANCE", nil, cookie, false)
+	if status != 200 || len(store.Array(onlyGlobal["items"])) != 0 {
+		t.Fatal("unit observation appeared in global configuration")
+	}
 }
 
 func TestCCEBaselineRejectsStaleForeignAndUnprivilegedConfirmation(t *testing.T) {

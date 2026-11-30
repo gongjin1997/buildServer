@@ -425,8 +425,8 @@ async function recycleField(row: SystemConfigRow) {
       hide-index
       @loaded="pageRows = $event.items"
       :columns="columns"
-      :action-width="selected ? 174 : 110"
-      :inactive="!validView || imageOnly"
+      :action-width="selected ? 174 : 128"
+      :inactive="!validView || imageOnly && view !== 'unit'"
       :current-page="list.page.value"
       :page-size="list.size.value"
       :editing-row-key="selected?.id"
@@ -437,16 +437,16 @@ async function recycleField(row: SystemConfigRow) {
       <template #filters>
         <SystemConfigSearch v-if="view !== 'unit' || units.length || unitLoading"
           v-model:filters="filters" v-model:unit="unitDraft" v-model:app="appDraft"
-          :view="view" :fixed-unit="fixedUnit" :expandable="validView && !imageOnly"
+          :view="view" :fixed-unit="fixedUnit" :expandable="validView && (!imageOnly || view === 'unit')"
           :applied-advanced="activeAdvanced" :filled-advanced="filledAdvanced"
-          :show-fields="view !== 'unit' || validView && !imageOnly" :app-options="appOptions" :eligible-units="eligibleUnits"
+          :show-fields="view !== 'unit' || validView" :app-options="appOptions" :eligible-units="eligibleUnits"
           :unit-options="unitOptions" :unit-loading="unitLoading" :kinds="kindChoices" :text-filters="visibleTextFilters"
           @submit="search.apply()" @reset="search.apply(true)" @change-app="search.changeApp" />
         <el-alert v-if="unitError && validView && !imageOnly" :title="unitError" type="error" :closable="false" show-icon>
           <el-button link type="primary" @click="unitCatalog.reload()">重试</el-button>
         </el-alert>
       </template>
-      <template #empty v-if="!validView || imageOnly">
+      <template #empty v-if="!validView || imageOnly && view !== 'unit'">
         <el-alert v-if="unitError" :title="unitError" type="error" :closable="false" show-icon>
           <el-button link type="primary" @click="unitCatalog.reload()">重试</el-button>
         </el-alert>
@@ -559,6 +559,7 @@ async function recycleField(row: SystemConfigRow) {
         <el-tag v-else-if="isReference" :type="row.referenced ? 'success' : 'info'" size="small">
           {{ row.referenced ? unitSecretOverride(row) ? '单元敏感值' : '已引用' : '未引用' }}
         </el-tag>
+        <el-tag v-else-if="row.source === '集群快照'" size="small" type="info">{{ row.has_value ? '快照值' : '待核对' }}</el-tag>
         <el-tag v-else :type="row.enabled ? 'success' : 'info'" size="small">
           {{ row.enabled ? '已启用' : '未启用' }}
         </el-tag>

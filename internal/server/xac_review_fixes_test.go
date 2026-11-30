@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"swr.local/swr-builder/internal/configartifact"
 	"testing"
 	"time"
 
@@ -268,17 +269,44 @@ func TestBaselineKeepsCustomPropertiesWhenDraftExists(t *testing.T) {
 		}
 		return store.Int(env["id"])
 	}
-	importEnv("draft-sit", "baseline-sit", "enabled")
-	uat := importEnv("draft-uat", "baseline-uat", "disabled")
-	draft, err := s.DB.One(ctx, "SELECT d.content_encrypted FROM app_config_artifact_drafts d JOIN apps a ON a.id=d.app_id WHERE a.name='orders'")
+	// Seed a real application draft independently of either environment. Each
+	// import must preserve it and expose the custom property through its own units.
+	sit := importEnv("draft-sit", "baseline-sit", "enabled")
+	app, err := s.DB.One(ctx, "SELECT id FROM apps WHERE name='orders'")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pack, err := s.decodeDraftPack(draft["content_encrypted"]); err != nil || pack.Global["custom.feature.flag"] != "enabled" {
-		t.Fatalf("the first import seeds the draft and later imports leave it alone: %v %+v", err, pack)
+	pack, err := configartifact.FromFiles(map[string][]byte{"config_global": []byte("keep.operator=true\n")}, "operator")
+	if err != nil {
+		t.Fatal(err)
 	}
-	row, err := s.DB.One(ctx, "SELECT c.value_text FROM environment_catalog c JOIN apps a ON a.id=c.app_id WHERE c.environment_id=$1 AND c.key_name='custom.feature.flag' AND a.name='orders' AND c.deleted_at IS NULL", uat)
-	if err != nil || row["value_text"] != "disabled" {
-		t.Fatalf("the second environment keeps its own custom value: %v %v", row, err)
+	cipher, err := s.Box.Encrypt(store.JSON(pack))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec(ctx, "INSERT INTO app_config_artifact_drafts(app_id,version,template_version,content_encrypted) VALUES($1,1,1,$2)", app["id"], cipher); err != nil {
+		t.Fatal(err)
+	}
+	uat := importEnv("draft-uat", "baseline-uat", "disabled")
+	row, err := s.DB.One(ctx, "SELECT content_encrypted FROM app_config_artifact_drafts WHERE app_id=$1", app["id"])
+	if err != nil || store.String(row["content_encrypted"]) != cipher {
+		t.Fatal("operator draft changed", err)
+	}
+	for _, sample := range []struct {
+		env      int64
+		expected string
+	}{{sit, "enabled"}, {uat, "disabled"}} {
+		units, err := environmentUnitTargets(ctx, s.DB.SQL, sample.env)
+		if err != nil || len(units) == 0 {
+			t.Fatal("no observed units", err)
+		}
+		for _, unit := range units {
+			path := fmt.Sprintf("/api/environments/%d/system-config?view=unit&unit_id=%v&key=custom.feature.flag", sample.env, unit["id"])
+			status, result, _ := call(t, s, "GET", path, nil, cookie, false)
+			rows := store.Array(result["items"])
+			if status != 200 || len(rows) != 1 || store.Object(rows[0])["value"] != sample.expected {
+				t.Fatalf("unit property isolation status=%d rows=%d", status, len(rows))
+			}
+		}
 	}
 }

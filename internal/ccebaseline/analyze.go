@@ -52,7 +52,7 @@ func Analyze(raw []byte, displayNames string, options Options) (*Plan, error) {
 	}
 	p := &Plan{SourceDigest: fmt.Sprintf("%x", sha256.Sum256(raw)), CollectedAt: s.CollectedAt, Tier: s.Cluster.Tiers[0], ClusterName: s.Cluster.Name,
 		Namespaces: []string{}, Projects: []Project{}, Applications: []Application{}, Fields: []Field{}, Resources: []Resource{}, Units: []Unit{}, Warnings: []string{}, Counts: map[string]int{},
-		HealthIssues: []HealthIssue{}, DiscoveredMiddleware: []MiddlewareCandidate{}, CustomPropertyFiles: map[string]map[string]string{}, SuggestedRegistryOrgs: map[string][]string{}}
+		HealthIssues: []HealthIssue{}, DiscoveredMiddleware: []MiddlewareCandidate{}, SuggestedRegistryOrgs: map[string][]string{}}
 	a := &analyzer{plan: p, warnings: map[string]bool{}, files: map[string]parsedFile{}}
 	if p.ClusterName == "" {
 		a.warn("cluster.name 缺失")
@@ -341,7 +341,19 @@ func (a *analyzer) promote() {
 		fs := groups[id]
 		semanticKey := fs[0].Category + "\x00" + fs[0].Key
 		family := id[strings.LastIndex(id, "\x00")+1:]
-		if !strings.Contains(family, "custom") && len(families[semanticKey]) == 1 && uniform(fs, len(a.states)) {
+		if fs[0].Category == CategoryRuntime {
+			for i := range fs {
+				if len(appFamilies[fs[i].AppKey+"\x00"+semanticKey]) > 1 {
+					fs[i].Pending = true
+					fs[i].Reason = "同键来源不同，待确认"
+				}
+			}
+			if strings.Contains(family, "custom") || WorkloadConfigKey(fs[0].Key) {
+				a.plan.Fields = append(a.plan.Fields, fs...)
+				continue
+			}
+		}
+		if len(families[semanticKey]) == 1 && (fs[0].Category != CategoryRuntime || len(a.states) > 1 || sharedFileFamily(family)) && uniform(fs, len(a.states)) {
 			a.plan.Fields = append(a.plan.Fields, promoteFields(fs, ScopeEnvironment))
 			continue
 		}
@@ -362,6 +374,10 @@ func (a *analyzer) promote() {
 				a.plan.Fields = append(append(a.plan.Fields, f), pending...)
 				continue
 			}
+		}
+		if fs[0].Category == CategoryRuntime {
+			a.plan.Fields = append(a.plan.Fields, fs...)
+			continue
 		}
 		byApp := map[string][]Field{}
 		for _, f := range fs {
@@ -389,6 +405,15 @@ func (a *analyzer) promote() {
 		bk := []string{b.Category, b.Key, b.Scope, b.ProjectKey, b.AppKey, b.Namespace, b.Unit, b.Source, b.Kind, value(b)}
 		return strings.Join(ak, "\x00") < strings.Join(bk, "\x00")
 	})
+}
+
+// WorkloadConfigKey identifies envFrom keys that describe an application or workload even when a small snapshot has one consumer.
+func WorkloadConfigKey(key string) bool {
+	switch key {
+	case "his_app_id", "pcloud_app_name", "pcloud_subapp_name", "project", "JAVA_OPTS", "SW_CONFIG", "ADS_GRAY":
+		return true
+	}
+	return false
 }
 
 func sharedFileFamily(family string) bool {

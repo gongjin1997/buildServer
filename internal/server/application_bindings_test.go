@@ -147,7 +147,8 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 		return store.JSON(redactObjects(os))
 	}
 	hit("POST", fields, store.Row{"key": "TEAM_FLAG", "kind": "env", "value": "env-only", "enabled": true}, 200)
-	set("TEAM_FLAG", primary, "unit", store.Row{"value": "", "enabled": true}, 200)
+	// The unit editor starts with local records. Adding an inherited key by name makes the override.
+	hit("POST", fields, store.Row{"key": "TEAM_FLAG", "unit_id": primary, "kind": "env", "description": "", "value": "", "enabled": true}, 200)
 	if strings.Contains(objects(primary), "env-only") || !strings.Contains(objects(worker), "env-only") {
 		t.Fatal("显式空值或环境继承")
 	}
@@ -162,8 +163,8 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 	if _, err = store.Insert(ctx, s.DB.SQL, "parameter_sets", store.Row{"scope_type": "service", "scope_id": primary, "entries": store.JSON([]any{store.Row{"key": "replicas", "value": 2}}), "version": 1, "inherit_enabled": true, "updated_at": now()}); err != nil {
 		t.Fatal(err)
 	}
-	set("image.deploy.replicas", primary, "unit", store.Row{"value": "0", "enabled": true}, 200)
-	set("service.enabled", primary, "unit", store.Row{"value": "false", "enabled": true}, 200)
+	hit("POST", fields, store.Row{"key": "image.deploy.replicas", "unit_id": primary, "kind": "env", "value": "0", "enabled": true}, 200)
+	hit("POST", fields, store.Row{"key": "service.enabled", "unit_id": primary, "kind": "env", "value": "false", "enabled": true}, 200)
 	if !strings.Contains(objects(primary), `"replicas":0`) || strings.Contains(objects(primary), `"kind":"Service"`) {
 		t.Fatal("零副本与禁用 Service 应进入渲染")
 	}

@@ -47,7 +47,7 @@ it('将已关联但检测失败的必需资源置顶，区分关联和通过检�
   expect(checks.find('li').text()).toContain('检测失败')
   expect(checks.get('details').attributes('open')).toBeUndefined()
   expect(checks.get('details').text()).toContain('拉取仓库')
-  expect(checks.get('a').attributes('href')).toContain('panel=baseline')
+  expect(checks.get('a').attributes('href')).toContain('panel=resources')
   view.unmount()
 })
 
@@ -58,7 +58,7 @@ it('只有成功检测才显示通过，全部已关联但未测时保留检查�
   const view = await render()
   expect(view.text()).toContain('必需资源均已关联')
   expect(view.text()).toContain('1 项尚未验证通过')
-  expect(view.get('a[aria-label="目标集群，查看检测"]').attributes('href')).toContain('panel=baseline')
+  expect(view.get('a[aria-label="目标集群，查看检测"]').attributes('href')).toContain('panel=resources')
   await view.setProps({ environmentId: 8 })
   await flushPromises()
   expect(view.text()).toContain('必需资源均已通过检测')

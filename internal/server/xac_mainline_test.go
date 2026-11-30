@@ -306,7 +306,7 @@ func TestTakeoverClassifiesSharedConfigAndCertSecretAsExternal(t *testing.T) {
 	}
 }
 
-func TestCCEBaselineSixLayerSeedingCustomDraftAndHealthChecks(t *testing.T) {
+func TestCCEBaselineKeepsCustomFilesOnUnitsAndReportsHealth(t *testing.T) {
 	s := testServer(t)
 	cookie := loginTest(t, s)
 	ctx := context.Background()
@@ -417,23 +417,16 @@ func TestCCEBaselineSixLayerSeedingCustomDraftAndHealthChecks(t *testing.T) {
 		t.Fatalf("apply failed: %d %v", status, applied)
 	}
 
-	// Custom properties must be in app_config_artifact_drafts, NOT bloating environment_catalog!
+	// A workload file must stay outside the global catalog.
 	catCustom, err := s.DB.Query(ctx, "SELECT key_name FROM environment_catalog WHERE environment_id=$1 AND key_name IN ('custom.feature.flag','custom.batch.size')", envID)
 	if err != nil || len(catCustom) != 0 {
-		t.Fatalf("application-custom.properties should route to artifact draft, not bloat environment_catalog: %v %v", catCustom, err)
+		t.Fatalf("workload properties reached the global catalog: %v %v", catCustom, err)
 	}
-	draftRow, err := s.DB.One(ctx, "SELECT d.app_id,d.content_encrypted FROM app_config_artifact_drafts d JOIN apps a ON a.id=d.app_id WHERE a.name='orders'")
-	if err != nil {
-		t.Fatalf("expected app_config_artifact_drafts seeded for orders: %v", err)
+	// The application keeps its artifact drafts independent of per-workload snapshot files.
+	count, checkErr := s.DB.One(ctx, "SELECT count(*) AS n FROM app_config_artifact_drafts d JOIN apps a ON d.app_id=a.id WHERE a.name='orders'")
+	if checkErr != nil || store.Int(count["n"]) != 0 {
+		t.Fatal("unit snapshot created an application draft", checkErr)
 	}
-	pack, err := s.decodeDraftPack(draftRow["content_encrypted"])
-	if err != nil || pack.Global["custom.feature.flag"] != "enabled" || pack.Global["custom.batch.size"] != "200" {
-		t.Fatalf("artifact draft missing expected custom properties: %v %+v", err, pack)
-	}
-	if _, leaked := pack.Global["j2c.server.ssl.key-store.pwd.password"]; leaked {
-		t.Fatal("secret key leaked into artifact draft!")
-	}
-
 	// Verify environment_app_templates.spec.secret_refs populated and namespace policy_json usable
 	tplRow, err := s.DB.One(ctx, "SELECT spec FROM environment_app_templates WHERE environment_id=$1 LIMIT 1", envID)
 	if err != nil {
@@ -544,10 +537,27 @@ func TestRealSnapshotsSixLayerMetrics(t *testing.T) {
 			mwTypes[mw.Type]++
 		}
 		customKeys := 0
-		for _, kv := range plan.CustomPropertyFiles {
-			customKeys += len(kv)
+		owners := make(map[string]bool, len(plan.Units))
+		for _, unit := range plan.Units {
+			owners[unit.Key] = true
 		}
-		t.Logf("snapshot=%s units=%d apps=%d applog=%d custom_draft_keys=%d middleware=%v health_codes=%v",
+		for _, field := range plan.Fields {
+			if field.Scope == ccebaseline.ScopeUnit && !owners[field.Unit] {
+				t.Fatalf("unit owner missing for %s", field.Key)
+			}
+			if field.Category == ccebaseline.CategoryRuntime && ccebaseline.WorkloadConfigKey(field.Key) && field.Scope != ccebaseline.ScopeUnit {
+				t.Fatalf("workload key %s reached a shared scope", field.Key)
+			}
+			if field.Category == ccebaseline.CategoryRuntime && ccebaseline.IsCustomPropertySource(field.Source) {
+				if field.Scope != ccebaseline.ScopeUnit || field.Unit == "" {
+					t.Fatalf("custom key %s has no deployment unit", field.Key)
+				}
+				if !field.Secret && !field.Pending && field.Value != nil {
+					customKeys++
+				}
+			}
+		}
+		t.Logf("snapshot=%s units=%d apps=%d applog=%d unit_custom_keys=%d middleware=%v health_codes=%v",
 			filepath.Base(p), len(plan.Units), len(plan.Applications), applogCount, customKeys, mwTypes, issueCodes)
 	}
 }

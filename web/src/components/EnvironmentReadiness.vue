@@ -82,7 +82,7 @@ function action(item: ReadinessItem) {
     if (to) return { label: writable ? '关联命名空间' : '查看命名空间', to }
   }
   const checking = item.status === 'configured'
-  const slot = props.panelLink('infra', 'baseline', !checking && writable ? { focus_slot: item.key } : undefined)
+  const slot = props.panelLink('infra', 'resources', !checking && writable ? { focus_slot: item.key } : undefined)
   if (slot) {
     if (checking) return { label: '查看检测', to: slot }
     return { label: item.type === 'cluster' ? '查看集群选择' : '查看资源选择', to: slot }
@@ -96,7 +96,7 @@ const groups = computed(() => [true, false].map(mandatory => {
       ...item, state: state(item), action: action(item),
       detail: detail(item),
       defaultLink: item.key === 'namespace' && item.namespace_count && session.global('environment.config')
-        ? props.panelLink('infra', 'baseline', { focus_slot: 'namespace' }) : undefined,
+        ? props.panelLink('infra', 'resources', { focus_slot: 'namespace' }) : undefined,
     }))
   return { mandatory, items, hasFailure: items.some(item => item.check_status === 'failed') }
 }).filter(group => group.items.length))

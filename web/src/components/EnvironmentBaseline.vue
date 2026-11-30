@@ -14,7 +14,7 @@ import EnvironmentSlotDialog from './EnvironmentSlotDialog.vue'
 import ResourceConfigKeys from './ResourceConfigKeys.vue'
 import ClusterSnapshotDialog from './ClusterSnapshotDialog.vue'
 
-const props = defineProps<{ environmentId: number; namespaces?: { id: number }[] }>()
+const props = defineProps<{ singleSlot?: boolean; environmentId: number; namespaces?: { id: number }[] }>()
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute(), router = useRouter(), session = useSession()
 const base = computed(() => '/api/environments/' + props.environmentId)
@@ -113,7 +113,7 @@ async function reload() {
       state.value = data
     }
   } catch (e) {
-    if (!request.signal.aborted) loadError.value = errorMessage(e, '资源清单加载失败')
+    if (!request.signal.aborted) loadError.value = errorMessage(e, '资源绑定加载失败')
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
@@ -198,12 +198,23 @@ async function remove(slot: EnvironmentSlot) {
   } catch (e) { error.value = errorMessage(e, '移除资源项失败') }
   finally { busy.value = false }
 }
+const visibleTargetSlots = computed(() => rows.value.flatMap(group => group.items))
+const selectedTargetSlot = computed(() => {
+  const requested = String(route.query.focus_slot || '')
+  return visibleTargetSlots.value.find(item => item.slot.key === requested)?.slot.key || visibleTargetSlots.value[0]?.slot.key
+})
+const targetSlotGroups = computed(() => props.singleSlot
+  ? rows.value.map(group => ({ ...group, items: group.items.filter(item => item.slot.key === selectedTargetSlot.value) })).filter(group => group.items.length)
+  : rows.value)
+async function chooseTargetSlot(value: string) {
+  await router.replace({ query: { ...route.query, focus_slot: value, choose_resource: undefined } })
+}
 </script>
 <template>
   <section class="baseline-sheet" aria-labelledby="baseline-title" :aria-busy="loading">
     <header class="baseline-heading">
-      <div><h2 id="baseline-title">环境资源清单</h2>
-        <p v-if="state">{{ pending ? '还有 ' + pending + ' 项必需资源待处理。' : '必需资源均已关联。' }}按需项由应用实际使用的服务决定。</p>
+      <div><h2 id="baseline-title">环境资源绑定</h2>
+        <p v-if="state">{{ pending ? pending + ' 项待关联' : '必需资源已关联' }}</p>
       </div>
       <div class="table-actions">
         <RouterLink v-if="session.global('platform.admin')" :to="{ query: { tab: 'tools', panel: 'cce-baseline' } }">导入集群快照</RouterLink>
@@ -212,8 +223,13 @@ async function remove(slot: EnvironmentSlot) {
     </header>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false"><el-button link @click="reload">重试</el-button></el-alert>
     <el-alert v-if="error && !focused" :title="error" type="error" :closable="false" />
-    <section v-for="group in rows" :key="group.title" class="baseline-group" :aria-label="group.title">
-      <h3>{{ group.title }} <span class="num">{{ group.items.length }}</span></h3>
+    <label v-if="singleSlot && visibleTargetSlots.length" class="target-slot-choice">资源项
+      <el-select :model-value="selectedTargetSlot" aria-label="选择环境资源绑定" filterable @update:model-value="chooseTargetSlot">
+        <el-option v-for="item in visibleTargetSlots" :key="item.slot.key" :label="item.slot.readiness.label" :value="item.slot.key" />
+      </el-select>
+    </label>
+    <section v-for="group in targetSlotGroups" :key="group.title" class="baseline-group" :aria-label="group.title">
+      <h3 v-if="!singleSlot">{{ group.title }} <span class="num">{{ group.items.length }}</span></h3>
       <ul><li v-for="{slot, state: rowState, detail: target, supply: source, hint, output} in group.items" :key="slot.key" :id="'slot-' + slot.key" tabindex="-1">
         <div class="baseline-row">
           <div class="baseline-item"><strong>{{ slot.readiness.label }}</strong>
@@ -252,6 +268,7 @@ async function remove(slot: EnvironmentSlot) {
   </section>
 </template>
 <style scoped>
+.target-slot-choice { display: grid; gap: 6px; max-width: 26rem; margin-block: 12px; }
 .baseline-sheet { min-width: 0; }
 .baseline-heading, .baseline-group h3, .baseline-related, .baseline-actions, .baseline-target { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .baseline-heading { justify-content: space-between; margin-bottom: 20px; }

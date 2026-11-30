@@ -25,10 +25,9 @@ type Plan struct {
 	Warnings     []string       `json:"warnings"`
 	Counts       map[string]int `json:"counts"`
 	// Extended diagnostics & structured seed artifacts (excluded from Plan's fixed 12-key JSON schema).
-	HealthIssues          []HealthIssue                `json:"-"`
-	DiscoveredMiddleware  []MiddlewareCandidate        `json:"-"`
-	CustomPropertyFiles   map[string]map[string]string `json:"-"`
-	SuggestedRegistryOrgs map[string][]string          `json:"-"`
+	HealthIssues          []HealthIssue         `json:"-"`
+	DiscoveredMiddleware  []MiddlewareCandidate `json:"-"`
+	SuggestedRegistryOrgs map[string][]string   `json:"-"`
 }
 
 type HealthIssue struct {

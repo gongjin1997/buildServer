@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"swr.local/swr-builder/internal/ccebaseline"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
@@ -142,18 +143,52 @@ func unitConsumesField(r store.Row, t unitTarget, sid int64) bool {
 	return store.Bool(projected["enabled"]) && d["support"] != "inventory"
 }
 
+// The unit list contains this unit's definitions and its explicit overrides.
+// Effective configuration for rendering still includes inherited environment values.
+func configRowInView(row store.Row, view string, unitID int64) bool {
+	definition := store.Object(row["definition"])
+	owner := store.Int(definition["owner_unit"])
+	if owner != 0 && owner != unitID {
+		return false
+	}
+	switch view {
+	case "unit":
+		return unitID > 0 && (owner == unitID || row["override_id"] != nil)
+	case "global", "control":
+		source := store.String(definition["baseline_source"])
+		if row["category"] == "runtime" && source != "" && (ccebaseline.WorkloadConfigKey(store.String(row["key_name"])) || ccebaseline.IsCustomPropertySource(source)) {
+			return false
+		}
+		return owner == 0 && store.Int(row["app_id"]) == 0
+	default:
+		return true
+	}
+}
+
+// Explicit unit configuration supersedes snapshot observations for the same key.
+func appendConfigSources(rows, sources []store.Row) []store.Row {
+	keys := map[string]bool{}
+	for _, row := range rows {
+		key := store.String(row["key"])
+		if key == "" {
+			key = store.String(row["key_name"])
+		}
+		keys[key] = true
+	}
+	for _, row := range sources {
+		key := store.String(row["key"])
+		if row["source"] == "集群快照" && keys[key] {
+			continue
+		}
+		rows = append(rows, row)
+		keys[key] = true
+	}
+	return rows
+}
+
 func (s *Server) systemFields(q *Request) (any, error) {
 	if _, e := s.workspaceEnv(q); e != nil {
 		return nil, e
-	}
-	sid := q.Int("unit_id")
-	var unit store.Row
-	var err error
-	if sid != 0 {
-		unit, err = s.workspaceUnit(q, sid, false)
-		if err != nil {
-			return nil, err
-		}
 	}
 	view := q.R.URL.Query().Get("view")
 	if view == "" {
@@ -161,6 +196,18 @@ func (s *Server) systemFields(q *Request) (any, error) {
 	}
 	if view != "global" && view != "control" && view != "unit" && view != "sensitive" {
 		return nil, invalid("配置视图无效")
+	}
+	sid := int64(0)
+	if view == "unit" || view == "sensitive" {
+		sid = q.Int("unit_id")
+	}
+	var unit store.Row
+	var err error
+	if sid != 0 {
+		unit, err = s.workspaceUnit(q, sid, false)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if view == "unit" && sid == 0 {
 		return store.Row{"items": []any{}, "total": 0}, nil
@@ -179,7 +226,7 @@ func (s *Server) systemFields(q *Request) (any, error) {
 	needle := strings.ToLower(strings.TrimSpace(q.R.URL.Query().Get("q")))
 	for _, r := range rows {
 		d := store.Object(r["definition"])
-		if store.Int(d["owner_unit"]) > 0 && store.Int(d["owner_unit"]) != sid {
+		if !configRowInView(r, view, sid) {
 			continue
 		}
 		if category != "" && category != r["category"] && !(category == "structure" && r["category"] == "deployment") {
@@ -212,7 +259,7 @@ func (s *Server) systemFields(q *Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, extras...)
+		out = appendConfigSources(out, extras)
 	}
 	filtered := out[:0]
 	for _, r := range out {
@@ -267,7 +314,13 @@ func (s *Server) saveSystemField(q *Request) (any, error) {
 		var err error
 		var r store.Row
 		if create {
-			r, err = newWorkspaceField(q, tx, unit, "runtime", m)
+			r, err = newInteractiveField(q, tx, unit, m)
+			if err == nil && sid > 0 && store.Int(r["id"]) > 0 {
+				// Adding an inherited key creates an explicit unit override. Shared metadata still belongs to the environment.
+				delete(m, "description")
+				delete(m, "groups")
+				delete(m, "flows")
+			}
 		} else {
 			r, err = store.One(ctx, tx, fieldQuery+" AND c.id=$4", q.ID(), store.Int(unit["app_id"]), sid, field)
 		}
@@ -288,6 +341,36 @@ func (s *Server) saveSystemField(q *Request) (any, error) {
 	}
 	q.Audit("environment.field.save", field)
 	return store.Row{"id": field}, nil
+}
+
+// Resolve a shared key explicitly requested in the unit's add form.
+func newInteractiveField(q *Request, tx *sql.Tx, unit, m store.Row) (store.Row, error) {
+	ctx, sid, key := q.Context(), store.Int(unit["id"]), strings.TrimSpace(store.String(m["key"]))
+	if sid > 0 {
+		// Prefer the application's matching definition over the environment default.
+		candidates, err := store.Query(ctx, tx, fieldQuery+" AND c.key_name=$4 AND c.category IN ('runtime','structure','deployment') ORDER BY c.app_id DESC,c.id", q.ID(), store.Int(unit["app_id"]), sid, key)
+		if err != nil {
+			return nil, err
+		}
+		var shared store.Row
+		for _, candidate := range candidates {
+			def := store.Object(candidate["definition"])
+			owner := store.Int(def["owner_unit"])
+			if owner == sid || candidate["override_id"] != nil && owner == 0 {
+				return nil, conflict("该部署单元已配置此键")
+			}
+			if owner != 0 || def["support"] == "inventory" || fieldKind(def) != store.String(m["kind"]) {
+				continue
+			}
+			if shared == nil {
+				shared = candidate
+			}
+		}
+		if shared != nil {
+			return shared, nil
+		}
+	}
+	return newWorkspaceField(q, tx, unit, "runtime", m)
 }
 
 // A private unit definition and its value are created together after the same checks as an ordinary edit.
@@ -333,6 +416,7 @@ func newWorkspaceField(q *Request, tx *sql.Tx, unit store.Row, category string, 
 	if err != nil {
 		return nil, err
 	}
+
 	for _, other := range rows {
 		definition := store.Object(other["definition"])
 		if category == "runtime" && definition["category"] == "runtime" && definition["support"] == "inventory" {

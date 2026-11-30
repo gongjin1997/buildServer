@@ -363,7 +363,9 @@ func (s *Server) transferFields(q *Request, t transferTarget) ([]store.Row, erro
 		} else if cat == "request" || cat == "architecture" || store.Bool(d["secret"]) != (t.view == "sensitive") {
 			continue
 		}
-		fields = append(fields, r)
+		if configRowInView(r, t.view, t.target.Service) {
+			fields = append(fields, r)
+		}
 	}
 	if t.view == "request" {
 		// Older application forms stored custom keys only in the request. Keep them transferable.
@@ -388,7 +390,7 @@ func (s *Server) transferFields(q *Request, t transferTarget) ([]store.Row, erro
 	if err != nil {
 		return nil, err
 	}
-	return append(fields, extras...), nil
+	return appendConfigSources(fields, extras), nil
 }
 
 func transferMatches(q *Request, t transferTarget, r store.Row) bool {

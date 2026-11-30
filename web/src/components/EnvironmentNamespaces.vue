@@ -365,7 +365,7 @@ async function removeRegistration(id: number) {
           </el-select>
         </el-form-item>
         <p v-if="unavailableCluster" class="field-help">环境原先选择的集群当前不可用。
-          <RouterLink :to="{ query: { ...route.query, tab: 'infra', panel: 'baseline', focus_slot: 'cluster' } }">调整环境目标集群</RouterLink>
+          <RouterLink :to="{ query: { ...route.query, tab: 'infra', panel: 'resources', focus_slot: 'cluster' } }">调整环境目标集群</RouterLink>
         </p>
         <el-form-item v-if="session.global('cluster.manage')">
           <el-radio-group v-model="ns.mode" aria-label="命名空间登记方式" :disabled="busy" @change="error = ''">

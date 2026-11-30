@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"swr.local/swr-builder/internal/ccebaseline"
-	"swr.local/swr-builder/internal/configartifact"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
@@ -152,7 +151,7 @@ func (s *Server) cceBaseline(q *Request, apply bool) (any, error) {
 		}
 		// All data used to make a preserve/create decision remains stable until commit. Other writers never
 		// take an advisory lock, so only table locks keep concurrent edits out of this rare, short apply.
-		if _, e := tx.ExecContext(q.Context(), "LOCK TABLE projects,apps,clusters,namespaces,resources,resource_versions,environment_catalog,environment_selections,environment_app_templates,project_namespaces,project_registry_orgs,app_config_artifact_drafts,services,workload_targets IN SHARE ROW EXCLUSIVE MODE"); e != nil {
+		if _, e := tx.ExecContext(q.Context(), "LOCK TABLE projects,apps,clusters,namespaces,resources,resource_versions,environment_catalog,environment_selections,environment_app_templates,project_namespaces,project_registry_orgs,services,workload_targets IN SHARE ROW EXCLUSIVE MODE"); e != nil {
 			return e
 		}
 		if old, e := previous(tx); e == nil {
@@ -202,7 +201,6 @@ func loadCCEBaselineState(ctx context.Context, db store.Queryer, env int64) (sto
 		{"selections", "SELECT requirement,target_type,target_id,target_organization FROM environment_selections WHERE environment_id=$1 ORDER BY requirement", []any{env}},
 		{"templates", "SELECT app_id,version,spec FROM environment_app_templates WHERE environment_id=$1 ORDER BY app_id", []any{env}},
 		{"project_namespaces", "SELECT project_id,namespace_id FROM project_namespaces ORDER BY project_id,namespace_id", nil},
-		{"artifact_drafts", "SELECT app_id,version FROM app_config_artifact_drafts ORDER BY app_id", nil},
 		{"units", `SELECT s.id,s.name,s.namespace_id,t.kind AS target_kind,t.name AS target_name FROM services s
 			JOIN namespaces n ON n.id=s.namespace_id LEFT JOIN workload_targets t ON t.service_id=s.id
 			WHERE n.environment_id=$1 AND s.deleted_at IS NULL ORDER BY s.id`, []any{env}},
@@ -581,67 +579,14 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 		}
 		add("application_template", app.Key, app.Name, "create", "铺入工作负载类型、敏感键引用及外部依赖观察记录，配置声明待接入后确认")
 	}
-	// REC-49: Route per-application application-custom.properties into app_config_artifact_drafts
-	// instead of flooding environment_catalog with thousands of per-app property rows.
-	existingDrafts := map[int64]bool{}
-	for _, d := range baselineRows(state, "artifact_drafts") {
-		existingDrafts[store.Int(d["app_id"])] = true
-	}
-	routedCustomApp := map[string]bool{}
-	for _, app := range plan.Applications {
-		props := plan.CustomPropertyFiles[app.Key]
-		if len(props) == 0 {
-			continue
-		}
-		aid := apps[app.Key]
-		if aid == 0 {
-			continue
-		}
-		if existingDrafts[aid] {
-			// The draft belongs to the application, not to this environment: leave it alone and keep this
-			// environment's custom values in the catalog, as before drafts were seeded, instead of dropping them.
-			add("artifact_draft", app.Key, app.Name, "keep", "保留已有应用配置制品草稿，本环境的 custom 属性登记为应用预置")
-			continue
-		}
-		routedCustomApp[app.Key] = true
-		if apply {
-			var propBuf strings.Builder
-			propKeys := make([]string, 0, len(props))
-			for k := range props {
-				propKeys = append(propKeys, k)
-			}
-			slices.Sort(propKeys)
-			for _, k := range propKeys {
-				v := strings.ReplaceAll(strings.ReplaceAll(props[k], "\\", "\\\\"), "\n", "\\n")
-				propBuf.WriteString(k)
-				propBuf.WriteByte('=')
-				propBuf.WriteString(v)
-				propBuf.WriteByte('\n')
-			}
-			pack, packErr := configartifact.FromFiles(map[string][]byte{"config_global": []byte(propBuf.String())}, "baseline-1")
-			if packErr != nil {
-				return nil, invalid("生成应用配置制品草稿失败：" + packErr.Error())
-			}
-			cipher, encErr := s.Box.Encrypt(store.JSON(pack))
-			if encErr != nil {
-				return nil, encErr
-			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO app_config_artifact_drafts(app_id,version,template_version,content_encrypted) VALUES($1,1,1,$2)", aid, cipher); err != nil {
-				return nil, err
-			}
-		}
-		add("artifact_draft", app.Key, app.Name, "create", fmt.Sprintf("将 %d 项 application-custom.properties 铺入应用配置制品草稿，避免膨胀环境目录", len(props)))
-	}
 	for _, f := range plan.Fields {
 		if f.Scope == "unit" {
-			add("field", f.Unit+"/"+f.Key, f.Key, "pending", "单元作用域待在线接入；"+f.Reason)
-			continue
-		}
-		// Skip per-app custom.properties already routed to app_config_artifact_drafts (REC-49).
-		if f.Category == "runtime" && f.Scope == "application" && !f.Pending && !f.Secret && f.Value != nil && ccebaseline.IsCustomPropertySource(f.Source) && routedCustomApp[f.AppKey] {
-			if _, ok := plan.CustomPropertyFiles[f.AppKey][f.Key]; ok {
-				continue
+			action, reason := "keep", "记录单元快照值"
+			if f.Pending || f.Secret || f.Value == nil {
+				action, reason = "pending", "单元配置待核对"
 			}
+			add("field", f.Unit+"/"+f.Key, f.Key, action, reason)
+			continue
 		}
 		if !requestKey.MatchString(f.Key) {
 			add("field", f.Scope+"/"+f.Key, f.Key, "pending", "配置键包含未展开的模板或不支持的字符，保留来源待确认")

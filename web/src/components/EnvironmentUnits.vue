@@ -111,26 +111,28 @@ function readiness(unit: CatalogUnit) {
   if (unit.ready === false) return { label: '待补 ' + new Set(unit.missing || []).size + ' 项', type: 'danger' as const, title: [...new Set(unit.missing || [])].join('、') }
   return { label: '就绪', type: 'success' as const, title: '' }
 }
-interface UnitNode { id: string; label: string; projectId: number; unit?: CatalogUnit; children?: UnitNode[] }
+interface UnitNode { id: string; label: string; app: ProductApp; unit?: CatalogUnit; children?: UnitNode[] }
 const tree = ref<{ setCurrentKey: (value: string) => void }>()
-const nodes = computed<UnitNode[]>(() => groups.value.map(({ project, apps }) => ({
-  id: 'product-' + project.id, label: project.name, projectId: project.id,
-  children: apps.flatMap(entry => entry.units.map(unit => ({ id: 'du-' + unit.id, label: unit.name, projectId: project.id, unit }))),
-})))
+const nodes = computed<UnitNode[]>(() => groups.value.flatMap(({ apps }) => apps.map(({ app, units }) => ({
+  id: 'app-' + app.id, label: app.display_name || app.name, app,
+  children: units.map(unit => ({ id: 'du-' + unit.id, label: unit.name, app, unit })),
+}))))
 const activeNode = computed(() => {
-  const key = Number(route.query.unit_id), product = Number(route.query.project_id)
-  const group = nodes.value.find(n => n.projectId === product)
-  return nodes.value.flatMap(n => n.children || []).find(n => n.unit?.id === key)
-    || (route.query.tree_product === '1' && group ? group : group?.children?.[0] || nodes.value[0]?.children?.[0] || nodes.value[0])
+  const unitId = Number(route.query.unit_id)
+  const unit = nodes.value.flatMap(node => node.children || []).find(node => node.unit?.id === unitId)
+  if (unit) return unit
+  const app = nodes.value.find(node => node.app.id === Number(route.query.app_id))
+    || nodes.value.find(node => node.app.project_id === Number(route.query.project_id)) || nodes.value[0]
+  return route.query.tree_app === '1' || route.query.tree_product === '1' ? app : app?.children?.[0] || app
 })
 const activeUnit = computed(() => activeNode.value?.unit)
-const productApps = computed(() => (catalog.value?.apps || []).filter(app => app.project_id === activeNode.value?.projectId && canCreate(app)))
-const selectedApp = ref<number>()
-watch(productApps, apps => { if (!apps.some(a => a.id === selectedApp.value)) selectedApp.value = apps[0]?.id })
-const createApp = computed(() => productApps.value.find(a => a.id === selectedApp.value))
+const createApp = computed(() => {
+  const node = activeNode.value
+  return node && !node.unit && canCreate(node.app) ? node.app : undefined
+})
 async function selectNode(node: UnitNode) {
-  await router.push({ query: { ...route.query, project_id: String(node.projectId), app_id: node.unit ? String(node.unit.app_id) : undefined,
-    unit_id: node.unit ? String(node.unit.id) : undefined, tree_product: node.unit ? undefined : '1' } })
+  await router.push({ query: { ...route.query, project_id: String(node.app.project_id), app_id: String(node.app.id),
+    unit_id: node.unit ? String(node.unit.id) : undefined, tree_app: node.unit ? undefined : '1', tree_product: undefined } })
   await nextTick()
   if (activeNode.value) tree.value?.setCurrentKey(activeNode.value.id)
 }
@@ -219,7 +221,7 @@ function canVerify(unit: CatalogUnit) {
       </div>
       <el-alert v-if="canRegister" type="warning" show-icon :closable="false"
         :title="`集群快照中有 ${snapshot?.creatable} 个工作负载尚未登记为部署单元`">
-        <p>登记后可在产品树中选择对应部署单元，再核验工作负载。</p>
+
       </el-alert>
       <div class="unit-summary" aria-label="生命周期统计">
         <span>共 <b>{{ units.length }}</b> 个部署单元</span>
@@ -230,9 +232,9 @@ function canVerify(unit: CatalogUnit) {
         <el-button v-else-if="emptyApps" link type="primary" @click="showEmptyApps = true">选择应用新增部署单元</el-button>
       </EmptyState>
       <div v-else class="unit-layout">
-        <aside aria-label="产品与部署单元" class="unit-tree">
-          <h2>产品与部署单元</h2>
-          <el-tree ref="tree" class="unit-navigation-tree" aria-label="产品与部署单元" :data="nodes" node-key="id" default-expand-all highlight-current
+        <aside aria-label="应用与部署单元" class="unit-tree">
+          <h2>应用与部署单元</h2>
+          <el-tree ref="tree" class="unit-navigation-tree" aria-label="应用与部署单元" :data="nodes" node-key="id" default-expand-all highlight-current
             :current-node-key="activeNode?.id" :expand-on-click-node="false" @node-click="selectNode">
             <template #default="{ data }"><span :title="data.label">{{ data.label }}</span><small v-if="data.children" class="num">{{ data.children.length }}</small></template>
           </el-tree>
@@ -255,17 +257,15 @@ function canVerify(unit: CatalogUnit) {
             </template>
           </template>
           <template v-else-if="activeNode"><h2>{{ activeNode.label }}</h2>
-            <p class="muted">{{ activeNode.children?.length ? '选择部署单元，查看所需资源及绑定实例。' : '本产品暂未登记部署单元。' }}</p>
-            <div v-if="productApps.length" class="unit-create"><label>所属应用
-              <el-select v-model="selectedApp" filterable aria-label="新增部署单元的应用"><el-option v-for="app in productApps" :key="app.id" :label="app.display_name || app.name" :value="app.id" /></el-select></label>
-              <template v-if="createApp"><RouterLink :to="createLink(createApp,'new')">新增托管单元</RouterLink><RouterLink :to="createLink(createApp,'import')">登记已有工作负载</RouterLink></template>
+            <p class="muted">{{ activeNode.children?.length ? '选择部署单元查看资源绑定。' : '该应用暂无部署单元。' }}</p>
+            <div v-if="createApp" class="unit-create"><RouterLink :to="createLink(createApp,'new')">新增托管单元</RouterLink><RouterLink :to="createLink(createApp,'import')">登记已有工作负载</RouterLink>
             </div>
           </template>
         </section>
       </div>
     </template>
     <el-dialog v-model="registerOpen" title="登记快照工作负载" width="min(760px, 94vw)" append-to-body>
-      <p class="muted">以下来自本环境已铺底的集群快照。登记为待核验部署单元后会占用该工作负载，避免重复纳管；不会修改集群对象。</p>
+      <p class="muted">登记后可在线核验工作负载。</p>
       <el-table :data="snapshot?.items || []" max-height="420" size="small">
         <el-table-column prop="name" label="工作负载" min-width="200" />
         <el-table-column prop="namespace" label="命名空间" min-width="140" />

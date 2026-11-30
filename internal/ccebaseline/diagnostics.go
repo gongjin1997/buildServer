@@ -3,12 +3,9 @@ package ccebaseline
 import (
 	"fmt"
 	"net/url"
-	"regexp"
 	"sort"
 	"strings"
 )
-
-var safePropKey = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,199}$`)
 
 func IsCustomPropertySource(src string) bool {
 	for _, line := range strings.Split(src, "\n") {
@@ -145,7 +142,6 @@ func (a *analyzer) diagnose(s *snapshot) {
 
 	// Check 2 (broken/relative endpoints) + Middleware discovery + Custom property files.
 	middlewareMap := map[string]MiddlewareCandidate{}
-	customFiles := map[string]map[string]string{}
 	for _, f := range a.plan.Fields {
 		if f.Category != CategoryRuntime || f.Secret || f.Value == nil {
 			continue
@@ -170,13 +166,7 @@ func (a *analyzer) diagnose(s *snapshot) {
 				middlewareMap[cand.Key] = cand
 			}
 		}
-		// Collect per-application application-custom.properties for app_config_artifact_drafts.
-		if f.Scope == ScopeApplication && !f.Pending && IsCustomPropertySource(f.Source) && safePropKey.MatchString(f.Key) && f.AppKey != "" {
-			if customFiles[f.AppKey] == nil {
-				customFiles[f.AppKey] = map[string]string{}
-			}
-			customFiles[f.AppKey][f.Key] = *f.Value
-		}
+
 	}
 
 	sort.Slice(issues, func(i, j int) bool {
@@ -195,7 +185,6 @@ func (a *analyzer) diagnose(s *snapshot) {
 		middleware = append(middleware, middlewareMap[k])
 	}
 	a.plan.DiscoveredMiddleware = middleware
-	a.plan.CustomPropertyFiles = customFiles
 
 	// Collect suggested registry organizations per project.
 	orgSets := map[string]map[string]bool{}

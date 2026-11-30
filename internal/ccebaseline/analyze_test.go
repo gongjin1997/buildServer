@@ -108,12 +108,12 @@ func TestScopesAndNamespaceDifferences(t *testing.T) {
 		t.Fatalf("环境提升错误: %+v", f)
 	}
 	for _, f := range fields(p, "APP_MODE") {
-		if f.Scope != ScopeApplication || f.AppKey == "" || f.ProjectKey == "" || f.Unit != "" {
-			t.Fatalf("应用提升错误: %+v", f)
+		if f.Scope != ScopeUnit || f.AppKey == "" || f.ProjectKey == "" || f.Unit == "" {
+			t.Fatalf("单元归属错误: %+v", f)
 		}
 	}
-	if len(fields(p, "APP_MODE")) != 2 {
-		t.Fatal("应用边界丢失")
+	if len(fields(p, "APP_MODE")) != len(p.Units) {
+		t.Fatal("每个工作负载均应保留该配置")
 	}
 	for _, f := range fields(p, "ZONE") {
 		if f.AppKey == "example-project/alpha" && f.Scope != ScopeUnit {
@@ -197,8 +197,8 @@ func TestFileAndEnvSemanticsNeverMerge(t *testing.T) {
 		t.Fatalf("性质不同字段被合并: %d", len(fs))
 	}
 	for _, f := range fs {
-		if f.Scope != ScopeApplication {
-			t.Fatalf("同应用单命名空间应可应用级: %+v", f)
+		if f.Scope != ScopeUnit || f.Unit == "" {
+			t.Fatalf("单元文件与环境变量应保留单元来源: %+v", f)
 		}
 	}
 	setEnv(&ns, 0, "MODE", "shared")

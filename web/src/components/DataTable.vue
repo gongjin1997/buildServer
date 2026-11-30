@@ -222,8 +222,8 @@ defineExpose({ reload, findRowPage })
           <template #default="{ row }"><div v-if="isEditing(asRow(row))" class="table-record-editor"><slot name="row-editor" :row="asRow(row)" /></div></template>
         </el-table-column>
         <el-table-column v-if="actions && $slots.actions" label="操作" :width="operationWidth" :fixed="mobile ? false : 'right'"
-          :align="inlineEdit ? 'right' : undefined"
-          ><template #default="{ row }"
+          align="center" header-align="center" class-name="record-actions-column">
+          <template #default="{ row }"
             ><div class="row-actions" :data-record-key="getRowKey(asRow(row))" :class="{'env-row-actions': environmentList}"><slot name="actions" :row="asRow(row)" /></div></template
         ></el-table-column>
       </el-table>
@@ -326,4 +326,7 @@ defineExpose({ reload, findRowPage })
 .mobile-record [data-field="value"] { grid-column: 1 / -1; }
 .mobile-record dd :deep(.el-input),
 .mobile-record dd :deep(.el-select) { min-width: 0; max-width: 100%; }
+.table-panel :deep(.el-table .record-actions-column > .cell) { padding-inline: 12px; text-align: center; }
+.table-panel :deep(.el-table .record-actions-column .row-actions) { display: flex; justify-content: center; gap: 8px; }
+.table-panel :deep(.el-table .record-actions-column .el-button + .el-button) { margin-inline-start: 0; }
 </style>

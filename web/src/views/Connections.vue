@@ -17,7 +17,7 @@ const selected = computed(() => sections.value.find(({ key }) => key === route.q
 const environmentReturn = computed(() => {
   const { return_environment, return_panel, project_id, app_id } = route.query
   if (!/^[1-9]\d*$/.test(String(return_environment))) return
-  return { path: '/environments/' + return_environment, query: { tab: 'infra', panel: return_panel==='slots' ? 'baseline' : return_panel==='catalog' ? 'resources' : 'namespaces', focus_slot: return_panel === 'slots' ? route.query.focus_slot : undefined, project_id, app_id } }
+  return { path: '/environments/' + return_environment, query: { tab: 'infra', panel: return_panel==='slots' || return_panel==='catalog' ? 'resources' : 'namespaces', focus_slot: return_panel === 'slots' ? route.query.focus_slot : undefined, project_id, app_id } }
 })
 function select(key: 'registry' | 'clusters') {
   if (key === selected.value?.key) return
@@ -30,7 +30,7 @@ function select(key: 'registry' | 'clusters') {
   <div class="stack collection-page">
     <PageHeader title="基础设施" :refresh="() => list?.reload()" />
     <SectionNav v-if="selected && sections.length > 1" label="连接分类" :items="sections" :selected="selected.key" @select="select" />
-    <RouterLink v-if="environmentReturn" :to="environmentReturn">{{ environmentReturn.query.panel==='baseline'?'返回环境资源清单':environmentReturn.query.panel==='resources'?'返回资源台账':'返回环境命名空间' }}</RouterLink>
+    <RouterLink v-if="environmentReturn" :to="environmentReturn">{{ environmentReturn.query.panel==='resources'?'返回资源台账':'返回环境命名空间' }}</RouterLink>
     <InfrastructureConnections v-if="selected" :key="selected.key" ref="list" :kind="selected.key" />
   </div>
 </template>

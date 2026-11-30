@@ -46,6 +46,9 @@ func (s *Server) configSourceFields(q *Request, t unitTarget, unit store.Row, ne
 			continue
 		}
 		scope := store.String(r["scope_type"])
+		if unit != nil && !sensitive && scope != "service" && scope != "binding" {
+			continue
+		}
 
 		source := scopeName[scope]
 		name := store.String(r["name"])
@@ -82,6 +85,17 @@ func (s *Server) configSourceFields(q *Request, t unitTarget, unit store.Row, ne
 				item["value"] = entry["value"]
 			}
 			out = append(out, item)
+		}
+	}
+	if unit != nil {
+		snapshot, err := s.unitSnapshotFields(ctx, t.Environment, unit, sensitive)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range snapshot {
+			if needle == "" || strings.Contains(strings.ToLower(store.String(row["key"])+" "+store.String(row["description"])+" 集群快照"), needle) {
+				out = append(out, row)
+			}
 		}
 	}
 	return out, nil

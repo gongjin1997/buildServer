@@ -60,14 +60,14 @@ function mockUnits(snapshot: LegacyFields = { items: [], create: 0, creatable: 0
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? snapshot : /\/units\/\d+$/.test(path) ? {...units.find(u=>u.id===Number(path.split('/').at(-1))), bindings:[]} : { ...catalog, units }) as typeof api.get)
 }
 
-it('按项目 / 应用 / 实例列出单元，打开单元页，并为未部署的应用进入当前环境的创建流程', async () => {
+it('按应用列出所属单元，打开单元页，并为未部署的应用进入当前环境的创建流程', async () => {
   mockUnits()
   const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
   const { wrapper, router } = await setup(component, { tab: 'units', panel: 'units' })
   try {
     expect(api.get).toHaveBeenCalledWith(base + '/app-bindings', {}, expect.any(AbortSignal))
     const tree = wrapper.get('[role="tree"]')
-    expect(tree.text()).toContain('订单项目')
+    expect(tree.text()).toContain('审计')
     expect(tree.text()).toContain('审计单元')
     expect(wrapper.get('.unit-pane').text()).toContain('待补 1 项')
     await wrapper.get('.unit-pane-head a').trigger('click')
@@ -75,9 +75,12 @@ it('按项目 / 应用 / 实例列出单元，打开单元页，并为未部署�
     expect(router.currentRoute.value.path).toBe('/environments/5/services/16')
     await router.push({ path:'/environments/5', query:{tab:'units',panel:'units'} })
     await flushPromises()
-    await wrapper.findAll('.el-tree-node__content').find(n => n.text().includes('订单项目'))!.trigger('click')
+    await wrapper.get('.el-checkbox input').setValue(true)
     await flushPromises()
-    expect(wrapper.get('.unit-create').text()).toContain('所属应用')
+    await wrapper.findAll('.el-tree-node__content').find(n => n.text().includes('订单'))!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.app_id).toBe('13')
+    expect(wrapper.get('.unit-pane h2').text()).toBe('订单')
     await wrapper.get('.unit-create a').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/services/new')
@@ -382,7 +385,7 @@ it('铺底清单按环境关联判断必需项，引导缺少实例的条目登�
     const user = session.user!
     session.apply({ ...user, permissions: ['namespace.view', 'resource.manage', 'environment.config'], global_permissions: ['environment.config', 'resource.manage'] })
     await flushPromises()
-    expect(wrapper.text()).toContain('还有 1 项必需资源待处理')
+    expect(wrapper.text()).toContain('1 项待关联')
     expect(wrapper.get('section[aria-label="必需项"]').text()).toContain('已关联 2 个')
     expect(wrapper.get('section[aria-label="必需项"]').text()).toContain('1 / 2')
     expect(new URL(wrapper.get('section[aria-label="按需项"]').findAll('a').find(a=>a.text()==='登记实例')!.attributes('href') || '', 'http://localhost').searchParams.get('for_slot')).toBe('redis/cache')

@@ -120,7 +120,7 @@ onScopeDispose(() => editorRequest?.abort())
 function dismissRegistration() {
   closeEditor()
   if (slotRegistration.value && props.environmentId) {
-    void router.replace({ path: '/environments/' + props.environmentId, query: { tab: 'infra', panel: 'baseline', project_id: route.query.project_id, app_id: route.query.app_id } })
+    void router.replace({ path: '/environments/' + props.environmentId, query: { tab: 'infra', panel: 'resources', project_id: route.query.project_id, app_id: route.query.app_id } })
   }
 }
 function closeEditor() {
@@ -283,7 +283,7 @@ async function save() {
     useWorkspaceStore().invalidate();
     if (slot && created?.id && props.environmentId && session.global('environment.config')) {
       busy.value = false
-      await router.replace({ path: '/environments/' + props.environmentId, query: { tab: 'infra', panel: 'baseline',
+      await router.replace({ path: '/environments/' + props.environmentId, query: { tab: 'infra', panel: 'resources',
         focus_slot: slot.key, choose_resource: String(created.id), project_id: route.query.project_id, app_id: route.query.app_id } })
       message.success('实例已登记，请确认铺底项的关联')
     } else {

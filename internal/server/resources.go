@@ -569,7 +569,7 @@ func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, vers
 		}
 		enqueueNeighbors(parent, cid)
 	}
-	return "success", "非网络资源，已核对类型、作用域及固定版本（无需网络探测）", "metadata_only"
+	return "success", "资源版本已核对", "metadata_only"
 }
 func (s *Server) certificateRoutes() {
 	for _, prefix := range []string{"/api/certificates", "/api/environments/{env}/certificates"} {
