@@ -924,7 +924,7 @@ stateDiagram-v2
 | 文字层级 | `--hi-text-1` / `2` / `3` / placeholder | `#1d2129` / `#4e5969` / `#657386` / `#717d8d` | 正文、次文字、辅助说明、占位 |
 | 边框、阴影与聚焦 | `--hi-border` / `border-light` / `--el-border-color`（悬停 `-hover`）；`--hi-shadow` / `shadow-hover` / `focus-ring` | `#e5e8ef` / `#eef0f4` / `#d9dee7`（`#b6bfcc`）；`0 1px 2px rgba(16,24,40,.04)` / `0 8px 24px -6px rgba(16,24,40,.14)` / `0 0 0 3px rgba(29,99,240,.14)` | 卡片、分隔与控件描边；输入框、下拉框、文本域聚焦时外加 3px 聚焦环（校验失败时为红色） |
 | 壳层几何 | `--hi-sider-width` / `collapsed` / `header-height` | `220px` / `64px` / `56px` | 白底侧栏：顶部渐变品牌标；选中项 `#eef4ff` 底，项内左侧加 `3px` 主色竖线；底部显示 `version`。顶栏头像为渐变圆标 |
-| 字体族 | `--el-font-family` / `--hi-font-num` / `--hi-font-mono` | 英文、数字和代码优先使用本机的 Lucida Console。缺字或未安装时，正文使用系统 UI 字体，中文使用苹方、微软雅黑或 Noto，数字沿用 DIN 等数字字体，代码回落到 Consolas、Menlo 等等宽字体。全部通过本机字体栈选择 | 正文、指标数字、镜像地址、摘要、YAML 与日志 |
+| 字体族 | `--el-font-family` / `--hi-font-num` / `--hi-font-mono` | 英文字母和标点优先使用本机的 Lucida Console。指标数字使用 DIN 等数字字体，正文中的数字使用系统 UI 字体，代码、版本号与日志中的数字使用等宽后备字体。中文使用苹方、微软雅黑或 Noto。全部通过本机字体栈选字 | 正文、指标数字、镜像地址、摘要、YAML 与日志 |
 | 字号阶梯 | `--hi-type-title` / `body` / `label` / `caption` | `16` / `14` / `13` / `12px`；对象标题 `22px`（手机 `19px`），页内编辑器标题 `22px`（手机 `20px`），环境工作区头部 `16px` | 区块标题、正文、表单与表格、辅助说明 |
 | 间距与圆角 | `--hi-gap` / `panel-y` / `panel-x`；`--hi-radius` / `radius-sm` | `16` / `18` / `20px`（手机 `16` / `14px`）；卡片 `10px`（环境工作区与页内编辑器相同）、控件 `6px`、告警 `8px`、导航项 `8px`、弹窗 `12px`、登录卡片 `20px` | `4px` 基准栅格 |
 | `z-index` | 粘性操作列 `1`、吸顶提交栏 `2`、页内编辑器底栏 `3`、顶栏 `10`、搜索下拉 `20`、无障碍跳转 `3000` | — | 避免遮挡冲突 |

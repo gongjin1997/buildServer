@@ -1,3 +1,10 @@
+// Limit the installed Lucida face to letters and punctuation, including in mixed text such as v2.10.
+@font-face {
+  font-family: 'Lucida Console Latin';
+  src: local('Lucida Console'), local('LucidaConsole');
+  unicode-range: U+0020-002F, U+003A-007E, U+00C0-024F, U+1E00-1EFF, U+2000-206F;
+}
+
 :root {
   --el-color-primary: #1d63f0;
   --el-color-primary-light-3: #6192f4;
@@ -51,10 +58,10 @@
   --el-fill-color-lighter: #f9fafc;
   --el-overlay-color-lighter: rgba(15, 23, 42, 0.45);
   --el-box-shadow-light: 0 6px 24px -6px rgba(16, 24, 40, 0.14), 0 2px 6px -2px rgba(16, 24, 40, 0.06);
-  // Use the installed Latin face first. Chinese and systems without it use their native UI fonts.
-  --el-font-family:
-    'Lucida Console', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+  --hi-font-system:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
     'Noto Sans SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --el-font-family: 'Lucida Console Latin', var(--hi-font-system);
   --hi-p1: #d93026;
   --hi-p1-bg: #fdecea;
   --hi-p2: #f57c00;
@@ -102,8 +109,7 @@
   --hi-shadow-hover: 0 8px 24px -6px rgba(16, 24, 40, 0.14);
   --hi-focus-ring: 0 0 0 3px rgba(29, 99, 240, 0.14);
   --hi-brand-gradient: linear-gradient(135deg, #4f8cf7 0%, #1d63f0 52%, #1748c4 100%);
-  --hi-font-num: 'Lucida Console', 'DIN Alternate', 'DIN Pro', Bahnschrift, 'Roboto', var(--el-font-family);
-  // Monospace for code-like text: Lucida Console where installed (Windows), then the usual platform faces.
-  --hi-font-mono: 'Lucida Console', 'Lucida Sans Typewriter', Consolas, 'JetBrains Mono', SFMono-Regular, Menlo, 'Liberation Mono', 'Noto Sans Mono CJK SC', 'Microsoft YaHei', monospace;
+  --hi-font-num: 'DIN Alternate', 'DIN Pro', Bahnschrift, 'Roboto', var(--hi-font-system);
+  --hi-font-mono: 'Lucida Console Latin', 'Lucida Sans Typewriter', Consolas, 'JetBrains Mono', SFMono-Regular, Menlo, 'Liberation Mono', 'Noto Sans Mono CJK SC', 'Microsoft YaHei', monospace;
   --el-font-family-monospace: var(--hi-font-mono);
 }
