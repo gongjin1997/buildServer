@@ -50,8 +50,8 @@ const lifecycleFilter = computed({
   set: (value: string) => { void router.replace({ query: { ...route.query, units_lifecycle: value || undefined } }) },
 })
 const showEmptyApps = computed({
-  get: () => route.query.units_all === '1',
-  set: (value: boolean) => { void router.replace({ query: { ...route.query, units_all: value ? '1' : undefined } }) },
+  get: () => route.query.units_all !== '0',
+  set: (value: boolean) => { void router.replace({ query: { ...route.query, units_all: value ? undefined : '0' } }) },
 })
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(search, (term) => {
@@ -134,7 +134,7 @@ const activeNode = computed(() => {
   if (unitApp) return unitApp
   const project = nodes.value.find(node => node.projectId === Number(route.query.project_id))
   const app = (project?.children || apps).find(node => node.app?.id === Number(route.query.app_id))
-  return app || project || apps[0]
+  return app || project || apps.find(node => node.units?.length) || apps[0]
 })
 const activeUnit = computed(() => {
   const matching = activeNode.value?.units || []
@@ -250,7 +250,7 @@ function canVerify(unit: CatalogUnit) {
       </div>
       <EmptyState v-if="!groups.length" :title="term || lifecycleFilter ? '没有匹配的部署单元' : '当前环境还没有部署单元'">
         <el-button v-if="term || lifecycleFilter" link type="primary" @click="search = ''; lifecycleFilter = ''">清除筛选</el-button>
-        <el-button v-else-if="emptyApps" link type="primary" @click="showEmptyApps = true">选择应用新增部署单元</el-button>
+        <el-button v-else-if="emptyApps" link type="primary" @click="showEmptyApps = true">显示可绑定资源的应用</el-button>
       </EmptyState>
       <div v-else class="unit-layout">
         <aside aria-label="项目与应用" class="unit-tree">
@@ -291,7 +291,7 @@ function canVerify(unit: CatalogUnit) {
               </details>
             </template>
             </template>
-            <p v-else class="muted">该应用暂无部署单元。</p>
+            <p v-else class="muted">该应用暂无部署实例。</p>
             <section class="app-bindings"><h3>应用关联资源</h3>
               <EnvironmentCatalog :key="activeNode.id" :environment-id="environmentId" :fixed-app="activeNode.app.id" :fixed-project="activeNode.projectId" :instance-bindings="detail?.bindings"
                 fixed-category="architecture" @saved="saved" />

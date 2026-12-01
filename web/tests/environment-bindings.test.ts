@@ -92,6 +92,22 @@ it('按项目和应用分组，打开部署实例，并为未部署的应用进�
   }
 })
 
+it('在尚无部署实例时直接按项目和应用打开绑定表', async () => {
+  mockUnits(undefined, [])
+  const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
+  const { wrapper,router } = await setup(component, {tab:'units',panel:'units'})
+  try {
+    expect(wrapper.get('[role="tree"]').text()).toContain(project.name)
+    const item = wrapper.findAll('.el-tree-node__content').find(n => n.findAll('span[title]').some(label => label.attributes('title') === '订单'))
+    await item!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({project_id:'12',app_id:'13'})
+    expect(wrapper.get('.unit-pane h2').text()).toBe('订单')
+    expect(wrapper.find('[aria-label="应用资源绑定"]').exists()).toBe(true)
+    expect(api.get).toHaveBeenCalledWith(base+'/catalog',expect.objectContaining({binding_project_id:12,binding_app_id:13}),expect.any(AbortSignal))
+  } finally {wrapper.unmount()}
+})
+
 it('把快照中的工作负载登记为待核验单元，并对待核验单元在线核验（线上重建时先确认）', async () => {
   const snapshot = { create: 1, creatable: 1, plan_hash: 'plan-1', items: [
     { name: 'cnnc-orders-sit1501-app', namespace: 'qa', app_name: '订单', action: 'create', reason: '登记为待核验部署单元' },
