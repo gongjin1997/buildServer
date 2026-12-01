@@ -377,7 +377,7 @@ function leave() {
     </div>
   </section>
   <TaskWizard v-else class="service-wizard" :title="title" :steps="steps" :step="step" :busy="busy" :disabled="!canAdvance"
-    step-label="服务接入步骤" :body-heading="step === 0 ? '方式' : undefined" :confirm-text="confirmText" :cancel-text="fromBindings ? '返回资源绑定' : '返回单元列表'"
+    step-label="服务接入步骤" :body-heading="step === 0 ? '方式' : undefined" :confirm-text="confirmText" :cancel-text="fromBindings ? '返回资源绑定' : '返回服务管理'"
     @submit="advance" @previous="previous" @cancel="leave">
         <el-alert v-if="scopeError || loadError" :title="scopeError || loadError" type="error" :closable="false" show-icon>
           <el-button link type="primary" @click="scopeError ? loadScope() : load()">重试</el-button>

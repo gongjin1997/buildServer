@@ -415,7 +415,7 @@ const tierOrgEntries = computed(() => {
                 v-if="
                   session.can('service.deploy') && session.user?.deploy_enabled
                 "
-                @click="go('/services', { action: 'publish' })"
+                @click="go('/releases', { action: 'publish' })"
                 >选择环境发布</el-button
               >
             </div></template
@@ -503,7 +503,7 @@ const tierOrgEntries = computed(() => {
             "
             link
             type="primary"
-            @click="router.push(`/services/${row.id}?action=publish`)"
+            @click="router.push(`/services/${row.id}?tab=release`)"
             >发布</el-button
           ></template
         ></DataTable
@@ -536,7 +536,7 @@ const tierOrgEntries = computed(() => {
             "
             link
             type="primary"
-            @click="go('/services', { action: 'publish', app_id: row.app_id, job_id: row.id })"
+            @click="go('/releases', { action: 'publish', app_id: row.app_id, job_id: row.id })"
             >发布此版本</el-button
           ></template
         ></DataTable

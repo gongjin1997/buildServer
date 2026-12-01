@@ -126,15 +126,6 @@ router.beforeEach(async (to) => {
   }
   if (session.user?.must_change_password && to.path !== "/account/password")
     return { path: "/account/password", query: { next: to.fullPath } };
-  if (to.path === '/releases' && session.user?.deploy_enabled) {
-    const launch = to.query.action === 'publish' || to.query.tab === 'services' || (to.query.job_id && to.query.tab !== 'history')
-    if (session.can('service.deploy') && (launch || !session.can('deploy.view'))) {
-      return { path: '/services', query: { ...to.query, tab: undefined, action: launch ? 'publish' : undefined }, hash: to.hash, replace: true }
-    }
-  }
-  if (to.path === '/services' && !session.can('namespace.view', 'app.view') && session.user?.deploy_enabled && session.can('deploy.view')) {
-    return { path: '/releases', query: { ...to.query, action: undefined, tab: 'history' }, hash: to.hash, replace: true }
-  }
   const base = routedEntries.find((e) => to.path === e.path || to.path.startsWith(e.path + "/"));
   const permissions = to.meta.permissions as string[] | undefined ?? base?.permission;
   const hasPermission = !permissions?.length || !!base?.globalPermissions?.some(session.global) || (base?.globalOnly

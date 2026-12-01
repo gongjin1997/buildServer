@@ -20,7 +20,6 @@ import { unitLifecycle } from "@/domain/environment";
 import { useSession } from "@/stores/session";
 import StatusTag from '@/components/StatusTag.vue';
 import ListSearch from "@/components/ListSearch.vue";
-import ReleaseTargetPicker from '@/components/ReleaseTargetPicker.vue';
 import WorkspaceFilters from "@/components/WorkspaceFilters.vue";
 
 import { contextKeys, useContextQuery } from "@/composables/useWorkspace";
@@ -210,20 +209,6 @@ async function save() {
   await table.value?.reload();
   message.success("已保存");
 }
-const pickingRelease = computed(() => key.value === 'services' && route.query.action === 'publish'
-  && !!session.user?.deploy_enabled && session.can('service.deploy'))
-function unitListLocation() {
-  const { action, job_id, ...query } = route.query
-  return { path: '/services', query }
-}
-function publishUnit(unitId: number, fromPicker = false) {
-  const destination = {
-    path: '/services/' + unitId,
-    query: { action: 'publish', job_id: fromPicker ? route.query.job_id : undefined },
-    state: { serviceList: router.resolve(unitListLocation()).fullPath },
-  }
-  return fromPicker ? router.replace(destination) : router.push(destination)
-}
 function detailLink(row: LegacyFields) {
   return {path:'/' + key.value + '/' + row.id, state:key.value === 'services' ? {serviceList:route.fullPath} : {}}
 }
@@ -287,7 +272,7 @@ defineExpose({ reload: () => table.value?.reload() });
 <template>
   <div class="stack" :class="{ 'collection-page': !entity }"><PageHeader v-if="!entity" :title="title" :refresh="()=>table?.reload()"/> 
     <!-- @vue-generic {LegacyFields} -->
-    <DataTable :key="key" ref="table" :current-page="list.page.value" :page-size="list.size.value" :action-width="key === 'services' ? 206 : undefined" :editing-row-key="editingRowKey" @paginate="list.paginate"
+    <DataTable :key="key" ref="table" :current-page="list.page.value" :page-size="list.size.value" :editing-row-key="editingRowKey" @paginate="list.paginate"
       :mobile-fields="key === 'services' ? ['project_name', 'app_name', 'name', 'environment_name', 'latest_image', 'deployment_status'] : undefined" :empty-title="key === 'jobs' ? '暂无构建记录' : key === 'services' ? '暂无部署单元' : '暂无'+title+'记录'" :actions="!!definition.detail || canEdit(definition.permission)" :endpoint="definition.endpoint" :columns="columns" :params="{...context,order: key === 'services' ? 'hierarchy' : undefined,q: route.query.q,status: route.query.status}">
       
       <template #operations>
@@ -307,9 +292,7 @@ defineExpose({ reload: () => table.value?.reload() });
       <template #cell-lifecycle_mode="{row}"><el-tag size="small" effect="light" :type="unitLifecycle(row.lifecycle_mode).type">{{ unitLifecycle(row.lifecycle_mode).label }}</el-tag></template>
       <template #cell-latest_image="{row}"><span :title="row.latest_image || ''">{{ imageVersion(row.latest_image) }}</span></template>
       <template #cell-deployment_status="{row}"><StatusTag v-if="row.deployment_status" :status="row.deployment_status"/><span v-else>尚未发布</span><div v-if="row.config_pending" class="muted">配置待发布</div></template>
-      <template #actions="{row}"><el-button v-if="definition.detail" link type="primary" @click="router.push(detailLink(row))">详情</el-button><el-button
-        v-if="key === 'services' && session.user?.deploy_enabled && row.permissions?.['service.deploy'] && row.lifecycle_mode !== 'draft'"
-        link type="primary" @click="publishUnit(row.id)">发布镜像</el-button><RouterLink v-if="key==='services' && row.mode !== 'image_only' && row.environment_id && row.permissions?.['service.config']"
+      <template #actions="{row}"><el-button v-if="definition.detail" link type="primary" @click="router.push(detailLink(row))">详情</el-button><RouterLink v-if="key==='services' && row.mode !== 'image_only' && row.environment_id && row.permissions?.['service.config']"
         :to="{ path: '/services/' + row.id, query: { tab: 'config' } }">配置</RouterLink><el-button v-if="canEditRow(row)" link type="primary" :aria-expanded="rowKey(row) === editingRowKey" :disabled="!!editing || saving" @click="edit(row, $event)">编辑</el-button><el-dropdown v-if="canRecycle(row)" trigger="click" :disabled="!!editing">
         <el-button link :aria-label="'更多 ' + (row.name || row.username || row.code) + ' 操作'">更多</el-button>
         <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除</el-dropdown-item></el-dropdown-menu></template>
@@ -328,8 +311,6 @@ defineExpose({ reload: () => table.value?.reload() });
         </section>
       </template>
     </DataTable>
-    <ReleaseTargetPicker v-if="pickingRelease" :scope="context" :job-id="Number(route.query.job_id) || undefined"
-      @close="router.replace(unitListLocation())" @select="publishUnit($event, true)" />
     <EditorDialog :model-value="createVisible" :title="'新增' + title" :size="key === 'projects' ? 'large' : 'medium'"
       :busy="saving" :error="error" :before-close="allowed" :confirm-disabled="!editorReady" @update:model-value="closeEditor" @save="save">
       <p v-if="editLoading" class="muted" role="status">正在加载表单</p>

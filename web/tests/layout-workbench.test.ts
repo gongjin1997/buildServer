@@ -65,8 +65,6 @@ async function mountLayout(initialPath: string) {
           { path: 'workbench', component: Workbench, meta: { title: '工作台' } },
           { path: 'build', component: { template: '<div class="build-page">build</div>' }, meta: { title: '构建镜像' } },
           { path: 'jobs', component: { template: '<div class="stack">jobs</div>' }, meta: { title: '构建记录' } },
-          { path: 'services', component: { template: '<div />' }, meta: { title: '单元列表' } },
-          { path: 'releases', component: { template: '<div />' }, meta: { title: '发布记录' } },
           { path: 'users', component: { template: '<div class="stack">users</div>' }, meta: { title: '账号' } },
         ],
       },
@@ -115,18 +113,4 @@ it('镜像构建不渲染顶栏 family-links 导航，系统设置仍保留多�
   expect(navs).toHaveLength(2)
   expect(navs[0]!.attributes('aria-label')).toBe('系统设置')
   expect(navs[1]!.attributes('aria-label')).toBe('访问控制')
-})
-
-it('部署单元只有一个主菜单，切到发布记录保留当前项目和服务范围', async () => {
-  const { wrapper: layout, router } = await mountLayout('/services?project_id=2&service_id=7')
-  const family = () => layout.get('#main nav.family-links[aria-label="部署单元"]')
-  expect(layout.findAll('aside a[aria-label="部署单元"]')).toHaveLength(1)
-  expect(layout.find('aside a[aria-label="发布中心"]').exists()).toBe(false)
-  const ledger = family().findAll('a').find(link => link.text() === '发布记录')!
-  expect(ledger.attributes('href')).toBe('/releases?project_id=2&service_id=7')
-  await ledger.trigger('click')
-  await flushPromises()
-  expect(router.currentRoute.value.path).toBe('/releases')
-  expect(layout.get('aside a.item.active').text()).toBe('部署单元')
-  expect(family().get('[aria-current="page"]').text()).toBe('发布记录')
 })
