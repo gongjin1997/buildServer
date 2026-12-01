@@ -25,7 +25,7 @@ func catalogPreview(env store.Row) store.Row {
 	return counts
 }
 func seedCatalog(ctx context.Context, tx *sql.Tx, env store.Row) error {
-	if from := store.Int(env["catalog_version"]); env["catalog_version"] != nil && from < delivery.CatalogVersion {
+	if from := store.Int(env["catalog_version"]); env["catalog_version"] != nil && from < 4 {
 		if err := retireCatalogSeeds(ctx, tx, store.Int(env["id"]), from); err != nil {
 			return err
 		}
@@ -96,6 +96,18 @@ func (s *Server) catalogRows(q *Request, all bool) (store.Row, error) {
 	where := " FROM environment_catalog c JOIN environments env ON env.id=c.environment_id AND env.deleted_at IS NULL LEFT JOIN common_render_keys k ON k.key_name=c.key_name AND k.level=c.level AND k.category=c.category AND c.project_id=0 AND c.app_id=0 LEFT JOIN apps a ON a.id=c.app_id WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND (c.app_id=0 OR a.deleted_at IS NULL AND a.id IS NOT NULL) AND c.category<>'deployment' AND c.level NOT LIKE 'unit-%'"
 	args := []any{env}
 	add := func(expr string, v any) { args = append(args, v); where += fmt.Sprintf(expr, len(args)) }
+	if app := q.Int("binding_app_id"); app > 0 {
+		// Show the selected application's architecture plus each still unassigned definition.
+		owner, err := s.DB.One(q.Context(), "SELECT project_id FROM apps WHERE id=$1 AND deleted_at IS NULL", app)
+		if err != nil || !q.User.In("project", store.Int(owner["project_id"]), "app.view") {
+			return nil, missing()
+		}
+		args = append(args, app)
+		if project := q.Int("binding_project_id"); project > 0 && project != store.Int(owner["project_id"]) {
+			return nil, missing()
+		}
+		where += fmt.Sprintf(" AND c.category='architecture' AND (c.key_name LIKE 'infrastructure::%%' OR c.key_name LIKE 'application::%%') AND (c.app_id=$%[1]d OR (c.app_id=0 AND c.project_id=0 AND NOT EXISTS(SELECT 1 FROM environment_catalog scoped WHERE scoped.environment_id=c.environment_id AND scoped.category=c.category AND scoped.key_name=c.key_name AND scoped.app_id=$%[1]d AND scoped.deleted_at IS NULL)))", len(args))
+	}
 	if !q.User.Can("app.view") {
 		projects := []string{}
 		for pid := range q.User.Projects {
@@ -245,6 +257,7 @@ func (s *Server) catalogBindings(q *Request, tx *sql.Tx, env int64, d store.Row,
 			if e != nil {
 				return nil, nil, nil, e
 			}
+			pin["scope_type"], pin["scope_id"] = r["scope_type"], r["scope_id"]
 			pin["chain"] = chain
 			pin["alias"] = catalogAlias(typ, id)
 		}
@@ -409,6 +422,11 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 		project := store.Int(m["project_id"])
 		if (app != 0 || project != 0) && r["category"] == "request" {
 			return invalid("资源申请参数归属于环境")
+		}
+		if app > 0 && project > 0 {
+			if _, err := store.One(q.Context(), tx, "SELECT id FROM apps WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL", app, project); err != nil {
+				return missing()
+			}
 		}
 		if project != 0 && app == 0 && project != store.Int(r["project_id"]) {
 			if store.Int(r["project_id"]) != 0 || store.Int(r["app_id"]) != 0 {

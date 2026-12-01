@@ -48,7 +48,7 @@ const filters = computed(() => ({
   ...(props.configKey && { key: props.configKey }), ...(props.description && { description: props.description }),
   ...((props.view === 'sensitive' || props.view === 'certificates') && props.kind && { kind: props.kind }),
   ...((props.view === 'global' || props.view === 'unit') && props.configValue && { value: props.configValue }),
-  ...(props.view === 'resources' ? { type: props.resourceType, service_id: props.serviceId } : {}),
+  ...(props.view === 'resources' ? { type: props.resourceType, service_id: props.serviceId, project_id: props.projectId, app_id: props.appId } : {}),
   ...(props.view === 'bindings' ? { project_id: props.projectId, app_id: props.appId } : {}),
 }))
 const open = shallowRef(false)

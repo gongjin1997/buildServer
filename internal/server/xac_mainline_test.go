@@ -549,10 +549,24 @@ func TestRealSnapshotsSixLayerMetrics(t *testing.T) {
 				t.Fatalf("workload key %s reached a shared scope", field.Key)
 			}
 			if field.Category == ccebaseline.CategoryRuntime && ccebaseline.IsCustomPropertySource(field.Source) {
-				if field.Scope != ccebaseline.ScopeUnit || field.Unit == "" {
+				if field.Scope == ccebaseline.ScopeEnvironment {
+					apps := map[string]bool{}
+					for _, source := range strings.Split(field.Source, "\n") {
+						key, _, _ := strings.Cut(source, " <- ")
+						for _, u := range plan.Units {
+							if key == u.Key {
+								apps[u.AppKey] = true
+								break
+							}
+						}
+					}
+					if len(apps) < 2 || field.Secret || (field.Pending && field.Value != nil) {
+						t.Fatal("shared custom definition lacks multiple application sources or exposes an unresolved value")
+					}
+				} else if field.Scope != ccebaseline.ScopeUnit || field.Unit == "" {
 					t.Fatalf("custom key %s has no deployment unit", field.Key)
 				}
-				if !field.Secret && !field.Pending && field.Value != nil {
+				if field.Scope == ccebaseline.ScopeUnit && !field.Secret && !field.Pending && field.Value != nil {
 					customKeys++
 				}
 			}

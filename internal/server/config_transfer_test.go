@@ -115,7 +115,7 @@ func TestExcelTransferScopeSecretsAtomicityAndReplay(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "工作表只有表头") {
 		t.Fatal("sensitive Excel value filter", err)
 	}
-	first := export(source, "global", "EXCEL")
+	first := export(source, "global", "EXCEL_FLAG")
 	preview := upload(dest, "preview", "global", first, "", 200)
 	if !store.Bool(preview["can_apply"]) || getField(dest, "EXCEL_FLAG", "global") != nil {
 		t.Fatal(preview)

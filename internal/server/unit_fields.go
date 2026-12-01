@@ -16,13 +16,13 @@ import (
 
 // A draft has the same application, target and resource identities as a saved unit.
 type unitTarget struct {
-	Environment, App, Service int64
-	Name                      string
-	Bound                     bool
-	Pins                      []store.Row // nil requests persisted relationships
-	Profile                   store.Row
-	Native                    bool
-	ArtifactRefs              map[string]bool
+	Environment, App, Service, Namespace int64
+	Name                                 string
+	Bound                                bool
+	Pins                                 []store.Row // nil requests persisted relationships
+	Profile                              store.Row
+	Native                               bool
+	ArtifactRefs                         map[string]bool
 }
 type unitTargetKey struct{}
 
@@ -41,7 +41,7 @@ func (s *Server) fieldTarget(ctx context.Context, env, sid int64) (unitTarget, e
 	if e != nil {
 		return t, e
 	}
-	t.App = store.Int(r["app_id"])
+	t.App, t.Namespace = store.Int(r["app_id"]), store.Int(r["namespace_id"])
 	if m := store.Object(r["artifact_manifest"]); len(m) > 0 {
 		t.ArtifactRefs = map[string]bool{}
 		for _, k := range append(store.Strings(m["ordinary_refs"]), store.Strings(m["sensitive_refs"])...) {
@@ -179,7 +179,7 @@ func (s *Server) resolvedFields(ctx context.Context, env, sid int64, category st
 			continue
 		}
 		r = projectField(r, t)
-		if !store.Bool(r["enabled"]) || store.Object(r["definition"])["support"] == "inventory" {
+		if !store.Bool(r["enabled"]) || store.Object(r["definition"])["support"] == "inventory" || store.Bool(r["uses_common"]) && r["value_text"] == nil && r["ciphertext"] == nil {
 			continue
 		}
 		key := store.String(r["key_name"])
@@ -202,6 +202,11 @@ func fieldLayer(r store.Row, scope int64, t unitTarget) store.Row {
 	d := store.Object(r["definition"])
 	kind := fieldKind(d)
 	entry := store.Row{"key": r["key_name"], "value": r["value_text"]}
+	if output := store.String(r["output_file"]); output != "" {
+		entry["output_file"] = output
+	} else if d["output_file"] != nil {
+		entry["output_file"] = d["output_file"]
+	}
 	if store.Bool(d["secret"]) {
 		delete(entry, "value")
 		entry["ciphertext"] = r["ciphertext"]

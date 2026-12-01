@@ -476,6 +476,20 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 		}
 	}
 	maps.Copy(custom, plan.Custom)
+	for _, raw := range store.Array(config["env"]) {
+		r := store.Object(raw)
+		key := store.String(r["key"])
+		if !sharedFileEntry(r) || r["value"] == nil || privateKeys[key] || declaredSecretRefs[key] || store.Bool(store.Object(vals[key])["secret"]) {
+			continue
+		}
+		value := store.String(r["value"])
+		base, ok := shared.value(key)
+		if !ok || base != value {
+			custom[key] = value
+		} else if store.Bool(r["locked"]) || store.Object(r["origin"])["level"] == "global" {
+			delete(custom, key)
+		}
+	}
 	unitEntries := []any{entry("application-custom.properties", configartifact.Text(custom))}
 	if mountLog {
 		logXML := defaultArtifactLog

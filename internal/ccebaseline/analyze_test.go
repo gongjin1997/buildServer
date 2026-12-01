@@ -546,7 +546,7 @@ func TestRealSnapshotsCounts(t *testing.T) {
 	}
 }
 
-// 共享配置文件中各应用同值的属性按环境级登记一次；采集不完整的 DU 仍逐个待确认，custom 文件不提升。
+// 共享配置文件中各应用同值的属性按环境级登记一次；保留共享文件的待确认记录。跨应用同值的 custom 项可共享，差值保留在单元。
 func TestSharedFilePropertiesPromotedOnce(t *testing.T) {
 	ns := exampleNS("zone-a", "alpha", 1)
 	for _, repo := range []string{"beta", "gamma"} {
@@ -576,9 +576,14 @@ func TestSharedFilePropertiesPromotedOnce(t *testing.T) {
 	if envLevel != 1 || pending != 1 {
 		t.Fatalf("shared file property must be registered once at environment level: %+v", shared)
 	}
-	for _, f := range fields(p, "CUSTOM_SAME") {
-		if f.Scope == ScopeEnvironment {
-			t.Fatalf("per-application custom files must not be promoted: %+v", f)
+	custom := fields(p, "CUSTOM_SAME")
+	if len(custom) != 1 || custom[0].Scope != ScopeEnvironment || custom[0].Value == nil || *custom[0].Value != "x" {
+		t.Fatalf("equal custom properties across applications should have one definition: %v", custom)
+	}
+	for _, f := range fields(p, "APP_ONLY") {
+		if f.Scope != ScopeUnit {
+			t.Fatal("different per-application custom values must stay local")
 		}
 	}
+
 }

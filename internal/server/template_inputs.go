@@ -62,12 +62,27 @@ func (s *Server) environmentTemplateInputs(q *Request) (any, error) {
 			return nil, e
 		}
 	}
+	local, e := s.DB.Query(ctx, `SELECT c.key_name,c.definition FROM environment_catalog c WHERE c.environment_id=$1
+ AND c.category='runtime' AND c.app_id=0 AND c.project_id=0 AND c.level IN ('default','global') AND c.deleted_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM common_render_keys k WHERE k.key_name=c.key_name AND k.category=c.category AND k.level=c.level) ORDER BY c.key_name`, q.ID())
+	if e != nil {
+		return nil, e
+	}
+	for _, r := range local {
+		d := store.Object(r["definition"])
+		file := store.String(d["output_file"])
+		if file != "" && !store.Bool(d["secret"]) {
+			register(file, file)
+			key := store.String(r["key_name"])
+			add(file, contracts.TemplateInput{Key: key, Path: key, Source: "环境全局配置", Editable: true})
+		}
+	}
 	shared, e := s.sharedCCEFiles(ctx, q.ID(), store.Int(unit["namespace_id"]))
 	if e != nil {
 		return nil, e
 	}
 	for _, key := range slices.Sorted(maps.Keys(shared.Infrastructure)) {
-		add("application-iac.properties", contracts.TemplateInput{Key: key, Source: "已关联的环境基础设施"})
+		add("application-iac.properties", contracts.TemplateInput{Key: key, Path: key, Source: "环境基础设施"})
 	}
 	out := store.Row{"files": files, "profile": delivery.ConfigProfileCNNCShared}
 	if unit == nil {

@@ -44,15 +44,30 @@ func (s *Server) sharedCCEFiles(ctx context.Context, env, ns int64) (sharedCCECo
 	if env == 0 {
 		return result, nil
 	}
-	rows, err := s.DB.Query(ctx, `SELECT k.key_name,CASE WHEN c.id IS NULL OR c.inherit_common THEN COALESCE(c.value_text,k.default_value) ELSE c.value_text END AS value_text
- FROM common_render_keys k LEFT JOIN environment_catalog c ON c.key_name=k.key_name AND c.category=k.category AND c.level=k.level AND c.environment_id=$1 AND c.project_id=0 AND c.app_id=0
- WHERE k.output_file='application-global.properties' AND (c.id IS NULL OR (c.deleted_at IS NULL AND c.enabled=TRUE AND c.ciphertext IS NULL)) ORDER BY k.key_name`, env)
+	rows, err := s.DB.Query(ctx, `SELECT c.key_name,c.definition,k.output_file,
+ CASE WHEN c.inherit_common THEN COALESCE(c.value_text,k.default_value) ELSE c.value_text END AS value_text
+ FROM environment_catalog c LEFT JOIN common_render_keys k ON k.key_name=c.key_name AND k.category=c.category AND k.level=c.level
+ WHERE c.environment_id=$1 AND c.project_id=0 AND c.app_id=0 AND c.category='runtime' AND c.level IN ('global','default')
+ AND c.deleted_at IS NULL AND c.enabled=TRUE AND c.ciphertext IS NULL
+ AND (c.value_text IS NOT NULL OR (c.inherit_common AND k.default_value IS NOT NULL)) ORDER BY c.locked,c.id`, env)
 	if err != nil {
 		return result, err
 	}
 	for _, r := range rows {
-		if r["value_text"] != nil {
-			result.Global[store.String(r["key_name"])] = store.String(r["value_text"])
+		d := store.Object(r["definition"])
+		if store.Bool(d["secret"]) || store.String(d["kind"]) == "secret_env" {
+			continue
+		}
+		output := store.String(r["output_file"])
+		if output == "" {
+			output = store.String(d["output_file"])
+		}
+		key, val := store.String(r["key_name"]), store.String(r["value_text"])
+		switch output {
+		case "application-iac.properties":
+			result.Infrastructure[key] = val
+		case "application-global.properties":
+			result.Global[key] = val
 		}
 	}
 	rows, err = s.DB.Query(ctx, `SELECT r.id,r.type,r.name,v.attributes FROM environment_selections x
@@ -82,6 +97,11 @@ func (s *Server) sharedCCEFiles(ctx context.Context, env, ns int64) (sharedCCECo
 		}
 	}
 	return result, nil
+}
+
+func sharedFileEntry(r store.Row) bool {
+	file := store.String(r["output_file"])
+	return file == "application-global.properties" || file == "application-iac.properties"
 }
 
 const cceLogOption = "-Dlog4j.configurationFile=/app/config/log4j2-std.xml"
@@ -117,6 +137,12 @@ func (s *Server) addCCEPackage(ctx context.Context, svc, ns, config store.Row) e
 	var java store.Row
 	for _, raw := range store.Array(config["env"]) {
 		r := store.Object(raw)
+		if sharedFileEntry(r) {
+			// A differing unit value still takes precedence via its runtime variable.
+			if v, ok := shared.value(store.String(r["key"])); ok && v == store.String(r["value"]) {
+				continue
+			}
+		}
 		switch r["key"] {
 		case "image.log4j2.mount.enabled":
 			mount = store.String(r["value"]) == "true"

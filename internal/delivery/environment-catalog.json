@@ -435,5 +435,115 @@
       "TP"
     ],
     "secret": false
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::backend_elb",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "backend_elb"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::config_center",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "config_center"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::endpoint",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "endpoint"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::frontend_elb",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "frontend_elb"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::iam_endpoint",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "iam_endpoint"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::log_manager",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "log_manager"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::mqs",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "mqs"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::nginx",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "nginx"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::obs",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "obs"
+  },
+  {
+    "category": "architecture",
+    "key": "infrastructure::swr",
+    "level": "application",
+    "groups": [
+      "部署架构"
+    ],
+    "flows": [],
+    "secret": false,
+    "resource": "swr"
   }
 ]

@@ -399,6 +399,7 @@ func (a *analyzer) promote() {
 			}
 		}
 	}
+	a.plan.Fields = SharedRuntimeFields(a.plan.Fields, a.plan.Units)
 	sort.Slice(a.plan.Fields, func(i, j int) bool {
 		a, b := a.plan.Fields[i], a.plan.Fields[j]
 		ak := []string{a.Category, a.Key, a.Scope, a.ProjectKey, a.AppKey, a.Namespace, a.Unit, a.Source, a.Kind, value(a)}
@@ -410,7 +411,7 @@ func (a *analyzer) promote() {
 // WorkloadConfigKey identifies envFrom keys that describe an application or workload even when a small snapshot has one consumer.
 func WorkloadConfigKey(key string) bool {
 	switch key {
-	case "his_app_id", "pcloud_app_name", "pcloud_subapp_name", "project", "JAVA_OPTS", "SW_CONFIG", "ADS_GRAY":
+	case "his_app_id", "pcloud_app_name", "pcloud_subapp_name", "project", "JAVA_OPTS", "SW_CONFIG", "IAM_ACCOUNT":
 		return true
 	}
 	return false

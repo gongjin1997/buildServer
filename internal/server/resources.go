@@ -19,12 +19,19 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-var elbResourceName = regexp.MustCompile(`^[\p{Han}A-Za-z0-9._-]{1,253}$`)
+var elbResourceName = regexp.MustCompile(`^[\p{L}\p{N} ._()（）-]{1,253}$`)
 
+func elbDisplayName(typ string) bool {
+	switch typ {
+	case "elb", "frontend_elb", "backend_elb", "elb_certificate":
+		return true
+	}
+	return false
+}
 func validateResourceName(typ, name string) error {
-	if typ == "elb" {
+	if elbDisplayName(typ) {
 		if !elbResourceName.MatchString(name) {
-			return invalid("ELB 资源名称须为 1–253 位中文、英文字母、数字、点、下划线或连字符")
+			return invalid("ELB 名称可使用 1–253 个文字、数字、空格、括号、点、下划线或连字符")
 		}
 	} else if !dnsName.MatchString(name) {
 		return invalid("资源名称必须为 DNS 名称")
@@ -373,9 +380,7 @@ func (s *Server) resourceRoutes() {
 			if e = validateResourceName(typ, name); e != nil {
 				return nil, e
 			}
-			if typ == "elb" {
-				m["name"] = name
-			}
+			m["name"] = name
 			attrs, e := s.resourceAttributes(typ, store.Object(m["attributes"]), store.Object(old["attributes"]))
 			if e != nil {
 				return nil, e

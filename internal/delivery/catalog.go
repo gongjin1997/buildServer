@@ -23,7 +23,7 @@ var apSeedData []byte
 
 var RetiredAnalyticsCatalog, RetiredEnvironmentCatalog, APSeedCatalog []store.Row
 
-const CatalogVersion = 4
+const CatalogVersion = 5
 
 var EnvironmentCatalog []store.Row
 

@@ -13,11 +13,12 @@ const props = defineProps<{
   creationDependencies: LegacyFields[]; attrFields: Field[]; writable: (row: LegacyFields) => boolean
 }>()
 const session = useSession()
+const cloudName = computed(() => ['elb', 'frontend_elb', 'backend_elb', 'elb_certificate'].includes(draft.value.type))
 const basicFields = computed<Field[]>(() => [
   {
-    key: 'name', disabled: !!props.slotRegistration?.name, label: draft.value.type === 'elb' ? 'ELB 资源名称' : '资源名称', required: true,
-    help: draft.value.type === 'elb'
-      ? '用于台账和绑定。支持中文、大小写字母、数字、点、下划线和连字符，例如 入口_ELB-01。服务域名在 Ingress 配置中填写。'
+    key: 'name', disabled: !!props.slotRegistration?.name, label: cloudName.value ? 'ELB 资源名称' : '资源名称', required: true,
+    help: cloudName.value
+      ? '填写台账显示名称，例如 业务入口 ELB（主）。服务域名在 Ingress 中单独填写。'
       : '使用小写字母、数字、点或连字符，例如 orders-db',
   },
   { key: 'type', label: '资源类型', type: 'select', disabled: !!props.editing || !!props.slotRegistration,

@@ -554,6 +554,31 @@ func (s *Server) visibleResources(q *Request) ([]store.Row, error) {
 			usage[store.Int(b["resource_id"])] = append(usage[store.Int(b["resource_id"])], store.Row{"id": svc["id"], "name": svc["name"], "app_id": svc["app_id"], "app_name": svc["app_name"], "project_id": svc["project_id"], "project_name": svc["project_name"], "environment_name": svc["environment_name"], "environment_id": svc["environment_id"], "namespace_name": svc["namespace_name"]})
 		}
 	}
+	appUsage := map[int64][]store.Row{}
+	if env := q.Int("environment_id"); env > 0 && q.Int("service_id") == 0 {
+		links, err := s.DB.Query(q.Context(), `SELECT c.bindings,a.id AS app_id,a.name AS app_name,p.id AS project_id,p.name AS project_name
+			FROM environment_catalog c JOIN apps a ON a.id=c.app_id AND a.deleted_at IS NULL JOIN projects p ON p.id=a.project_id AND p.deleted_at IS NULL
+			WHERE c.environment_id=$1 AND c.category='architecture' AND c.enabled=TRUE AND c.deleted_at IS NULL AND c.bindings<>'[]' ORDER BY p.name,a.name,c.id`, env)
+		if err != nil {
+			return nil, err
+		}
+		seen := map[[2]int64]bool{}
+		for _, app := range links {
+			if !q.User.In("project", store.Int(app["project_id"]), "app.view") || !matchContext(q, app, "project_id", "app_id") {
+				continue
+			}
+			for _, raw := range store.Array(app["bindings"]) {
+				pin := store.Object(raw)
+				id := store.Int(pin["id"])
+				pair := [2]int64{id, store.Int(app["app_id"])}
+				if delivery.ResourceTypes[store.String(pin["type"])] == nil || seen[pair] {
+					continue
+				}
+				seen[pair] = true
+				appUsage[id] = append(appUsage[id], store.Row{"project_id": app["project_id"], "project_name": app["project_name"], "app_id": app["app_id"], "app_name": app["app_name"]})
+			}
+		}
+	}
 	var target store.Row
 	if id := q.Int("available_for_service_id"); id > 0 {
 		target, e = s.service(q.Context(), id)
@@ -588,11 +613,12 @@ func (s *Server) visibleResources(q *Request) ([]store.Row, error) {
 		if users == nil {
 			users = []store.Row{}
 		}
-		if (q.Int("project_id") > 0 || q.Int("app_id") > 0 || q.Int("service_id") > 0) && len(users) == 0 {
+		if (q.Int("project_id") > 0 || q.Int("app_id") > 0 || q.Int("service_id") > 0) && len(users) == 0 && len(appUsage[store.Int(r["id"])]) == 0 {
 			continue
 		}
 		r = publicResource(r)
 		r["bound_services"] = users
+		r["bound_apps"] = appUsage[store.Int(r["id"])]
 		switch r["scope_type"] {
 		case "platform":
 			r["scope_name"] = "平台共享"

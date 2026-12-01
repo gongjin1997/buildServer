@@ -60,6 +60,9 @@ func fieldPublic(r, unit store.Row, t unitTarget) store.Row {
 	out["has_common"] = r["common_key"] != nil
 	out["inherits_common"] = store.Bool(r["uses_common"]) && !store.Bool(r["overridden"])
 	out["output_file"], out["target_path"] = r["output_file"], r["target_path"]
+	if r["output_file"] == nil && d["output_file"] != nil {
+		out["output_file"], out["target_path"] = d["output_file"], r["key_name"]
+	}
 	if r["common_type"] != nil {
 		out["type"], out["label"] = r["common_type"], r["common_label"]
 	}
@@ -156,7 +159,7 @@ func configRowInView(row store.Row, view string, unitID int64) bool {
 		return unitID > 0 && (owner == unitID || row["override_id"] != nil)
 	case "global", "control":
 		source := store.String(definition["baseline_source"])
-		if row["category"] == "runtime" && source != "" && (ccebaseline.WorkloadConfigKey(store.String(row["key_name"])) || ccebaseline.IsCustomPropertySource(source)) {
+		if row["category"] == "runtime" && source != "" && (ccebaseline.WorkloadConfigKey(store.String(row["key_name"]))) {
 			return false
 		}
 		return owner == 0 && store.Int(row["app_id"]) == 0

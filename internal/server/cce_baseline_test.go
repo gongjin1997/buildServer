@@ -127,8 +127,13 @@ func TestCCEBaselinePreviewApplyPreservesConfigurationAndReplays(t *testing.T) {
 		t.Fatal("sibling units shared the same snapshot value")
 	}
 	status, onlyGlobal, _ := call(t, s, "GET", base+"/system-config?view=global&key=INSTANCE", nil, cookie, false)
-	if status != 200 || len(store.Array(onlyGlobal["items"])) != 0 {
-		t.Fatal("unit observation appeared in global configuration")
+	if status != 200 {
+		t.Fatal(status)
+	}
+	for _, row := range store.Array(onlyGlobal["items"]) {
+		if store.Object(row)["key"] == "INSTANCE" {
+			t.Fatal("unit observation appeared in global configuration")
+		}
 	}
 }
 

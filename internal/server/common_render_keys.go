@@ -12,7 +12,7 @@ import (
 // versions, locks, unit overrides and old links. A user-edited value stays local.
 func seedCommonRenderReferences(ctx context.Context, tx *sql.Tx, env int64) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO environment_catalog(environment_id,category,key_name,level,definition,enabled,usage_scoped,inherit_common)
- SELECT $1,k.category,k.key_name,k.level,'{"category":"runtime","kind":"env","secret":false,"groups":["CCE 共享配置"],"key":"' || k.key_name || '","level":"' || k.level || '"}',TRUE,TRUE,TRUE
+ SELECT $1,k.category,k.key_name,k.level,'{"category":"runtime","kind":"env","secret":false,"groups":["' || k.seed_group || '"],"key":"' || k.key_name || '","level":"' || k.level || '"}',TRUE,TRUE,TRUE
  FROM common_render_keys k WHERE k.category='runtime' AND NOT EXISTS (SELECT 1 FROM environment_catalog c WHERE c.environment_id=$1 AND c.category=k.category AND c.key_name=k.key_name AND c.project_id=0 AND c.app_id=0)`, env)
 	if err != nil {
 		return err

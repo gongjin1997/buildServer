@@ -57,10 +57,10 @@ async function setup(component: ReturnType<typeof defineComponent>, query: Legac
   return { wrapper, router }
 }
 function mockUnits(snapshot: LegacyFields = { items: [], create: 0, creatable: 0, plan_hash: 'h0' }, units: LegacyFields[] = catalog.units) {
-  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? snapshot : /\/units\/\d+$/.test(path) ? {...units.find(u=>u.id===Number(path.split('/').at(-1))), bindings:[]} : { ...catalog, units }) as typeof api.get)
+  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/catalog') ? { items: [], total: 0 } : path.endsWith('/snapshot-units') ? snapshot : /\/units\/\d+$/.test(path) ? {...units.find(u=>u.id===Number(path.split('/').at(-1))), bindings:[]} : { ...catalog, units }) as typeof api.get)
 }
 
-it('按应用列出所属单元，打开单元页，并为未部署的应用进入当前环境的创建流程', async () => {
+it('按项目和应用分组，打开部署实例，并为未部署的应用进入当前环境的创建流程', async () => {
   mockUnits()
   const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
   const { wrapper, router } = await setup(component, { tab: 'units', panel: 'units' })
@@ -68,16 +68,18 @@ it('按应用列出所属单元，打开单元页，并为未部署的应用进�
     expect(api.get).toHaveBeenCalledWith(base + '/app-bindings', {}, expect.any(AbortSignal))
     const tree = wrapper.get('[role="tree"]')
     expect(tree.text()).toContain('审计')
-    expect(tree.text()).toContain('审计单元')
+    expect(tree.text()).toContain(project.name)
+    expect(tree.text()).not.toContain('审计单元')
+    expect(wrapper.get('.unit-pane').text()).toContain('审计单元')
     expect(wrapper.get('.unit-pane').text()).toContain('待补 1 项')
-    await wrapper.get('.unit-pane-head a').trigger('click')
+    await wrapper.findAll('.unit-pane-head a').find(link => link.text() === '打开单元详情')!.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/environments/5/services/16')
     await router.push({ path:'/environments/5', query:{tab:'units',panel:'units'} })
     await flushPromises()
     await wrapper.get('.el-checkbox input').setValue(true)
     await flushPromises()
-    await wrapper.findAll('.el-tree-node__content').find(n => n.text().includes('订单'))!.trigger('click')
+    await wrapper.findAll('.el-tree-node__content').find(n => n.findAll('span[title]').some(label => label.attributes('title') === '订单'))!.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query.app_id).toBe('13')
     expect(wrapper.get('.unit-pane h2').text()).toBe('订单')

@@ -32,7 +32,7 @@ func TestELBResourceNameDoesNotSetIngressHost(t *testing.T) {
 	source, target := environment("elb-source"), environment("elb-target")
 	sourcePath, targetPath := "/api/environments/"+store.String(source), "/api/environments/"+store.String(target)
 	api("POST", targetPath+"/namespaces", store.Row{"namespace_id": unit["namespace_id"]}, 200)
-	const name, instanceID, host = "业务入口_ELB.V2-A1", "instance-fixture-01", "orders.example.test"
+	const name, instanceID, host = "业务入口 ELB（主）_V2-A1", "instance-fixture-01", "orders.example.test"
 	attrs := store.Row{"instance_id": instanceID}
 	input := store.Row{"name": " " + name + " ", "type": "elb", "scope_type": "environment", "scope_id": source, "attributes": attrs}
 	created := api("POST", "/api/resources", input, 200)
@@ -40,7 +40,7 @@ func TestELBResourceNameDoesNotSetIngressHost(t *testing.T) {
 		t.Fatalf("resource name did not preserve its spelling: %v", created)
 	}
 	api("POST", "/api/resources", input, 409)
-	for _, badName := range []string{"bad/name", "bad@version", "bad#alias", "bad name", strings.Repeat("名", 254)} {
+	for _, badName := range []string{"bad/name", "bad@version", "bad#alias", "bad\nname", strings.Repeat("名", 254)} {
 		input["name"] = badName
 		api("POST", "/api/resources", input, 400)
 	}
@@ -70,7 +70,7 @@ func TestELBResourceNameDoesNotSetIngressHost(t *testing.T) {
 			t.Fatalf("%s workbook apply: %d %v", view, status, result)
 		}
 	}
-	data := export(sourcePath, "resources", "&type=elb&q=ELB.V2")
+	data := export(sourcePath, "resources", "&type=elb&q=V2-A1")
 	workbook, err := configxlsx.Read(data, "resources", false)
 	if err != nil || len(workbook.Rows) != 1 || workbook.Rows[0].Cells["资源名称"] != name {
 		t.Fatalf("resource name lost in workbook: %v %v", workbook.Rows, err)
@@ -82,6 +82,64 @@ func TestELBResourceNameDoesNotSetIngressHost(t *testing.T) {
 	}
 	resource := store.Object(targetResources[0])
 
+	// The ledger contains the same requirement keys as the checklist, including unregistered types.
+	slots := api("GET", targetPath+"/resource-slots?limit=100", nil, 200)
+	ledger := api("GET", targetPath+"/resources?include_requirements=1&limit=100", nil, 200)
+	keys := map[string]int{}
+	for _, raw := range store.Array(ledger["items"]) {
+		for _, key := range store.Strings(store.Object(raw)["requirement_keys"]) {
+			keys[key]++
+		}
+	}
+	for _, raw := range store.Array(slots["items"]) {
+		key := store.String(store.Object(raw)["key"])
+		if keys[key] != 1 {
+			t.Fatalf("requirement %s has %d ledger entries", key, keys[key])
+		}
+	}
+	api("POST", targetPath+"/resource-slots", store.Row{"type": "elb", "name": name, "required": false}, 200)
+	for _, typ := range []string{"frontend_elb", "backend_elb", "elb_certificate"} {
+		api("POST", "/api/resources", store.Row{"type": typ, "name": typ + " 入口（业务 A）", "scope_type": "environment", "scope_id": target, "attributes": store.Row{"instance_id": "cloud-01"}}, 200)
+		api("POST", targetPath+"/resource-slots", store.Row{"type": typ, "name": typ + " 入口（业务 A）", "required": false}, 200)
+	}
+
+	// The application is addressed by its project and app even when the destination has no bound DU.
+	scope := "&binding_app_id=" + store.String(unit["app_id"]) + "&binding_project_id=" + store.String(unit["project_id"])
+	catalog := api("GET", targetPath+"/catalog?category=architecture"+scope+"&q=ingress_elb", nil, 200)
+	types := store.Array(catalog["items"])
+	if len(types) != 1 {
+		t.Fatalf("missing application binding type: %v", catalog["total"])
+	}
+	entryID := store.Object(types[0])["id"]
+	pins := []any{store.Row{"type": "elb", "id": resource["id"], "version": 1}}
+	write := store.Row{"app_id": unit["app_id"], "project_id": unit["project_id"], "base_version": 0, "enabled": true, "bindings": pins}
+	api("PUT", targetPath+"/catalog/"+store.String(entryID), write, 200)
+	api("PUT", targetPath+"/catalog/"+store.String(entryID), write, 409)
+	wrong := store.Clone(write)
+	wrong["project_id"] = 999999
+	api("PUT", targetPath+"/catalog/"+store.String(entryID), wrong, 404)
+	listed := api("GET", targetPath+"/catalog?category=architecture"+scope+"&q=ingress_elb", nil, 200)
+	items := store.Array(listed["items"])
+	if len(items) != 1 || store.Int(store.Object(items[0])["app_id"]) != store.Int(unit["app_id"]) {
+		t.Fatal("application type is duplicated or has the wrong owner")
+	}
+	used := api("GET", targetPath+"/resources?app_id="+store.String(unit["app_id"]), nil, 200)
+	if len(store.Array(used["items"])) != 1 || len(store.Array(store.Object(store.Array(used["items"])[0])["bound_apps"])) != 1 {
+		t.Fatal("ledger did not expose the application binding")
+	}
+	inherited, err := s.serviceBindingPins(ctx, serviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matched := false
+	for _, pin := range inherited {
+		if store.Int(pin["resource_id"]) == store.Int(resource["id"]) && store.Bool(pin["architecture"]) {
+			matched = true
+		}
+	}
+	if !matched {
+		t.Fatal("application binding did not reach its registered instance")
+	}
 	const unitName = "workbook-elb"
 	const pin = "环境/elb/" + name + "@1#EDGE"
 	data, err = configxlsx.Write("bindings", false, []map[string]string{{

@@ -4,6 +4,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { useListLocation } from '@/composables/useListLocation'
 import { api } from '@/api/http'
+import type { UnitBinding } from '@/api/services'
 import type { LegacyFields } from '@/api/legacy'
 import { confirmAction, useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
@@ -13,7 +14,7 @@ import type { TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
 import EnvironmentConfigValueField from './EnvironmentConfigValueField.vue'
-const props = defineProps<{ environmentId: number; fixedCategory?: 'request' | 'architecture'; editingRequest?: boolean }>(),
+const props = defineProps<{ environmentId: number; fixedCategory?: 'request' | 'architecture'; editingRequest?: boolean; fixedApp?: number; fixedProject?: number; instanceBindings?: UnitBinding[] }>(),
   session = useSession()
 const tables = {
   request: '初始化参数',
@@ -23,7 +24,7 @@ const tables = {
 }
 const levels: Record<string, string> = { global: '环境全局', default: '环境默认', application: '环境内应用' }
 const aliases: Record<string, string> = { redis_cluster: 'redis', cce_cluster: 'cluster', ingress_elb: 'elb', iam: 'iam_endpoint' }
-const location = useListLocation('catalog_')
+const location = useListLocation(() => props.fixedApp ? 'app_bindings_' : 'catalog_')
 const category = computed(() => props.fixedCategory || (Object.keys(tables).includes(location.value('category')) ? location.value('category') : ''))
 const q = computed(() => location.value('q'))
 const state = computed(() => ['enabled','pending'].includes(location.value('state')) ? location.value('state') : '')
@@ -135,7 +136,21 @@ const columns = [
   { field: 'level', title: '归属', minWidth: 120 },
   { field: 'enabled', title: '状态', minWidth: 96 },
 ]
-const activeColumns = computed(() => props.fixedCategory
+const instanceNames = computed(() => {
+  const out = new Map<string,string[]>()
+  for (const pin of props.instanceBindings || []) {
+    if (pin.architecture || !pin.type || !pin.name) continue
+    const list = out.get(pin.type) || []
+    list.push(pin.name + ' · v' + pin.version)
+    out.set(pin.type,list)
+  }
+  return out
+})
+const localNames = (row:LegacyFields) => instanceNames.value.get(aliases[row.resource] || row.resource) || []
+const activeColumns = computed(() => props.fixedApp ? [
+  {field:'binding_category',title:'类别',minWidth:88}, {field:'resource',title:'资源类型',minWidth:118},
+  {field:'value',title:'资源名称',minWidth:186}, {field:'enabled',title:'状态',minWidth:76},
+] : props.fixedCategory
   ? ['key','value','enabled','description','groups'].map(field => { const column = columns.find(c => c.field === field)!; return { ...column, title: field === 'groups' ? '分组' : field === 'value' ? '值' : column.title } })
   : category.value ? columns.filter((column) => column.field !== 'category') : columns)
 const availableFields = computed(() => {
@@ -173,7 +188,7 @@ async function edit(row: LegacyFields) {
   description.value = row.description || ''
   secret.value = !!row.secret
   enabled.value = row.enabled || props.fixedCategory === 'request' && !row.has_value
-  appId.value = row.app_id
+  appId.value = props.fixedApp || row.app_id
   source.value =
     row.bindings.length || row.resource ? 'binding' : row.secret && row.has_value ? 'keep' : 'value'
   field.value = row.bindings[0]?.field || ''
@@ -223,8 +238,8 @@ async function save(remove = false) {
   error.value = ''
   try {
     const body: LegacyFields = {
-      enabled: !remove && enabled.value,
-      app_id: appId.value,
+      enabled: props.fixedApp ? targetKeys.value.length > 0 : !remove && enabled.value,
+      app_id: appId.value, project_id: props.fixedProject,
       base_version: appId.value && appId.value !== r.app_id ? 0 : r.version,
     }
     if (!remove) {
@@ -238,8 +253,9 @@ async function save(remove = false) {
         const preserveBinding = refreshKeys.value.length === 0 && appId.value === r.app_id && targetKeys.value.length === r.bindings.length
           && r.bindings.every((binding: LegacyFields) => targetKeys.value.includes(targetKey(binding)) && (binding.field || '') === field.value)
         if (!preserveBinding) {
-          const targets = possible.value.filter((target: LegacyFields) => targetKeys.value.includes(targetKey(target)))
-          if (!targets.length || targets.length !== targetKeys.value.length)
+          const byKey = new Map(possible.value.map((target: LegacyFields) => [targetKey(target),target]))
+          const targets = targetKeys.value.map(key => byKey.get(key) as LegacyFields).filter(Boolean)
+          if ((!props.fixedApp && !targets.length) || targets.length !== targetKeys.value.length)
             throw new Error('请选择当前可用的资源版本。')
           body.bindings = targets.map((target: LegacyFields) => {
             const pin = retainedPin(target)
@@ -266,9 +282,9 @@ async function save(remove = false) {
     <DataTable
       ref="table"
       :endpoint="base"
-      :params="{ category, q, state }"
+      :params="{ category, q, state, binding_app_id: fixedApp, binding_project_id: fixedProject }"
       :columns="activeColumns" :hide-index="!!fixedCategory"
-      :aria-label="fixedCategory ? '申请参数' : '环境配置目录'"
+      :aria-label="fixedCategory === 'architecture' ? '应用资源绑定' : fixedCategory ? '申请参数' : '环境配置目录'"
       :current-page="location.page.value" :page-size="location.size.value"
       @paginate="location.paginate"
       :actions="session.global('environment.config')"
@@ -283,7 +299,7 @@ async function save(remove = false) {
             :query="q" :state="state" :writable="session.global('environment.config') && !selected && !editingRequest" @applied="onTransferred" />
         </div>
       </template>
-      <template #filters>
+      <template v-if="!fixedApp" #filters>
         <SearchForm label="配置目录查询条件" @submit="search()" @reset="search(true)">
           <div class="search-keyword">
             <label for="catalog-query">关键词</label>
@@ -314,6 +330,8 @@ async function save(remove = false) {
         <el-input v-if="isEditing(row) && customRequest" v-model="parameterKey" aria-label="申请参数名称" :disabled="controlsDisabled" />
         <span v-else class="catalog-key">{{ row.key }}</span>
       </template>
+      <template #cell-binding_category="{row}">{{ row.key.startsWith('application::') ? '应用资源' : '基础设施' }}</template>
+      <template #cell-resource="{row}">{{ row.resource }}</template>
       <template #cell-category="{ row }">{{ tables[row.category as keyof typeof tables] }}</template>
       <template #cell-groups="{ row }">
         <el-select v-if="isEditing(row)" v-model="source" aria-label="值来源" :disabled="controlsDisabled">
@@ -355,9 +373,10 @@ async function save(remove = false) {
           </div>
           <span v-else class="muted">{{ source === 'keep' ? '已设置' : '待填写' }}</span>
         </template>
+        <span v-else-if="fixedApp && !row.bindings.length && localNames(row).length">{{ localNames(row).join('、') }}</span>
         <template v-else>{{ row.bindings.length
           ? row.bindings.map((b: LegacyFields) => b.name + ' · ' + b.version).join('、')
-          : !row.has_value ? '待填写' : row.secret ? '已设置' : row.value === '' ? '空字符串' : row.value }}</template>
+          : fixedApp ? '—' : !row.has_value ? '待填写' : row.secret ? '已设置' : row.value === '' ? '空字符串' : row.value }}</template>
       </template>
       <template #cell-description="{ row }">
         <div v-if="isEditing(row) && customRequest" class="catalog-controls">
@@ -369,7 +388,8 @@ async function save(remove = false) {
         <span v-else>{{ row.description || '—' }}</span>
       </template>
       <template #cell-enabled="{ row }">
-        <el-switch v-if="isEditing(row)" v-model="enabled" aria-label="启用" :disabled="controlsDisabled" />
+        <span v-if="fixedApp">{{ row.enabled && row.bindings.length ? '应用已关联' : localNames(row).length ? '实例已关联' : '待关联' }}</span>
+        <el-switch v-else-if="isEditing(row)" v-model="enabled" aria-label="启用" :disabled="controlsDisabled" />
         <template v-else>{{ row.support === 'inventory' ? '登记项' : row.enabled ? '已启用' : '未启用' }}</template>
       </template>
       <template #actions="{ row }">
@@ -381,9 +401,9 @@ async function save(remove = false) {
         </template>
         <template v-else-if="writable(row)">
           <el-button link type="primary" :disabled="controlsDisabled || editingRequest" @click="edit(row)">
-            {{ fixedCategory === 'request' ? '编辑参数' : '配置' }}
+            {{ fixedApp ? '编辑关联' : fixedCategory === 'request' ? '编辑参数' : '配置' }}
           </el-button>
-          <el-button v-if="row.can_recycle" link type="danger" :disabled="controlsDisabled || editingRequest" @click="recycleField(row)">删除</el-button>
+          <el-button v-if="row.can_recycle && !fixedApp" link type="danger" :disabled="controlsDisabled || editingRequest" @click="recycleField(row)">删除</el-button>
         </template>
       </template>
     </DataTable>

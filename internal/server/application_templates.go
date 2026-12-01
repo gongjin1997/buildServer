@@ -8,6 +8,7 @@ import (
 	"strings"
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
+	"unicode/utf8"
 )
 
 func (s *Server) templateSpec(ctx context.Context, env, app int64) (store.Row, error) {
@@ -58,7 +59,7 @@ func templateRequirements(raw any) ([]any, error) {
 		if delivery.ResourceTypes[lookup] == nil && lookup != "cluster" && lookup != "namespace" && lookup != "image_secret" && lookup != "registry" {
 			return nil, invalid("不支持的资源类型: " + typ)
 		}
-		if len(name) > 128 || strings.Contains(name, "/") {
+		if !validRequirementName(lookup, name) {
 			return nil, invalid("资源用途名称无效")
 		}
 		out = append(out, store.Row{"type": typ, "name": name, "required": true})
@@ -101,7 +102,7 @@ func (s *Server) applicationTemplate(q *Request) (any, error) {
 			for _, elem := range v {
 				name, ok := elem.(string)
 				name = strings.TrimSpace(name)
-				if !ok || name == "" || len(name) > 160 || (key != "required_resources" && !requestKey.MatchString(name)) {
+				if !ok || name == "" || (key == "required_resources" && utf8.RuneCountInString(name) > 300) || (key != "required_resources" && !requestKey.MatchString(name)) {
 					return nil, invalid("模板配置键无效")
 				}
 				if !seen[name] {

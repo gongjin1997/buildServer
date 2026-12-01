@@ -197,7 +197,7 @@ func loadCCEBaselineState(ctx context.Context, db store.Queryer, env int64) (sto
 		{"clusters", "SELECT id,name,tiers,version,deleted_at FROM clusters ORDER BY id", nil},
 		{"namespaces", "SELECT id,name,cluster_id,environment_id,tier,deleted_at FROM namespaces ORDER BY id", nil},
 		{"resources", "SELECT r.id,r.name,r.type,r.scope_type,r.scope_id,r.deleted_at,v.number,v.attributes FROM resources r LEFT JOIN resource_versions v ON v.id=r.current_version_id ORDER BY r.id", nil},
-		{"fields", "SELECT id,category,key_name,level,app_id,definition,value_text,ciphertext,enabled,locked,version,deleted_at FROM environment_catalog WHERE environment_id=$1 ORDER BY id", []any{env}},
+		{"fields", "SELECT id,category,key_name,level,app_id,definition,value_text,ciphertext,enabled,locked,version,inherit_common,deleted_at,EXISTS(SELECT 1 FROM common_render_keys k WHERE k.key_name=c.key_name AND k.default_value IS NOT NULL) AS common_has_default FROM environment_catalog c WHERE environment_id=$1 ORDER BY id", []any{env}},
 		{"selections", "SELECT requirement,target_type,target_id,target_organization FROM environment_selections WHERE environment_id=$1 ORDER BY requirement", []any{env}},
 		{"templates", "SELECT app_id,version,spec FROM environment_app_templates WHERE environment_id=$1 ORDER BY app_id", []any{env}},
 		{"project_namespaces", "SELECT project_id,namespace_id FROM project_namespaces ORDER BY project_id,namespace_id", nil},
@@ -622,6 +622,9 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			value = *f.Value
 		}
 		definition["baseline_source"], definition["baseline_namespace"] = f.Source, f.Namespace
+		if f.Category == "runtime" && f.Scope == ccebaseline.ScopeEnvironment && !f.Secret {
+			definition["output_file"] = snapshotOutput(f.Source)
+		}
 		if fileProperty {
 			definition["snapshot_file_property"] = true
 		}
@@ -638,6 +641,13 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 				reason = "保留文件属性值与来源，待配置制品引用，不作为环境变量启用"
 			}
 			add("field", f.Scope+"/"+f.AppKey+"/"+key, key, "create", reason)
+		} else if category == "runtime" && f.Scope == ccebaseline.ScopeEnvironment && !pending && emptySharedSeed(old) {
+			if apply {
+				if err := setObservedDefault(ctx, tx, old, f); err != nil {
+					return nil, err
+				}
+			}
+			add("field", f.Scope+"/"+key, key, "update", "补充此环境的共享观测值")
 		} else if !pending && baselineUntouchedDefault(old) && category != "runtime" {
 			if apply {
 				if _, err := tx.ExecContext(ctx, "UPDATE environment_catalog SET value_text=$1,enabled=TRUE,definition=$2,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=$3", value, store.JSON(definition), old["id"]); err != nil {
@@ -720,5 +730,9 @@ func baselineFieldDefinition(f ccebaseline.Field) (string, string, store.Row, er
 	if f.Secret {
 		kind = "secret_env"
 	}
-	return f.Key, "runtime", store.Row{"key": f.Key, "category": "runtime", "kind": kind, "secret": f.Secret, "groups": []string{"CCE / XAC 铺底"}, "description": "快照来源：" + f.Source}, nil
+	description := "快照来源：" + f.Source
+	if f.Scope == ccebaseline.ScopeEnvironment {
+		description = "环境共享 · " + snapshotOutput(f.Source)
+	}
+	return f.Key, "runtime", store.Row{"key": f.Key, "category": "runtime", "kind": kind, "secret": f.Secret, "groups": []string{"CCE / XAC 铺底"}, "description": description}, nil
 }

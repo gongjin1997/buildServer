@@ -63,7 +63,7 @@ func TestCatalogUpgradeRemovesUnusedSeedsFromEveryOldVersion(t *testing.T) {
 		for version, eid := range envs {
 			row, err := s.DB.One(ctx, `SELECT e.catalog_version,e.isolation_status,(SELECT COUNT(*) FROM environment_catalog c WHERE c.environment_id=e.id) AS total
 				FROM environments e WHERE e.id=$1`, eid)
-			if err != nil || store.Int(row["catalog_version"]) != delivery.CatalogVersion || store.Int(row["total"]) != 78 || row["isolation_status"] != "ready" {
+			if err != nil || store.Int(row["catalog_version"]) != delivery.CatalogVersion || store.Int(row["total"]) != 327 || row["isolation_status"] != "ready" {
 				t.Fatal(version, row, err)
 			}
 		}

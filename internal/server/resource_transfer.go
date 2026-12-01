@@ -125,7 +125,7 @@ func (s *Server) resourceTransferRows(q *Request, _ transferTarget) ([]map[strin
 	for _, row := range rows {
 		id := store.Int(row["id"])
 		scope := store.String(row["scope_type"])
-		if scope == "platform" && !selected[id] && len(store.Array(row["bound_services"])) == 0 {
+		if scope == "platform" && !selected[id] && len(store.Array(row["bound_services"])) == 0 && len(store.Array(row["bound_apps"])) == 0 {
 			continue
 		}
 		if scope == "namespace" && namespaces[store.Int(row["scope_id"])] == nil {

@@ -12,6 +12,7 @@ import { unitLifecycle, unitLifecycles } from '@/domain/environment'
 import { errorMessage } from '@/domain/format'
 import EmptyState from './EmptyState.vue'
 import UnitIdentity from './UnitIdentity.vue'
+import EnvironmentCatalog from './EnvironmentCatalog.vue'
 import UnitBindingsEditor from './UnitBindingsEditor.vue'
 import type { DeploymentUnit } from '@/api/services'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
@@ -111,31 +112,51 @@ function readiness(unit: CatalogUnit) {
   if (unit.ready === false) return { label: '待补 ' + new Set(unit.missing || []).size + ' 项', type: 'danger' as const, title: [...new Set(unit.missing || [])].join('、') }
   return { label: '就绪', type: 'success' as const, title: '' }
 }
-interface UnitNode { id: string; label: string; app: ProductApp; unit?: CatalogUnit; children?: UnitNode[] }
+interface BindingNode {
+  id: string
+  label: string
+  projectId: number
+  app?: ProductApp
+  units?: CatalogUnit[]
+  children?: BindingNode[]
+}
 const tree = ref<{ setCurrentKey: (value: string) => void }>()
-const nodes = computed<UnitNode[]>(() => groups.value.flatMap(({ apps }) => apps.map(({ app, units }) => ({
-  id: 'app-' + app.id, label: app.display_name || app.name, app,
-  children: units.map(unit => ({ id: 'du-' + unit.id, label: unit.name, app, unit })),
-}))))
+const nodes = computed<BindingNode[]>(() => groups.value.map(({ project, apps }) => ({
+  id: 'project-' + project.id, label: project.name, projectId: project.id,
+  children: apps.map(({ app, units }) => ({
+    id: 'app-' + app.id, label: app.display_name || app.name, projectId: project.id, app, units,
+  })),
+})))
 const activeNode = computed(() => {
+  const apps = nodes.value.flatMap(project => project.children || [])
   const unitId = Number(route.query.unit_id)
-  const unit = nodes.value.flatMap(node => node.children || []).find(node => node.unit?.id === unitId)
-  if (unit) return unit
-  const app = nodes.value.find(node => node.app.id === Number(route.query.app_id))
-    || nodes.value.find(node => node.app.project_id === Number(route.query.project_id)) || nodes.value[0]
-  return route.query.tree_app === '1' || route.query.tree_product === '1' ? app : app?.children?.[0] || app
+  const unitApp = unitId && apps.find(node => node.units?.some(unit => unit.id === unitId))
+  if (unitApp) return unitApp
+  const project = nodes.value.find(node => node.projectId === Number(route.query.project_id))
+  const app = (project?.children || apps).find(node => node.app?.id === Number(route.query.app_id))
+  return app || project || apps[0]
 })
-const activeUnit = computed(() => activeNode.value?.unit)
+const activeUnit = computed(() => {
+  const matching = activeNode.value?.units || []
+  return matching.find(unit => unit.id === Number(route.query.unit_id)) || matching[0]
+})
 const createApp = computed(() => {
-  const node = activeNode.value
-  return node && !node.unit && canCreate(node.app) ? node.app : undefined
+  const app = activeNode.value?.app
+  return app && canCreate(app) ? app : undefined
 })
-async function selectNode(node: UnitNode) {
-  await router.push({ query: { ...route.query, project_id: String(node.app.project_id), app_id: String(node.app.id),
-    unit_id: node.unit ? String(node.unit.id) : undefined, tree_app: node.unit ? undefined : '1', tree_product: undefined } })
+async function selectNode(node: BindingNode) {
+  await router.push({ query: { ...route.query, project_id: String(node.projectId), app_id: node.app ? String(node.app.id) : undefined,
+    unit_id: undefined, tree_app: undefined, tree_product: undefined } })
   await nextTick()
   if (activeNode.value) tree.value?.setCurrentKey(activeNode.value.id)
 }
+function selectInstance(id: number) {
+  const node = activeNode.value
+  if (!node?.units?.some(unit => unit.id === id)) return
+  void router.push({ query: { ...route.query, project_id: String(node.projectId), app_id: String(node.app!.id), unit_id: String(id) } })
+}
+const instanceOpen = shallowRef(false)
+watch(() => [activeUnit.value?.id,route.query.unit_id], () => { instanceOpen.value=!!route.query.unit_id }, {immediate:true})
 const detail = shallowRef<DeploymentUnit>(), detailError = ref('')
 let detailRequest: AbortController | undefined
 async function loadDetail() {
@@ -232,34 +253,57 @@ function canVerify(unit: CatalogUnit) {
         <el-button v-else-if="emptyApps" link type="primary" @click="showEmptyApps = true">选择应用新增部署单元</el-button>
       </EmptyState>
       <div v-else class="unit-layout">
-        <aside aria-label="应用与部署单元" class="unit-tree">
-          <h2>应用与部署单元</h2>
-          <el-tree ref="tree" class="unit-navigation-tree" aria-label="应用与部署单元" :data="nodes" node-key="id" default-expand-all highlight-current
+        <aside aria-label="项目与应用" class="unit-tree">
+          <h2>项目与应用</h2>
+          <el-tree ref="tree" class="unit-navigation-tree" aria-label="项目与应用" :data="nodes" node-key="id" default-expand-all highlight-current
             :current-node-key="activeNode?.id" :expand-on-click-node="false" @node-click="selectNode">
             <template #default="{ data }"><span :title="data.label">{{ data.label }}</span><small v-if="data.children" class="num">{{ data.children.length }}</small></template>
           </el-tree>
         </aside>
         <section class="unit-pane" :aria-label="activeNode?.label">
-          <template v-if="activeUnit">
-            <header class="unit-pane-head"><div><h2>{{ activeUnit.name }}</h2><p>{{ activeUnit.app_name }} · {{ activeUnit.namespace_name }}</p></div>
+          <template v-if="activeNode?.app">
+            <header class="unit-pane-head">
+              <h2>{{ activeNode.label }}</h2>
+              <div v-if="createApp" class="unit-create">
+                <RouterLink :to="createLink(createApp,'new')">新增托管单元</RouterLink>
+                <RouterLink :to="createLink(createApp,'import')">登记已有工作负载</RouterLink>
+              </div>
+            </header>
+            <template v-if="activeUnit">
+            <div class="unit-pane-head">
+              <label v-if="(activeNode.units?.length || 0) > 1">部署实例
+                <el-select :model-value="activeUnit.id" aria-label="选择部署实例" @update:model-value="selectInstance">
+                  <el-option v-for="unit in activeNode.units" :key="unit.id" :value="unit.id" :label="unit.namespace_name + ' / ' + unit.name" />
+                </el-select>
+              </label>
+              <span v-else>{{ activeUnit.namespace_name }} / {{ activeUnit.name }}</span>
               <div class="table-actions"><el-tag :type="unitLifecycle(activeUnit.lifecycle_mode).type" size="small">{{ unitLifecycle(activeUnit.lifecycle_mode).label }}</el-tag>
-                <RouterLink :to="unitLink(activeUnit)">打开单元详情</RouterLink></div></header>
+                <RouterLink :to="unitLink(activeUnit)">打开单元详情</RouterLink></div>
+            </div>
             <div class="unit-state"><small v-if="activeUnit.latest_image || activeUnit.observed_image" class="mono">{{ activeUnit.latest_image || activeUnit.observed_image }}</small><span :title="readiness(activeUnit).title">{{ readiness(activeUnit).label }}</span>
               <el-button v-if="canVerify(activeUnit)" link type="primary" :loading="verifying === activeUnit.id" @click="verify(activeUnit)">在线核验</el-button>
               <RouterLink :to="{ query: { ...route.query, tab: 'config', panel: 'unit', unit_id: String(activeUnit.id) } }">部署单元配置</RouterLink>
             </div>
             <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"><el-button link @click="loadDetail">重试</el-button></el-alert>
             <template v-if="detail" :key="activeUnit.id">
-              <UnitBindingsEditor :environment-id="environmentId" :unit="detail" :resources="catalog.resources" @saved="saved" />
-              <details class="identity-details"><summary>部署单元属性</summary>
-              <UnitIdentity :environment-id="environmentId" :unit="detail" :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
+              <details class="identity-details"><summary>部署单元信息</summary>
+                <UnitIdentity :environment-id="environmentId" :unit="detail" :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
               </details>
             </template>
+            </template>
+            <p v-else class="muted">该应用暂无部署单元。</p>
+            <section class="app-bindings"><h3>应用关联资源</h3>
+              <EnvironmentCatalog :key="activeNode.id" :environment-id="environmentId" :fixed-app="activeNode.app.id" :fixed-project="activeNode.projectId" :instance-bindings="detail?.bindings"
+                fixed-category="architecture" @saved="saved" />
+            </section>
+            <details v-if="detail && activeUnit" :key="activeUnit.id" class="identity-details" :open="instanceOpen" @toggle="instanceOpen = ($event.currentTarget as HTMLDetailsElement).open">
+              <summary>部署实例绑定 · {{ activeUnit.name }}</summary>
+              <UnitBindingsEditor v-if="instanceOpen" :environment-id="environmentId" :unit="detail" :resources="catalog.resources" @saved="saved" />
+            </details>
           </template>
-          <template v-else-if="activeNode"><h2>{{ activeNode.label }}</h2>
-            <p class="muted">{{ activeNode.children?.length ? '选择部署单元查看资源绑定。' : '该应用暂无部署单元。' }}</p>
-            <div v-if="createApp" class="unit-create"><RouterLink :to="createLink(createApp,'new')">新增托管单元</RouterLink><RouterLink :to="createLink(createApp,'import')">登记已有工作负载</RouterLink>
-            </div>
+          <template v-else-if="activeNode">
+            <h2>{{ activeNode.label }}</h2>
+            <p class="muted">选择项目下的应用查看资源绑定。</p>
           </template>
         </section>
       </div>
@@ -289,6 +333,8 @@ function canVerify(unit: CatalogUnit) {
 .units-toolbar, .unit-pane-head { justify-content:space-between; }
 .unit-layout { display:grid; grid-template-columns:minmax(175px,25%) minmax(0,1fr); align-items:start; gap:16px; }
 .unit-tree,.unit-pane { min-width:0; border:1px solid var(--hi-border); border-radius:var(--hi-radius-sm); padding:14px; }
+.app-bindings { min-width:0; }
+.app-bindings h3 { margin:0 0 8px; }
 .unit-tree h2,.unit-pane h2 { margin:0 0 8px; font-size:16px; overflow-wrap:anywhere; }
 .unit-tree :deep(.el-tree-node__content) { min-height:36px; }
 .unit-tree :deep(.el-tree-node__content > span) { overflow:hidden; text-overflow:ellipsis; }

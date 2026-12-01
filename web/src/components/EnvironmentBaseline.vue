@@ -147,7 +147,7 @@ let retained: RequestParameter[] = []
 watch([state, () => route.query.focus_slot], async ([data, key]) => {
   if (!data || typeof key !== 'string' || !canEdit.value) return
   const { focus_slot, choose_resource, ...rest } = route.query
-  await router.replace({ query: rest })
+  await router.replace({ query: props.singleSlot ? { ...rest, slot: key } : rest })
   if (state.value === data) await edit(key, Number(choose_resource))
 }, { flush: 'post' })
 async function close() {
@@ -200,14 +200,17 @@ async function remove(slot: EnvironmentSlot) {
 }
 const visibleTargetSlots = computed(() => rows.value.flatMap(group => group.items))
 const selectedTargetSlot = computed(() => {
-  const requested = String(route.query.focus_slot || '')
+  const requested = String(route.query.focus_slot || route.query.slot || '')
   return visibleTargetSlots.value.find(item => item.slot.key === requested)?.slot.key || visibleTargetSlots.value[0]?.slot.key
 })
 const targetSlotGroups = computed(() => props.singleSlot
   ? rows.value.map(group => ({ ...group, items: group.items.filter(item => item.slot.key === selectedTargetSlot.value) })).filter(group => group.items.length)
   : rows.value)
 async function chooseTargetSlot(value: string) {
-  await router.replace({ query: { ...route.query, focus_slot: value, choose_resource: undefined } })
+  if (focused.value && !await allowed()) return
+  focused.value = ''
+  clean()
+  await router.replace({ query: { ...route.query, slot: value, focus_slot: undefined, choose_resource: undefined } })
 }
 </script>
 <template>

@@ -71,7 +71,11 @@ func (s *Server) ensureWorkspaceSpecs(ctx context.Context) error {
 			if _, err := store.One(ctx, tx, "SELECT id FROM environments WHERE id=$1 FOR UPDATE", r["id"]); err != nil {
 				return err
 			}
-			return seedWorkspaceSpecs(ctx, tx, store.Int(r["id"]))
+			env := store.Int(r["id"])
+			if err := seedWorkspaceSpecs(ctx, tx, env); err != nil {
+				return err
+			}
+			return backfillSnapshotGlobals(ctx, tx, env)
 		})
 		if e != nil {
 			return e

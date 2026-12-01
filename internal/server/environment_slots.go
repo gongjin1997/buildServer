@@ -71,6 +71,20 @@ func (s *Server) resourceSlots(q *Request) (any, error) {
 	if !(q.User.Any("resource.view") || q.User.Any("resource.manage") || q.User.Any("environment.config") || q.User.Any("namespace.view")) {
 		return nil, forbidden()
 	}
+	rows, err := s.environmentSlotRows(q)
+	if err != nil {
+		return nil, err
+	}
+	out := rows[:0]
+	for _, r := range rows {
+		if matchSearch(q, r, "name", "label", "key", "type") && (q.R.URL.Query().Get("status") == "" || q.R.URL.Query().Get("status") == r["status"]) {
+			out = append(out, r)
+		}
+	}
+	return page(q, out), nil
+}
+
+func (s *Server) environmentSlotRows(q *Request) ([]store.Row, error) {
 	state, e := s.requestState(q)
 	if e != nil {
 		return nil, e
@@ -108,12 +122,9 @@ func (s *Server) resourceSlots(q *Request) (any, error) {
 		}
 		r["readiness"] = overviewRequirement(r, len(namespaces))
 		r["status"] = status
-		if !matchSearch(q, r, "name", "label", "key", "type") || q.R.URL.Query().Get("status") != "" && q.R.URL.Query().Get("status") != status {
-			continue
-		}
 		out = append(out, r)
 	}
-	return page(q, out), nil
+	return out, nil
 }
 func workspaceFilters(q *Request, r store.Row) bool {
 	params := q.R.URL.Query()

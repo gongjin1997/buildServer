@@ -585,5 +585,14 @@
       "ALTER TABLE certificates ADD COLUMN metadata_version INTEGER NOT NULL DEFAULT 1",
       "@034_infrastructure_keys.sql"
     ]
+  },
+  {
+    "version": 35,
+    "name": "xac-cce-global-keys",
+    "sql": [
+      "ALTER TABLE common_render_keys ADD COLUMN seed_group TEXT NOT NULL DEFAULT 'CCE 共享配置'",
+      "@035_global_keys.sql",
+      "INSERT INTO infrastructure_config_keys(resource_type,key_name,source_fields,output_file,description,sensitive) VALUES ('namespace','metadata.namespace','name','Kubernetes 对象','部署命名空间',FALSE),('image_secret','spec.template.spec.imagePullSecrets','secret_name','Deployment / DaemonSet','镜像拉取凭据引用',FALSE),('swr','spec.template.spec.containers[].image','server / organization','Deployment / DaemonSet','拉取镜像地址',FALSE),('elb','kubernetes.io/elb.port','port','Ingress','监听端口',FALSE),('elb','kubernetes.io/elb.listener-master-ingress','listener_master_ingress','Ingress','主监听入口',FALSE)"
+    ]
   }
 ]

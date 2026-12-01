@@ -71,10 +71,43 @@ func (s *Server) deploymentWorkspaceRoutes() {
 		}
 		out := []store.Row{}
 		for _, r := range rows {
-			if r["scope_type"] == "platform" && !selected[store.Int(r["id"])] && len(store.Array(r["bound_services"])) == 0 {
+			if r["scope_type"] == "platform" && !selected[store.Int(r["id"])] && len(store.Array(r["bound_services"])) == 0 && len(store.Array(r["bound_apps"])) == 0 {
 				continue
 			}
 			out = append(out, r)
+		}
+		if params.Get("include_requirements") == "1" && q.Int("service_id") == 0 && q.Int("app_id") == 0 && q.Int("project_id") == 0 {
+			// Match by the selected instance, never by the first instance of the same type.
+			// Infrastructure connections such as the cluster have their own ID space.
+			slots, err := s.environmentSlotRows(q)
+			if err != nil {
+				return nil, err
+			}
+			byID := map[int64]store.Row{}
+			for _, row := range out {
+				byID[store.Int(row["id"])] = row
+			}
+			for _, slot := range slots {
+				typ, key := store.String(slot["type"]), store.String(slot["key"])
+				if filter := params.Get("type"); filter != "" && filter != typ {
+					continue
+				}
+				target := store.Object(slot["target"])
+				if row := byID[store.Int(target["id"])]; row != nil && row["type"] == typ {
+					keys, _ := row["requirement_keys"].([]string)
+					row["requirement_keys"] = append(keys, key)
+					continue
+				}
+				name := store.String(target["name"])
+				if name == "" {
+					name = store.String(slot["label"])
+				}
+				if !matchSearch(q, slot, "name", "label", "key", "type") && !matchSearch(q, target, "name") {
+					continue
+				}
+				out = append(out, store.Row{"id": "slot-" + key, "slot_key": key, "type": typ, "name": name,
+					"type_label": slot["label"], "scope_name": "环境", "readiness": slot["readiness"], "requirement_keys": []string{key}})
+			}
 		}
 		return page(q, out), nil
 	})
@@ -367,7 +400,7 @@ func (s *Server) bindApplication(q *Request) (any, error) {
 		return nil, err
 	}
 	svc["config_artifact_version_id"] = appTemplate["config_artifact_version_id"]
-	t := unitTarget{Environment: q.ID(), App: aid, Bound: true, Name: name, Pins: pins}
+	t := unitTarget{Environment: q.ID(), App: aid, Namespace: nid, Bound: true, Name: name, Pins: pins}
 	result, e := s.unitPreview(context.WithValue(ctx, unitTargetKey{}, t), svc)
 	if e != nil {
 		return nil, e

@@ -419,7 +419,7 @@ func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c ma
 		return nil, "", err
 	}
 	svc = store.Row{"name": name, "project_id": pid, "app_id": aid, "namespace_id": nid, "spec": spec, "environment_bound": true}
-	targetView := unitTarget{Environment: q.ID(), App: aid, Name: name, Pins: pins, Bound: true}
+	targetView := unitTarget{Environment: q.ID(), App: aid, Namespace: nid, Name: name, Pins: pins, Bound: true}
 	preview, err := s.unitPreview(context.WithValue(ctx, unitTargetKey{}, targetView), svc)
 	if err != nil {
 		return nil, "", err

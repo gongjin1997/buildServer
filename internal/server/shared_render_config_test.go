@@ -43,6 +43,17 @@ func TestSharedRenderKeysAndNamespacePackage(t *testing.T) {
 	if !store.Bool(log["inherits_common"]) || log["value"] != "false" {
 		t.Fatal(log)
 	}
+	for key, output := range map[string]string{"T_ENTRY_POLICY": "application-iac.properties", "MQS_SERVER_API": "application-global.properties", "APM2_ENABLED": "运行变量 ConfigMap"} {
+		f := field(base, key)
+		if f["output_file"] != output || store.Bool(f["has_value"]) {
+			t.Fatalf("%s wrong file/default: %s", key, f["output_file"])
+		}
+		hit("PUT", base+"/system-config/"+store.String(f["id"]), store.Row{"base_version": f["base_version"], "value": "fixture", "enabled": true}, 200)
+	}
+	sharedFiles, err := s.sharedCCEFiles(ctx, store.Int(env["id"]), 0)
+	if err != nil || sharedFiles.Global["MQS_SERVER_API"] != "fixture" || sharedFiles.Infrastructure["T_ENTRY_POLICY"] != "fixture" || sharedFiles.Global["APM2_ENABLED"] != "" {
+		t.Fatalf("shared output files: %v", err)
+	}
 	row := field(base, "LOG_LEVEL")
 	hit("PUT", base+"/system-config/"+store.String(row["id"]), store.Row{"base_version": row["base_version"], "value": "debug", "enabled": true}, 200)
 	hit("PUT", "/api/common-render-keys/LOG_LEVEL", store.Row{"base_version": 1, "value": "info"}, 200)
@@ -77,7 +88,7 @@ func TestSharedRenderKeysAndNamespacePackage(t *testing.T) {
 		t.Helper()
 		svc := store.Row{"id": int64(900), "name": name, "app_id": int64(99), "config_artifact_version_id": int64(100)}
 		ns := store.Row{"id": int64(901), "environment_id": env["id"], "tier": "test"}
-		cfg := store.Row{"env": []any{store.Row{"key": "UNIT_INPUT", "value": name}, store.Row{"key": "image.log4j2.mount.enabled", "value": store.String(mount)}, store.Row{"key": "JAVA_OPTS", "value": "-Xmx1g " + cceLogOption}},
+		cfg := store.Row{"env": []any{store.Row{"key": "UNIT_INPUT", "value": name}, store.Row{"key": "T_ENTRY_POLICY", "value": name, "output_file": "application-iac.properties"}, store.Row{"key": "image.log4j2.mount.enabled", "value": store.String(mount)}, store.Row{"key": "JAVA_OPTS", "value": "-Xmx1g " + cceLogOption}},
 			"secret_env": []any{store.Row{"key": "PASSWORD", "ciphertext": cipher}}}
 		output, _, _, missing, err := s.projectArtifact(ctx, svc, ns, nil, store.Row{}, cfg, nil, pack)
 		if err != nil || len(missing) > 0 {
@@ -109,7 +120,7 @@ func TestSharedRenderKeysAndNamespacePackage(t *testing.T) {
 		strings.Contains(a.shared, "SERVER_PORT=") || strings.Contains(a.shared, "orders-") || strings.Contains(a.shared, "sensitive-fixture") || strings.Contains(a.shared, "private-fixture") {
 		t.Fatal("shared package isolation failed")
 	}
-	if !strings.Contains(a.unit, "UNIT_INPUT=orders-a") || strings.Contains(b.unit, "orders-a") || !strings.Contains(a.unit, "log4j2-std.xml") || strings.Contains(b.unit, "log4j2-std.xml") ||
+	if !strings.Contains(a.unit, "T_ENTRY_POLICY=orders-a") || !strings.Contains(b.unit, "T_ENTRY_POLICY=orders-b") || !strings.Contains(a.unit, "UNIT_INPUT=orders-a") || strings.Contains(b.unit, "orders-a") || !strings.Contains(a.unit, "log4j2-std.xml") || strings.Contains(b.unit, "log4j2-std.xml") ||
 		strings.Count(a.options, cceLogOption) != 1 || strings.Contains(b.options, cceLogOption) {
 		t.Fatal("unit logging or local override")
 	}

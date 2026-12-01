@@ -8,6 +8,13 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
+func validRequirementName(typ, name string) bool {
+	if elbDisplayName(typ) {
+		return name == "" || validateResourceName(typ, name) == nil
+	}
+	return len(name) <= 128 && !strings.ContainsAny(name, "/\r\n\t")
+}
+
 // A DU declares resource types, optionally qualified by an instance name or binding alias.
 func unitRequirementInput(raw any) ([]string, error) {
 	values, ok := raw.([]any)
@@ -20,7 +27,7 @@ func unitRequirementInput(raw any) ([]string, error) {
 		entry, ok := v.(string)
 		typ, name, named := strings.Cut(strings.TrimSpace(entry), "/")
 		typ, name = strings.TrimSpace(typ), strings.TrimSpace(name)
-		if !ok || delivery.ResourceTypes[typ] == nil || named && (name == "" || len(name) > 128 || strings.ContainsAny(name, "/\r\n\t")) {
+		if !ok || delivery.ResourceTypes[typ] == nil || named && (name == "" || !validRequirementName(typ, name)) {
 			return nil, invalid("请选择可绑定的资源类型，可附加实例名或别名")
 		}
 		key := resourceRequirementKey(typ, name)

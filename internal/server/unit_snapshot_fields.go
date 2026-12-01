@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -17,42 +16,24 @@ import (
 // Their original per-workload provenance is still available in Source.
 func (s *Server) unitSnapshotFields(ctx context.Context, env int64, unit store.Row, sensitive bool) ([]store.Row, error) {
 	targets, err := s.DB.Query(ctx, `SELECT t.kind,t.name,t.container,t.uid,n.name AS namespace_name FROM workload_targets t
-	 JOIN namespaces n ON n.id=t.namespace_id WHERE t.service_id=$1 AND n.environment_id=$2 AND n.deleted_at IS NULL`, unit["id"], env)
+	 JOIN namespaces n ON n.id=t.namespace_id WHERE t.service_id=$1 AND n.environment_id=$2 AND n.deleted_at IS NULL AND n.id=$3`, unit["id"], env, unit["namespace_id"])
 	if err != nil || len(targets) != 1 {
 		return nil, err
 	}
 	target := targets[0]
 	key := strings.Join([]string{store.String(target["namespace_name"]), store.String(target["kind"]), store.String(target["name"]), store.String(target["container"])}, "/")
-	receipts, err := s.DB.Query(ctx, "SELECT id,result_json FROM environment_baselines WHERE environment_id=$1 ORDER BY id DESC", env)
+	view, err := currentSnapshot(ctx, s.DB.Reader(ctx), env)
 	if err != nil {
 		return nil, err
 	}
-	for _, receipt := range receipts {
-		ids := store.Object(store.Object(receipt["result_json"])["ids"])
-		if store.Int(store.Object(ids["namespaces"])[store.String(target["namespace_name"])]) != store.Int(unit["namespace_id"]) {
-			continue
-		}
-		row, err := s.DB.One(ctx, "SELECT plan_json FROM environment_baselines WHERE id=$1 AND environment_id=$2", receipt["id"], env)
-		if err != nil {
-			return nil, err
-		}
-		var plan ccebaseline.Plan
-		if err := json.Unmarshal([]byte(store.String(row["plan_json"])), &plan); err != nil {
-			return nil, err
-		}
-		for _, workload := range plan.Units {
-			if workload.Key != key || store.Int(store.Object(ids["applications"])[workload.AppKey]) != store.Int(unit["app_id"]) {
-				continue
-			}
-			if uid := store.String(target["uid"]); uid != "" && workload.UID != "" && workload.UID != uid {
-				return nil, nil
-			}
-			return observedUnitRows(plan.Fields, workload, sensitive), nil
-		}
-		// A newer inventory of the same namespace supersedes its previous workload list.
+	workload, ok := view.units[key]
+	if !ok || view.appIDs[key] != store.Int(unit["app_id"]) {
 		return nil, nil
 	}
-	return nil, nil
+	if uid := store.String(target["uid"]); uid != "" && workload.UID != "" && workload.UID != uid {
+		return nil, nil
+	}
+	return observedUnitRows(view.fields, workload, sensitive), nil
 }
 
 func observedUnitRows(fields []ccebaseline.Field, unit ccebaseline.Unit, sensitive bool) []store.Row {
@@ -76,7 +57,7 @@ func observedUnitRows(fields []ccebaseline.Field, unit ccebaseline.Unit, sensiti
 			if field.Unit != unit.Key {
 				continue
 			}
-		} else if len(lines) == 0 || (field.Scope != ccebaseline.ScopeApplication && !ccebaseline.WorkloadConfigKey(field.Key) && !ccebaseline.IsCustomPropertySource(strings.Join(lines, "\n"))) {
+		} else if len(lines) == 0 || (field.Scope != ccebaseline.ScopeApplication && !ccebaseline.WorkloadConfigKey(field.Key)) {
 			continue
 		}
 		origin := "容器环境变量"

@@ -25,9 +25,9 @@ func (s *Server) serviceBindingPins(ctx context.Context, sid int64) ([]store.Row
 		}
 	}
 	if draft && t.Service == sid {
-		bindings, e = s.DB.Query(ctx, "SELECT bindings FROM environment_catalog WHERE environment_id=$1 AND app_id=$2 AND deleted_at IS NULL AND enabled=TRUE AND category='architecture' ORDER BY id", t.Environment, t.App)
+		bindings, e = s.DB.Query(ctx, "SELECT bindings,$3::bigint AS target_namespace FROM environment_catalog WHERE environment_id=$1 AND app_id=$2 AND deleted_at IS NULL AND enabled=TRUE AND category='architecture' ORDER BY id", t.Environment, t.App, t.Namespace)
 	} else {
-		bindings, e = s.DB.Query(ctx, `SELECT cat.bindings FROM environment_catalog cat JOIN services se ON cat.app_id=se.app_id JOIN namespaces n ON n.id=se.namespace_id AND n.environment_id=cat.environment_id WHERE se.id=$1 AND se.deleted_at IS NULL AND n.deleted_at IS NULL AND cat.deleted_at IS NULL AND cat.enabled=TRUE AND cat.category='architecture' ORDER BY cat.id`, sid)
+		bindings, e = s.DB.Query(ctx, `SELECT cat.bindings,n.id AS target_namespace FROM environment_catalog cat JOIN services se ON cat.app_id=se.app_id JOIN namespaces n ON n.id=se.namespace_id AND n.environment_id=cat.environment_id WHERE se.id=$1 AND se.deleted_at IS NULL AND n.deleted_at IS NULL AND cat.deleted_at IS NULL AND cat.enabled=TRUE AND cat.category='architecture' ORDER BY cat.id`, sid)
 	}
 	if e != nil {
 		return nil, e
@@ -44,8 +44,21 @@ func (s *Server) serviceBindingPins(ctx context.Context, sid int64) ([]store.Row
 			if _, registered := delivery.ResourceTypes[kind]; !registered || used[id] {
 				continue
 			}
+			// Application bindings are shared across instances. A namespace resource
+			// belongs only to workloads in its own namespace, including legacy pins.
+			scope, scopeID := store.String(b["scope_type"]), store.Int(b["scope_id"])
+			if scope == "" {
+				r, err := s.DB.One(ctx, "SELECT scope_type,scope_id FROM resources WHERE id=$1 AND deleted_at IS NULL", id)
+				if err != nil {
+					return nil, err
+				}
+				scope, scopeID = store.String(r["scope_type"]), store.Int(r["scope_id"])
+			}
+			if scope == "namespace" && scopeID != store.Int(item["target_namespace"]) {
+				continue
+			}
 			used[id] = true
-			rows = append(rows, store.Row{"resource_id": id, "alias": b["alias"], "type": kind, "version": b["version"], "chain": b["chain"], "architecture": true})
+			rows = append(rows, store.Row{"resource_id": id, "alias": b["alias"], "type": kind, "name": b["name"], "resource_order": len(rows), "version": b["version"], "chain": b["chain"], "architecture": true})
 		}
 	}
 	return rows, nil
