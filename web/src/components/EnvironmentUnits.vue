@@ -233,6 +233,7 @@ function canVerify(unit: CatalogUnit) {
         </div>
         <div class="table-actions">
           <el-button v-if="canRegister" @click="registerOpen = true">登记快照工作负载（{{ snapshot?.creatable }}）</el-button>
+          <el-button v-else-if="pendingSnapshot.length" link type="primary" @click="registerOpen = true">快照工作负载待确认（{{ pendingSnapshot.length }}）</el-button>
           <div class="env-tool-group">
             <EnvironmentConfigTransfer :environment-id="environmentId" view="bindings" target="环境部署单元与资源绑定"
               :writable="session.can('service.config', 'service.create')" @applied="reload" />
@@ -306,7 +307,6 @@ function canVerify(unit: CatalogUnit) {
       </div>
     </template>
     <el-dialog v-model="registerOpen" title="登记快照工作负载" width="min(760px, 94vw)" append-to-body>
-      <p class="muted">登记后可在线核验工作负载。</p>
       <el-table :data="snapshot?.items || []" max-height="420" size="small">
         <el-table-column prop="name" label="工作负载" min-width="200" />
         <el-table-column prop="namespace" label="命名空间" min-width="140" />
@@ -319,7 +319,7 @@ function canVerify(unit: CatalogUnit) {
       <p v-if="pendingSnapshot.length && snapshot?.creatable !== snapshot?.create" class="muted">部分工作负载所在命名空间你没有创建权限，将保持未登记。</p>
       <template #footer>
         <el-button @click="registerOpen = false">取消</el-button>
-        <el-button type="primary" :loading="registering" :disabled="!canRegister" @click="register">登记 {{ snapshot?.creatable }} 个部署单元</el-button>
+        <el-button v-if="canRegister" type="primary" :loading="registering" @click="register">登记 {{ snapshot?.creatable }} 个部署单元</el-button>
       </template>
     </el-dialog>
   </div>

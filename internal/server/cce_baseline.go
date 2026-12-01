@@ -201,9 +201,10 @@ func loadCCEBaselineState(ctx context.Context, db store.Queryer, env int64) (sto
 		{"selections", "SELECT requirement,target_type,target_id,target_organization FROM environment_selections WHERE environment_id=$1 ORDER BY requirement", []any{env}},
 		{"templates", "SELECT app_id,version,spec FROM environment_app_templates WHERE environment_id=$1 ORDER BY app_id", []any{env}},
 		{"project_namespaces", "SELECT project_id,namespace_id FROM project_namespaces ORDER BY project_id,namespace_id", nil},
-		{"units", `SELECT s.id,s.name,s.namespace_id,t.kind AS target_kind,t.name AS target_name FROM services s
+		// Units in the recycle bin still hold their workloads (reserveTarget refuses them); the plan lists those as pending.
+		{"units", `SELECT s.id,s.name,s.namespace_id,t.kind AS target_kind,t.name AS target_name,(s.deleted_at IS NOT NULL) AS recycled FROM services s
 			JOIN namespaces n ON n.id=s.namespace_id LEFT JOIN workload_targets t ON t.service_id=s.id
-			WHERE n.environment_id=$1 AND s.deleted_at IS NULL ORDER BY s.id`, []any{env}},
+			WHERE n.environment_id=$1 AND (s.deleted_at IS NULL OR t.service_id IS NOT NULL) ORDER BY s.id`, []any{env}},
 	}
 	for _, x := range queries {
 		rows, e := store.Query(ctx, db, x.sql, x.args...)

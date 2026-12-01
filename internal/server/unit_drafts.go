@@ -49,7 +49,15 @@ func unitDraftDecision(w snapshotWorkload, assigned map[string]bool, existing []
 		if store.Int(r["namespace_id"]) != w.NamespaceID {
 			continue
 		}
-		if store.String(r["name"]) == w.Name || store.String(r["target_kind"]) == w.Kind && store.String(r["target_name"]) == w.Name {
+		held := store.String(r["target_kind"]) == w.Kind && store.String(r["target_name"]) == w.Name
+		if store.Bool(r["recycled"]) {
+			// A unit in the recycle bin keeps its workload until it is restored or purged; registering would be refused.
+			if held {
+				return "pending", "原部署单元在回收站，恢复或彻底删除后可登记"
+			}
+			continue
+		}
+		if store.String(r["name"]) == w.Name || held {
 			return "keep", "已登记为部署单元"
 		}
 	}
@@ -64,6 +72,14 @@ func environmentUnitTargets(ctx context.Context, db store.Queryer, env int64) ([
 	return store.Query(ctx, db, `SELECT s.id,s.name,s.namespace_id,t.kind AS target_kind,t.name AS target_name
 		FROM services s JOIN namespaces n ON n.id=s.namespace_id LEFT JOIN workload_targets t ON t.service_id=s.id
 		WHERE n.environment_id=$1 AND s.deleted_at IS NULL ORDER BY s.id`, env)
+}
+
+// recycledUnitTargets lists the workloads still held by units of the environment that sit in the recycle bin.
+// reserveTarget refuses them, so the plan must not offer them for registration.
+func recycledUnitTargets(ctx context.Context, db store.Queryer, env int64) ([]store.Row, error) {
+	return store.Query(ctx, db, `SELECT s.id,s.name,t.namespace_id,t.kind AS target_kind,t.name AS target_name,TRUE AS recycled
+		FROM workload_targets t JOIN services s ON s.id=t.service_id JOIN namespaces n ON n.id=t.namespace_id
+		WHERE n.environment_id=$1 AND s.deleted_at IS NOT NULL ORDER BY s.id`, env)
 }
 
 // insertDraftUnit registers one snapshot workload as a draft unit and reserves its workload target.
@@ -146,6 +162,11 @@ func (s *Server) snapshotUnitPlan(ctx context.Context, db store.Queryer, env int
 	if err != nil {
 		return nil, nil, err
 	}
+	recycled, err := recycledUnitTargets(ctx, db, env)
+	if err != nil {
+		return nil, nil, err
+	}
+	existing = append(existing, recycled...)
 	links, err := store.Query(ctx, db, "SELECT pn.project_id,pn.namespace_id FROM project_namespaces pn JOIN namespaces n ON n.id=pn.namespace_id WHERE n.environment_id=$1", env)
 	if err != nil {
 		return nil, nil, err

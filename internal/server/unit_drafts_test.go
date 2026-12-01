@@ -129,7 +129,8 @@ func TestSnapshotWorkloadsBecomeDraftUnits(t *testing.T) {
 
 func TestUnitDraftDecision(t *testing.T) {
 	assigned := map[string]bool{"1/2": true}
-	existing := []store.Row{{"namespace_id": int64(2), "name": "taken", "target_kind": "Deployment", "target_name": "taken-workload"}}
+	existing := []store.Row{{"namespace_id": int64(2), "name": "taken", "target_kind": "Deployment", "target_name": "taken-workload"},
+		{"namespace_id": int64(2), "name": "recycled", "target_kind": "Deployment", "target_name": "recycled-workload", "recycled": true}}
 	cases := []struct {
 		w      snapshotWorkload
 		action string
@@ -142,6 +143,9 @@ func TestUnitDraftDecision(t *testing.T) {
 		{snapshotWorkload{Kind: "Deployment", Name: "taken-workload", Container: "c", NamespaceID: 2, ProjectID: 1, AppID: 3}, "keep"},
 		{snapshotWorkload{Kind: "Deployment", Name: "new-app", Container: "c", NamespaceID: 2, ProjectID: 9, AppID: 3}, "pending"},
 		{snapshotWorkload{Kind: "Deployment", Name: "Bad_Name", Container: "c", NamespaceID: 2, ProjectID: 1, AppID: 3}, "pending"},
+		// A unit in the recycle bin still holds its workload; its name alone does not block a new unit.
+		{snapshotWorkload{Kind: "Deployment", Name: "recycled-workload", Container: "c", NamespaceID: 2, ProjectID: 1, AppID: 3}, "pending"},
+		{snapshotWorkload{Kind: "Deployment", Name: "recycled", Container: "c", NamespaceID: 2, ProjectID: 1, AppID: 3}, "create"},
 	}
 	for i, c := range cases {
 		if action, reason := unitDraftDecision(c.w, assigned, existing); action != c.action {
