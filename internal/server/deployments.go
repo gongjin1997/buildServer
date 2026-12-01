@@ -137,7 +137,7 @@ func (s *Server) deploymentRoutes() {
 				if !q.User.InTier("namespace", nid, "deploy.approve", r["environment"]) {
 					return forbidden()
 				}
-				ns, e := store.One(q.Context(), tx, "SELECT id,tier,policy_json FROM namespaces WHERE id=$1 AND deleted_at IS NULL", nid)
+				ns, e := store.One(q.Context(), tx, "SELECT id,tier,environment_id,policy_json FROM namespaces WHERE id=$1 AND deleted_at IS NULL", nid)
 				if e != nil {
 					return e
 				}
@@ -231,10 +231,14 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 	if e != nil {
 		return nil, e
 	}
+	releaseTier := store.String(ns["tier"])
 	if eid := store.Int(ns["environment_id"]); eid > 0 {
 		env, e := s.get(q.Context(), "environments", eid)
 		if e != nil {
 			return nil, e
+		}
+		if env["tier"] == "prod" {
+			releaseTier = "prod"
 		}
 		if env["config_policy"] != "xac-v1" {
 			return nil, conflict("环境尚未完成配置迁移确认")
@@ -244,7 +248,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 	if e = delivery.PolicyBlock(policy, time.Now()); e != nil {
 		return nil, fail(403, "POLICY_BLOCKED", e.Error())
 	}
-	if !q.User.InTier("namespace", store.Int(ns["id"]), deploymentPermission(kind), ns["tier"]) {
+	if !q.User.InTier("namespace", store.Int(ns["id"]), deploymentPermission(kind), releaseTier) {
 		return nil, forbidden()
 	}
 	artifact := store.Row{}
@@ -374,7 +378,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		inputs["object_fingerprints"] = s.objectFingerprints(objects)
 	}
 	status := "queued"
-	if delivery.RequiredApprovals(policy, store.String(ns["tier"])) > 0 {
+	if delivery.RequiredApprovals(policy, releaseTier) > 0 {
 		status = "pending_approval"
 	}
 	var id int64
@@ -573,7 +577,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 				return releaseDrift()
 			}
 		}
-		id, e = store.Insert(q.Context(), tx, "deployments", store.Row{"release_target_key": targetKey, "release_baseline_id": nullable(targetBaseline), "release_phase": "planned", "approval_requested_at": now(), "project_id": svc["project_id"], "service_id": svc["id"], "namespace_id": ns["id"], "app_id": svc["app_id"], "job_id": nullable(jobID), "app_name": artifact["app_name"], "target_name": svc["name"], "target_type": "kubernetes", "environment": ns["tier"], "revision_id": revision, "kind": kind, "image": image, "digest": digest, "registry_version": registryVersion, "registry_id": nullable(artifact["registry_id"]), "source_registry_id": nullable(artifact["source_registry_id"]), "source_registry_version": artifact["source_registry_version"], "source_image": artifact["source_image"], "idempotency_key": key, "request_hash": hash, "policy_snapshot": store.JSON(policy), "status": status, "created_by": q.User.ID(), "operator": q.User.User["username"], "remark": store.String(m["remark"]), "created_at": now()})
+		id, e = store.Insert(q.Context(), tx, "deployments", store.Row{"release_target_key": targetKey, "release_baseline_id": nullable(targetBaseline), "release_phase": "planned", "approval_requested_at": now(), "project_id": svc["project_id"], "service_id": svc["id"], "namespace_id": ns["id"], "app_id": svc["app_id"], "job_id": nullable(jobID), "app_name": artifact["app_name"], "target_name": svc["name"], "target_type": "kubernetes", "environment": releaseTier, "revision_id": revision, "kind": kind, "image": image, "digest": digest, "registry_version": registryVersion, "registry_id": nullable(artifact["registry_id"]), "source_registry_id": nullable(artifact["source_registry_id"]), "source_registry_version": artifact["source_registry_version"], "source_image": artifact["source_image"], "idempotency_key": key, "request_hash": hash, "policy_snapshot": store.JSON(policy), "status": status, "created_by": q.User.ID(), "operator": q.User.User["username"], "remark": store.String(m["remark"]), "created_at": now()})
 		if e != nil {
 			return e
 		}
@@ -601,6 +605,23 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 	}
 	return s.DB.One(q.Context(), "SELECT * FROM deployments WHERE id=$1", id)
 }
+func (s *Server) releaseSubmitterAuthorized(ctx context.Context, d store.Row) error {
+	user, err := s.get(ctx, "users", store.Int(d["created_by"]))
+	if err != nil || !store.Bool(user["enabled"]) || store.Bool(user["must_change_password"]) {
+		return fmt.Errorf("发布账号已失效")
+	}
+	p, err := access.Load(ctx, s.DB, user)
+	if err != nil {
+		return err
+	}
+	nid := store.Int(d["namespace_id"])
+	if !p.InTier("namespace", nid, deploymentPermission(d["kind"]), d["environment"]) ||
+		(d["kind"] == "adopt" && (!p.InTier("namespace", nid, "service.create", d["environment"]) || !p.In("project", store.Int(d["project_id"]), "app.view"))) {
+		return fmt.Errorf("发布账号权限已变化")
+	}
+	return nil
+}
+
 func (s *Server) validApprovals(ctx context.Context, d, ns store.Row) (bool, error) {
 	return s.validApprovalsWith(ctx, s.DB.Reader(ctx), d, ns)
 }
@@ -610,7 +631,17 @@ func (s *Server) validApprovalsWith(ctx context.Context, db store.Queryer, d, ns
 	}
 	policy := delivery.Policy(store.Object(ns["policy_json"]))
 	snapshot := store.Object(d["policy_snapshot"])
-	required := delivery.RequiredApprovals(policy, store.String(ns["tier"]))
+	tier := store.String(ns["tier"])
+	if tier != "prod" && store.Int(ns["environment_id"]) > 0 {
+		env, err := store.One(ctx, db, "SELECT tier FROM environments WHERE id=$1 AND deleted_at IS NULL", ns["environment_id"])
+		if err != nil {
+			return false, err
+		}
+		if env["tier"] == "prod" {
+			tier = "prod"
+		}
+	}
+	required := delivery.RequiredApprovals(policy, tier)
 	if n := delivery.RequiredApprovals(snapshot, store.String(d["environment"])); n > required {
 		required = n
 	}
@@ -856,15 +887,8 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 		finish("pending_approval", "审批策略或审批人权限已变化，需要重新审批")
 		return
 	}
-	user, e := s.get(ctx, "users", store.Int(d["created_by"]))
-	if e != nil {
-		finish("failed", "发布账号已失效")
-		return
-	}
-	p, e := access.Load(ctx, s.DB, user)
-	permission := deploymentPermission(d["kind"])
-	if e != nil || !store.Bool(user["enabled"]) || store.Bool(user["must_change_password"]) || !p.InTier("namespace", store.Int(ns["id"]), permission, d["environment"]) || (d["kind"] == "adopt" && (!p.In("namespace", store.Int(ns["id"]), "service.create") || !p.In("project", store.Int(d["project_id"]), "app.view"))) {
-		finish("failed", "发布账号权限已变化")
+	if err := s.releaseSubmitterAuthorized(ctx, d); err != nil {
+		finish("failed", err.Error())
 		return
 	}
 	if allowed := store.Strings(delivery.Policy(store.Object(ns["policy_json"]))["allowed_registry_orgs"]); len(allowed) > 0 && d["kind"] != "restart" {
@@ -1070,6 +1094,10 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	latest, err := s.get(ctx, "namespaces", store.Int(d["namespace_id"]))
 	if err != nil {
 		finish("failed", "发布命名空间已失效")
+		return
+	}
+	if err := s.releaseSubmitterAuthorized(ctx, d); err != nil {
+		finish("failed", err.Error())
 		return
 	}
 	if ok, err := s.validApprovals(ctx, d, latest); err != nil || !ok {

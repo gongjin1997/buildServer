@@ -76,6 +76,10 @@ func TestProductionActionsUseTargetAndScope(t *testing.T) {
 	if !buildPermission(p, run, "build.run") || buildPermission(p, store.Row{"project_id": dev.project, "environment_id": live.environment}, "build.run") {
 		t.Fatal("production build permission escaped its project")
 	}
+	pending := store.Row{"created_by": operator.id, "namespace_id": live.namespace, "kind": "deploy", "environment": "prod"}
+	if err := f.s.releaseSubmitterAuthorized(t.Context(), pending); err != nil {
+		t.Fatal(err)
+	}
 	config := f.user("prod-config")
 	f.grant(config, "global", 0, "environment.config", "cluster.manage", "secret.view")
 	for _, trial := range []struct {
@@ -134,6 +138,9 @@ func TestProductionActionsUseTargetAndScope(t *testing.T) {
 	}
 	if _, err := f.s.DB.Exec(t.Context(), "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE subject_id=$1 AND scope_type='namespace' AND scope_id=$2", operator.id, live.namespace); err != nil {
 		t.Fatal(err)
+	}
+	if err := f.s.releaseSubmitterAuthorized(t.Context(), pending); err == nil {
+		t.Fatal("continued production dispatch after revocation")
 	}
 	if ok, err := f.s.validApprovals(t.Context(), d, ns); err != nil || ok {
 		t.Fatal("worker accepted a revoked production review", ok, err)

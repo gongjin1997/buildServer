@@ -9,7 +9,7 @@ import ClusterConnectionFields from './ClusterConnectionFields.vue'
 import Fields from './Fields.vue'
 import FormSection from './FormSection.vue'
 const draft = defineModel<ConnectionDraft>({ required: true })
-const props = defineProps<{ registry: boolean; previous?: Connection; disabled: boolean }>()
+const props = defineProps<{ registry: boolean; previous?: Connection; disabled: boolean; writableTiers?: typeof tiers }>()
 const endpoint = computed(() => registryEndpoint(draft.value))
 const connectionFields = computed<ConnectionDraft>({
   get: () => ({ ...draft.value, insecure: registryUsesHTTP(draft.value) }),
@@ -21,11 +21,11 @@ const connectionFields = computed<ConnectionDraft>({
     draft.value = next
   },
 })
-const commonFields: Field[] = [
+const commonFields = computed<Field[]>(() => [
   { key: 'name', label: '名称', required: true },
-  { key: 'tiers', label: '适用环境级别', type: 'select', multiple: true, options: tiers, required: true },
+  { key: 'tiers', label: '适用环境级别', type: 'select', multiple: true, options: props.writableTiers ?? tiers, required: true },
   { key: 'enabled', label: '启用连接', type: 'boolean' },
-]
+])
 const addressChanged = computed(() => !!props.previous && (props.previous.password_set || props.previous.pull_password_set)
   && (String(draft.value.server ?? props.previous.server ?? '') !== String(props.previous.server ?? '')
     || String(draft.value.auth_server ?? '') !== String(props.previous.auth_server ?? '')))

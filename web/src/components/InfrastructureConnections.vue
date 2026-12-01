@@ -54,6 +54,7 @@ function credentialExpiryNote(expiresAt?: string | null): { text: string; type: 
 function normalizeEndpoint(value?: string | null) {
   return String(value || '').trim().replace(/\/+$/, '')
 }
+const writableTiers = computed(() => tiers.filter(tier => tier.value !== 'prod' || session.global('production.config')))
 const tierOptions = tiers
 const statusFilter = computed(() => location.value('status'))
 const tierFilter = computed(() => location.value('tier'))
@@ -110,7 +111,7 @@ function initialize(row?: Connection) {
       ...(row.username_masked ? {} : { username: row.username || '' }),
       ...(row.pull_username_masked ? {} : { pull_username: row.pull_username || '' }),
       insecure: !!row.insecure, insecure_skip_tls_verify: !!row.insecure_skip_tls_verify }) }
-    : { name: '', ...(registry.value ? { timeout: 30 } : {}), tiers: ['dev', 'test', 'prod'], enabled: true }
+    : { name: '', ...(registry.value ? { timeout: 30 } : {}), tiers: writableTiers.value.map(tier => tier.value), enabled: true }
   if (!registry.value) {
     Object.assign(draft.value, {
       provider: row?.provider || 'generic',
@@ -372,14 +373,14 @@ function usageLink(row: { id?: number; type?: string }) {
     <template #row-editor="{ row }">
       <section class="connection-inline" :aria-label="'编辑' + noun + ' ' + row.name" :aria-busy="saving">
         <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
-        <InfrastructureConnectionForm v-model="draft" :registry="registry" :previous="editing" :disabled="saving || testingDraft" />
+        <InfrastructureConnectionForm v-model="draft" :registry="registry" :writable-tiers="writableTiers" :previous="editing" :disabled="saving || testingDraft" />
         <el-button v-if="registry" :loading="testingDraft" :disabled="saving" @click="testDraft">测试当前配置</el-button>
       </section>
     </template>
   </DataTable>
   <EditorDialog presentation="page" :model-value="editorOpen && !editing" :title="'新增' + noun" :busy="saving || testingDraft" :error="error"
     :before-close="allowed" @update:model-value="dismissed" @save="save">
-    <InfrastructureConnectionForm v-if="editorOpen && !editing" v-model="draft" :registry="registry" :disabled="saving || testingDraft" />
+    <InfrastructureConnectionForm v-if="editorOpen && !editing" v-model="draft" :registry="registry" :writable-tiers="writableTiers" :disabled="saving || testingDraft" />
     <el-button v-if="registry" :loading="testingDraft" :disabled="saving" @click="testDraft">测试当前配置</el-button>
   </EditorDialog>
   <EditorDialog v-model="usageOpen" :title="(usage?.name || noun) + ' · 使用情况'" :error="usageError" :can-save="false">
