@@ -101,7 +101,11 @@ func (s *Server) visibleServices(q *Request) ([]store.Row, error) {
 	if id := q.Int("service_id"); id > 0 {
 		where = append(where, "s.id="+arg(id))
 	}
-	rows, err := s.DB.Query(q.Context(), serviceSelect+" WHERE "+strings.Join(where, " AND ")+" ORDER BY s.id DESC", args...)
+	order := "s.id DESC"
+	if q.R.URL.Query().Get("order") == "hierarchy" {
+		order = "p.name,p.id,a.name,a.id,s.name,s.id"
+	}
+	rows, err := s.DB.Query(q.Context(), serviceSelect+" WHERE "+strings.Join(where, " AND ")+" ORDER BY "+order, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -278,14 +282,16 @@ func (s *Server) deploymentView(q *Request, r store.Row) store.Row {
 	if n := delivery.RequiredApprovals(snapshot, store.String(r["environment"])); n > required {
 		required = n
 	}
-	admin := store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"]) || r["tier"] == "prod"
+	admin := store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"])
 	reason := ""
 	switch {
 	case r["status"] != "pending_approval":
 		reason = "此发布已不处于待审批状态"
 	case store.Int(r["created_by"]) == q.User.ID():
 		reason = "提交人不能审批自己的发布"
-	case !q.User.In("namespace", store.Int(r["namespace_id"]), "deploy.approve"):
+	case (r["tier"] == "prod" || r["environment"] == "prod" || q.User.ProductionNamespaces[store.Int(r["namespace_id"])]) && !q.User.Has("namespace", store.Int(r["namespace_id"]), "production.approve"):
+		reason = "需要此命名空间的生产发布审批权限"
+	case !q.User.InTier("namespace", store.Int(r["namespace_id"]), "deploy.approve", r["environment"]):
 		reason = "没有此命名空间的审批权限"
 	case store.Int(r["reviewed_by_me"]) > 0:
 		reason = "你已处理此发布，等待其他审批人"
@@ -346,6 +352,7 @@ func (s *Server) visibleDeployments(q *Request, paginated bool) ([]store.Row, in
 		// so this is the union of deploymentView's can_approve and can_reject.
 		where = append(where, "d.status='pending_approval'", "d.created_by<>$1",
 			workspaceScopeSQL(q, "namespace", "d.namespace_id", "deploy.approve", arg),
+			"(COALESCE(d.environment,'')<>'prod' AND COALESCE(n.tier,'')<>'prod' AND COALESCE(e.tier,'')<>'prod' OR "+workspaceScopeSQL(q, "namespace", "d.namespace_id", "production.approve", arg)+")",
 			"NOT EXISTS(SELECT 1 FROM approvals x WHERE x.deployment_id=d.id AND x.approver_id=$1)")
 	case "mine":
 		where = append(where, "d.created_by=$1")
@@ -354,7 +361,11 @@ func (s *Server) visibleDeployments(q *Request, paginated bool) ([]store.Row, in
 	case "exceptions":
 		where = append(where, "d.status IN ('failed','unknown','rejected')")
 	}
-	rows, total, err := s.workspaceList(q, deploymentSelect+" WHERE "+strings.Join(where, " AND "), "d.id DESC", args, paginated)
+	order := "d.id DESC"
+	if q.R.URL.Query().Get("order") == "hierarchy" {
+		order = "p.name,d.project_id,d.app_name,d.app_id,COALESCE(se.name,d.target_name),d.service_id,d.id DESC"
+	}
+	rows, total, err := s.workspaceList(q, deploymentSelect+" WHERE "+strings.Join(where, " AND "), order, args, paginated)
 	for _, r := range rows {
 		s.deploymentView(q, r)
 	}

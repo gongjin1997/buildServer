@@ -91,9 +91,10 @@ const selectionReady = computed(() => !!(environmentId.value && selectedApp.valu
 const serviceName = computed(() => form.value.name.trim() || (importing.value ? workload.value?.name : managedPreview.value?.name || selectedApp.value?.repository?.split('/').filter(Boolean).at(-1)) || '')
 const nameInvalid = computed(() => !!form.value.name.trim() && !/^[a-z0-9](?:[a-z0-9.-]{0,61}[a-z0-9])?$/.test(form.value.name.trim()))
 const targetSummary = computed(() => [
-  { label: '项目 / 应用', value: [projects.value.find(item => item.id === form.value.project_id)?.name, selectedApp.value?.name].filter(Boolean).join(' / ') },
-  { label: '环境 / 命名空间', value: [environments.value.find(item => item.id === environmentId.value)?.name, selectedNamespace.value?.name].filter(Boolean).join(' / ') },
+  { label: '项目', value: projects.value.find(item => item.id === form.value.project_id)?.name },
+  { label: '应用', value: selectedApp.value?.name },
   { label: '服务名称', value: serviceName.value },
+  { label: '环境 / 命名空间', value: [environments.value.find(item => item.id === environmentId.value)?.name, selectedNamespace.value?.name].filter(Boolean).join(' / ') },
 ])
 const canAdvance = computed(() => {
   if (busy.value || loading.value || scopeLoading.value || !selectionReady.value || nameInvalid.value) return false
@@ -403,6 +404,9 @@ function leave() {
                 <el-option v-for="a in apps" :key="a.id" :label="a.repository ? appLabel(a) + ' · ' + a.repository : appLabel(a)" :value="a.id" />
               </el-select>
             </el-form-item>
+            <el-form-item label="服务名称" :error="nameInvalid ? '请使用 1–63 位小写字母、数字、点或连字符，首尾为字母或数字' : ''">
+              <el-input v-model="form.name" aria-label="服务名称" maxlength="63" :placeholder="namePlaceholder" />
+            </el-form-item>
             <el-form-item label="目标环境" required>
               <el-select v-model="environmentId" aria-label="目标环境" placeholder="选择环境" :disabled="fromBindings" filterable>
                 <el-option v-for="env in environments" :key="env.id" :value="env.id" :label="env.name" />
@@ -414,9 +418,6 @@ function leave() {
                 :disabled="loading || !namespaces.length" filterable>
                 <el-option v-for="ns in namespaces" :key="ns.id" :label="namespaceLabel(ns)" :value="ns.id" />
               </el-select>
-            </el-form-item>
-            <el-form-item label="服务名称" :error="nameInvalid ? '请使用 1–63 位小写字母、数字、点或连字符，首尾为字母或数字' : ''">
-              <el-input v-model="form.name" aria-label="服务名称" maxlength="63" :placeholder="namePlaceholder" />
             </el-form-item>
           </el-form>
           <p v-if="!scopeLoading && !scopeError && !environments.length" class="empty-target">暂无可接入服务的环境。<RouterLink to="/environments">查看环境</RouterLink></p>

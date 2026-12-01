@@ -34,8 +34,8 @@ let request: AbortController | undefined
 const { clean, allowed, dirty } = useDraft(computed(() => ({ request: requestDraft.value, entries: entries.value })), {
   canNavigate: () => !busy.value && !changingEditor.value,
 })
-const writable = computed(() => session.global('environment.config'))
-const writeSecret = computed(() => session.global('secret.manage'))
+const writable = computed(() => session.environment(props.environmentId, 'environment.config'))
+const writeSecret = computed(() => session.environment(props.environmentId, 'secret.manage'))
 const path = computed(() => '/api/environments/' + props.environmentId + '/resource-request')
 onScopeDispose(() => request?.abort())
 

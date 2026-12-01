@@ -7,8 +7,6 @@ import { useDraft } from '@/composables/workflow'
 import { configDeliveryLabel } from '@/domain/environment'
 import { errorMessage } from '@/domain/format'
 
-// The XAC identity of one deployment unit: DU naming, the five DU attributes, configuration delivery and the
-// CAE ledger switch. Empty fields inherit from the application (DU) or the environment (delivery mode).
 type IdentityRecord = Pick<DeploymentUnit, 'id' | 'name'> & Partial<DeploymentUnit>
 const props = defineProps<{ environmentId: number; unit: IdentityRecord; writable: boolean }>()
 const emit = defineEmits<{ saved: [record: IdentityRecord] }>()
@@ -17,7 +15,6 @@ const attributes = [
   { key: 'opAccount', label: '运维账号' },
   { key: 'serviceCode', label: '服务编码' },
   { key: 'templateRenterScope', label: '模板租户范围' },
-  { key: 'containerType', label: '容器类型', help: 'cce、k8s 或 cae；cae 只登记台账' },
 ]
 const editing = ref(false)
 const busy = ref(false)
@@ -29,7 +26,6 @@ function initial(unit: IdentityRecord) {
   const own = unit.own_attributes || {}
   return {
     origin_du: unit.own_origin_du || '', real_du_name: unit.own_real_du_name || '',
-    lifecycle_mode: unit.lifecycle_mode === 'inventory' ? 'inventory' : 'managed',
     attributes: Object.fromEntries(attributes.map(({ key }) => [key, own[key] ?? ''])),
   }
 }
@@ -52,12 +48,13 @@ async function save() {
   busy.value = true
   error.value = ''
   const before = initial(props.unit)
-  const body: {base_version?: number; origin_du?: string; real_du_name?: string; lifecycle_mode?: string; attributes?: Record<string,string>} = { base_version: props.unit.base_version ?? props.unit.version }
-  for (const key of ['origin_du', 'real_du_name', 'lifecycle_mode'] as const) {
+  const body: {base_version?: number; origin_du?: string; real_du_name?: string; attributes?: Record<string,string>} = { base_version: props.unit.base_version ?? props.unit.version }
+  for (const key of ['origin_du', 'real_du_name'] as const) {
     if (draft.value[key] !== before[key]) body[key] = String(draft.value[key] ?? '').trim()
   }
   if (JSON.stringify(draft.value.attributes) !== JSON.stringify(before.attributes)) {
     body.attributes = Object.fromEntries(Object.entries(draft.value.attributes).filter(([, v]) => String(v).trim()).map(([k, v]) => [k, String(v).trim()]))
+    if (props.unit.own_attributes?.containerType) body.attributes.containerType = 'cce'
   }
   try {
     const saved = await api.put<Partial<DeploymentUnit>>('/api/environments/' + props.environmentId + '/units/' + props.unit.id, body)
@@ -93,6 +90,7 @@ async function save() {
       <div><dt>部署单元名</dt><dd class="mono">{{ unit.name }}</dd></div>
       <div><dt>XAC 标准部署单元</dt><dd class="mono">{{ unit.origin_du || '—' }}<small v-if="!unit.own_origin_du" class="muted">按应用推导</small></dd></div>
       <div><dt>实际部署单元名</dt><dd class="mono">{{ unit.real_du_name || '—' }}<small v-if="!unit.own_real_du_name" class="muted">按映射推导</small></dd></div>
+      <div><dt>运行平台</dt><dd>CCE</dd></div>
       <div><dt>配置交付模式</dt><dd>{{ configDeliveryLabel }}</dd></div>
       <div v-for="field in attributes" :key="field.key">
         <dt>{{ field.label }}</dt>
@@ -105,12 +103,6 @@ async function save() {
       </el-form-item>
       <el-form-item label="实际部署单元名">
         <el-input v-model="draft.real_du_name" :placeholder="unit.own_real_du_name ? '' : unit.real_du_name || '按映射推导'" maxlength="128" aria-label="实际部署单元名" />
-      </el-form-item>
-      <el-form-item label="运行平台">
-        <el-select v-model="draft.lifecycle_mode" aria-label="运行平台">
-          <el-option value="managed" label="Kubernetes / CCE（平台发布）" />
-          <el-option value="inventory" label="CAE（仅登记台账）" />
-        </el-select>
       </el-form-item>
       <el-form-item v-for="field in attributes" :key="field.key" :label="field.label">
         <el-input v-model="draft.attributes[field.key]" :placeholder="inheritedAttribute(field.key) || field.help || ''" maxlength="128" :aria-label="field.label" />

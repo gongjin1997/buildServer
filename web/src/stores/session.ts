@@ -26,6 +26,16 @@ export const useSession = defineStore('swr-v4-session', () => {
   async function logout() { await api.post('/api/auth/logout'); clear() }
   const can = (...codes: string[]) => codes.some(c => user.value?.permissions.includes(c))
   const global = (code: string) => !!user.value?.global_permissions.includes(code)
-  const scoped = (scope: 'project' | 'namespace', id: number, code: string) => global(code) || !!(scope === 'project' ? user.value?.projects : user.value?.namespaces)?.some(s => s.id === id && s.perms.includes(code))
-  return { siteName, version, loadBrand, user, loaded, apply, load, login, clear, logout, can, global, scoped }
+  function scoped(scope: 'project' | 'namespace', id: number, code: string) {
+    const item = (scope === 'project' ? user.value?.projects : user.value?.namespaces)?.find(s => s.id === id)
+    // Namespace permissions in the session already include effective global and production grants.
+    if (scope === 'namespace' && user.value?.production_guards) return !!item?.perms.includes(code)
+    return global(code) || !!item?.perms.includes(code)
+  }
+  function environment(id: number | null | undefined, code: string, tier?: string) {
+    const guard = user.value?.production_guards?.[code]
+    const production = tier === 'prod' || (!!id && user.value?.production_environments?.includes(id))
+    return global(code) && (!production || !guard || global(guard))
+  }
+  return { siteName, version, loadBrand, user, loaded, apply, load, login, clear, logout, can, global, scoped, environment }
 })

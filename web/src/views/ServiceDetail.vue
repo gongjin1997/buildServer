@@ -51,7 +51,6 @@ const lifecycleTag = computed(() => unitLifecycle(lifecycle.value));
 const imageOnly = computed(() => record.value?.mode === "image_only");
 const managed = computed(() => !!record.value && !imageOnly.value);
 const isDraft = computed(() => lifecycle.value === "draft");
-const inventoryOnly = computed(() => lifecycle.value === "inventory");
 const environmentId = computed(() => Number(record.value?.environment_id) || Number(route.params.environmentId) || 0);
 // Units of an environment are edited here through the environment's unit APIs; services in namespaces
 // without an environment keep the older per-service bindings and spec editor.
@@ -60,7 +59,7 @@ const boundManaged = computed(() => environmentUnit.value && managed.value);
 const can = (permission: string) => !!record.value?.permissions?.[permission];
 const canReadRuntime = computed(() => !!record.value && session.scoped("namespace", record.value.namespace_id, "namespace.view"));
 const canCreateIn = computed(() => !!record.value && session.scoped("namespace", record.value.namespace_id, "service.create"));
-const canDeploy = computed(() => can("service.deploy") && !!session.user?.deploy_enabled && !inventoryOnly.value && !isDraft.value);
+const canDeploy = computed(() => can("service.deploy") && !!session.user?.deploy_enabled && !isDraft.value);
 const unavailableResources = computed(() => boundManaged.value && unit.value?.ready === false);
 const missingRequirements = computed(() => [...new Set<string>(unit.value?.missing || [])].join("、"));
 
@@ -281,7 +280,7 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
               <el-tag v-if="boundManaged && unit" size="small" :type="unit.ready ? 'success' : 'warning'" effect="plain">{{ unit.ready ? '资源就绪' : '待补资源' }}</el-tag>
             </div>
             <p class="muted">
-              {{ isDraft ? '从离线快照登记，在线核验前不能发布。' : imageOnly ? '跟踪已有工作负载，发布时只更新指定容器的镜像。' : inventoryOnly ? 'CAE 部署单元只登记台账。' : '平台渲染并发布此单元的全部对象。' }}
+              {{ isDraft ? '请先在线核验 CCE 工作负载，再发布镜像。' : imageOnly ? '跟踪已有工作负载，发布时只更新指定容器的镜像。' : '平台渲染并发布此单元的全部对象。' }}
             </p>
           </div>
           <div class="table-actions">
@@ -296,15 +295,14 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
             <el-button v-if="canDeploy" type="primary" :disabled="unavailableResources" @click="publishing = id">发布镜像</el-button>
           </div>
         </div>
-        <el-alert v-if="isDraft" type="warning" show-icon :closable="false" title="此部署单元来自离线快照，尚未在线核验">
+        <el-alert v-if="isDraft" type="warning" show-icon :closable="false" title="此部署单元尚未在线核验 CCE 工作负载">
           <p>核验会读取集群中的工作负载，确认 UID 与容器一致后转为纳管单元，之后才能发布镜像或发起整套接管。</p>
         </el-alert>
-        <el-alert v-if="inventoryOnly" title="CAE 部署单元仅登记台账，平台不向 Kubernetes 发布。" type="info" show-icon :closable="false" />
         <el-alert v-if="unavailableResources" title="补齐所需资源与配置后才可发布" type="warning" show-icon :closable="false">
           <p>{{ missingRequirements }}</p>
           <el-button link type="primary" @click="goto('resources', 'bindings')">前往资源与证书</el-button>
         </el-alert>
-        <ContextTrail :record="record" :environment-context="!!route.params.environmentId" />
+        <ContextTrail :record="record" :service-name="record.name" :environment-context="!!route.params.environmentId" />
       </section>
       <section class="hi-card service-tabs page-fill">
         <el-tabs v-model="tab" :before-leave="beforeTab">
@@ -328,7 +326,7 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
         <ServiceReleaseTab v-else-if="tab === 'release'" ref="history" v-model:sub="sub" :id="id"
           :current-revision="record.current_revision_id" :deployed-revision="record.deployed_revision_id"
           :active-deployment="record.active_deployment_id" :can-deploy="canDeploy" :unavailable-resources="unavailableResources"
-          :can-restart="can('service.operate') && !!session.user?.deploy_enabled && !isDraft && !inventoryOnly"
+          :can-restart="can('service.operate') && !!session.user?.deploy_enabled && !isDraft"
           :can-operate="can('service.operate')" :can-rollback="can('service.rollback')" :deploy-enabled="!!session.user?.deploy_enabled"
           :is-draft="isDraft" :busy="busy" @publish="publishing = id" @restart="operation('restart')"
           @abort="abortRollout" @rollback="rollbackDeployment = $event" />

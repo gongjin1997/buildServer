@@ -197,7 +197,7 @@ async function submit() {
     @update:model-value="!$event && emit('close')"
     ><div v-loading="loading" class="stack">
       <template v-if="record"
-        ><ContextTrail :record="record" /><FormSection
+        ><ContextTrail :record="record" :service-name="record.name" /><FormSection
           title="选择镜像版本"
           ><el-form label-position="top" :disabled="busy"
             ><el-form-item label="构建版本" required
@@ -244,7 +244,7 @@ async function submit() {
                   @click="jumpToConfig('/projects/' + record.project_id + '?edit_orgs=1')">去项目配置镜像组织授权</el-button>
                 <el-button v-if="record?.app_id && session?.scoped('project', record.project_id, 'app.manage')" link type="primary"
                   @click="jumpToConfig('/apps/' + record.app_id + '/edit')">去应用配置分环境组织</el-button>
-                <el-button v-if="record?.environment_id && session?.global('environment.config')" link type="primary"
+                <el-button v-if="record?.environment_id && session?.environment(record.environment_id, 'environment.config')" link type="primary"
                   @click="jumpToConfig({ path: '/environments/' + record.environment_id, query: { tab: 'infra', panel: 'resources', focus_slot: 'swr' } })">去环境配置目标组织</el-button>
               </div>
               <div v-if="messageCode === 'IMAGE_NOT_IN_TARGET' && record?.project_id && session?.scoped('project', record.project_id, 'build.run')" class="org-fix-links">

@@ -63,7 +63,7 @@ func (s *Server) grantCandidates(q *Request) (any, error) {
 	roleRows := func(scope string, id int64) []store.Row {
 		items := []store.Row{}
 		for _, role := range roles {
-			if canGrantRole(q.User, role, scope, id) {
+			if (!role.ProductionNamespaceOnly() || q.User.ProductionNamespaces[id]) && canGrantRole(q.User, role, scope, id) {
 				items = append(items, store.Row{"code": role.Code, "name": role.Name, "description": role.Description})
 			}
 		}
@@ -92,7 +92,11 @@ func (s *Server) grantCandidates(q *Request) (any, error) {
 			return nil, err
 		}
 		for _, row := range rows {
-			add("namespace", store.Int(row["id"]), store.String(row["cluster"])+" / "+store.String(row["name"]))
+			name := store.String(row["cluster"]) + " / " + store.String(row["name"])
+			if q.User.ProductionNamespaces[store.Int(row["id"])] {
+				name = "生产 · " + name
+			}
+			add("namespace", store.Int(row["id"]), name)
 		}
 	}
 	accounts := []store.Row{}

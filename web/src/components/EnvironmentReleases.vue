@@ -14,7 +14,7 @@ import StatusTag from './StatusTag.vue'
 interface ConfigRelease {
   id: number; environment_id: number; status: string; items?: { id: number; status: string; name?: string; deployment_id?: number; deployment_status?: string }[]
 }
-interface ReleaseCandidate { id: number; name: string; preview_token: string; can_deploy: boolean }
+interface ReleaseCandidate { id: number; name: string; project_name?: string; app_name?: string; preview_token: string; can_deploy: boolean }
 const props = defineProps<{ environmentId: number }>(),
   session = useSession(),
   router = useRouter()
@@ -87,7 +87,7 @@ function show() {
 watch(
   () => router?.currentRoute?.value?.query?.open_preview,
   (flag) => {
-    if (flag !== '1' || !session.global('environment.config')) return
+    if (flag !== '1' || !session.environment(props.environmentId, 'environment.config')) return
     show()
     const currentQuery = router?.currentRoute?.value?.query || {}
     const { open_preview: _, ...rest } = currentQuery
@@ -209,7 +209,7 @@ defineExpose({ reload: () => history.value?.reload() })
       ]"
     >
       <template #operations
-        ><el-button v-if="session.can('deploy.view')" @click="router.push({path:'/releases',query:{environment_id:environmentId,tab:'history'}})">环境发布记录</el-button><el-button v-if="session.global('environment.config')" type="primary" @click="show"
+        ><el-button v-if="session.can('deploy.view')" @click="router.push({path:'/releases',query:{environment_id:environmentId,tab:'history'}})">环境发布记录</el-button><el-button v-if="session.environment(props.environmentId, 'environment.config')" type="primary" @click="show"
           >预览配置影响</el-button
         ></template
       >
@@ -223,7 +223,7 @@ defineExpose({ reload: () => history.value?.reload() })
         <div class="action-group">
           <el-button @click="progress(selected.id)">刷新进度</el-button
           ><el-button
-            v-if="selected.status === 'running' && session.global('environment.config')"
+            v-if="selected.status === 'running' && session.environment(props.environmentId, 'environment.config')"
             type="danger"
             plain
             :loading="cancelling" @click="cancel"
@@ -265,6 +265,8 @@ defineExpose({ reload: () => history.value?.reload() })
         :params="{ affected: onlyAffected ? 'true' : '', q: debouncedSearch }"
         title="服务影响范围"
         :columns="[
+          { field: 'project_name', title: '项目' },
+          { field: 'app_name', title: '应用' },
           { field: 'name', title: '服务' },
           { field: 'namespace_name', title: '命名空间' },
           { field: 'reason', title: '影响原因', minWidth: 240 },

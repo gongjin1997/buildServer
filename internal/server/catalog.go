@@ -67,7 +67,7 @@ func (s *Server) scopeAllowed(ctx context.Context, p *access.Principal, scope st
 		return p.In(scope, id, code)
 	case "environment":
 		if write {
-			return p.Can("environment.config")
+			return p.In("environment", id, "environment.config")
 		}
 		return s.envVisible(ctx, p, id)
 	case "namespace":
@@ -291,6 +291,7 @@ func (s *Server) catalogRoutes() {
 						return nil, e
 					}
 					tier := store.String(m["tier"])
+
 					if _, ok := m["environment_id"]; !ok && old != nil {
 						m["environment_id"] = old["environment_id"]
 					}
@@ -305,6 +306,9 @@ func (s *Server) catalogRoutes() {
 						if tier == "" {
 							tier = "test"
 						}
+					}
+					if !q.User.InTier("namespace", q.ID(), manage, tier) || !q.User.In("environment", store.Int(m["environment_id"]), manage) {
+						return nil, forbidden()
 					}
 					if !validTier(tier) && !(tier == "staging" && old != nil && old["tier"] == tier) {
 						return nil, invalid("环境级别无效")
@@ -373,6 +377,9 @@ func (s *Server) catalogRoutes() {
 		}
 		nid := store.Int(m["namespace_id"])
 		e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
+			if !q.User.In("namespace", nid, "project.manage") {
+				return forbidden()
+			}
 			if err := lockProjectNamespace(q.Context(), tx, q.ID(), nid); err != nil {
 				return err
 			}
@@ -390,6 +397,9 @@ func (s *Server) catalogRoutes() {
 		}
 		nid := routeID(q, "namespace_id")
 		e := s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
+			if !q.User.In("namespace", nid, "project.manage") {
+				return forbidden()
+			}
 			if err := lockProjectNamespace(q.Context(), tx, q.ID(), nid); err != nil {
 				return err
 			}

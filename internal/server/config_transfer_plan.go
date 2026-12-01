@@ -336,7 +336,7 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 	}
 	if hasText {
 		if secret {
-			if !q.User.Can("secret.manage") && !(unit && q.User.In("namespace", store.Int(t.unit["namespace_id"]), "secret.manage")) {
+			if !q.User.In("environment", q.ID(), "secret.manage") && !(unit && q.User.In("namespace", store.Int(t.unit["namespace_id"]), "secret.manage")) {
 				return edit, forbidden()
 			}
 			old, er := s.Box.Decrypt(store.String(oldCipher))

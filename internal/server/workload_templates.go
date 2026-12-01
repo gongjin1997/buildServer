@@ -56,7 +56,7 @@ func legacyBuiltin(v store.Row) bool {
 }
 func (s *Server) templateAccess(q *Request, env int64, write bool) bool {
 	if env != 0 {
-		return s.envVisible(q.Context(), q.User, env) && (!write || q.User.Can("environment.config"))
+		return s.envVisible(q.Context(), q.User, env) && (!write || q.User.In("environment", env, "environment.config"))
 	}
 	if write {
 		return q.User.Can("config.manage")
@@ -229,7 +229,7 @@ func (s *Server) environmentWorkloadTemplate(q *Request) (any, error) {
 		return nil, e
 	}
 	if q.R.Method == http.MethodPut {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, err := q.Body()

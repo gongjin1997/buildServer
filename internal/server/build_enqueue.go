@@ -135,7 +135,7 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 		if id, err := findBuildRequest(ctx, s.DB.SQL, q.User.ID(), requestKey, requestHash); id > 0 || err != nil {
 			return store.Row{"id": id}, err
 		}
-		plan, err = s.buildPlan(ctx, app, selection)
+		plan, err = s.buildPlan(q, app, selection)
 		if err != nil {
 			return nil, err
 		}
@@ -194,6 +194,9 @@ func (s *Server) enqueueBuild(q *Request) (any, error) {
 			}
 		}
 		delete(snapshot, "expected_arch")
+		if plan["environment_tier"] == "prod" || q.User.ProductionRegistries[store.Int(plan["registry_id"])] {
+			snapshot["production_target"] = true
+		}
 		if arch := store.String(plan["expected_arch"]); arch != "" {
 			snapshot["expected_arch"] = arch
 		}

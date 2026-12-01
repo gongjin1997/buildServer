@@ -355,6 +355,8 @@ func TestWorkspaceSQLPaginationApprovals(t *testing.T) {
 		t.Fatal("disabled approver must not count", rows)
 	}
 	f.update("namespaces", a.namespace, store.Row{"tier": "prod"})
+	f.page(reviewer, "/api/deployments?attention=approvals", 0)
+	f.grant(reviewer, "namespace", a.namespace, "production.approve")
 	f.pages(reviewer, "/api/deployments?attention=approvals", adminOnly, regular)
 }
 

@@ -61,7 +61,7 @@ func (s *Server) appVersions(q *Request, details bool) (any, error) {
 		cfg = scope.target.settings
 		reserved, err = s.reservedBuildTags(ctx, erpDestination(app, scope.environment, target))
 	} else {
-		cfg, target, err = s.resolveBuildConnection(ctx, app, selection)
+		cfg, target, err = s.resolveBuildConnection(q, app, selection)
 		if err == nil {
 			destRepo := registryHost(cfg.Registry.Server) + "/" + strings.Trim(store.String(target["organization"]), "/") + "/" + strings.Trim(store.String(store.Object(app["data"])["repository"]), "/")
 			reserved, err = s.reservedBuildTags(ctx, destRepo)

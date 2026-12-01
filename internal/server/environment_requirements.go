@@ -53,7 +53,7 @@ func resourceRequirementKey(typ, name string) string {
 func requirements(raw any, platform string) []requirement {
 	labels := map[string]string{"cluster": "目标集群", "namespace": "命名空间", "swr": "镜像拉取仓库", "image_secret": "镜像拉取 Secret", "elb": "入口 ELB", "elb_certificate": "入口 ELB 证书"}
 	hints := map[string]string{"elb": "通用 IngressClass 在命名空间部署档案中设置。", "elb_certificate": "已有云负载均衡实例使用此证书标识。"}
-	if platform == "hcs" {
+	if platform == "hcs" || platform == "cce" {
 		labels["cluster"] = "目标 CCE 集群"
 		hints["elb"] = "HCS 入口使用 ELB 实例 ID 和类型。"
 		hints["elb_certificate"] = "渲染入口时使用云证书实例 ID。"
@@ -118,7 +118,7 @@ func (s *Server) requirementCandidates(q *Request, env int64) (map[string][]stor
 	}
 	visibleClusters := map[int64]bool{}
 	for _, n := range ns {
-		if !q.User.In("namespace", store.Int(n["id"]), "namespace.view") && !q.User.Can("environment.config") {
+		if !q.User.In("namespace", store.Int(n["id"]), "namespace.view") && !q.User.In("environment", q.ID(), "environment.config") {
 			continue
 		}
 		visibleClusters[store.Int(n["cluster_id"])] = true
@@ -129,7 +129,7 @@ func (s *Server) requirementCandidates(q *Request, env int64) (map[string][]stor
 		return nil, e
 	}
 	for _, c := range clusters {
-		if visibleClusters[store.Int(c["id"])] || q.User.Can("cluster.manage") {
+		if visibleClusters[store.Int(c["id"])] || q.User.In("environment", q.ID(), "cluster.manage") {
 			out["cluster"] = append(out["cluster"], c)
 		}
 	}
@@ -176,7 +176,7 @@ func (s *Server) environmentPullSecrets(q *Request, env int64) ([]store.Row, err
 	seen := map[int64]bool{}
 	for _, row := range rows {
 		ns := store.Int(row["namespace_id"])
-		if seen[ns] || (!q.User.Can("environment.config") && !q.User.In("namespace", ns, "namespace.view")) {
+		if seen[ns] || (!q.User.In("environment", q.ID(), "environment.config") && !q.User.In("namespace", ns, "namespace.view")) {
 			continue
 		}
 		if store.Object(row["effective_profile"])["image_pull_secret"] != row["name"] {
@@ -414,7 +414,7 @@ func (s *Server) saveEnvironmentRequest(q *Request, tx *sql.Tx, env int64, m, pl
 			return invalid("申请参数过长")
 		}
 		if secret {
-			if !q.User.Can("secret.manage") && !(store.Bool(data["keep"]) && old[k]["ciphertext"] != nil) {
+			if !q.User.In("environment", env, "secret.manage") && !(store.Bool(data["keep"]) && old[k]["ciphertext"] != nil) {
 				return forbidden()
 			}
 			if store.Bool(data["keep"]) && old[k]["ciphertext"] != nil {
@@ -436,7 +436,7 @@ func (s *Server) saveEnvironmentRequest(q *Request, tx *sql.Tx, env int64, m, pl
 		}
 		entries = append(entries, r)
 	}
-	if !q.User.Can("secret.manage") {
+	if !q.User.In("environment", env, "secret.manage") {
 		for key, item := range old {
 			if store.Bool(item["secret"]) && !seen[key] {
 				return forbidden()
@@ -623,7 +623,7 @@ func (s *Server) requestRoutes() {
 	const path = "/api/environments/{id}/resource-request"
 	s.Handle("GET", path, "authenticated", false, false, func(q *Request) (any, error) { return s.requestState(q) })
 	s.Handle("PUT", path, "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()
@@ -651,7 +651,7 @@ func (s *Server) requestRoutes() {
 		return s.requestState(q)
 	})
 	s.Handle("POST", "/api/environments/{id}/checks", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		if e := s.allowEndpointCheck(q); e != nil {

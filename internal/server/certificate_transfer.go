@@ -37,7 +37,7 @@ func (s *Server) certificateDestinations(q *Request, t transferTarget) ([]certif
 		}
 		for _, r := range rows {
 			if q.User.In("project", store.Int(r["project_id"]), "app.view") {
-				out = append(out, certificateDestination{app: store.Int(r["id"]), version: store.Int(r["version"]), projectName: store.String(r["project_name"]), appName: store.String(r["name"]), write: q.User.Can("environment.config")})
+				out = append(out, certificateDestination{app: store.Int(r["id"]), version: store.Int(r["version"]), projectName: store.String(r["project_name"]), appName: store.String(r["name"]), write: q.User.In("environment", q.ID(), "environment.config")})
 			}
 		}
 	}

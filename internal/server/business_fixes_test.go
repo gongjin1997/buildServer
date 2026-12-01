@@ -193,12 +193,12 @@ func TestRevealSystemFieldUnitIDAndUnitAttributesAndLoadBalancerELB(t *testing.T
 	if status != 200 {
 		t.Fatalf("get unit failed: %d %v", status, unit)
 	}
-	status, badAttr, _ := call(t, s, "PUT", unitURL, store.Row{
-		"base_version": unit["version"],
-		"attributes":   store.Row{"containerType": "docker"},
-	}, cookie, true)
-	if status != 400 {
-		t.Fatalf("invalid containerType must be rejected with 400: %d %v", status, badAttr)
+	for _, bad := range []store.Row{{"attributes": store.Row{"containerType": "docker"}}, {"attributes": store.Row{"containerType": "cae"}}, {"lifecycle_mode": "inventory"}} {
+		bad["base_version"] = unit["version"]
+		status, detail, _ := call(t, s, "PUT", unitURL, bad, cookie, true)
+		if status != 400 {
+			t.Fatalf("unsupported runtime must be rejected: %d %v", status, detail)
+		}
 	}
 	status, unit, _ = call(t, s, "PUT", unitURL, store.Row{
 		"base_version": unit["version"],

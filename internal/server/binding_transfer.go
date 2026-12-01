@@ -104,8 +104,8 @@ func nativeArchitectureCells(c map[string]string) (map[string]string, error) {
 	for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
 		result[k] = c[k]
 	}
-	if v := strings.ToLower(strings.TrimSpace(c["containerType"])); v != "" && v != "cce" && v != "k8s" && v != "kubernetes" && v != "cae" {
-		return result, invalid("当前容器类型不能登记为部署单元")
+	if _, err := cceContainerType(c["containerType"]); err != nil {
+		return result, err
 	}
 	colNames := make([]string, 0, len(c))
 	for name := range c {
@@ -309,6 +309,13 @@ func (s *Server) planBindingTransfer(q *Request, tx *sql.Tx, t transferTarget, b
 	return p, nil
 }
 func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c map[string]string, xac bool, out store.Row, seen map[string]bool) (func() error, string, error) {
+	containerType, err := cceContainerType(c["containerType"])
+	if err != nil {
+		return nil, "", err
+	}
+	if c["containerType"] != "" {
+		c["containerType"] = containerType
+	}
 	if strings.Contains(c["状态"], "只读") {
 		out["action"], out["message"] = "skip", "在原服务纳管或授权范围内维护"
 		return nil, "", nil

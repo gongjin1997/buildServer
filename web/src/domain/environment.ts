@@ -5,23 +5,19 @@ import { environmentTiers } from '@/api/generated'
 export const tiers = environmentTiers.map(t=>({...t}))
 export const defaultERPBaseImage = 'swr.ndc302-region-1.huaweicloud.cnnc.cn/metaerp_sdk/java:8-huawei-r30-arm64'
 export function platformName(value: string) {
-  return ({ kubernetes: 'Kubernetes', hcs: '华为云 Stack' } as Record<string,string>)[value] || value || '—'
+  return ({ cce: 'CCE', kubernetes: 'CCE', hcs: 'CCE' } as Record<string,string>)[value] || value || '—'
 }
 export const configDeliveryLabel = 'CCE 共享配置包'
 export function lifecycleModeLabel(value?: string) {
   return ({
     managed: '平台托管',
     image_only: '仅镜像纳管',
-    inventory: '仅登记（CAE）',
-    draft: '待在线核验（来自快照）',
+    draft: '待在线核验',
   } as Record<string, string>)[value || ''] || value || '—'
 }
-// A unit's lifecycle: draft (snapshot, not verified) → image-only (image releases) → managed (all objects);
-// CAE units are inventory only.
 export const unitLifecycles: Record<string, { label: string; type: 'primary' | 'info' | 'warning' | 'success' }> = {
   managed: { label: '托管', type: 'primary' },
   image_only: { label: '纳管', type: 'info' },
-  inventory: { label: 'CAE 台账', type: 'info' },
   draft: { label: '待核验', type: 'warning' },
 }
 export function unitLifecycle(value?: string) {
@@ -30,17 +26,12 @@ export function unitLifecycle(value?: string) {
 export const environmentFields: Field[] = [
   { key: 'name', label: '环境名称', required: true },
   { key: 'tier', label: '环境级别', type: 'select', options: tiers },
-  {
-    key: 'platform',
-    label: '运行平台',
-    type: 'select',
-    options: [
-      { label: 'Kubernetes', value: 'kubernetes' },
-      { label: '华为云 Stack', value: 'hcs' },
-    ],
-  },
   { key: 'region', label: '区域' },
 ]
+export function editableEnvironmentFields(allowProduction: boolean) {
+  return allowProduction ? environmentFields : environmentFields.map(field =>
+    field.key === 'tier' ? { ...field, options: field.options?.filter(option => option.value !== 'prod') } : field)
+}
 export const environmentExtendedFields: Field[] = [
   {
     key: 'arch',

@@ -102,7 +102,7 @@ func (s *Server) environmentRoutes() {
 		return s.environmentView(q, r)
 	})
 	s.Handle("POST", "/api/environments/preview", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()
@@ -112,7 +112,7 @@ func (s *Server) environmentRoutes() {
 		return s.environmentPlan(q, m)
 	})
 	s.Handle("POST", "/api/environments", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()
@@ -200,7 +200,7 @@ func (s *Server) environmentRoutes() {
 		return s.environmentView(q, r)
 	})
 	s.Handle("PUT", "/api/environments/{id}", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()
@@ -223,6 +223,9 @@ func (s *Server) environmentRoutes() {
 			return nil, e
 		}
 		tier := store.String(m["tier"])
+		if !q.User.InTier("environment", q.ID(), "environment.config", tier) {
+			return nil, forbidden()
+		}
 		if !validTier(tier) && !(tier == "staging" && old["tier"] == tier) {
 			return nil, invalid("环境级别无效")
 		}
@@ -230,6 +233,9 @@ func (s *Server) environmentRoutes() {
 			locked, err := store.One(q.Context(), tx, "SELECT tier FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", q.ID())
 			if err != nil {
 				return err
+			}
+			if !q.User.InTier("environment", q.ID(), "environment.config", locked["tier"]) {
+				return forbidden()
 			}
 			if locked["tier"] != tier {
 				if err = s.validateEnvironmentTargets(q.Context(), tx, q.ID(), tier); err != nil {
@@ -271,7 +277,7 @@ func (s *Server) environmentRoutes() {
 		return s.deleteBusinessObject(q, "environment", q.ID())
 	})
 	s.Handle("POST", "/api/environments/{id}/namespaces", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()
@@ -285,7 +291,7 @@ func (s *Server) environmentRoutes() {
 			if err != nil {
 				return err
 			}
-			ns, err := store.One(ctx, tx, "SELECT environment_id,cluster_id FROM namespaces WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id)
+			ns, err := store.One(ctx, tx, "SELECT environment_id,cluster_id,tier FROM namespaces WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id)
 			if err != nil {
 				return err
 			}
@@ -299,6 +305,9 @@ func (s *Server) environmentRoutes() {
 			if err = clusterTier(ctx, tx, ns["cluster_id"], store.String(env["tier"])); err != nil {
 				return err
 			}
+			if !q.User.InTier("namespace", id, "environment.config", ns["tier"]) || !q.User.InTier("environment", q.ID(), "environment.config", env["tier"]) {
+				return forbidden()
+			}
 			return attachNamespace(ctx, tx, q.ID(), id, store.String(env["tier"]), ns)
 		})
 		if e == nil {
@@ -307,7 +316,7 @@ func (s *Server) environmentRoutes() {
 		return store.Row{"ok": e == nil}, e
 	})
 	s.Handle("DELETE", "/api/environments/{id}/namespaces/{namespace_id}", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		e := s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
@@ -431,15 +440,18 @@ func (s *Server) environmentPlan(q *Request, m store.Row) (store.Row, error) {
 		return nil, e
 	}
 	tier := store.String(m["tier"])
+	if !q.User.InTier("environment", q.ID(), "environment.config", tier) {
+		return nil, forbidden()
+	}
 	if !validTier(tier) {
 		return nil, invalid("环境级别无效")
 	}
 	platform := store.String(m["platform"])
 	if platform == "" {
-		platform = "kubernetes"
+		platform = "cce"
 	}
-	if platform != "kubernetes" && platform != "hcs" {
-		return nil, invalid("平台必须为 kubernetes 或 hcs")
+	if platform != "cce" && platform != "kubernetes" && platform != "hcs" {
+		return nil, invalid("运行平台仅支持 CCE")
 	}
 	arch, slice, dockerEnv, deliveryProfile, e := environmentDeliveryFields(m, nil)
 	if e != nil {
@@ -639,7 +651,7 @@ func (s *Server) presetRoutes() {
 		return s.deleteBusinessObject(q, "preset", q.ID())
 	})
 	s.Handle("POST", "/api/environments/{id}/apply-preset", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()
@@ -785,7 +797,7 @@ var environmentDockerEnv = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,64}$`)
 // environmentDeliveryFields reads the XAC delivery identity of an environment. Omitted fields keep the
 // stored value on update and take XAC's defaults on create (arm64, slice 000, docker_env from the tier).
 // environmentProfileFields applies a partial update: omitted fields keep their stored values, and the
-// platform drives namespace defaults (anti-affinity, zone spread), so it must stay kubernetes or hcs.
+// Older platform profiles retain their recorded scheduling defaults.
 func environmentProfileFields(m, old store.Row) (string, string, string, error) {
 	description, region, platform := store.String(old["description"]), store.String(old["region"]), store.String(old["platform"])
 	if v, ok := m["description"]; ok {
@@ -798,10 +810,10 @@ func environmentProfileFields(m, old store.Row) (string, string, string, error) 
 		platform = v
 	}
 	if platform == "" {
-		platform = "kubernetes"
+		platform = "cce"
 	}
-	if platform != "kubernetes" && platform != "hcs" {
-		return "", "", "", invalid("平台必须为 kubernetes 或 hcs")
+	if platform != "cce" && platform != "kubernetes" && platform != "hcs" {
+		return "", "", "", invalid("运行平台仅支持 CCE")
 	}
 	return description, region, platform, nil
 }

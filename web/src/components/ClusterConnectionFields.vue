@@ -21,8 +21,8 @@ const tlsField = computed<Field>(() => ({
   key: 'insecure_skip_tls_verify', label: '跳过 TLS 证书校验', type: 'boolean', wide: true,
 }))
 const typeFields = computed<Field[]>(() => [
-  { key: 'provider', label: '集群提供方', type: 'select', required: true, options: [
-    { value: 'generic', label: '通用 Kubernetes' }, { value: 'cce', label: '华为云 Stack CCE' },
+  { key: 'provider', label: '连接类型', type: 'select', required: true, options: [
+    { value: 'generic', label: 'CCE 集群凭据' }, { value: 'cce', label: 'CCE 云服务接口' },
   ] },
   ...(isCCE.value ? [{ key: 'access_mode', label: '接入方式', type: 'select' as const, required: true, options: [
     { value: 'gateway', label: 'CCE API 网关' }, { value: 'direct', label: '集群证书直连' },

@@ -63,6 +63,7 @@ defineExpose({ grantedCount })
         <h4 v-else>{{ group.label }}</h4>
         <span class="permission-count">{{ group.permissions.filter(p => effective.has(p.code)).length }}/{{ group.permissions.length }}</span>
       </header>
+      <p v-if="group.code === 'production'" class="production-note">在生产环境执行操作，还需持有同一范围的对应业务权限。</p>
       <ul>
         <li v-for="permission in group.permissions" :key="permission.code" :class="{ granted: effective.has(permission.code) }">
           <el-checkbox v-if="editable" :model-value="effective.has(permission.code)" :disabled="!selectable(permission)"
@@ -95,6 +96,7 @@ defineExpose({ grantedCount })
 }
 .permission-group h4 { margin: 0; font-size: var(--hi-type-label); font-weight: 600; color: var(--hi-text-1); }
 .permission-group header :deep(.el-checkbox__label) { font-weight: 600; color: var(--hi-text-1); }
+.production-note { margin: 10px 12px 4px; font-size: var(--hi-type-caption); color: var(--hi-text-2); }
 .permission-count { color: var(--hi-text-3); font: 500 var(--hi-type-caption)/1 var(--hi-font-num); font-variant-numeric: tabular-nums; }
 .permission-group ul { margin: 0; padding: 4px 12px; list-style: none; }
 .permission-group li { display: flex; align-items: center; gap: 8px; min-height: 34px; color: var(--hi-text-3); font-size: var(--hi-type-label); }

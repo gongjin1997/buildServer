@@ -132,6 +132,9 @@ func (s *Server) erpBuildEnvironments(q *Request, app store.Row) ([]store.Row, e
 	}
 	out := []store.Row{}
 	for _, row := range rows {
+		if row["tier"] == "prod" && !q.User.InTier("project", store.Int(app["project_id"]), "build.run", row["tier"]) {
+			continue
+		}
 		if store.Bool(row["project_assigned"]) || s.envVisible(q.Context(), q.User, store.Int(row["id"])) {
 			delete(row, "project_assigned")
 			out = append(out, row)
@@ -156,6 +159,9 @@ func (s *Server) erpBuildEnvironment(q *Request, app store.Row, id int64) (store
 	}
 	if !store.Bool(row["project_assigned"]) && !s.envVisible(q.Context(), q.User, id) {
 		return nil, missing()
+	}
+	if row["tier"] == "prod" && !q.User.InTier("project", store.Int(app["project_id"]), "build.run", row["tier"]) {
+		return nil, forbidden()
 	}
 	delete(row, "project_assigned")
 	return row, nil

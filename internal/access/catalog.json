@@ -29,6 +29,10 @@
       "label": "配置、证书与资源"
     },
     {
+      "code": "production",
+      "label": "生产环境"
+    },
+    {
       "code": "legacy",
       "label": "旧版兼容"
     }
@@ -158,7 +162,8 @@
         "app.view",
         "job.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.build"
     },
     "build.template.manage": {
       "code": "build.template.manage",
@@ -196,7 +201,8 @@
       "implies": [
         "job.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.build"
     },
     "job.cancel": {
       "code": "job.cancel",
@@ -209,7 +215,8 @@
       "implies": [
         "job.cancel.own"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.build"
     },
     "cluster.manage": {
       "code": "cluster.manage",
@@ -221,7 +228,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.config"
     },
     "namespace.view": {
       "code": "namespace.view",
@@ -245,7 +253,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.config"
     },
     "service.create": {
       "code": "service.create",
@@ -259,7 +268,8 @@
         "namespace.view",
         "service.config"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.config"
     },
     "service.config": {
       "code": "service.config",
@@ -272,7 +282,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.config"
     },
     "service.deploy": {
       "code": "service.deploy",
@@ -285,7 +296,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.deploy"
     },
     "service.operate": {
       "code": "service.operate",
@@ -298,7 +310,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.operate"
     },
     "service.rollback": {
       "code": "service.rollback",
@@ -311,7 +324,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.rollback"
     },
     "service.delete": {
       "code": "service.delete",
@@ -324,7 +338,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.config"
     },
     "secret.manage": {
       "code": "secret.manage",
@@ -337,7 +352,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.secret"
     },
     "pod.log.view": {
       "code": "pod.log.view",
@@ -376,7 +392,8 @@
         "namespace.view",
         "deploy.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.approve"
     },
     "environment.config": {
       "code": "environment.config",
@@ -389,7 +406,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.config"
     },
     "config.manage": {
       "code": "config.manage",
@@ -417,7 +435,8 @@
         "project.view",
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.secret"
     },
     "certificate.view": {
       "code": "certificate.view",
@@ -439,7 +458,8 @@
       "implies": [
         "certificate.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.config"
     },
     "resource.view": {
       "code": "resource.view",
@@ -463,7 +483,8 @@
       "implies": [
         "resource.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.config"
     },
     "deploy.manage": {
       "code": "deploy.manage",
@@ -484,6 +505,83 @@
       ],
       "implies": [],
       "grantable": false
+    },
+    "production.build": {
+      "code": "production.build",
+      "label": "构建生产镜像",
+      "group": "production",
+      "scopes": [
+        "global",
+        "project"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "production.config": {
+      "code": "production.config",
+      "label": "管理生产环境、部署单元及资源",
+      "group": "production",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "production.secret": {
+      "code": "production.secret",
+      "label": "访问生产敏感配置及证书内容",
+      "group": "production",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "production.deploy": {
+      "code": "production.deploy",
+      "label": "提交生产发布及配置生效",
+      "group": "production",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "production.operate": {
+      "code": "production.operate",
+      "label": "生产运维及中止滚动",
+      "group": "production",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "production.rollback": {
+      "code": "production.rollback",
+      "label": "回滚生产发布",
+      "group": "production",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [],
+      "grantable": true
+    },
+    "production.approve": {
+      "code": "production.approve",
+      "label": "审批生产发布",
+      "group": "production",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [],
+      "grantable": true
     }
   },
   "roles": {
@@ -529,7 +627,7 @@
         "resource.manage",
         "secret.view"
       ],
-      "description": "维护平台层、项目层与各环境的配置，管理证书、负载均衡入口与资源",
+      "description": "维护平台、项目及非生产环境的配置、证书和资源。",
       "builtin": true,
       "enabled": true
     },
@@ -542,7 +640,7 @@
         "deploy.view",
         "namespace.view"
       ],
-      "description": "审批所有命名空间的发布；生产环境仍需平台管理员确认",
+      "description": "审批非生产环境的发布。",
       "builtin": true,
       "enabled": true
     },
@@ -627,7 +725,7 @@
         "deploy.view",
         "namespace.view"
       ],
-      "description": "审批该命名空间的发布",
+      "description": "审批此命名空间的非生产发布。",
       "builtin": true,
       "enabled": true
     },
@@ -643,7 +741,7 @@
         "service.deploy",
         "service.operate"
       ],
-      "description": "配置并发布服务，查看资源",
+      "description": "配置、发布非生产服务，查看资源。",
       "builtin": true,
       "enabled": true
     },
@@ -657,6 +755,44 @@
         "resource.view"
       ],
       "description": "只读查看命名空间、服务与资源",
+      "builtin": true,
+      "enabled": true
+    },
+    "production_deployer": {
+      "code": "production_deployer",
+      "name": "生产部署员",
+      "scope": "namespace",
+      "permissions": [
+        "service.deploy",
+        "production.deploy",
+        "deploy.view"
+      ],
+      "description": "可在获授权的生产命名空间发布镜像和配置。运维和回滚可单独授权。",
+      "builtin": true,
+      "enabled": true
+    },
+    "production_approver": {
+      "code": "production_approver",
+      "name": "生产发布审批员",
+      "scope": "namespace",
+      "permissions": [
+        "deploy.approve",
+        "production.approve"
+      ],
+      "description": "可审批此生产命名空间内他人提交的发布。显式要求平台管理员确认的策略继续生效。",
+      "builtin": true,
+      "enabled": true
+    },
+    "production_builder": {
+      "code": "production_builder",
+      "name": "生产构建员",
+      "scope": "project",
+      "permissions": [
+        "build.run",
+        "production.build",
+        "job.cancel.own"
+      ],
+      "description": "可为此项目构建生产环境镜像，并取消本人提交的构建。",
       "builtin": true,
       "enabled": true
     }

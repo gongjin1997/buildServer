@@ -95,6 +95,7 @@ const reload = () => table.value?.reload()
 defineExpose({ reload })
 
 async function edit(row?: Connection) {
+  if (row?.can_manage === false) return
   if (saving.value || testingDraft.value || changing.value || (editorOpen.value && editing.value?.id === row?.id)) return
   changing.value = true
   try {
@@ -355,15 +356,15 @@ function usageLink(row: { id?: number; type?: string }) {
         <el-button size="small" :disabled="saving || testingDraft" @click="cancelInlineEdit">取消</el-button>
       </template>
       <template v-else>
-      <el-button :id="'connection-edit-' + row.id" link type="primary" :disabled="saving || changing" @click="edit(row)">编辑</el-button>
-      <el-button link type="primary" :disabled="row.status === 'draft' || testing != null" :loading="testing === row.id" @click="test(row)">测试</el-button>
+      <el-button v-if="row.can_manage !== false" :id="'connection-edit-' + row.id" link type="primary" :disabled="saving || changing" @click="edit(row)">编辑</el-button>
+      <el-button link type="primary" :disabled="row.can_manage === false || row.status === 'draft' || testing != null" :loading="testing === row.id" @click="test(row)">测试</el-button>
       <el-button v-if="!registry" link type="primary" :disabled="row.status === 'draft'" @click="openSnapshot(row)">现状采集</el-button>
       <el-button link type="primary" @click="inspect(row)">使用情况</el-button>
-      <el-dropdown v-if="session.global('audit.view') || row.preset_key !== 'legacy'" trigger="click">
+      <el-dropdown v-if="session.global('audit.view') || (row.can_manage !== false && row.preset_key !== 'legacy')" trigger="click">
         <el-button link aria-label="更多连接操作">更多</el-button>
         <template #dropdown><el-dropdown-menu>
           <el-dropdown-item v-if="session.global('audit.view')"><RouterLink :to="audit(row)">操作审计</RouterLink></el-dropdown-item>
-          <el-dropdown-item v-if="row.preset_key !== 'legacy'" class="danger-item" @click="remove(row)">删除连接</el-dropdown-item>
+          <el-dropdown-item v-if="(row.can_manage !== false && row.preset_key !== 'legacy')" class="danger-item" @click="remove(row)">删除连接</el-dropdown-item>
         </el-dropdown-menu></template>
       </el-dropdown>
       </template>

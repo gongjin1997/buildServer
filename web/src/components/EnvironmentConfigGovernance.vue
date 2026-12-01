@@ -15,7 +15,7 @@ import { errorMessage, formatValue } from '@/domain/format'
 const props = defineProps<{ environmentId: number }>()
 const session = useSession()
 const base = computed(() => '/api/environments/' + props.environmentId)
-const writable = computed(() => session.global('environment.config'))
+const writable = computed(() => session.environment(props.environmentId, 'environment.config'))
 
 const deprecations = ref<Deprecation[]>([])
 const loading = ref(false)

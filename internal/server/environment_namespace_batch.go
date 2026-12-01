@@ -14,7 +14,7 @@ import (
 
 // Local candidates keep their IDs. A name without an ID must still exist on the target cluster.
 func (s *Server) bindEnvironmentNamespaces(q *Request) (any, error) {
-	if !q.User.Can("environment.config") {
+	if !q.User.In("environment", q.ID(), "environment.config") {
 		return nil, forbidden()
 	}
 	raw, err := q.Body()
@@ -35,7 +35,7 @@ func (s *Server) bindEnvironmentNamespaces(q *Request) (any, error) {
 		}
 		names[item.Name] = true
 		if item.NamespaceID == 0 {
-			if !q.User.Can("cluster.manage") {
+			if !q.User.In("environment", q.ID(), "cluster.manage") {
 				return nil, forbidden()
 			}
 			discover[item.Name] = true
@@ -84,6 +84,9 @@ func (s *Server) bindEnvironmentNamespaces(q *Request) (any, error) {
 			return err
 		}
 		tier := store.String(environment["tier"])
+		if !q.User.InTier("environment", env, "environment.config", tier) {
+			return forbidden()
+		}
 		if err = clusterTier(ctx, tx, batch.ClusterID, tier); err != nil {
 			return err
 		}
@@ -101,6 +104,9 @@ func (s *Server) bindEnvironmentNamespaces(q *Request) (any, error) {
 				}
 				if item.NamespaceID == 0 {
 					return conflict("命名空间 " + item.Name + " 已被登记，请刷新候选")
+				}
+				if !q.User.InTier("namespace", item.NamespaceID, "environment.config", row["tier"]) {
+					return forbidden()
 				}
 				if err := attachNamespace(ctx, tx, env, item.NamespaceID, tier, row); err != nil {
 					return err

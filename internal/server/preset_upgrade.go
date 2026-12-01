@@ -149,7 +149,7 @@ func (s *Server) presetUpgrade(ctx context.Context, tx *sql.Tx, env, id, version
 }
 func (s *Server) presetPreviewRoutes() {
 	s.Handle("POST", "/api/environments/{id}/apply-preset/preview", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()

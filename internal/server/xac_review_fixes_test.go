@@ -179,10 +179,10 @@ func TestServiceDUIdentityAndLifecycle(t *testing.T) {
 	for want, svc := range map[string]store.Row{
 		"managed":    {"spec": store.Row{"mode": "managed"}, "lifecycle_mode": "image_only"},
 		"image_only": {"spec": store.Row{"mode": "image_only"}, "lifecycle_mode": "managed"},
-		"inventory":  {"spec": store.Row{"mode": "managed"}, "lifecycle_mode": "inventory"},
+		"draft":      {"spec": store.Row{"mode": "managed"}, "lifecycle_mode": "inventory"},
 	} {
 		if got := serviceLifecycleMode(svc); got != want {
-			t.Fatalf("lifecycle follows the workload spec except CAE inventory: want %s got %s", want, got)
+			t.Fatalf("lifecycle follows the workload spec with earlier ledger units awaiting verification: want %s got %s", want, got)
 		}
 	}
 }
@@ -219,7 +219,7 @@ func TestInventoryUnitsCannotBeDeployed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := httptestDeploy(t, s, cookie, svcID)
-	if r.Code != 409 || !strings.Contains(r.Body.String(), "CAE") {
+	if r.Code != 409 || !strings.Contains(r.Body.String(), "UNIT_DRAFT") {
 		t.Fatalf("CAE inventory units must not be deployed to Kubernetes: %d %s", r.Code, r.Body.String())
 	}
 }

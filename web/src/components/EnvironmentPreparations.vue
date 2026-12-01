@@ -27,7 +27,7 @@ const { clean, allowed } = useDraft(draft)
 const path = computed(() => '/api/environments/' + props.environment.id + '/preparations')
 const canPrepare = computed(
   () =>
-    session.global('cluster.manage') && session.global('environment.config') && session.user?.deploy_enabled,
+    session.environment(props.environment.id, 'cluster.manage') && session.environment(props.environment.id, 'environment.config') && session.user?.deploy_enabled,
 )
 const registries = computed<LegacyFields[]>(() =>
   (request.value.items.find((x: LegacyFields) => x.key === 'swr')?.options || []).filter(

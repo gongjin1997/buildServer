@@ -93,6 +93,7 @@ type ClusterTestResult struct {
 	Checks  []ClusterCheck `json:"checks,omitempty"`
 }
 type Connection struct {
+	CanManage             *bool    `json:"can_manage,omitempty"`
 	Endpoint              string   `json:"endpoint,omitempty"`
 	PresetKey             string   `json:"preset_key,omitempty"`
 	Timeout               float64  `json:"timeout,omitempty"`

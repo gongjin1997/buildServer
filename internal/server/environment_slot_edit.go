@@ -40,7 +40,7 @@ func saveSlotDeclarations(ctx context.Context, tx *sql.Tx, env, actor int64, ent
 }
 
 func (s *Server) addEnvironmentSlot(q *Request) (any, error) {
-	if !q.User.Can("environment.config") {
+	if !q.User.In("environment", q.ID(), "environment.config") {
 		return nil, forbidden()
 	}
 	body, err := q.Body()
@@ -96,7 +96,7 @@ func (s *Server) addEnvironmentSlot(q *Request) (any, error) {
 }
 
 func (s *Server) removeEnvironmentSlot(q *Request) (any, error) {
-	if !q.User.Can("environment.config") {
+	if !q.User.In("environment", q.ID(), "environment.config") {
 		return nil, forbidden()
 	}
 	ctx, env := q.Context(), q.ID()

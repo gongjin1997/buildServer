@@ -58,14 +58,14 @@ const search = useSystemConfigFilters({
 })
 const { filters, unitDraft, appDraft, eligibleUnits, visibleTextFilters, params, activeAdvanced, filledAdvanced } = search
 
-const globalWrite = computed(() => session.global('environment.config'))
+const globalWrite = computed(() => session.environment(props.environmentId, 'environment.config'))
 const unitWrite = computed(() => !!choice.value && session.scoped('namespace', choice.value.namespace_id, 'service.config'))
 const editable = computed(() => unitId.value ? unitWrite.value : globalWrite.value)
 const validView = computed(() => (props.view !== 'unit' && !unitId.value) || !!choice.value)
 const imageOnly = computed(() => choice.value?.mode === 'image_only' || choice.value?.mode === 'image-only')
 const canWriteConfig = computed(() =>
   editable.value && !imageOnly.value &&
-  (props.view !== 'sensitive' || !!unitId.value || session.global('secret.manage')),
+  (props.view !== 'sensitive' || !!unitId.value || session.environment(props.environmentId, 'secret.manage')),
 )
 const certificateWrite = computed(() => globalWrite.value && session.can('certificate.manage'))
 const certificateView = computed(() => session.can('certificate.view'))
@@ -106,8 +106,8 @@ const copyView = computed<'global' | 'control' | 'sensitive' | undefined>(() =>
   props.view === 'global' || props.view === 'control' || (props.view === 'sensitive' && !unitId.value) ? props.view : undefined,
 )
 const copyDialogOpen = shallowRef(false)
-const canCopyFromEnv = computed(() => !!copyView.value && globalWrite.value && (props.view !== 'sensitive' || session.global('secret.manage')))
-const canEffectConfig = computed(() => !!session.user?.deploy_enabled && session.global('environment.config'))
+const canCopyFromEnv = computed(() => !!copyView.value && globalWrite.value && (props.view !== 'sensitive' || session.environment(props.environmentId, 'secret.manage')))
+const canEffectConfig = computed(() => !!session.user?.deploy_enabled && session.environment(props.environmentId, 'environment.config'))
 function openConfigEffect() {
   if (props.fixedUnit) void router.push({ path: '/environments/' + props.environmentId, query: { tab: 'release', panel: 'releases', open_preview: '1' } })
   else void router.push({ query: { ...route.query, tab: 'release', panel: 'releases', open_preview: '1' } })
@@ -128,7 +128,7 @@ const revealingId = shallowRef<number>()
 const canRevealSecret = computed(() =>
   unitId.value && choice.value
     ? session.scoped('namespace', choice.value.namespace_id, 'secret.view')
-    : session.global('secret.view'),
+    : session.environment(props.environmentId, 'secret.view'),
 )
 const batch = useConfigBatch(() => endpoint.value, () => unitId.value)
 const { active: batchMode, changes: batchChanges, busy: batchBusy, error: batchError, pendingBody } = batch
@@ -379,6 +379,7 @@ async function recycleField(row: SystemConfigRow) {
   <div class="stack">
     <template v-if="view === 'certificates'">
       <Certificates
+        :environment-id="environmentId"
         v-if="certificateView"
         ref="certificateTable"
         :endpoint="base + '/certificates'"

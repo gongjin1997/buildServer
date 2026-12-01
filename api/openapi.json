@@ -990,6 +990,14 @@
           "build_profile": {
             "type": "string"
           },
+          "can_cancel": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "can_reconcile": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "cancel_requested": {
             "type": "boolean"
           },
@@ -2806,6 +2814,10 @@
             "type": "string"
           },
           "ca_pem_set": {
+            "type": "boolean"
+          },
+          "can_manage": {
+            "nullable": true,
             "type": "boolean"
           },
           "cce_auth_algorithm": {
@@ -5316,6 +5328,19 @@
           },
           "platform_admin": {
             "type": "boolean"
+          },
+          "production_environments": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "production_guards": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "projects": {
             "items": {

@@ -283,10 +283,11 @@ func (s *Server) listBindings(q *Request) (any, error) {
 		role := bindingRole(roles, r)
 		r["role_name"] = role.Name
 		soon := store.Bool(r["expiring"])
+		r["production_scope"] = scope == "namespace" && q.User.ProductionNamespaces[id]
 		r["status"], r["expiring"] = "active", false
 		if store.Bool(r["expired"]) {
 			r["status"] = "expired"
-		} else if !store.Bool(r["account_enabled"]) || !role.Enabled {
+		} else if !store.Bool(r["account_enabled"]) || !role.Enabled || role.ProductionNamespaceOnly() && !q.User.ProductionNamespaces[id] {
 			r["status"] = "disabled"
 		} else {
 			r["expiring"] = soon
@@ -370,6 +371,9 @@ func (s *Server) createBindings(q *Request) (any, error) {
 	scope, sid := store.String(m["scope_type"]), store.Int(m["scope_id"])
 	if !ok || !role.Enabled || role.Scope != scope {
 		return nil, invalid("角色与授权作用域不匹配")
+	}
+	if role.ProductionNamespaceOnly() && !q.User.ProductionNamespaces[sid] {
+		return nil, invalid("该角色只可授予生产命名空间")
 	}
 	if !canGrantRole(q.User, role, scope, sid) {
 		return nil, forbidden()

@@ -157,6 +157,7 @@ func (s *Server) erpBuildPlan(q *Request, app, selection store.Row, scope erpBui
 		return nil, rootErr
 	}
 	root, rootDigest := base.connection, base.digest
+	plan["environment_tier"] = env["tier"]
 	plan["build_profile"], plan["environment_id"], plan["environment_name"], plan["environment_version"] = buildengine.ERPProfile, env["id"], env["name"], env["version"]
 	plan["registry_id"], plan["registry_version"], plan["registry_name"], plan["organization"] = push["id"], push["version"], push["name"], push["organization"]
 	plan["root_registry_id"], plan["root_registry_version"] = root["id"], root["version"]
@@ -341,6 +342,9 @@ func (s *Server) verifyERPEnqueue(q *Request, tx *sql.Tx, app, selection, plan s
 	env, err := store.One(ctx, tx, "SELECT * FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", plan["environment_id"])
 	if err != nil {
 		return err
+	}
+	if !q.User.InTier("project", store.Int(app["project_id"]), "build.run", env["tier"]) {
+		return forbidden()
 	}
 	if env["version"] != plan["environment_version"] || env["erp_base_image"] != plan["root_base_image"] {
 		return buildPlanChanged()

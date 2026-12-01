@@ -87,7 +87,7 @@ const { clean, allowed, dirty } = useDraft(computed(() => ({
   canNavigate: () => !busy.value && !changingEditor.value,
 })
 const customRequest = computed(() => selected.value?.category === 'request' && selected.value.groups?.includes('自定义'))
-const managesSecrets = computed(() => session.global('secret.manage'))
+const managesSecrets = computed(() => session.environment(props.environmentId, 'secret.manage'))
 const controlsDisabled = computed(() => busy.value || changingEditor.value)
 const isEditing = (row: LegacyFields) => selected.value?.id === row.id
 function changeSecret() {
@@ -122,7 +122,7 @@ function toggleVersion(target: LegacyFields) {
   refreshKeys.value = refreshKeys.value.includes(key) ? refreshKeys.value.filter(k => k !== key) : [...refreshKeys.value, key]
 }
 const emit = defineEmits<{ saved: [] }>()
-const writable = (row: LegacyFields) => session.global('environment.config') && (!row.secret || managesSecrets.value)
+const writable = (row: LegacyFields) => session.environment(props.environmentId, 'environment.config') && (!row.secret || managesSecrets.value)
 async function onTransferred() {
   await table.value?.reload()
   emit('saved')
@@ -287,7 +287,7 @@ async function save(remove = false) {
       :aria-label="fixedCategory === 'architecture' ? '应用资源绑定' : fixedCategory ? '申请参数' : '环境配置目录'"
       :current-page="location.page.value" :page-size="location.size.value"
       @paginate="location.paginate"
-      :actions="session.global('environment.config')"
+      :actions="session.environment(props.environmentId, 'environment.config')"
       :action-width="fixedCategory === 'request' ? 180 : 124"
       inline-edit
       :editing-row-key="selected?.id"
@@ -296,7 +296,7 @@ async function save(remove = false) {
         <slot name="operations" />
         <div class="env-tool-group">
           <EnvironmentConfigTransfer :environment-id="environmentId" view="request" target="申请参数"
-            :query="q" :state="state" :writable="session.global('environment.config') && !selected && !editingRequest" @applied="onTransferred" />
+            :query="q" :state="state" :writable="session.environment(props.environmentId, 'environment.config') && !selected && !editingRequest" @applied="onTransferred" />
         </div>
       </template>
       <template v-if="!fixedApp" #filters>

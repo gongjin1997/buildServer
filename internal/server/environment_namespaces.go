@@ -47,7 +47,7 @@ func environmentNamespaceCluster(ctx context.Context, db store.Queryer, environm
 }
 
 func (s *Server) environmentNamespaceCandidates(q *Request) (any, error) {
-	if !q.User.Can("environment.config") {
+	if !q.User.In("environment", q.ID(), "environment.config") {
 		return nil, forbidden()
 	}
 	ctx, environmentID := q.Context(), q.ID()
@@ -64,7 +64,7 @@ func (s *Server) environmentNamespaceCandidates(q *Request) (any, error) {
 	}
 	result := contracts.EnvironmentNamespaceCandidates{ClusterID: clusterID, Items: []contracts.NamespaceCandidate{}}
 	var live map[string]liveNamespace
-	if q.User.Can("cluster.manage") {
+	if q.User.In("environment", q.ID(), "cluster.manage") {
 		discoveryCtx, cancel := context.WithTimeout(ctx, namespaceDiscoveryTimeout)
 		defer cancel()
 		client, err := s.namespaceDiscoveryClient(discoveryCtx, environmentID, clusterID)
@@ -108,7 +108,7 @@ func (s *Server) environmentNamespaceCandidates(q *Request) (any, error) {
 }
 
 func (s *Server) registerEnvironmentNamespace(q *Request) (any, error) {
-	if !q.User.Can("environment.config") {
+	if !q.User.In("environment", q.ID(), "environment.config") {
 		return nil, forbidden()
 	}
 	m, err := q.Body()

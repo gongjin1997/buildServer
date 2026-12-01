@@ -23,10 +23,10 @@ const actionError = shallowRef('')
 const active = computed(() => ['queued', 'uploading', 'running'].includes(job.value?.status ?? ''))
 const canCancel = computed(() => {
   const current = job.value
-  return !!current && active.value && !current.cancel_requested && (
+  return !!current && active.value && !current.cancel_requested && (current.can_cancel ?? (
     session.scoped('project', current.project_id, 'job.cancel') ||
     (current.created_by === session.user?.id && session.scoped('project', current.project_id, 'job.cancel.own'))
-  )
+  ))
 })
 const canDeploy = computed(() => {
   const current = job.value
@@ -34,9 +34,9 @@ const canDeploy = computed(() => {
 })
 const canReconcile = computed(() => {
   const current = job.value
-  return !!current && current.status === 'unknown' && (
+  return !!current && current.status === 'unknown' && (current.can_reconcile ?? (
     current.project_id != null ? session.scoped('project', current.project_id, 'build.run') : session.can('build.run')
-  )
+  ))
 })
 const logPlaceholder = computed(() => {
   if (!job.value) return logError.value ? '构建日志读取失败，可以刷新重试。' : '正在读取构建日志…'

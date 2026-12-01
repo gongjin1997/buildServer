@@ -180,6 +180,8 @@ type EnqueuedBuild struct {
 }
 
 type BuildJob struct {
+	CanCancel           *bool           `json:"can_cancel,omitempty"`
+	CanReconcile        *bool           `json:"can_reconcile,omitempty"`
 	ID                  int64           `json:"id"`
 	ProjectID           int64           `json:"project_id"`
 	AppID               *int64          `json:"app_id"`

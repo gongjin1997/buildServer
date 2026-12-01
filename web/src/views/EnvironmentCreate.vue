@@ -2,9 +2,10 @@
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage as message } from 'element-plus'
+import { useSession } from '@/stores/session'
 import { api, optionsFor } from '@/api/http'
 import type { LegacyFields } from '@/api/legacy'
-import { configDeliveryLabel, defaultERPBaseImage, descriptionField, environmentExtendedFields, environmentFields, platformName } from '@/domain/environment'
+import { configDeliveryLabel, defaultERPBaseImage, descriptionField, environmentExtendedFields, editableEnvironmentFields, platformName } from '@/domain/environment'
 import { errorMessage, formatValue } from '@/domain/format'
 import { validateFields } from '@/domain/forms'
 import { requestId } from '@/domain/request-id'
@@ -18,7 +19,7 @@ import type { Environment } from '@/api/generated'
 const router = useRouter(),
   route = useRoute()
 const draft = ref<LegacyFields>({
-  tier: 'test', platform: 'kubernetes', arch: 'arm64',
+  tier: 'test', platform: 'cce', arch: 'arm64',
   erp_base_image: defaultERPBaseImage, selections: {},
 })
 const step = ref(0),
@@ -26,6 +27,7 @@ const step = ref(0),
   error = ref(''),
   plan = ref<LegacyFields | null>(null)
 const presets = ref<Awaited<ReturnType<typeof optionsFor>>>([])
+const session = useSession()
 const { clean } = useDraft(draft)
 let createKey = ''
 let submittedPayload = ''
@@ -38,7 +40,7 @@ const destinationQuery = computed(() => {
 const steps = ['基本信息', '资源要求', '配置预置', '确认']
 const basicFields = computed(() => [
   { key: 'code', label: '环境编码', required: true },
-  ...environmentFields,
+  ...editableEnvironmentFields(session.environment(undefined, 'environment.config', 'prod')),
   ...environmentExtendedFields,
   { key: 'preset_id', label: '环境预置', type: 'select' as const, options: presets.value },
   descriptionField,

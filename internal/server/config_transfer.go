@@ -52,7 +52,7 @@ func (s *Server) transferTarget(q *Request, write bool) (transferTarget, error) 
 		return t, invalid("配置类型无效")
 	}
 	if t.view == "certificates" {
-		if !q.User.Any("certificate.view") || write && !q.User.Can("environment.config") && !q.User.Any("service.config") {
+		if !q.User.Any("certificate.view") || write && !q.User.In("environment", q.ID(), "environment.config") && !q.User.Any("service.config") {
 			return t, forbidden()
 		}
 		if sid > 0 {
@@ -77,7 +77,7 @@ func (s *Server) transferTarget(q *Request, write bool) (transferTarget, error) 
 		if err != nil {
 			return t, err
 		}
-	} else if write && (!q.User.Can("environment.config") || t.view == "sensitive" && !q.User.Can("secret.manage")) {
+	} else if write && (!q.User.In("environment", q.ID(), "environment.config") || t.view == "sensitive" && !q.User.In("environment", q.ID(), "secret.manage")) {
 		return t, forbidden()
 	}
 	t.target, err = s.fieldTarget(q.Context(), q.ID(), sid)

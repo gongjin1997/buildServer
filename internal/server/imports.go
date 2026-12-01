@@ -256,10 +256,10 @@ func (s *Server) importSuggestions(q *Request, app, ns store.Row, org, repo stri
 				have[store.String(r["requirement"])] = true
 			}
 			if !have["cluster"] {
-				out = append(out, store.Row{"type": "environment_slot", "environment_id": envID, "requirement": "cluster", "target_id": ns["cluster_id"], "allowed": q.User.Can("environment.config")})
+				out = append(out, store.Row{"type": "environment_slot", "environment_id": envID, "requirement": "cluster", "target_id": ns["cluster_id"], "allowed": q.User.In("environment", envID, "environment.config")})
 			}
 			if !have["swr"] && matchedReg != nil {
-				out = append(out, store.Row{"type": "environment_slot", "environment_id": envID, "requirement": "swr", "target_id": matchedReg["id"], "target_name": matchedReg["name"], "allowed": q.User.Can("environment.config")})
+				out = append(out, store.Row{"type": "environment_slot", "environment_id": envID, "requirement": "swr", "target_id": matchedReg["id"], "target_name": matchedReg["name"], "allowed": q.User.In("environment", envID, "environment.config")})
 			}
 		}
 	}

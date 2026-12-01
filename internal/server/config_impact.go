@@ -207,7 +207,7 @@ func (s *Server) configImpactList(q *Request) (any, error) {
 	for i, svc := range visible {
 		row := impacts[i]
 		// Creating a configuration batch needs the global environment.config grant, so the list only offers what can be submitted.
-		row["can_deploy"] = store.Bool(row["affected"]) && q.User.Can("environment.config") && q.User.In("namespace", store.Int(svc["namespace_id"]), "service.deploy") && env["config_policy"] == "xac-v1"
+		row["can_deploy"] = store.Bool(row["affected"]) && q.User.In("environment", q.ID(), "environment.config") && q.User.In("namespace", store.Int(svc["namespace_id"]), "service.deploy") && env["config_policy"] == "xac-v1"
 		if env["config_policy"] != "xac-v1" {
 			row["migration_required"] = true
 			if store.Bool(row["affected"]) {
@@ -226,7 +226,7 @@ func (s *Server) configImpactList(q *Request) (any, error) {
 }
 
 func (s *Server) createConfigBatch(q *Request) (any, error) {
-	if !q.User.Can("environment.config") {
+	if !q.User.In("environment", q.ID(), "environment.config") {
 		return nil, forbidden()
 	}
 	m, e := q.Body()

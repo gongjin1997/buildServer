@@ -97,7 +97,7 @@ func (s *Server) revealSystemField(q *Request) (any, error) {
 			return nil, err
 		}
 	}
-	allowed := q.User.Can("secret.view") || (sid > 0 && unit != nil && q.User.In("namespace", store.Int(unit["namespace_id"]), "secret.view"))
+	allowed := q.User.In("environment", q.ID(), "secret.view") || (sid > 0 && unit != nil && q.User.In("namespace", store.Int(unit["namespace_id"]), "secret.view"))
 	if !allowed {
 		return nil, forbidden()
 	}
@@ -113,7 +113,7 @@ func (s *Server) revealSystemField(q *Request) (any, error) {
 	if !store.Bool(d["secret"]) {
 		return nil, invalid("仅支持查看敏感配置项明文")
 	}
-	if !q.User.Can("secret.view") && !unitConsumesField(r, t, sid) {
+	if !q.User.In("environment", q.ID(), "secret.view") && !unitConsumesField(r, t, sid) {
 		return nil, forbidden()
 	}
 	rawCipher := store.String(r["ciphertext"])
@@ -248,7 +248,7 @@ func (s *Server) systemFields(q *Request) (any, error) {
 		item := fieldPublic(r, unit, t)
 		if !store.Bool(item["required"]) && !protected {
 			owner := store.Int(d["owner_unit"])
-			allowed := owner == 0 && q.User.Can("environment.config") && (!store.Bool(d["secret"]) || q.User.Can("secret.manage"))
+			allowed := owner == 0 && q.User.In("environment", q.ID(), "environment.config") && (!store.Bool(d["secret"]) || q.User.In("environment", q.ID(), "secret.manage"))
 			if owner > 0 && unit != nil && owner == sid {
 				nid := store.Int(unit["namespace_id"])
 				allowed = q.User.In("namespace", nid, "service.config") && (!store.Bool(d["secret"]) || q.User.In("namespace", nid, "secret.manage"))
@@ -297,7 +297,7 @@ func (s *Server) saveSystemField(q *Request) (any, error) {
 		if e != nil {
 			return nil, e
 		}
-	} else if !q.User.Can("environment.config") {
+	} else if !q.User.In("environment", q.ID(), "environment.config") {
 		return nil, forbidden()
 	}
 	create := q.R.Method == http.MethodPost
@@ -474,7 +474,7 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 		return invalid("请在资源管理中维护资源关系")
 	}
 	if sid == 0 && store.Bool(m["inherit_common"]) {
-		if r["common_key"] == nil || !q.User.Can("environment.config") {
+		if r["common_key"] == nil || !q.User.In("environment", q.ID(), "environment.config") {
 			return invalid("此项没有可恢复的公共默认值")
 		}
 		if apply {
@@ -502,7 +502,7 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 		}
 		return bumpUnit(ctx, tx, sid)
 	}
-	if secret && (sid == 0 || m["value"] != nil || fresh) && !(q.User.Can("secret.manage") || sid > 0 && q.User.In("namespace", store.Int(unit["namespace_id"]), "secret.manage")) {
+	if secret && (sid == 0 || m["value"] != nil || fresh) && !(q.User.In("environment", q.ID(), "secret.manage") || sid > 0 && q.User.In("namespace", store.Int(unit["namespace_id"]), "secret.manage")) {
 		return forbidden()
 	}
 	if sid > 0 && store.Bool(r["locked"]) && store.Bool(r["enabled"]) && (m["value"] != nil || m["enabled"] != nil) {

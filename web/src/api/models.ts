@@ -120,6 +120,7 @@ export interface WorkspaceContextData {
 
 export type GrantScopeType = 'global' | 'project' | 'environment' | 'namespace'
 export interface Grant {
+  production_scope?: boolean
   id: number
   subject_id: number
   username: string
@@ -339,6 +340,7 @@ export interface ClusterSnapshot {
 
 /** The business context a record belongs to, as shown by <ContextTrail>. */
 export interface RecordContext {
+  service_name?: string | null
   project_id?: number | null
   project_name?: string | null
   app_id?: number | null

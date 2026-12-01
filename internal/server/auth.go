@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"swr.local/swr-builder/internal/access"
 	"swr.local/swr-builder/internal/security"
@@ -148,6 +149,7 @@ func (s *Server) profile(ctx context.Context, p *access.Principal) (store.Row, e
 		return nil, e
 	}
 	visibleN := []store.Row{}
+	visibleProd := map[int64]bool{}
 	for _, r := range namespaces {
 		id := store.Int(r["id"])
 		if p.In("namespace", id, "namespace.view") {
@@ -158,6 +160,15 @@ func (s *Server) profile(ctx context.Context, p *access.Principal) (store.Row, e
 			for k := range p.Namespaces[id] {
 				perms[k] = true
 			}
+			for code := range perms {
+				if !p.In("namespace", id, code) {
+					delete(perms, code)
+				}
+			}
+			eid := store.Int(r["environment_id"])
+			if p.ProductionEnvironments[eid] {
+				visibleProd[eid] = true
+			}
 			r["perms"] = access.Sorted(perms)
 			visibleN = append(visibleN, r)
 		}
@@ -167,6 +178,28 @@ func (s *Server) profile(ctx context.Context, p *access.Principal) (store.Row, e
 	out["global_permissions"] = access.Sorted(p.Global)
 	out["projects"] = visibleP
 	out["namespaces"] = visibleN
+	if globalEnvironmentVisible(p) {
+		active, err := s.DB.Query(ctx, "SELECT id FROM environments WHERE tier='prod' AND deleted_at IS NULL ORDER BY id")
+		if err != nil {
+			return nil, err
+		}
+		for _, env := range active {
+			visibleProd[store.Int(env["id"])] = true
+		}
+	}
+	prodIDs := make([]int64, 0, len(visibleProd))
+	for id := range visibleProd {
+		prodIDs = append(prodIDs, id)
+	}
+	slices.Sort(prodIDs)
+	out["production_environments"] = prodIDs
+	guards := map[string]string{}
+	for code, perm := range access.Catalog.Permissions {
+		if perm.ProductionGuard != "" {
+			guards[code] = perm.ProductionGuard
+		}
+	}
+	out["production_guards"] = guards
 	out["deploy_enabled"] = s.current().General.DeployEnabled
 	out["site_name"] = s.current().General.SiteName
 	out["version"] = version.Version

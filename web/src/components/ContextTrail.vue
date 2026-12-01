@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { RecordContext } from "@/api/models";
 import { useSession } from "@/stores/session";
-defineProps<{ record: RecordContext; environmentContext?: boolean }>();
+defineProps<{ record: RecordContext; environmentContext?: boolean; serviceName?: string }>();
 const session = useSession();
 </script>
 <template>
@@ -20,6 +20,7 @@ const session = useSession();
         :to="`/apps/${record.app_id}`"
         >{{ record.app_name || `#${record.app_id}` }}{{ record.app_display_name ? `（${record.app_display_name}）` : '' }}</RouterLink
       ><b v-else>{{ record.app_name || `#${record.app_id}` }}{{ record.app_display_name ? `（${record.app_display_name}）` : '' }}</b></span
+    ><span v-if="serviceName || record.service_name">服务 <b>{{ serviceName || record.service_name }}</b></span
     ><span v-if="record.environment_id"
       >环境
       <RouterLink

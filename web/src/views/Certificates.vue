@@ -40,6 +40,7 @@ interface CertificateRow {
   mounts?: { project_name?: string; app_name?: string; unit_name?: string; mount_path: string; version: number }[]
 }
 const props = withDefaults(defineProps<{
+  environmentId?: number
   endpoint?: string
   embedded?: boolean
   canManage?: boolean
@@ -115,7 +116,7 @@ function queryCertificates(reset = false) {
 }
 const session = useSession()
 const managed = computed(() => props.canManage ?? session.can('certificate.manage'))
-const canDownload = computed(() => session.global('secret.view') && session.global('certificate.view'))
+const canDownload = computed(() => session.environment(props.environmentId, 'secret.view') && session.global('certificate.view'))
 const table = ref<TableHandle>()
 const draft = ref<LegacyFields>({})
 const editing = ref<LegacyFields>()

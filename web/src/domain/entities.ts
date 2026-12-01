@@ -121,14 +121,15 @@ export const entities: Record<string, Entity> = {
     permission: "service.create",
     detail: true,
     fields: [
-      name,
       { key: "project_id", label: "项目", type: "select", required: true },
-      { key: "namespace_id", label: "命名空间", type: "select", required: true },
       { key: "app_id", label: "应用", type: "select", required: true },
+      { ...name, label: "服务名称" },
+      { key: "namespace_id", label: "命名空间", type: "select", required: true },
     ],
     columns: [
-      { field: "name", title: "部署单元" },
+      { field: "project_name", title: "项目" },
       { field: "app_name", title: "应用" },
+      { field: "name", title: "服务（部署单元）" },
       { field: "namespace_name", title: "命名空间" },
       { field: "mode", title: "管理方式" },
       { field: "revision", title: "配置修订" },

@@ -68,9 +68,12 @@ func (s *Server) configReleaseRoutes() {
 			return nil, forbidden()
 		}
 		e := s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
-			batch, err := store.One(q.Context(), tx, "SELECT status FROM config_releases WHERE id=$1 FOR UPDATE", q.ID())
+			batch, err := store.One(q.Context(), tx, "SELECT status,environment_id FROM config_releases WHERE id=$1 FOR UPDATE", q.ID())
 			if err != nil {
 				return err
+			}
+			if !q.User.In("environment", store.Int(batch["environment_id"]), "environment.config") {
+				return forbidden()
 			}
 			switch batch["status"] {
 			case "cancelled":
@@ -179,7 +182,7 @@ func (s *Server) advanceConfigReleases(ctx context.Context) {
 		if e != nil {
 			continue
 		}
-		if store.Int(svc["environment_id"]) != store.Int(batch["environment_id"]) || !p.In("namespace", store.Int(svc["namespace_id"]), "service.deploy") {
+		if !p.In("environment", store.Int(batch["environment_id"]), "environment.config") || store.Int(svc["environment_id"]) != store.Int(batch["environment_id"]) || !p.In("namespace", store.Int(svc["namespace_id"]), "service.deploy") {
 			s.DB.Exec(ctx, "UPDATE config_release_items SET status='failed',message=$1,finished_at=CURRENT_TIMESTAMP WHERE id=$2 AND status='waiting'", "发起人权限已变化", waiting["id"])
 			continue
 		}

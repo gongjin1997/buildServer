@@ -107,7 +107,6 @@ function unitLink(unit: CatalogUnit) {
 function readiness(unit: CatalogUnit) {
   const mode = unit.lifecycle_mode || 'managed'
   if (mode === 'draft') return { label: '核验后可发布', type: 'warning' as const, title: '在线核验确认线上对象后可发布镜像' }
-  if (mode === 'inventory') return { label: '仅台账', type: 'info' as const, title: '' }
   if (mode === 'image_only') return { label: '镜像发布', type: 'info' as const, title: '只更新指定容器的镜像' }
   if (unit.ready === false) return { label: '待补 ' + new Set(unit.missing || []).size + ' 项', type: 'danger' as const, title: [...new Set(unit.missing || [])].join('、') }
   return { label: '就绪', type: 'success' as const, title: '' }

@@ -102,7 +102,7 @@ const candidateLabels: Record<string, string> = {
   register: '可登记',
 }
 function selectable(item: NamespaceCandidate) {
-  return item.kind === 'associate' || (item.kind === 'register' && session.global('cluster.manage'))
+  return item.kind === 'associate' || (item.kind === 'register' && session.environment(props.environment.id, 'cluster.manage'))
 }
 const selectedCandidates = computed(() => {
   const selected = new Set(ns.value.selection)
@@ -110,7 +110,7 @@ const selectedCandidates = computed(() => {
 })
 const canSaveRegistration = computed(() => {
   if (!ns.value.cluster_id) return false
-  if (ns.value.mode === 'manual') return session.global('cluster.manage') && Boolean(ns.value.name?.trim())
+  if (ns.value.mode === 'manual') return session.environment(props.environment.id, 'cluster.manage') && Boolean(ns.value.name?.trim())
   return !candidateLoading.value && selectedCandidates.value.length > 0 && selectedCandidates.value.length === ns.value.selection.length
 })
 watch([base, () => nsOpen.value && ns.value.mode === 'select' ? ns.value.cluster_id : undefined, candidateAttempt],
@@ -162,7 +162,7 @@ async function cancelNs() {
   closeNs()
 }
 async function editRegistration(row: LegacyFields) {
-  if (busy.value || allocationBusy.value || !session.global('cluster.manage') || !await allowed()) return
+  if (busy.value || allocationBusy.value || !session.environment(props.environment.id, 'cluster.manage') || !await allowed()) return
   allocation.value = undefined
   ns.value = { id: row.id, name: row.name, mode: 'edit', selection: [] }
   error.value = ''
@@ -171,7 +171,7 @@ async function editRegistration(row: LegacyFields) {
   input.value?.focus()
 }
 async function openNs() {
-  if (busy.value || allocationBusy.value || !session.global('environment.config') || !await allowed()) return
+  if (busy.value || allocationBusy.value || !session.environment(props.environment.id, 'environment.config') || !await allowed()) return
   closeNs()
   allocation.value = undefined
   const path = base.value
@@ -201,7 +201,7 @@ async function openNs() {
 }
 async function saveNs() {
   if (busy.value || !ns.value.mode) return
-  if (ns.value.mode === 'edit' ? !session.global('cluster.manage') : !session.global('environment.config')) return
+  if (ns.value.mode === 'edit' ? !session.environment(props.environment.id, 'cluster.manage') : !session.environment(props.environment.id, 'environment.config')) return
   const name = ns.value.name?.trim()
   if (ns.value.mode === 'edit' && !name) {
     error.value = '请填写命名空间名称'
@@ -244,7 +244,7 @@ async function saveNs() {
   }
 }
 async function removeRegistration(id: number) {
-  if (busy.value || allocationBusy.value || !session.global('cluster.manage') || !(await allowed()) || !(await recycleObject('namespace', id))) return
+  if (busy.value || allocationBusy.value || !session.environment(props.environment.id, 'cluster.manage') || !(await allowed()) || !(await recycleObject('namespace', id))) return
   closeNs()
   allocation.value = undefined
   await table.value?.reload()
@@ -286,7 +286,7 @@ async function removeRegistration(id: number) {
       </template>
       <template #cell-projects="{ row }">{{ assignedNames(row.id).join('、') || '尚未分配' }}</template>
       <template #operations>
-        <el-button v-if="session.global('environment.config')" type="primary" :disabled="busy || allocationBusy" @click="openNs">登记或关联命名空间</el-button>
+        <el-button v-if="session.environment(props.environment.id, 'environment.config')" type="primary" :disabled="busy || allocationBusy" @click="openNs">登记或关联命名空间</el-button>
         <RouterLink v-if="session.can('namespace.view', 'environment.config')" :to="{ query: { ...route.query, tab: 'infra', panel: 'preparations' } }">集群准备记录</RouterLink>
       </template>
       <template #actions="{ row }">
@@ -295,11 +295,11 @@ async function removeRegistration(id: number) {
           <el-button link :disabled="busy" @click="cancelNs">取消</el-button>
         </template>
         <div v-else class="row-icons">
-          <el-button v-if="session.global('project.manage')" link type="primary" :icon="Connection" title="分配项目" :aria-label="'分配项目 ' + row.name" :disabled="busy || allocationBusy || rowId === row.id" @click="openAllocation(row)" />
+          <el-button v-if="session.scoped('namespace', row.id, 'project.manage')" link type="primary" :icon="Connection" title="分配项目" :aria-label="'分配项目 ' + row.name" :disabled="busy || allocationBusy || rowId === row.id" @click="openAllocation(row)" />
           <el-button v-if="session.scoped('namespace', row.id, 'namespace.view')" link type="primary" :icon="Camera" title="采集现状快照" :aria-label="'采集现状快照 ' + row.name" :disabled="busy || allocationBusy" @click="openSnapshot(row)" />
-          <el-button v-if="session.global('cluster.manage')" link :icon="EditPen" title="编辑登记" :aria-label="'编辑登记 ' + row.name" :disabled="busy || allocationBusy" @click="editRegistration(row)" />
+          <el-button v-if="session.environment(props.environment.id, 'cluster.manage')" link :icon="EditPen" title="编辑登记" :aria-label="'编辑登记 ' + row.name" :disabled="busy || allocationBusy" @click="editRegistration(row)" />
           <RouterLink v-if="session.scoped('namespace', row.id, 'namespace.view')" :to="'/environments/' + environment.id + '/namespaces/' + row.id" title="部署档案" :aria-label="'部署档案 ' + row.name"><el-icon><Document /></el-icon></RouterLink>
-          <el-dropdown v-if="session.global('cluster.manage')" trigger="click">
+          <el-dropdown v-if="session.environment(props.environment.id, 'cluster.manage')" trigger="click">
             <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
             <template #dropdown><el-dropdown-menu>
               <el-dropdown-item class="danger-item" @click="removeRegistration(row.id)">删除本地登记</el-dropdown-item>
@@ -334,7 +334,7 @@ async function removeRegistration(id: number) {
     <section v-else class="hi-card">
       <div class="panel-heading">
         <h2>环境命名空间</h2>
-        <el-button v-if="session.global('environment.config')" @click="openNs">登记或关联命名空间</el-button>
+        <el-button v-if="session.environment(props.environment.id, 'environment.config')" @click="openNs">登记或关联命名空间</el-button>
       </div>
       <el-table :data="environment.namespaces" empty-text="当前环境尚无命名空间"
         ><el-table-column prop="name" label="命名空间"
@@ -367,7 +367,7 @@ async function removeRegistration(id: number) {
         <p v-if="unavailableCluster" class="field-help">环境原先选择的集群当前不可用。
           <RouterLink :to="{ query: { ...route.query, tab: 'infra', panel: 'resources', focus_slot: 'cluster' } }">调整环境目标集群</RouterLink>
         </p>
-        <el-form-item v-if="session.global('cluster.manage')">
+        <el-form-item v-if="session.environment(props.environment.id, 'cluster.manage')">
           <el-radio-group v-model="ns.mode" aria-label="命名空间登记方式" :disabled="busy" @change="error = ''">
             <el-radio-button value="select">选择命名空间</el-radio-button>
             <el-radio-button value="manual">手工预登记</el-radio-button>

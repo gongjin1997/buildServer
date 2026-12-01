@@ -1,10 +1,3 @@
-// Limit the installed Lucida face to letters and punctuation, including in mixed text such as v2.10.
-@font-face {
-  font-family: 'Lucida Console Latin';
-  src: local('Lucida Console'), local('LucidaConsole');
-  unicode-range: U+0020-002F, U+003A-007E, U+00C0-024F, U+1E00-1EFF, U+2000-206F;
-}
-
 :root {
   --el-color-primary: #1d63f0;
   --el-color-primary-light-3: #6192f4;
@@ -61,7 +54,7 @@
   --hi-font-system:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
     'Noto Sans SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --el-font-family: 'Lucida Console Latin', var(--hi-font-system);
+  --el-font-family: var(--hi-font-system);
   --hi-p1: #d93026;
   --hi-p1-bg: #fdecea;
   --hi-p2: #f57c00;
@@ -110,6 +103,6 @@
   --hi-focus-ring: 0 0 0 3px rgba(29, 99, 240, 0.14);
   --hi-brand-gradient: linear-gradient(135deg, #4f8cf7 0%, #1d63f0 52%, #1748c4 100%);
   --hi-font-num: 'DIN Alternate', 'DIN Pro', Bahnschrift, 'Roboto', var(--hi-font-system);
-  --hi-font-mono: 'Lucida Console Latin', 'Lucida Sans Typewriter', Consolas, 'JetBrains Mono', SFMono-Regular, Menlo, 'Liberation Mono', 'Noto Sans Mono CJK SC', 'Microsoft YaHei', monospace;
+  --hi-font-mono: Consolas, 'JetBrains Mono', SFMono-Regular, Menlo, 'Liberation Mono', 'Noto Sans Mono CJK SC', 'Microsoft YaHei', monospace;
   --el-font-family-monospace: var(--hi-font-mono);
 }

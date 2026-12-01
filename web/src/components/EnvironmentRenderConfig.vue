@@ -116,7 +116,7 @@ watch([search, file, list.page, list.size], () => {
           <td data-label="渲染到">{{ row.output_file }}</td><td class="common-key-actions" data-label="操作"><div class="render-actions">
             <template v-if="editing?.key_name === row.key_name"><el-button link :disabled="busy" @click="cancel">取消</el-button><el-button link type="primary" :loading="busy" @click="save">保存</el-button></template>
             <template v-else><el-button v-if="session.global('config.manage')" link type="primary" @click="edit(row)">编辑默认</el-button>
-              <RouterLink v-if="row.field_id && session.global('environment.config')" :to="local(row.key_name)">环境覆盖</RouterLink></template>
+              <RouterLink v-if="row.field_id && session.environment(props.environmentId, 'environment.config')" :to="local(row.key_name)">环境覆盖</RouterLink></template>
           </div></td></tr></tbody></table></div>
       <EmptyState v-else-if="!loading && !error" :title="search || file ? '没有匹配的公共配置项' : '暂无公共配置项'">
         <el-button v-if="search || file" link type="primary" @click="list.filter({ q: undefined, file: undefined })">清除筛选</el-button>
@@ -129,7 +129,7 @@ watch([search, file, list.page, list.size], () => {
         <select aria-label="查看部署单元的模板输入" :value="unit || ''" @change="$router.push({query:{ ...$route.query, unit_id: ($event.target as HTMLSelectElement).value || undefined, inputs_page: undefined }})">
           <option value="">环境共享配置</option><option v-for="u in units" :key="u.value" :value="u.value">{{ u.label }}</option>
         </select></label><el-input v-model="search" placeholder="搜索当前文件的键" aria-label="搜索模板输入" clearable /></div>
-      <p v-if="unit && report?.mode && report.mode !== 'managed'" class="muted">{{ report.mode === 'inventory' ? '此单元只登记台账。' : '此单元当前沿用集群已有配置，整套接管后可预览渲染输入。' }}</p>
+      <p v-if="unit && report?.mode && report.mode !== 'managed'" class="muted">此单元当前沿用集群已有配置，整套接管后可预览渲染输入。</p>
       <p v-else-if="unit" class="muted">{{ report?.artifact_version ? '配置制品 ' + report.artifact_version : '此单元尚未选择配置制品' }}<template v-if="report?.workload_template"> · {{ report.workload_template }}</template></p>
       <p v-if="report?.ready === false && report.missing?.length" role="status" class="muted">预览待补充 · {{ report.missing.join('、') }}</p>
       <div v-if="report && files.length" class="render-files">

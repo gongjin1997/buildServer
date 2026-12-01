@@ -103,7 +103,7 @@ const tools = computed(() => [
   { key: 'common', label: '公共默认值', show: profiles.value },
   { key: 'governance', label: '废弃与引用', show: profiles.value },
   { key: 'cce-baseline', label: '导入集群快照', show: session.global('platform.admin') },
-  { key: 'sources', label: '预置升级与迁移', show: session.global('environment.config') },
+  { key: 'sources', label: '预置升级与迁移', show: session.environment(id.value, 'environment.config', env.value?.tier) },
   { key: 'sets', label: '旧配置集（兼容）', show: profiles.value },
 ].filter((t) => t.show))
 const toolPanel = computed(() => route.query.tab === 'tools' ? tools.value.find((t) => t.key === route.query.panel)?.key : undefined)
@@ -177,7 +177,7 @@ async function load() {
   }
 }
 watch([env, infoEditor, () => route.query.edit_env], ([loadedEnv, editor, editEnv]) => {
-  if (!loadedEnv || !editor?.openEditor || editEnv !== '1' || !session.global('environment.config')) return
+  if (!loadedEnv || !editor?.openEditor || editEnv !== '1' || !session.environment(id.value, 'environment.config', env.value?.tier)) return
   editor.openEditor()
   const { edit_env: _, ...rest } = route.query
   void router.replace({ query: rest })
@@ -341,7 +341,7 @@ function namespacesUpdated() {
           <div class="env-caption">
             <div class="env-title">
               <h1 :title="env.name + ' · ' + env.code">{{ env.name }}</h1>
-              <EnvironmentInfoEditor v-if="session.global('environment.config')" ref="infoEditor" :environment="env" @saved="workspace.invalidate(); load()" />
+              <EnvironmentInfoEditor v-if="session.environment(id, 'environment.config', env?.tier)" ref="infoEditor" :environment="env" @saved="workspace.invalidate(); load()" />
             </div>
             <p
               :title="[
@@ -415,7 +415,7 @@ function namespacesUpdated() {
         <CCEBaselinePanel v-else-if="panel === 'cce-baseline'" :key="id" :environment-id="id" @applied="workspace.invalidate(); refreshWorkspace()" />
         <Configurations v-else-if="panel === 'sets'" :environment-id="id" />
         <template v-if="panel === 'sources' || systemView === 'global' && env.config_policy === 'review-required'">
-          <section v-if="session.global('environment.config')" class="hi-card">
+          <section v-if="session.environment(id, 'environment.config', env?.tier)" class="hi-card">
             <div class="panel-heading">
               <div class="record-title">
                 <h3>配置迁移</h3>
@@ -438,7 +438,7 @@ function namespacesUpdated() {
               </p>
               <el-button
                 v-if="
-                  session.global('environment.config') &&
+                  session.environment(id, 'environment.config', env?.tier) &&
                   (upgrade.from !== upgrade.to || upgrade.added.length || upgrade.updated.length)
                 "
                 :loading="governanceBusy"

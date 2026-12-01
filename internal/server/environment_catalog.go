@@ -191,7 +191,7 @@ func (s *Server) catalogBindings(q *Request, tx *sql.Tx, env int64, d store.Row,
 		case "namespace":
 			r, err = store.One(q.Context(), tx, "SELECT id,name,updated_at AS version FROM namespaces WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR UPDATE", id, env)
 		case "cluster":
-			if !q.User.Can("cluster.manage") {
+			if !q.User.In("environment", q.ID(), "cluster.manage") {
 				return nil, nil, nil, forbidden()
 			}
 			r, err = store.One(q.Context(), tx, "SELECT id,name,updated_at AS version FROM clusters WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id)
@@ -352,7 +352,7 @@ func editCustomRequestFields(q *Request, tx *sql.Tx, r, d, input store.Row) erro
 		}
 		secret = flag
 	}
-	if secret != wasSecret && !q.User.Can("secret.manage") {
+	if secret != wasSecret && !q.User.In("environment", q.ID(), "secret.manage") {
 		return forbidden()
 	}
 	if !secret && (sensitiveCatalogKeys[key] || wasSecret && key == oldKey) {
@@ -415,7 +415,7 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 		if store.Int(d["owner_unit"]) > 0 {
 			return missing()
 		}
-		if store.Bool(d["secret"]) && !q.User.Can("secret.manage") {
+		if store.Bool(d["secret"]) && !q.User.In("environment", q.ID(), "secret.manage") {
 			return forbidden()
 		}
 		app := store.Int(m["app_id"])

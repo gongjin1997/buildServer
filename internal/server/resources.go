@@ -102,7 +102,7 @@ func (s *Server) canAccessResource(ctx context.Context, user *access.Principal, 
 	if err := recycleActiveParent(ctx, s.DB.Reader(ctx), scope, id); err != nil {
 		return false
 	}
-	if user.Can(code) {
+	if user.Can(code) && user.In(scope, id, code) {
 		return true
 	}
 	if scope == "platform" {
@@ -592,7 +592,7 @@ func (s *Server) certificateRoutes() {
 					if _, err := s.get(q.Context(), "environments", env); err != nil {
 						return nil, err
 					}
-					if permission == "certificate.manage" && !q.User.Can("environment.config") {
+					if permission == "certificate.manage" && !q.User.In("environment", env, "environment.config") {
 						return nil, forbidden()
 					}
 				}
@@ -759,7 +759,7 @@ func (s *Server) certificateRoutes() {
 			})
 		}
 		register("POST", "/{id}/content", "secret.view", func(q *Request) (any, error) {
-			if !q.User.Can("secret.view") || !q.User.Can("certificate.view") {
+			if !q.User.In("environment", routeID(q, "env"), "secret.view") || !q.User.Can("certificate.view") {
 				return nil, forbidden()
 			}
 			r, e := s.DB.One(q.Context(), "SELECT v.filename,v.ciphertext FROM certificates c JOIN certificate_versions v ON c.current_version_id=v.id WHERE c.id=$1 AND c.deleted_at IS NULL", q.ID())

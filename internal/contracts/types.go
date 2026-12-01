@@ -16,19 +16,21 @@ type Scope struct {
 	Perms []string `json:"perms"`
 }
 type Session struct {
-	SiteName           string   `json:"site_name,omitempty"`
-	Version            string   `json:"version,omitempty"`
-	ID                 int64    `json:"id"`
-	Username           string   `json:"username"`
-	DisplayName        string   `json:"display_name"`
-	Email              string   `json:"email"`
-	MustChangePassword bool     `json:"must_change_password"`
-	Permissions        []string `json:"permissions"`
-	GlobalPermissions  []string `json:"global_permissions"`
-	Projects           []Scope  `json:"projects"`
-	Namespaces         []Scope  `json:"namespaces"`
-	DeployEnabled      bool     `json:"deploy_enabled"`
-	PlatformAdmin      bool     `json:"platform_admin"`
+	SiteName               string            `json:"site_name,omitempty"`
+	Version                string            `json:"version,omitempty"`
+	ID                     int64             `json:"id"`
+	Username               string            `json:"username"`
+	DisplayName            string            `json:"display_name"`
+	Email                  string            `json:"email"`
+	MustChangePassword     bool              `json:"must_change_password"`
+	Permissions            []string          `json:"permissions"`
+	GlobalPermissions      []string          `json:"global_permissions"`
+	Projects               []Scope           `json:"projects"`
+	Namespaces             []Scope           `json:"namespaces"`
+	DeployEnabled          bool              `json:"deploy_enabled"`
+	ProductionEnvironments []int64           `json:"production_environments,omitempty"`
+	ProductionGuards       map[string]string `json:"production_guards,omitempty"`
+	PlatformAdmin          bool              `json:"platform_admin"`
 }
 type Environment struct {
 	CatalogVersion         int64  `json:"catalog_version,omitempty"`

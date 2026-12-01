@@ -253,7 +253,7 @@ it('来自快照的待核验单元只能查看与在线核验，不能发布或�
     await flushPromises()
     expect(view.findAll('.el-tabs__item').map((el) => el.text().trim())).toEqual(['概览', '工作负载', '发布', '运行与线上'])
     expect(view.text()).toContain('待核验')
-    expect(view.text()).toContain('此部署单元来自离线快照，尚未在线核验')
+    expect(view.text()).toContain('此部署单元尚未在线核验 CCE 工作负载')
     expect(view.text()).toContain('sip-btp:1.0.3')
     const buttons = view.findAll('button').map((b) => b.text())
     expect(buttons).not.toContain('发布镜像')

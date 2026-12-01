@@ -2,9 +2,10 @@
 import { ref } from 'vue'
 import { EditPen } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { useSession } from '@/stores/session'
 import { api } from '@/api/http'
 import type { Environment, EnvironmentUpdate } from '@/api/generated'
-import { environmentFields, environmentExtendedFields, descriptionField } from '@/domain/environment'
+import { editableEnvironmentFields, environmentExtendedFields, descriptionField } from '@/domain/environment'
 import { errorMessage } from '@/domain/format'
 import { useDraft } from '@/composables/workflow'
 import Fields from './Fields.vue'
@@ -17,6 +18,7 @@ const open = ref(false),
   draft = ref<EnvironmentUpdate & { id?: number }>({ name: '', tier: '' }),
   busy = ref(false),
   error = ref('')
+const session = useSession()
 const { clean, allowed } = useDraft(draft)
 function edit() {
   const {
@@ -62,7 +64,7 @@ defineExpose({ openEditor: edit })
     :before-close="allowed"
     @save="save"
   >
-    <Fields v-model="draft" :disabled="busy" :fields="[...environmentFields, ...environmentExtendedFields, descriptionField]" />
+    <Fields v-model="draft" :disabled="busy" :fields="[...editableEnvironmentFields(session.environment(undefined, 'environment.config', 'prod')), ...environmentExtendedFields, descriptionField]" />
     <ERPBaseImageFields v-if="open" v-model="draft" :disabled="busy" />
   </EditorDialog>
 </template>

@@ -18,10 +18,10 @@ const props = defineProps<{ singleSlot?: boolean; environmentId: number; namespa
 const emit = defineEmits<{ saved: [] }>()
 const route = useRoute(), router = useRouter(), session = useSession()
 const base = computed(() => '/api/environments/' + props.environmentId)
-const canRegister = computed(() => session.global('resource.manage') || props.namespaces?.some(ns => session.scoped('namespace', ns.id, 'resource.manage')))
+const canRegister = computed(() => session.environment(props.environmentId, 'resource.manage') || props.namespaces?.some(ns => session.scoped('namespace', ns.id, 'resource.manage')))
 const types = ref<Record<string, ResourceTypeDefinition>>({})
 const configKeys = ref<ResourceDefinitions['config_keys']>({})
-const canEdit = computed(() => session.global('environment.config'))
+const canEdit = computed(() => session.environment(props.environmentId, 'environment.config'))
 const canNamespace = computed(() => session.can('environment.config', 'namespace.view', 'project.manage'))
 const canPrepare = computed(() => session.can('environment.config', 'namespace.view'))
 const slots = ref<EnvironmentSlot[]>([]), state = ref<ResourceRequestState>()
@@ -65,7 +65,7 @@ function panel(name: string, extra: Record<string, string> = {}) {
 }
 function supply(slot: EnvironmentSlot) {
   if (slot.candidates?.length || slot.readiness.status === 'unsupported') return
-  if (slot.type === 'cluster' && session.global('cluster.manage') || slot.key === 'swr' && session.global('settings.manage')) {
+  if (slot.type === 'cluster' && session.environment(props.environmentId, 'cluster.manage') || slot.key === 'swr' && session.global('settings.manage')) {
     return { label: slot.type === 'cluster' ? '配置集群连接' : '配置仓库连接',
       to: { path: '/connections', query: { tab: slot.type === 'cluster' ? 'clusters' : 'registry', return_environment: String(props.environmentId),
         return_panel: 'slots', focus_slot: slot.key, project_id: route.query.project_id, app_id: route.query.app_id } } }
@@ -264,7 +264,7 @@ async function chooseTargetSlot(value: string) {
     <nav class="baseline-related" aria-label="基础设施维护">
       <RouterLink v-if="session.can('certificate.view')" :to="{query:{tab:'config',panel:'certificates'}}">证书配置</RouterLink>
       <RouterLink v-if="canPrepare" :to="panel('preparations')">查看集群准备记录</RouterLink>
-      <el-button v-if="cluster && session.global('cluster.manage')" link @click="snapshot = true">采集集群现状</el-button>
+      <el-button v-if="cluster && session.environment(props.environmentId, 'cluster.manage')" link @click="snapshot = true">采集集群现状</el-button>
     </nav>
     <EnvironmentSlotDialog v-if="canEdit" v-model="adding" :environment-id="environmentId" :existing="slots.map(s => s.key)" :types="types" @added="added" />
     <ClusterSnapshotDialog v-if="cluster" v-model="snapshot" :cluster-id="cluster.id" :cluster-name="cluster.name" />

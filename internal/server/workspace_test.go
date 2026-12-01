@@ -175,12 +175,22 @@ func TestWorkspaceNamespaceApprovalPolicy(t *testing.T) {
 	}
 	path := "/api/deployments/" + store.String(item["id"])
 	code, body, _ = call(t, s, "GET", path, nil, reviewer, false)
-	if code != 200 || store.Bool(body["can_approve"]) || !store.Bool(body["can_reject"]) || !store.Bool(body["require_admin_approval"]) {
+	if code != 200 || store.Bool(body["can_approve"]) || store.Bool(body["can_reject"]) || store.Bool(body["require_admin_approval"]) {
 		t.Fatal(code, body)
 	}
-	code, body, _ = call(t, s, "POST", path+"/approve", store.Row{"comment": "attempt"}, reviewer, true)
-	if code != 403 {
-		t.Fatal("production approval requires administrator", code, body)
+	for _, action := range []string{"approve", "reject"} {
+		code, body, _ = call(t, s, "POST", path+"/"+action, store.Row{"comment": "普通审批员"}, reviewer, true)
+		if code != 403 {
+			t.Fatal(action, code, body)
+		}
+	}
+	code, body, _ = call(t, s, "POST", "/api/bindings", store.Row{"subject_id": user["id"], "role": "production_approver", "scope_type": "namespace", "scope_id": service["namespace_id"]}, admin, true)
+	if code != 200 {
+		t.Fatal(code, body)
+	}
+	code, body, _ = call(t, s, "GET", path, nil, reviewer, false)
+	if code != 200 || !store.Bool(body["can_approve"]) || !store.Bool(body["can_reject"]) {
+		t.Fatal(code, body)
 	}
 	code, body, _ = call(t, s, "POST", path+"/reject", store.Row{}, reviewer, true)
 	if code != 400 {

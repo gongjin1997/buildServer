@@ -54,7 +54,7 @@ const environmentError = shallowRef('')
 const environmentBusy = shallowRef(false)
 const environmentDraft = ref<{ versionID?: number }>({})
 const { clean, dirty } = useDraft(environmentDraft)
-const environmentWritable = computed(() => session.global('environment.config'))
+const environmentWritable = computed(() => session.environment(props.environmentId, 'environment.config'))
 const environmentEndpoint = computed(() => base.value + '/workload-template')
 watch([environmentEndpoint, updated], async ([path], _, onCleanup) => {
   const request = new AbortController()

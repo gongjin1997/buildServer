@@ -499,7 +499,7 @@ const tierOrgEntries = computed(() => {
           ><el-button
             v-if="
               row.permissions?.['service.deploy'] &&
-              session.user?.deploy_enabled && !['draft', 'inventory'].includes(row.lifecycle_mode)
+              session.user?.deploy_enabled && row.lifecycle_mode !== 'draft'
             "
             link
             type="primary"

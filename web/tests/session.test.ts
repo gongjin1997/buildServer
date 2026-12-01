@@ -36,3 +36,22 @@ it('注销失败不假装退出成功', async () => {
   await expect(session.logout()).rejects.toThrow('离线')
   expect(session.user?.username).toBe('operator')
 })
+
+it('生产操作使用对象的有效权限，普通全局授权不能补回生产限制', () => {
+  const session = useSession()
+  const principal = { ...user, global_permissions: ['service.deploy', 'environment.config'],
+    production_guards: { 'service.deploy': 'production.deploy', 'environment.config': 'production.config' },
+    production_environments: [9], namespaces: [
+      { id: 3, name: '测试', perms: ['namespace.view', 'service.deploy'] },
+      { id: 4, name: '生产', perms: ['namespace.view'] },
+    ] }
+  session.apply(principal)
+  expect(session.scoped('namespace', 3, 'service.deploy')).toBe(true)
+  expect(session.scoped('namespace', 4, 'service.deploy')).toBe(false)
+  expect(session.environment(8, 'environment.config')).toBe(true)
+  expect(session.environment(9, 'environment.config')).toBe(false)
+  expect(session.environment(8, 'environment.config', 'prod')).toBe(false)
+  session.apply({ ...principal, global_permissions: [...principal.global_permissions, 'production.config'] })
+  expect(session.environment(9, 'environment.config')).toBe(true)
+  expect(session.scoped('namespace', 4, 'service.deploy')).toBe(false)
+})

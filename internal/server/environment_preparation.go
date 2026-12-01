@@ -38,7 +38,7 @@ func (s *Server) preparationRoutes() {
 		}
 		out := []store.Row{}
 		for _, r := range rows {
-			if q.User.Can("environment.config") || q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view") {
+			if q.User.In("environment", q.ID(), "environment.config") || q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view") {
 				out = append(out, preparationPublic(r))
 			}
 		}
@@ -49,13 +49,13 @@ func (s *Server) preparationRoutes() {
 		if e != nil {
 			return nil, e
 		}
-		if !s.envVisible(q.Context(), q.User, q.ID()) || !q.User.Can("environment.config") && !q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view") {
+		if !s.envVisible(q.Context(), q.User, q.ID()) || !q.User.In("environment", q.ID(), "environment.config") && !q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view") {
 			return nil, missing()
 		}
 		return preparationPublic(r), nil
 	})
 	s.Handle("POST", path, "environment.config", false, true, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") || !q.User.Can("cluster.manage") {
+		if !q.User.In("environment", q.ID(), "environment.config") || !q.User.In("environment", q.ID(), "cluster.manage") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()
@@ -65,7 +65,7 @@ func (s *Server) preparationRoutes() {
 		return s.queuePreparation(q, m)
 	})
 	s.Handle("POST", path+"/{task}/retry", "environment.config", false, true, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") || !q.User.Can("cluster.manage") {
+		if !q.User.In("environment", q.ID(), "environment.config") || !q.User.In("environment", q.ID(), "cluster.manage") {
 			return nil, forbidden()
 		}
 		id := store.Int(q.R.PathValue("task"))
@@ -279,7 +279,7 @@ func (s *Server) advancePreparation(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
-		if !user.Can("cluster.manage") || !user.Can("environment.config") {
+		if !user.Can("cluster.manage") || !user.In("environment", store.Int(r["environment_id"]), "environment.config") {
 			return failRow("准备权限已变化")
 		}
 		credential := store.String(r["cluster_credential"])

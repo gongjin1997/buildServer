@@ -9,7 +9,7 @@ import EnvironmentReadiness, { type EnvironmentPanelLink, type ReadinessItem } f
 import StatusTag from './StatusTag.vue'
 
 interface Overview {
-  units?: Partial<Record<'total' | 'managed' | 'image_only' | 'inventory' | 'draft' | 'attention', number>>
+  units?: Partial<Record<'total' | 'managed' | 'image_only' | 'draft' | 'attention', number>>
   config?: Partial<Record<'enabled' | 'locked' | 'sensitive_pending', number>>
   resources?: Partial<Record<'total' | 'failed' | 'unchecked', number>>
   certificates?: Partial<Record<'total' | 'expiring' | 'pending_common', number>>
@@ -46,8 +46,7 @@ defineExpose({ reload })
 const inventory = computed(() => {
   if (!data.value) return []
   const { units = {}, config = {}, resources = {}, certificates = {} } = data.value
-  const unitModes = [units.managed && '托管 ' + units.managed, units.image_only && '纳管 ' + units.image_only,
-    units.inventory && 'CAE 台账 ' + units.inventory].filter((note): note is string => typeof note === 'string')
+  const unitModes = [units.managed && '托管 ' + units.managed, units.image_only && '纳管 ' + units.image_only].filter((note): note is string => typeof note === 'string')
   const unitsLink = props.panelLink('units', 'units', { units_q: undefined, units_lifecycle: undefined })
   return [
     { label: '部署单元', icon: Box, count: units.total, to: unitsLink, notes: unitModes,
@@ -90,7 +89,7 @@ const activity = computed(() => {
     </el-alert>
     <template v-if="data">
       <div class="overview-columns">
-        <EnvironmentReadiness :items="data.readiness" :panel-link="panelLink" />
+        <EnvironmentReadiness :environment-id="environmentId" :items="data.readiness" :panel-link="panelLink" />
         <section class="overview-card" aria-labelledby="inventory-title">
           <h2 id="inventory-title">环境资源</h2>
           <ul class="inventory-list">

@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"swr.local/swr-builder/internal/access"
 	"time"
 	"unicode/utf8"
 
@@ -22,12 +23,12 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-func (s *Server) buildPlan(ctx context.Context, app store.Row, m store.Row) (store.Row, error) {
-	cfg, target, err := s.resolveBuildConnection(ctx, app, m)
+func (s *Server) buildPlan(q *Request, app store.Row, m store.Row) (store.Row, error) {
+	cfg, target, err := s.resolveBuildConnection(q, app, m)
 	if err != nil {
 		return nil, err
 	}
-	return s.buildPlanWith(ctx, app, m, cfg, target)
+	return s.buildPlanWith(q.Context(), app, m, cfg, target)
 }
 func (s *Server) buildPlanWith(ctx context.Context, app, m store.Row, c liveSettings, target store.Row) (store.Row, error) {
 	ctx = buildengine.WithRegistryLog(ctx, "registry_id", target["id"], "registry_version", target["version"], "credential_purpose", "version_read")
@@ -84,7 +85,7 @@ func (s *Server) buildRoutes() {
 			}
 			return s.erpBuildPlan(q, app, m, scope)
 		}
-		return s.buildPlan(q.Context(), app, m)
+		return s.buildPlan(q, app, m)
 	})
 	s.Handle("GET", "/api/apps/{id}/versions", "app.view", false, false, func(q *Request) (any, error) {
 		return s.appVersions(q, true)
@@ -102,6 +103,8 @@ func (s *Server) buildRoutes() {
 		if !q.User.In("project", store.Int(r["project_id"]), "job.view") {
 			return nil, missing()
 		}
+		r["can_cancel"] = buildPermission(q.User, r, "job.cancel") || (q.User.ID() == store.Int(r["created_by"]) && buildPermission(q.User, r, "job.cancel.own"))
+		r["can_reconcile"] = buildPermission(q.User, r, "build.run")
 		r["files"] = store.Array(r["files"])
 		r["notes"] = store.Array(r["notes"])
 		hideBuildInputs(r)
@@ -122,8 +125,7 @@ func (s *Server) buildRoutes() {
 		if e != nil {
 			return nil, e
 		}
-		pid := store.Int(r["project_id"])
-		if !q.User.In("project", pid, "job.cancel") && !(q.User.In("project", pid, "job.cancel.own") && store.Int(r["created_by"]) == q.User.ID()) {
+		if !buildPermission(q.User, r, "job.cancel") && !(buildPermission(q.User, r, "job.cancel.own") && store.Int(r["created_by"]) == q.User.ID()) {
 			return nil, forbidden()
 		}
 		if r["status"] == "cancelled" {
@@ -155,14 +157,22 @@ func (s *Server) buildRoutes() {
 	s.Handle("POST", "/api/jobs/{id}/reconcile", "job.view", false, false, s.reconcileBuildJob)
 }
 
+// Check both the submitted target and the current classification when acting on a queued or historical job.
+func buildPermission(p *access.Principal, job store.Row, code string) bool {
+	tier := ""
+	if store.Bool(store.Object(job["app_snapshot"])["production_target"]) || p.ProductionEnvironments[store.Int(job["environment_id"])] || p.ProductionRegistries[store.Int(job["registry_id"])] {
+		tier = "prod"
+	}
+	return p.InTier("project", store.Int(job["project_id"]), code, tier)
+}
+
 func (s *Server) reconcileBuildJob(q *Request) (any, error) {
 	ctx := q.Context()
 	job, err := s.DB.One(ctx, "SELECT * FROM jobs WHERE id=$1", q.ID())
 	if err != nil {
 		return nil, err
 	}
-	pid := store.Int(job["project_id"])
-	if !q.User.In("project", pid, "build.run") && !q.User.Can("platform.admin") {
+	if !buildPermission(q.User, job, "build.run") && !q.User.Can("platform.admin") {
 		return nil, forbidden()
 	}
 	if job["status"] != "unknown" {

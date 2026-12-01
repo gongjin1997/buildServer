@@ -43,7 +43,7 @@ const canSave = computed(() => {
     return false
   if (scope === 'platform') return session.global('config.manage')
   if (scope === 'project') return session.scoped('project', id, 'config.manage')
-  if (scope === 'environment') return session.global('environment.config')
+  if (scope === 'environment') return session.environment(id, 'environment.config')
   if (scope === 'namespace') return session.scoped('namespace', id, 'environment.config')
   const service = context.data.value.services.find((s) => s.id === id)
   return !!service && session.scoped('namespace', service.namespace_id, 'service.config')

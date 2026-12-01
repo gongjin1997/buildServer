@@ -10,12 +10,13 @@ import (
 )
 
 type Permission struct {
-	Code      string   `json:"code"`
-	Label     string   `json:"label"`
-	Group     string   `json:"group"`
-	Scopes    []string `json:"scopes"`
-	Implies   []string `json:"implies"`
-	Grantable bool     `json:"grantable"`
+	Code            string   `json:"code"`
+	Label           string   `json:"label"`
+	Group           string   `json:"group"`
+	Scopes          []string `json:"scopes"`
+	Implies         []string `json:"implies"`
+	Grantable       bool     `json:"grantable"`
+	ProductionGuard string   `json:"production_guard,omitempty"`
 }
 type Role struct {
 	ID          int64    `json:"id,omitempty"`
@@ -26,6 +27,10 @@ type Role struct {
 	Description string   `json:"description"`
 	Builtin     bool     `json:"builtin"`
 	Enabled     bool     `json:"enabled"`
+}
+
+func (r Role) ProductionNamespaceOnly() bool {
+	return r.Builtin && (r.Code == "production_deployer" || r.Code == "production_approver")
 }
 
 //go:embed catalog.json
@@ -85,15 +90,38 @@ func Expand(codes []string, scope string) map[string]bool {
 }
 
 type Principal struct {
-	User       store.Row
-	Global     map[string]bool
-	Projects   map[int64]map[string]bool
-	Namespaces map[int64]map[string]bool
+	User                   store.Row
+	Global                 map[string]bool
+	Projects               map[int64]map[string]bool
+	Namespaces             map[int64]map[string]bool
+	ProductionNamespaces   map[int64]bool
+	ProductionEnvironments map[int64]bool
+	ProductionRegistries   map[int64]bool
+	productionConnections  map[string]map[int64]bool
 }
 
 func (p *Principal) ID() int64            { return store.Int(p.User["id"]) }
 func (p *Principal) Can(code string) bool { return p.Global[code] }
+
+// InTier also checks the recorded tier of a release or the requested tier of a new target.
+func (p *Principal) InTier(scope string, id int64, code string, tier any) bool {
+	prod := tier == "prod" || (scope == "namespace" && p.ProductionNamespaces[id]) || (scope == "environment" && p.ProductionEnvironments[id])
+	guard := Catalog.Permissions[code].ProductionGuard
+	if scope == "namespace" && code == "project.manage" {
+		guard = "production.config"
+	}
+	if (scope == "cluster" && code == "cluster.manage") || (scope == "registry" && code == "settings.manage") {
+		prod = prod || p.productionConnections[scope][id]
+		guard = "production.config"
+	}
+	return p.Has(scope, id, code) && (!prod || guard == "" || p.Has(scope, id, guard))
+}
 func (p *Principal) In(scope string, id int64, code string) bool {
+	return p.InTier(scope, id, code, "")
+}
+
+// Has checks the permissions an administrator can delegate at a scope, independent of the target tier.
+func (p *Principal) Has(scope string, id int64, code string) bool {
 	if p.Can(code) {
 		return true
 	}
@@ -147,7 +175,7 @@ func Load(ctx context.Context, db *store.DB, user store.Row) (*Principal, error)
 	return LoadFrom(ctx, db.SQL, user)
 }
 func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal, error) {
-	p := &Principal{user, map[string]bool{}, map[int64]map[string]bool{}, map[int64]map[string]bool{}}
+	p := &Principal{User: user, Global: map[string]bool{}, Projects: map[int64]map[string]bool{}, Namespaces: map[int64]map[string]bool{}, ProductionNamespaces: map[int64]bool{}, ProductionEnvironments: map[int64]bool{}, ProductionRegistries: map[int64]bool{}, productionConnections: map[string]map[int64]bool{"cluster": {}, "registry": {}}}
 	if !store.Bool(user["enabled"]) || user["deleted_at"] != nil {
 		return p, nil
 	}
@@ -163,6 +191,32 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 				WHERE n.id=b.scope_id AND n.deleted_at IS NULL AND (n.environment_id IS NULL OR e.id IS NOT NULL))))`, p.ID())
 	if e != nil {
 		return nil, e
+	}
+	// Keep the two ID spaces separate. Recycle checks also need the tier of archived objects.
+	targets, e := store.Query(ctx, db, `SELECT id,'environment' AS scope FROM environments WHERE tier='prod'
+        UNION ALL SELECT n.id,'namespace' AS scope FROM namespaces n LEFT JOIN environments e ON e.id=n.environment_id
+        WHERE n.tier='prod' OR e.tier='prod'
+        UNION ALL SELECT r.id,'build_registry' FROM resources r LEFT JOIN registry_connections rc ON rc.resource_id=r.id
+        LEFT JOIN environments e ON r.scope_type='environment' AND e.id=r.scope_id
+        WHERE r.type='swr' AND (e.tier='prod' OR CAST(rc.tiers AS JSONB)='["prod"]'::jsonb)
+        UNION ALL SELECT c.id,'cluster' FROM clusters c WHERE (c.tiers IS NULL OR CAST(c.tiers AS JSONB) @> '["prod"]'::jsonb)
+            OR EXISTS (SELECT 1 FROM namespaces n LEFT JOIN environments e ON e.id=n.environment_id WHERE n.cluster_id=c.id AND n.deleted_at IS NULL AND (n.tier='prod' OR e.tier='prod'))
+            OR EXISTS (SELECT 1 FROM environment_selections s JOIN environments e ON e.id=s.environment_id WHERE s.target_type='cluster' AND s.target_id=c.id AND e.tier='prod')
+        UNION ALL SELECT rc.resource_id,'registry' FROM registry_connections rc WHERE (rc.tiers IS NULL OR CAST(rc.tiers AS JSONB) @> '["prod"]'::jsonb)
+            OR EXISTS (SELECT 1 FROM environment_selections s JOIN environments e ON e.id=s.environment_id WHERE s.target_type='swr' AND s.target_id=rc.resource_id AND e.tier='prod')`)
+	if e != nil {
+		return nil, e
+	}
+	for _, target := range targets {
+		if target["scope"] == "environment" {
+			p.ProductionEnvironments[store.Int(target["id"])] = true
+		} else if connections := p.productionConnections[store.String(target["scope"])]; connections != nil {
+			connections[store.Int(target["id"])] = true
+		} else if target["scope"] == "build_registry" {
+			p.ProductionRegistries[store.Int(target["id"])] = true
+		} else {
+			p.ProductionNamespaces[store.Int(target["id"])] = true
+		}
 	}
 	for _, b := range rows {
 		role, ok := Catalog.Roles[store.String(b["role"])]
@@ -185,8 +239,11 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 		if !ok || !role.Enabled || role.Scope != scope {
 			continue
 		}
-		set := Expand(role.Permissions, scope)
 		id := store.Int(b["scope_id"])
+		if role.ProductionNamespaceOnly() && !p.ProductionNamespaces[id] {
+			continue
+		}
+		set := Expand(role.Permissions, scope)
 		target := p.Global
 		if scope == "project" {
 			if p.Projects[id] == nil {

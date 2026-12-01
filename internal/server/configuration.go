@@ -403,10 +403,7 @@ func (s *Server) configurationRoutes() {
 	s.parameterRoutes()
 }
 func (s *Server) secretAllowed(q *Request, scope string, id int64) bool {
-	if q.User.Can("secret.view") {
-		return true
-	}
-	if scope == "project" || scope == "namespace" {
+	if scope != "service" {
 		return q.User.In(scope, id, "secret.view")
 	}
 	if scope == "service" {
@@ -596,13 +593,13 @@ func migrationOrigins(r store.Row) store.Row {
 }
 func (s *Server) migrationRoutes() {
 	s.Handle("GET", "/api/environments/{id}/migration-review", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		return s.migrationReport(q.Context(), q.ID())
 	})
 	s.Handle("POST", "/api/environments/{id}/migration-review/confirm", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()

@@ -182,7 +182,7 @@ func (s *Server) bindingWorkspace(q *Request) (any, error) {
 	for _, n := range ns {
 		id := store.Int(n["id"])
 		can := q.User.In("namespace", id, "service.create")
-		if !q.User.In("namespace", id, "namespace.view") && !can && !q.User.Can("environment.config") {
+		if !q.User.In("namespace", id, "namespace.view") && !can && !q.User.In("environment", q.ID(), "environment.config") {
 			continue
 		}
 		allowed[id] = true
@@ -594,10 +594,10 @@ func (s *Server) editUnit(q *Request) (any, error) {
 						return invalid("部署单元属性无效")
 					}
 					if k == "containerType" {
-						ct := strings.ToLower(strings.TrimSpace(val))
-						if ct != "" && ct != "cce" && ct != "k8s" && ct != "kubernetes" && ct != "cae" {
-							return invalid("容器类型仅支持 cce、k8s、kubernetes 或 cae")
+						if _, err := cceContainerType(val); err != nil {
+							return err
 						}
+						attrs[k] = "cce"
 					}
 				}
 				if _, err = tx.ExecContext(ctx, "UPDATE services SET unit_attributes=$1 WHERE id=$2", store.JSON(attrs), id); err != nil {
@@ -623,16 +623,12 @@ func (s *Server) editUnit(q *Request) (any, error) {
 				duPatch["real_du_name"] = realDU
 			}
 			if v, ok := m["lifecycle_mode"]; ok {
-				// Managed versus image-only follows the workload spec; only CAE inventory units are stored.
-				// A draft leaves its lifecycle only through the online check.
-				if store.String(svc["lifecycle_mode"]) == lifecycleDraft {
-					return conflict("待核验部署单元请先在线核验")
+				// Older editors send managed explicitly. Online verification controls draft promotion.
+				if strings.TrimSpace(store.String(v)) != "managed" && strings.TrimSpace(store.String(v)) != "" {
+					return invalid("部署单元运行平台仅支持 CCE")
 				}
-				switch lm := strings.TrimSpace(store.String(v)); lm {
-				case "", "managed", "inventory":
-					duPatch["lifecycle_mode"] = firstNonEmpty(lm, "managed")
-				default:
-					return invalid("部署单元托管模式仅支持 managed 或 inventory")
+				if serviceLifecycleMode(svc) == lifecycleDraft {
+					return conflict("待核验部署单元请先在线核验")
 				}
 			}
 			if v, ok := m["config_delivery_profile"]; ok {
@@ -735,9 +731,8 @@ func (s *Server) insertBoundUnit(q *Request, tx *sql.Tx, svc, prof store.Row, pi
 			return 0, err
 		}
 	}
-	lifecycleMode := "managed"
-	if strings.EqualFold(strings.TrimSpace(store.String(attrs["containerType"])), "cae") {
-		lifecycleMode = "inventory"
+	if _, err := cceContainerType(store.String(attrs["containerType"])); err != nil {
+		return 0, err
 	}
 	originDU, realDU, err := duIdentityInput(svc)
 	if err != nil {
@@ -750,7 +745,7 @@ func (s *Server) insertBoundUnit(q *Request, tx *sql.Tx, svc, prof store.Row, pi
 	id, err := store.Insert(ctx, tx, "services", store.Row{
 		"name": name, "project_id": svc["project_id"], "app_id": svc["app_id"], "namespace_id": nid,
 		"environment_id": nullable(q.ID()), "environment_bound": true, "unit_attributes": store.JSON(attrs),
-		"origin_du": originDU, "real_du_name": realDU, "lifecycle_mode": lifecycleMode,
+		"origin_du": originDU, "real_du_name": realDU, "lifecycle_mode": "managed",
 		"config_delivery_profile":    deliveryProfile,
 		"config_artifact_version_id": svc["config_artifact_version_id"], "created_at": now(), "updated_at": now(),
 	})
@@ -796,11 +791,19 @@ func deliveryProfileInput(raw any) (string, error) {
 	return delivery.ConfigProfileCNNCShared, nil
 }
 
-// serviceLifecycleMode reports image-only versus managed from the workload spec. Two lifecycles are stored:
-// CAE units are inventory-only, and drafts are snapshot workloads that have not been verified online.
+// Accept Kubernetes spellings from earlier CCE workbooks.
+func cceContainerType(value string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "cce", "k8s", "kubernetes":
+		return "cce", nil
+	default:
+		return "", invalid("容器运行平台仅支持 CCE")
+	}
+}
+
 func serviceLifecycleMode(svc store.Row) string {
-	if mode := store.String(svc["lifecycle_mode"]); mode == "inventory" || mode == lifecycleDraft {
-		return mode
+	if mode := store.String(svc["lifecycle_mode"]); mode == lifecycleDraft || mode == "inventory" {
+		return lifecycleDraft
 	}
 	if store.Object(svc["spec"])["mode"] == "image_only" {
 		return "image_only"

@@ -26,6 +26,7 @@ const definitions = [
   { key: 'namespace_id', title: '命名空间', source: 'namespaces' },
   { key: 'service_id', title: '服务', source: 'services' },
 ] as const
+const orderedFields = computed(() => props.fields.flatMap(key => definitions.filter(field => field.key === key)))
 const keys = computed(() => [...props.fields, ...props.extraFilters.map(f => f.key), ...(props.statuses.length ? ['status'] : [])])
 const choices = computed(() => contextOptions(context.data.value, { ...route.query, ...draft.value }))
 const advanced = computed(() => props.fields.some(key => !props.pinnedFields.includes(key)) || props.statuses.length)
@@ -38,9 +39,14 @@ watch(() => [route.fullPath, keys.value], () => {
 }, { immediate: true })
 function choose(key: string, value?: number | string) {
   draft.value[key] = value ? String(value) : undefined
+  const available = contextOptions(context.data.value, { ...route.query, ...draft.value })
   const dependents = key === 'project_id' || key === 'environment_id' ? ['app_id','namespace_id','service_id'] :
     key === 'app_id' || key === 'namespace_id' ? ['service_id'] : []
-  for (const child of dependents) if (keys.value.includes(child)) draft.value[child] = undefined
+  for (const field of definitions) {
+    if (dependents.includes(field.key) && keys.value.includes(field.key) && !available[field.source].some(row => row.id === Number(draft.value[field.key]))) {
+      draft.value[field.key] = undefined
+    }
+  }
 }
 function submit(reset = false) {
   if (reset) { draft.value = {}; query.value = '' }
@@ -58,8 +64,8 @@ function submit(reset = false) {
     </el-alert>
     <ListSearch v-model="query" label="搜索关键词" :placeholder="placeholder" :keyword="search"
       :expandable="search && !!advanced" :applied-advanced="activeAdvanced" :filled-advanced="filledAdvanced" @submit="submit()" @reset="submit(true)" v-slot="{ expanded }">
-      <template v-for="field in definitions" :key="field.key">
-        <label v-if="fields.includes(field.key) && (!search || expanded || pinnedFields.includes(field.key))">
+      <template v-for="field in orderedFields" :key="field.key">
+        <label v-if="!search || expanded || pinnedFields.includes(field.key)">
           <span>{{ field.title }}</span>
           <el-select :model-value="Number(draft[field.key]) || undefined" :placeholder="'全部' + field.title"
             :aria-label="'筛选' + field.title" filterable clearable :loading="context.loading.value"

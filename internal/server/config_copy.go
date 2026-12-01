@@ -37,7 +37,7 @@ type configCopyDiff struct {
 }
 
 func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
-	if !q.User.Can("environment.config") {
+	if !q.User.In("environment", q.ID(), "environment.config") {
 		return nil, forbidden()
 	}
 	targetID := q.ID()
@@ -67,7 +67,7 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 	if view != "global" && view != "control" && view != "sensitive" && view != "request" {
 		return nil, invalid("仅支持复制全局配置、控制配置、敏感配置或申请参数")
 	}
-	if view == "sensitive" && apply && !q.User.Can("secret.manage") {
+	if view == "sensitive" && apply && !q.User.In("environment", q.ID(), "secret.manage") {
 		return nil, forbidden()
 	}
 	if view == "sensitive" && tierRank(store.String(sourceEnv["tier"])) > tierRank(store.String(targetEnv["tier"])) {
@@ -327,7 +327,7 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 			if len(selectedKeys) > 0 && !selectedKeys[d.Key] {
 				continue
 			}
-			if d.Secret && !q.User.Can("secret.manage") {
+			if d.Secret && !q.User.In("environment", q.ID(), "secret.manage") {
 				return forbidden()
 			}
 			var val any = d.SourceRow["value_text"]

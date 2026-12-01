@@ -34,7 +34,7 @@ const busy = shallowRef(false)
 const error = shallowRef('')
 const revision = shallowRef<number>()
 const edition = shallowRef<LegacyFields>()
-const canEdit = computed(() => !!active.value && !active.value.builtin && (active.value.environment_id ? session.global('environment.config') : session.global('config.manage')))
+const canEdit = computed(() => !!active.value && !active.value.builtin && (active.value.environment_id ? session.environment(active.value.environment_id, 'environment.config') : session.global('config.manage')))
 const activeObject = shallowRef(0)
 const editorTab = shallowRef('fields')
 const yamlError = shallowRef('')
@@ -48,9 +48,9 @@ const platformUnits = shallowRef<LegacyFields[]>([])
 const preview = shallowRef<LegacyFields>()
 const draftWritable = computed(() => {
   if (!active.value || active.value.builtin || revision.value) return false
-  return active.value.environment_id ? session.global('environment.config') : session.global('config.manage')
+  return active.value.environment_id ? session.environment(active.value.environment_id, 'environment.config') : session.global('config.manage')
 })
-const canCreate = computed(() => props.environmentId ? session.global('environment.config') : session.global('config.manage'))
+const canCreate = computed(() => props.environmentId ? session.environment(props.environmentId, 'environment.config') : session.global('config.manage'))
 const previewUnits = computed(() => (props.environmentId ? props.units || [] : platformUnits.value)
   .filter((row) => row.mode === 'managed' && session.scoped('namespace', row.namespace_id, 'service.config')))
 const object = computed(() => draft.value?.objects[activeObject.value])
@@ -302,7 +302,7 @@ async function renderDraft() {
   }
 }
 function canRecycle(row: LegacyFields) {
-  return !row.builtin && (row.environment_id ? session.global('environment.config') : session.global('config.manage'))
+  return !row.builtin && (row.environment_id ? session.environment(row.environment_id, 'environment.config') : session.global('config.manage'))
 }
 async function remove(row: LegacyFields) {
   if (await recycleObject('workload_template', row.id)) await reload()

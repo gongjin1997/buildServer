@@ -134,7 +134,7 @@ func (s *Server) deploymentRoutes() {
 					return conflict("你已审批此发布")
 				}
 				nid := store.Int(r["namespace_id"])
-				if !q.User.In("namespace", nid, "deploy.approve") {
+				if !q.User.InTier("namespace", nid, "deploy.approve", r["environment"]) {
 					return forbidden()
 				}
 				ns, e := store.One(q.Context(), tx, "SELECT id,tier,policy_json FROM namespaces WHERE id=$1 AND deleted_at IS NULL", nid)
@@ -143,7 +143,7 @@ func (s *Server) deploymentRoutes() {
 				}
 				policy := delivery.Policy(store.Object(ns["policy_json"]))
 				snapshot := store.Object(r["policy_snapshot"])
-				adminRequired := store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"]) || ns["tier"] == "prod"
+				adminRequired := store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"])
 				if decision == "approve" && adminRequired && !q.User.Can("platform.admin") {
 					return fail(403, "ADMIN_APPROVAL_REQUIRED", "此发布需要平台管理员审批")
 				}
@@ -202,8 +202,6 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		}
 		return existing[0], nil
 	}
-	// CAE units are registered for inventory only; rendering them as a Kubernetes workload would target the wrong
-	// runtime. Snapshot drafts have not been confirmed against the live workload yet.
 	if e := unitReleaseBlock(svc); e != nil {
 		return nil, e
 	}
@@ -246,8 +244,8 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 	if e = delivery.PolicyBlock(policy, time.Now()); e != nil {
 		return nil, fail(403, "POLICY_BLOCKED", e.Error())
 	}
-	if ns["tier"] == "prod" {
-		policy["require_admin_approval"] = true
+	if !q.User.InTier("namespace", store.Int(ns["id"]), deploymentPermission(kind), ns["tier"]) {
+		return nil, forbidden()
 	}
 	artifact := store.Row{}
 	var objects []store.Row
@@ -423,6 +421,9 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		latestNamespace, err := store.One(q.Context(), tx, "SELECT * FROM namespaces WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", ns["id"])
 		if err != nil {
 			return err
+		}
+		if !q.User.InTier("namespace", store.Int(ns["id"]), deploymentPermission(kind), latestNamespace["tier"]) {
+			return forbidden()
 		}
 		for _, key := range []string{"name", "cluster_id", "environment_id", "tier", "policy_json"} {
 			if store.Digest(latestNamespace[key]) != store.Digest(ns[key]) {
@@ -629,10 +630,10 @@ func (s *Server) validApprovalsWith(ctx context.Context, db store.Queryer, d, ns
 		if e != nil {
 			return false, e
 		}
-		if !p.In("namespace", store.Int(ns["id"]), "deploy.approve") {
+		if !p.InTier("namespace", store.Int(ns["id"]), "deploy.approve", d["environment"]) {
 			continue
 		}
-		if (ns["tier"] == "prod" || store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"])) && !p.Can("platform.admin") {
+		if (store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"])) && !p.Can("platform.admin") {
 			continue
 		}
 		count++
@@ -862,7 +863,7 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 	}
 	p, e := access.Load(ctx, s.DB, user)
 	permission := deploymentPermission(d["kind"])
-	if e != nil || !store.Bool(user["enabled"]) || store.Bool(user["must_change_password"]) || !p.In("namespace", store.Int(ns["id"]), permission) || (d["kind"] == "adopt" && (!p.In("namespace", store.Int(ns["id"]), "service.create") || !p.In("project", store.Int(d["project_id"]), "app.view"))) {
+	if e != nil || !store.Bool(user["enabled"]) || store.Bool(user["must_change_password"]) || !p.InTier("namespace", store.Int(ns["id"]), permission, d["environment"]) || (d["kind"] == "adopt" && (!p.In("namespace", store.Int(ns["id"]), "service.create") || !p.In("project", store.Int(d["project_id"]), "app.view"))) {
 		finish("failed", "发布账号权限已变化")
 		return
 	}

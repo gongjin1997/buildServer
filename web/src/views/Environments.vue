@@ -131,7 +131,7 @@ async function remove(id: number) {
               "
               >{{ formatValue('tier', env.tier) }}</el-tag
             >
-            <el-dropdown v-if="session.global('environment.config')" trigger="click">
+            <el-dropdown v-if="session.environment(env.id, 'environment.config', env.tier)" trigger="click">
               <el-button link :aria-label="'更多 ' + env.name + ' 操作'">更多</el-button>
               <template #dropdown><el-dropdown-menu>
                 <el-dropdown-item class="danger-item" @click="remove(env.id)">删除环境</el-dropdown-item>

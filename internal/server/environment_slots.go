@@ -193,7 +193,7 @@ func (s *Server) saveFieldBatch(q *Request) (any, error) {
 					return err
 				}
 				units[sid] = u
-			} else if sid == 0 && !q.User.Can("environment.config") {
+			} else if sid == 0 && !q.User.In("environment", q.ID(), "environment.config") {
 				return forbidden()
 			}
 			var field store.Row

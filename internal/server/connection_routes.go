@@ -89,6 +89,7 @@ func (s *Server) connectionRoutes() {
 				if err != nil {
 					return nil, err
 				}
+				row["can_manage"] = q.User.In(object, store.Int(row["id"]), permission)
 				if matchSearch(q, row, "name", "server", "organization", "cce_cluster_name", "cce_cluster_id") {
 					out = append(out, row)
 				}
@@ -100,7 +101,11 @@ func (s *Server) connectionRoutes() {
 			if err != nil {
 				return nil, err
 			}
-			return public(q.Context(), r)
+			row, err := public(q.Context(), r)
+			if err == nil {
+				row["can_manage"] = q.User.In(object, q.ID(), permission)
+			}
+			return row, err
 		})
 		for _, method := range []string{"POST", "PUT"} {
 			end := path
@@ -113,6 +118,13 @@ func (s *Server) connectionRoutes() {
 					return nil, e
 				}
 				id := q.ID()
+				requestedTier := ""
+				if (id == 0 && m["tiers"] == nil) || slices.Contains(store.Strings(m["tiers"]), "prod") {
+					requestedTier = "prod"
+				}
+				if !q.User.InTier(object, id, permission, requestedTier) {
+					return nil, forbidden()
+				}
 				var clusterWrite store.Row
 				var observedVersion int64
 				if !isRegistry {
@@ -211,6 +223,9 @@ func (s *Server) connectionRoutes() {
 			return s.deleteBusinessObject(q, object, q.ID())
 		})
 		s.Handle("POST", path+"/{id}/test", permission, false, false, func(q *Request) (any, error) {
+			if !q.User.In(object, q.ID(), permission) {
+				return nil, forbidden()
+			}
 			row, err := s.DB.One(q.Context(), query+byID, q.ID())
 			if err != nil {
 				return nil, err

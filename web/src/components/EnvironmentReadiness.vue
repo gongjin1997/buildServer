@@ -23,7 +23,7 @@ import { computed } from 'vue'
 import { ArrowRight, CircleCheck, CircleClose, InfoFilled, Warning } from '@element-plus/icons-vue'
 import { useSession } from '@/stores/session'
 
-const props = defineProps<{ items?: ReadinessItem[]; panelLink: EnvironmentPanelLink }>()
+const props = defineProps<{ environmentId?: number; items?: ReadinessItem[]; panelLink: EnvironmentPanelLink }>()
 const session = useSession()
 function needsWork(item: ReadinessItem) {
   return item.status !== 'configured' || item.check_status === 'failed'
@@ -68,7 +68,7 @@ function detail(item: ReadinessItem) {
 }
 function action(item: ReadinessItem) {
   if (item.key === 'namespace' && item.namespace_count !== undefined) {
-    const label = session.global('environment.config') ? item.namespace_count ? '管理命名空间' : '关联命名空间' : '查看命名空间'
+    const label = session.environment(props.environmentId, 'environment.config') ? item.namespace_count ? '管理命名空间' : '关联命名空间' : '查看命名空间'
     return { label, to: props.panelLink('infra', 'namespaces') }
   }
   if (item.status === 'unsupported' || (item.status === 'configured' && item.check_status === 'success')) return
@@ -76,7 +76,7 @@ function action(item: ReadinessItem) {
     if (props.items?.find(row => row.key === 'namespace')?.namespace_count === 0) return { label: '先关联命名空间', to: props.panelLink('infra', 'namespaces') }
     return { label: '准备拉取凭据', to: props.panelLink('infra', 'preparations') }
   }
-  const writable = session.global('environment.config')
+  const writable = session.environment(props.environmentId, 'environment.config')
   if (item.type === 'namespace' && !item.target) {
     const to = props.panelLink('infra', 'namespaces')
     if (to) return { label: writable ? '关联命名空间' : '查看命名空间', to }
@@ -95,7 +95,7 @@ const groups = computed(() => [true, false].map(mandatory => {
     .map(item => ({
       ...item, state: state(item), action: action(item),
       detail: detail(item),
-      defaultLink: item.key === 'namespace' && item.namespace_count && session.global('environment.config')
+      defaultLink: item.key === 'namespace' && item.namespace_count && session.environment(props.environmentId, 'environment.config')
         ? props.panelLink('infra', 'resources', { focus_slot: 'namespace' }) : undefined,
     }))
   return { mandatory, items, hasFailure: items.some(item => item.check_status === 'failed') }

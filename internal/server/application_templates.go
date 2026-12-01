@@ -84,7 +84,7 @@ func (s *Server) applicationTemplate(q *Request) (any, error) {
 	}
 	ctx := q.Context()
 	if q.R.Method == http.MethodPut {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()

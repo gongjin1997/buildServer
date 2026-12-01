@@ -51,7 +51,24 @@ func (s *Server) clusterSnapshotRoutes() {
 		}
 		includeCMData = includeCMData && q.User.Can("secret.view")
 		requestedNS := store.Strings(m["namespaces"])
-		snapshot, err := s.collectClusterSnapshot(q.Context(), cluster, requestedNS, includeCMData)
+		readConfig := func(string) bool { return includeCMData }
+		if includeCMData && !q.User.Can("production.secret") {
+			rows, err := s.DB.Query(q.Context(), "SELECT id,name FROM namespaces WHERE cluster_id=$1 AND deleted_at IS NULL", q.ID())
+			if err != nil {
+				return nil, err
+			}
+			allowed := map[string]bool{}
+			for _, ns := range rows {
+				allowed[store.String(ns["name"])] = q.User.In("namespace", store.Int(ns["id"]), "secret.view")
+			}
+			readConfig = func(name string) bool {
+				if permit, found := allowed[name]; found {
+					return permit
+				}
+				return !usableInTier(cluster["tiers"], "prod")
+			}
+		}
+		snapshot, err := s.collectClusterSnapshot(q.Context(), cluster, requestedNS, readConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -74,7 +91,7 @@ func (s *Server) clusterSnapshotRoutes() {
 			return nil, err
 		}
 		includeCMData := q.R.URL.Query().Get("include_configmap_data") != "false" && q.User.In("namespace", q.ID(), "secret.view")
-		snapshot, err := s.collectClusterSnapshot(q.Context(), cluster, []string{store.String(ns["name"])}, includeCMData)
+		snapshot, err := s.collectClusterSnapshot(q.Context(), cluster, []string{store.String(ns["name"])}, func(string) bool { return includeCMData })
 		if err != nil {
 			return nil, err
 		}
@@ -88,7 +105,7 @@ func (s *Server) clusterSnapshotRoutes() {
 	})
 }
 
-func (s *Server) collectClusterSnapshot(ctx context.Context, cluster store.Row, requestedNS []string, includeCMData bool) (store.Row, error) {
+func (s *Server) collectClusterSnapshot(ctx context.Context, cluster store.Row, requestedNS []string, readConfig func(string) bool) (store.Row, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
@@ -416,7 +433,7 @@ func (s *Server) collectClusterSnapshot(ctx context.Context, cluster store.Row, 
 			if cmName == "kube-root-ca.crt" {
 				continue
 			}
-			cmSum := summarizeConfigMap(o, includeCMData, 16*1024)
+			cmSum := summarizeConfigMap(o, readConfig(nsName), 16*1024)
 			cmRows = append(cmRows, cmSum)
 			for _, k := range store.Strings(cmSum["keys"]) {
 				if strings.HasSuffix(k, ".properties") || strings.HasSuffix(k, ".xml") || strings.HasSuffix(k, ".yaml") || strings.HasSuffix(k, ".yml") {

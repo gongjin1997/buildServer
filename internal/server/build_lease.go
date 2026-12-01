@@ -133,7 +133,7 @@ func (s *Server) authorizeBuildExecution(ctx context.Context, job store.Row) err
 		if err != nil {
 			return err
 		}
-		if !principal.In("project", store.Int(job["project_id"]), "build.run") {
+		if !buildPermission(principal, job, "build.run") {
 			return fmt.Errorf("发起人已失去此项目的构建权限")
 		}
 		_, err = store.One(ctx, tx, `SELECT a.id FROM apps a JOIN projects p ON p.id=a.project_id

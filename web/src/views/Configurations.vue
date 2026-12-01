@@ -65,7 +65,7 @@ function edit(row?:LegacyFields) {
 }
 onBeforeRouteLeave(()=>!busy.value)
 const canWrite = computed(() => platformOnly.value ? session.global('config.manage') :
-  props.environmentId ? session.global('environment.config') ||
+  props.environmentId ? session.environment(props.environmentId, 'environment.config') ||
     context.data.value.namespaces.some(n => n.environment_id === props.environmentId && session.scoped('namespace', n.id, 'environment.config')) ||
     context.data.value.services.some(service => service.environment_id === props.environmentId && session.scoped('namespace', service.namespace_id, 'service.config')) :
     session.can('config.manage', 'environment.config', 'service.config'));
@@ -155,7 +155,7 @@ function writable(row:LegacyFields){
  if (props.environmentId && !environmentOwnsScope(context.data.value, props.environmentId, row)) return false;
  if(row.scope_type==='platform'||row.scope_type==='project') return row.scope_type==='project'?session.scoped('project',Number(row.scope_id),'config.manage'):session.global('config.manage');
  if(row.scope_type==='namespace')return session.scoped('namespace',Number(row.scope_id),'environment.config');
- if(row.scope_type==='environment')return session.global('environment.config');
+ if(row.scope_type==='environment')return session.environment(Number(row.scope_id), 'environment.config');
  const svc=context.data.value.services.find(s=>s.id===Number(row.scope_id));return !!svc&&session.scoped('namespace',svc.namespace_id,'service.config');
 }
 </script>

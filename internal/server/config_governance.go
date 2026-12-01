@@ -23,7 +23,7 @@ func (s *Server) configGovernanceRoutes() {
 		return page(q, rows), nil
 	})
 	s.Handle("POST", root+"/config-deprecations", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		if _, err := s.workspaceEnv(q); err != nil {
@@ -84,7 +84,7 @@ func (s *Server) configGovernanceRoutes() {
 		return saved, nil
 	})
 	s.Handle("DELETE", root+"/config-deprecations/{dep}", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		if _, err := s.workspaceEnv(q); err != nil {

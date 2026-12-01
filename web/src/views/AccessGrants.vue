@@ -82,7 +82,8 @@ function loaded(result: PageResult<Grant>) {
 }
 function scopeText(row: Grant) {
   if (row.scope_type === 'global') return scopeLabels.global
-  const name = row.cluster_name ? `${row.cluster_name} / ${row.scope_name}` : row.scope_name || '#' + row.scope_id
+  const prefix = row.production_scope ? '生产 · ' : ''
+  const name = row.cluster_name ? `${prefix}${row.cluster_name} / ${row.scope_name}` : row.scope_name || '#' + row.scope_id
   return `${scopeLabels[row.scope_type as GrantScope]} · ${name}`
 }
 function daysLeft(row: Grant) {

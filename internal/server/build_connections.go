@@ -184,7 +184,8 @@ func (s *Server) projectRegistriesFrom(ctx context.Context, db store.Queryer, pr
 	}
 	return out, nil
 }
-func (s *Server) resolveBuildConnection(ctx context.Context, app, m store.Row) (liveSettings, store.Row, error) {
+func (s *Server) resolveBuildConnection(q *Request, app, m store.Row) (liveSettings, store.Row, error) {
+	ctx := q.Context()
 	current := s.current()
 	options, err := s.projectRegistries(ctx, app["project_id"], store.String(store.Object(app["data"])["repository"]))
 	if err != nil {
@@ -200,6 +201,12 @@ func (s *Server) resolveBuildConnection(ctx context.Context, app, m store.Row) (
 			continue
 		}
 		if org != "" && org != store.String(option["organization"]) {
+			continue
+		}
+		if q.User.ProductionRegistries[store.Int(option["id"])] && !q.User.InTier("project", store.Int(app["project_id"]), "build.run", "prod") {
+			if store.Int(m["registry_id"]) > 0 {
+				return current, nil, forbidden()
+			}
 			continue
 		}
 		if selected != nil {
@@ -272,6 +279,9 @@ func (s *Server) projectRegistryRoutes() {
 			return resp, err
 		}
 		rows, err := s.projectRegistries(q.Context(), pid, store.String(store.Object(app["data"])["repository"]))
+		if !q.User.InTier("project", pid, "build.run", "prod") {
+			rows = slices.DeleteFunc(rows, func(r store.Row) bool { return q.User.ProductionRegistries[store.Int(r["id"])] })
+		}
 		return store.Row{"items": rows}, err
 	})
 	s.Handle("GET", "/api/environments/erp-base-connections", "environment.config", false, false, func(q *Request) (any, error) {

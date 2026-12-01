@@ -12,7 +12,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import WorkspaceFilters from '@/components/WorkspaceFilters.vue'
 import DeploymentDialog from '@/components/DeploymentDialog.vue'
 import StatusTag from '@/components/StatusTag.vue'
-type DeliveryListRow = DeploymentRecord & { name?: string; config_pending?: boolean; deployment_status?: string }
+type DeliveryListRow = DeploymentRecord & { lifecycle_mode?: string; name?: string; config_pending?: boolean; deployment_status?: string }
 const route = useRoute(),
   router = useRouter(),
   session = useSession(),
@@ -23,22 +23,25 @@ const list = useListLocation()
 const tab = computed(() => (route.query.tab === 'history' ? 'history' : 'services'))
 const params = computed(() => ({
   ...context.value,
+  order: 'hierarchy',
   q: route.query.q,
   ...(tab.value === 'history' ? { status: route.query.status, job_id: route.query.job_id } : {}),
 }))
 const columns = computed(() =>
   tab.value === 'services'
     ? [
+        { field: 'project_name', title: '项目', minWidth: 130 },
+        { field: 'app_name', title: '应用', minWidth: 145 },
         { field: 'name', title: '服务', minWidth: 180, overflowTooltip: false },
-        { field: 'project_name', title: '项目 / 应用', minWidth: 180, overflowTooltip: false },
         { field: 'environment_name', title: '环境 / 命名空间', minWidth: 180, overflowTooltip: false },
         { field: 'latest_image', title: '最近发布镜像', minWidth: 220 },
         { field: 'deployment_status', title: '发布状态', minWidth: 150, overflowTooltip: false },
       ]
     : [
-        { field: 'id', title: '发布编号', minWidth: 100 },
+        { field: 'project_name', title: '项目', minWidth: 130 },
+        { field: 'app_name', title: '应用', minWidth: 145 },
         { field: 'service_name', title: '服务', minWidth: 150 },
-        { field: 'project_name', title: '项目 / 应用', minWidth: 180, overflowTooltip: false },
+        { field: 'id', title: '发布编号', minWidth: 100 },
         { field: 'environment_name', title: '环境 / 命名空间', minWidth: 180, overflowTooltip: false },
         { field: 'image', title: '镜像', minWidth: 220 },
         { field: 'status', title: '状态', overflowTooltip: false },
@@ -85,6 +88,8 @@ onMounted(poll.start)
               label="发布记录"
               name="history" /></el-tabs
           ><WorkspaceFilters
+            :fields="['project_id', 'app_id', 'service_id', 'environment_id']"
+            :pinned-fields="['project_id', 'app_id', 'service_id']"
             :statuses="
               tab === 'history'
                 ? [
@@ -112,9 +117,7 @@ onMounted(poll.start)
       ><template #cell-name="{ row }"
         ><RouterLink :to="`/services/${row.id}`">{{ row.name }}</RouterLink>
         <div v-if="row.config_pending" class="muted">当前规格有待发布变更</div></template
-      ><template #cell-project_name="{ row }"
-        >{{ row.project_name }}
-        <div class="muted">{{ row.app_name }}</div></template
+      ><template #cell-service_name="{ row }">{{ row.service_name || row.target_name || '—' }}</template
       ><template #cell-environment_name="{ row }"
         >{{ row.environment_name || '未关联环境' }}
         <div class="muted">{{ row.namespace_name }}</div></template
@@ -128,7 +131,7 @@ onMounted(poll.start)
         ></template
       ><template #actions="{ row }"
         ><template v-if="tab === 'services'"
-          ><el-button v-if="row.permissions?.['service.deploy']" link type="primary" @click="target = row.id"
+          ><el-button v-if="row.permissions?.['service.deploy'] && row.lifecycle_mode !== 'draft'" link type="primary" @click="target = row.id"
             >选择版本发布</el-button
           ><el-button link type="primary" @click="router.push(`/services/${row.id}`)"
             >部署单元</el-button

@@ -116,10 +116,11 @@ const creationDependencies = computed(() => dependencyCandidates.value.filter(r 
 const writable = (row: LegacyFields) => {
   if (props.environmentId && !environmentOwnsScope(workspace.data.value, props.environmentId, row)) return false;
   if(row.type==='swr' && row.scope_type==='platform')return false
-  return session.global('resource.manage') || (row.scope_type === 'namespace' && session.scoped('namespace',Number(row.scope_id),'resource.manage'));
+  if (row.scope_type === 'namespace') return session.scoped('namespace', Number(row.scope_id), 'resource.manage')
+  return session.environment(row.scope_type === 'environment' ? Number(row.scope_id) : undefined, 'resource.manage')
 };
 const platformRegistryDraft=computed(()=>draft.value.scope_type==='platform' && draft.value.type==='swr' && !editing.value)
-const canCreate = computed(() => session.global('resource.manage') || (!platformOnly.value && workspace.data.value.namespaces.some(n =>
+const canCreate = computed(() => session.environment(props.environmentId, 'resource.manage') || (!platformOnly.value && workspace.data.value.namespaces.some(n =>
   (!props.environmentId || n.environment_id === props.environmentId) && session.scoped('namespace', n.id, 'resource.manage'))));
 const { clean, allowed } = useDraft(draft, {
   canNavigate: () => !busy.value,
@@ -294,7 +295,7 @@ async function save() {
     else created = await api.post<{ id: number }>("/api/resources", body);
     closeEditor();
     useWorkspaceStore().invalidate();
-    if (slot && created?.id && props.environmentId && session.global('environment.config')) {
+    if (slot && created?.id && props.environmentId && session.environment(props.environmentId, 'environment.config')) {
       busy.value = false
       await router.replace({ path: '/environments/' + props.environmentId, query: { tab: 'infra', panel: 'resources',
         focus_slot: slot.key, choose_resource: String(created.id), project_id: route.query.project_id, app_id: route.query.app_id } })

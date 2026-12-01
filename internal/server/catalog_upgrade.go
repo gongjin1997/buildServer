@@ -57,7 +57,7 @@ func (s *Server) environmentGovernanceRoutes() {
 		return catalogDiff(q.Context(), s.DB.SQL, env)
 	})
 	s.Handle("POST", path, "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		m, e := q.Body()
@@ -96,7 +96,7 @@ func (s *Server) environmentGovernanceRoutes() {
 		return store.Row{"version": delivery.CatalogVersion}, nil
 	})
 	s.Handle("POST", "/api/environments/{id}/isolation/retry", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.Can("environment.config") {
+		if !q.User.In("environment", q.ID(), "environment.config") {
 			return nil, forbidden()
 		}
 		if e := s.isolateOne(q.Context(), q.ID()); e != nil {

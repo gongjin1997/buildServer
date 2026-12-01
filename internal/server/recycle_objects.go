@@ -117,20 +117,22 @@ func recycleAllowedWith(user *access.Principal, object recycleObject, namespaceO
 	case "app":
 		return user.In("project", object.ScopeID, "app.manage"), nil
 	case "environment":
-		return user.Can("environment.config"), nil
-	case "namespace", "cluster":
-		return user.Can("cluster.manage"), nil
+		return user.In("environment", object.ID, "environment.config"), nil
+	case "namespace":
+		return user.In("namespace", object.ID, "cluster.manage"), nil
+	case "cluster":
+		return user.In("cluster", object.ID, "cluster.manage"), nil
 	case "service":
 		return user.In("namespace", object.ScopeID, "service.delete"), nil
 	case "registry":
-		return user.Can("settings.manage"), nil
+		return user.In("registry", object.ID, "settings.manage"), nil
 	case "resource":
-		return user.Can("resource.manage") || object.ScopeType == "namespace" && user.In("namespace", object.ScopeID, "resource.manage"), nil
+		return user.In(object.ScopeType, object.ScopeID, "resource.manage"), nil
 	case "certificate":
-		return user.Can("certificate.manage") && (object.ScopeID == 0 || user.Can("environment.config")), nil
+		return user.Can("certificate.manage") && (object.ScopeID == 0 || user.In("environment", object.ScopeID, "environment.config")), nil
 	case "preset", "workload_template":
 		if object.ScopeID != 0 {
-			return user.Can("environment.config"), nil
+			return user.In("environment", object.ScopeID, "environment.config"), nil
 		}
 		return user.Can("config.manage"), nil
 	case "config_field":
@@ -142,7 +144,7 @@ func recycleAllowedWith(user *access.Principal, object recycleObject, namespaceO
 			}
 			return serviceScope(id, "secret.manage")
 		}
-		return user.Can("environment.config") && (!store.Bool(definition["secret"]) || user.Can("secret.manage")), nil
+		return user.In("environment", object.ScopeID, "environment.config") && (!store.Bool(definition["secret"]) || user.In("environment", object.ScopeID, "secret.manage")), nil
 	case "config_set", "parameters":
 		switch object.ScopeType {
 		case "platform":
@@ -150,7 +152,7 @@ func recycleAllowedWith(user *access.Principal, object recycleObject, namespaceO
 		case "project":
 			return user.In("project", object.ScopeID, "config.manage"), nil
 		case "environment":
-			return user.Can("environment.config"), nil
+			return user.In("environment", object.ScopeID, "environment.config"), nil
 		case "namespace":
 			return user.In("namespace", object.ScopeID, "environment.config"), nil
 		case "service":

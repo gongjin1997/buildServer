@@ -255,7 +255,7 @@ func (s *Server) verifyDraftUnit(q *Request) (any, error) {
 	if !q.User.In("namespace", nid, "service.create") || !q.User.In("project", store.Int(svc["project_id"]), "app.view") {
 		return nil, forbidden()
 	}
-	if store.String(svc["lifecycle_mode"]) != lifecycleDraft {
+	if serviceLifecycleMode(svc) != lifecycleDraft {
 		return nil, conflict("只有待核验的部署单元需要在线核验")
 	}
 	m, err := q.Body()
@@ -268,6 +268,17 @@ func (s *Server) verifyDraftUnit(q *Request) (any, error) {
 	}
 	snapshot := store.Object(store.Object(svc["spec"])["target"])
 	request := store.Row{"kind": snapshot["kind"], "name": snapshot["name"], "container": snapshot["container"], "uid": snapshot["uid"]}
+	if store.String(request["name"]) == "" {
+		// Earlier ledger entries reserved a CCE target before storing online observations.
+		target, err := s.DB.One(ctx, "SELECT kind,name,container,uid FROM workload_targets WHERE namespace_id=$1 AND service_id=$2", nid, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, conflict("未登记 CCE 工作负载目标，请在纳管入口重新选择")
+		}
+		if err != nil {
+			return nil, err
+		}
+		request = target
+	}
 	if store.Bool(m["accept_replaced"]) {
 		// The workload was recreated after the snapshot; the operator accepts the live object instead.
 		request["uid"] = ""
@@ -339,11 +350,8 @@ func (s *Server) verifyDraftUnit(q *Request) (any, error) {
 
 // unitReleaseBlock explains why a unit cannot be released, or returns nil.
 func unitReleaseBlock(svc store.Row) error {
-	switch serviceLifecycleMode(svc) {
-	case "inventory":
-		return conflict("CAE 部署单元仅登记台账，平台不向 Kubernetes 发布")
-	case lifecycleDraft:
-		return fail(409, "UNIT_DRAFT", "部署单元来自离线快照，尚未在线核验；请先在线核验工作负载")
+	if serviceLifecycleMode(svc) == lifecycleDraft {
+		return fail(409, "UNIT_DRAFT", "请先在线核验 CCE 工作负载")
 	}
 	return nil
 }
