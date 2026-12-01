@@ -68,7 +68,7 @@ async function loadCertificateChoices(signal: AbortSignal) {
   const items: LegacyFields[] = []
   let total = 1
   while (items.length < total) {
-    const result = await api.get<PageResult<LegacyFields>>(base.value + '/certificates', { offset: items.length, limit: 100 }, signal)
+    const result = await api.get<PageResult<LegacyFields>>(base.value + '/certificates', { offset: items.length, limit: 100, versioned_only: 1 }, signal)
     if (!result.items.length) break
     items.push(...result.items)
     total = result.total

@@ -318,8 +318,19 @@ func TestExcelCertificateMountsPinVersionsAndPreserveTemplate(t *testing.T) {
 	book := hit("GET", base+"/config-transfer/export?view=certificates", nil)
 	data, _ := base64.StdEncoding.DecodeString(store.String(book["content_base64"]))
 	parsed, e := configxlsx.Read(data, "certificates", false)
-	if e != nil || strings.Contains(store.JSON(parsed), "second version") || len(parsed.Rows) != 3 {
+	if e != nil || strings.Contains(store.JSON(parsed), "second version") {
 		t.Fatal("certificate workbook export", e)
+	}
+	scopes := map[string]int{}
+	for _, record := range parsed.Rows {
+		scope := record.Cells["归属"]
+		scopes[scope]++
+		if scope == "公共证书" && (record.Cells["操作"] != "参考" || record.Cells["版本"] != "") {
+			t.Fatal("unfilled certificate keys must export as dictionary references")
+		}
+	}
+	if scopes["公共证书"] != 10 || scopes["证书库"] != 1 || scopes["应用模板"] != 1 || scopes["部署单元"] != 1 || len(parsed.Rows) != 13 {
+		t.Fatal("certificate workbook scopes", scopes)
 	}
 	hit("POST", base+"/certificates", store.Row{"name": "trust-bundle", "filename": "trust.p12", "content_base64": "eA=="})
 	byName := hit("GET", base+"/certificates?limit=1&q=CA.PEM&kind=file", nil)

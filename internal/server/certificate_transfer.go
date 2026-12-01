@@ -65,7 +65,7 @@ func (s *Server) certificateTransferRows(q *Request, t transferTarget) ([]map[st
 	filtered := params.Get("q") != "" || params.Get("kind") != ""
 	matches := map[int64]bool{}
 	if t.unit == nil || filtered {
-		library, e := s.DB.Query(q.Context(), "SELECT c.id,c.name,c.kind,v.number,v.filename FROM certificates c JOIN certificate_versions v ON v.id=c.current_version_id WHERE c.environment_id=$1 AND c.deleted_at IS NULL ORDER BY c.name", q.ID())
+		library, e := s.certificateLibrary(q.Context(), q.ID(), t.unit == nil)
 		if e != nil {
 			return nil, e
 		}
@@ -75,7 +75,15 @@ func (s *Server) certificateTransferRows(q *Request, t transferTarget) ([]map[st
 			}
 			matches[store.Int(v["id"])] = true
 			if t.unit == nil {
-				out = append(out, map[string]string{"归属": "证书库", "证书名称": store.String(v["name"]), "版本": store.String(v["number"]), "文件名": store.String(v["filename"]), "操作": "参考"})
+				c := map[string]string{"归属": "证书库", "证书名称": store.String(v["name"]), "版本": store.String(v["version"]), "文件名": store.String(v["filename"]), "操作": "参考"}
+				if store.Bool(v["is_common"]) {
+					c["归属"] = "公共证书"
+					if c["文件名"] == "" {
+						c["文件名"] = store.String(v["common_key"])
+					}
+					c["挂载路径"] = strings.TrimRight(store.String(v["default_mount_path"]), "/") + "/" + c["文件名"]
+				}
+				out = append(out, c)
 			}
 		}
 	}
@@ -88,6 +96,13 @@ func (s *Server) certificateTransferRows(q *Request, t transferTarget) ([]map[st
 		if er != nil {
 			return nil, er
 		}
+		if t.unit != nil {
+			common, err := s.commonCertificatePins(q.Context(), q.ID())
+			if err != nil {
+				return nil, err
+			}
+			pins = mergeCommonCertificates(pins, common)
+		}
 		for _, pin := range pins {
 			if filtered && !matches[store.Int(pin["certificate_id"])] {
 				continue
@@ -95,7 +110,7 @@ func (s *Server) certificateTransferRows(q *Request, t transferTarget) ([]map[st
 			c := d.cells()
 			c["证书名称"], c["版本"], c["挂载路径"], c["文件名"] = store.String(pin["name"]), store.String(pin["version"]), store.String(pin["mount_path"]), store.String(pin["filename"])
 			c["操作"] = "挂载"
-			if d.inherited || !d.write {
+			if d.inherited || !d.write || store.Bool(pin["is_common"]) {
 				c["操作"] = "参考"
 			}
 			out = append(out, c)

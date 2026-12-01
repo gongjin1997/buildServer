@@ -257,7 +257,7 @@ it('retains a pinned certificate version when changing only its mount path', asy
   const unitPath = '/api/environments/7/units/5'
   const certificatePath = '/api/environments/7/certificates'
   vi.mocked(api.get).mockImplementation((async (path: string) => {
-    if (path === unitPath) return { id: 5, version: 6, certificates: [{ certificate_id: 10, name: '环境证书', version: 2, mount_path: '/etc/old.pem' }] }
+    if (path === unitPath) return { id: 5, version: 6, certificates: [{ certificate_id: 10, name: '环境证书', version: 2, mount_path: '/etc/old.pem' }, { certificate_id: 12, name: 'ca.pem', version: 1, mount_path: '/opt/security/rootkeys/ca.pem', is_common: true }] }
     if (path === certificatePath) return { items: [{ id: 10, name: '环境证书', version: 3 }], total: 1 }
     return { id: 10, versions: [{ number: 3 }, { number: 2 }] }
   }) as typeof api.get)
@@ -265,6 +265,7 @@ it('retains a pinned certificate version when changing only its mount path', asy
   const wrapper = await render(component)
   try {
     expect(wrapper.text()).toContain('v2')
+    expect(wrapper.text()).toContain('环境公共')
     await wrapper.findAll('tbody button').find((button) => button.text() === '编辑')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)

@@ -69,7 +69,9 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 		return nil, err
 	}
 	certificates, err := s.DB.One(ctx, `SELECT COUNT(*) AS total,
-		COUNT(CASE WHEN v.not_after IS NOT NULL AND v.not_after<$2 THEN 1 END) AS expiring
+		COUNT(CASE WHEN v.not_after IS NOT NULL AND v.not_after<$2 THEN 1 END) AS expiring,
+		(SELECT COUNT(*) FROM common_certificate_keys k WHERE NOT EXISTS (SELECT 1 FROM certificates stored
+		 WHERE stored.environment_id=$1 AND stored.deleted_at IS NULL AND stored.common_key=k.key_name)) AS pending_common
 		FROM certificates c LEFT JOIN certificate_versions v ON v.id=c.current_version_id
 		WHERE c.environment_id=$1 AND c.deleted_at IS NULL`, env, time.Now().Add(30*24*time.Hour).UTC())
 	if err != nil {
@@ -96,7 +98,7 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 		"readiness": readiness, "namespaces": namespaces, "units": unitSummary,
 		"config":          store.Row{"enabled": store.Int(config["enabled"]), "locked": store.Int(config["locked"]), "sensitive": store.Int(config["sensitive"]), "sensitive_pending": store.Int(config["sensitive_pending"])},
 		"resources":       store.Row{"total": store.Int(resources["total"]), "failed": store.Int(resources["failed"]), "unchecked": store.Int(resources["unchecked"])},
-		"certificates":    store.Row{"total": store.Int(certificates["total"]), "expiring": store.Int(certificates["expiring"])},
+		"certificates":    store.Row{"total": store.Int(certificates["total"]), "pending_common": store.Int(certificates["pending_common"]), "expiring": store.Int(certificates["expiring"])},
 		"config_releases": releases, "deployments": deployments,
 	}, nil
 }

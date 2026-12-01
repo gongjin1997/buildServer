@@ -594,5 +594,16 @@
       "@035_global_keys.sql",
       "INSERT INTO infrastructure_config_keys(resource_type,key_name,source_fields,output_file,description,sensitive) VALUES ('namespace','metadata.namespace','name','Kubernetes 对象','部署命名空间',FALSE),('image_secret','spec.template.spec.imagePullSecrets','secret_name','Deployment / DaemonSet','镜像拉取凭据引用',FALSE),('swr','spec.template.spec.containers[].image','server / organization','Deployment / DaemonSet','拉取镜像地址',FALSE),('elb','kubernetes.io/elb.port','port','Ingress','监听端口',FALSE),('elb','kubernetes.io/elb.listener-master-ingress','listener_master_ingress','Ingress','主监听入口',FALSE)"
     ]
+  },
+  {
+    "version": 36,
+    "name": "cce-common-certificate-keys",
+    "sql": [
+      "CREATE TABLE common_certificate_keys (key_name TEXT PRIMARY KEY, kind TEXT NOT NULL, display_order INTEGER NOT NULL UNIQUE)",
+      "INSERT INTO common_certificate_keys(key_name,kind,display_order) VALUES ('ca.pem','x509',1), ('cacerts','file',2), ('client-key.pem','key',3), ('client.pem','x509',4), ('dcs-redis-ca.crt','x509',5), ('gauss-ca.pem','x509',6), ('gaussForRedisCa.crt','x509',7), ('kafka.client.truststore.jks','jks',8), ('mqs-ca.pem','x509',9), ('te.pfx','pkcs12',10)",
+      "ALTER TABLE certificates ADD COLUMN common_key TEXT REFERENCES common_certificate_keys(key_name)",
+      "UPDATE certificates SET common_key=(SELECT v.filename FROM certificate_versions v WHERE v.id=certificates.current_version_id)\nWHERE id IN (SELECT MIN(c.id) FROM certificates c JOIN certificate_versions v ON v.id=c.current_version_id JOIN common_certificate_keys k ON k.key_name=v.filename\n WHERE c.environment_id IS NOT NULL AND c.deleted_at IS NULL AND c.is_common=TRUE AND c.default_mount_path='/opt/security/rootkeys' GROUP BY c.environment_id,v.filename)",
+      "CREATE UNIQUE INDEX uq_certificate_common_key ON certificates(environment_id,common_key) WHERE common_key IS NOT NULL AND deleted_at IS NULL"
+    ]
   }
 ]

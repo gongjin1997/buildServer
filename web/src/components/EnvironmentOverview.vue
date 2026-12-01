@@ -12,7 +12,7 @@ interface Overview {
   units?: Partial<Record<'total' | 'managed' | 'image_only' | 'inventory' | 'draft' | 'attention', number>>
   config?: Partial<Record<'enabled' | 'locked' | 'sensitive_pending', number>>
   resources?: Partial<Record<'total' | 'failed' | 'unchecked', number>>
-  certificates?: Partial<Record<'total' | 'expiring', number>>
+  certificates?: Partial<Record<'total' | 'expiring' | 'pending_common', number>>
   readiness?: ReadinessItem[]
   namespaces: { id: number; name: string; cluster_name: string; projects: number }[]
   config_releases: { id: number; status: string; remark?: string; created_at: string }[]
@@ -61,7 +61,8 @@ const inventory = computed(() => {
     { label: '资源台账', icon: Connection, count: resources.total, to: props.panelLink('infra', 'resources'),
       notes: resources.unchecked ? ['未检测 ' + resources.unchecked] : [],
       alerts: [{ count: resources.failed, label: '项检测失败', to: props.panelLink('infra', 'resources') }] },
-    { label: '证书', icon: Collection, count: certificates.total, to: props.panelLink('config', 'certificates'), notes: [],
+    { label: '证书', icon: Collection, count: (certificates.total || 0) + (certificates.pending_common || 0), to: props.panelLink('config', 'certificates'),
+      notes: certificates.pending_common ? [certificates.pending_common + ' 个公共 KEY 待上传'] : [],
       alerts: [{ count: certificates.expiring, label: '份已到期或将在 30 天内到期', to: props.panelLink('config', 'certificates') }] },
   ]
 })

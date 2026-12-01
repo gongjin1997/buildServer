@@ -19,6 +19,16 @@ func (s *Server) transferReference(q *Request, t transferTarget) ([][]string, er
 		for _, c := range certs {
 			rows = append(rows, []string{store.String(c["name"]), store.String(c["number"]), store.String(c["filename"])})
 		}
+		missing, err := s.DB.Query(q.Context(), `SELECT k.key_name FROM common_certificate_keys k
+			WHERE NOT EXISTS (SELECT 1 FROM certificates c WHERE c.environment_id=$1 AND c.common_key=k.key_name AND c.deleted_at IS NULL)
+			ORDER BY k.display_order`, q.ID())
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range missing {
+			name := store.String(key["key_name"])
+			rows = append(rows, []string{name, "", name})
+		}
 		return rows, nil
 	}
 	if t.view == "resources" || t.view == "bindings" {

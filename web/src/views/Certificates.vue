@@ -22,14 +22,18 @@ import FormSection from '@/components/FormSection.vue'
 import PageHeader from '@/components/PageHeader.vue'
 
 interface CertificateRow {
-  id: number
+  id?: number
+  common_key?: string
+  is_common?: boolean
+  pending_upload?: boolean
+  default_mount_path?: string
   name: string
   kind: string
   description?: string
   filename?: string
   config_group?: string
   metadata_version: number
-  version: number
+  version?: number
   size?: number
   not_after?: string
   versions?: { number: number; filename: string; size: number; sha256?: string; note?: string; not_after?: string; created_at?: string }[]
@@ -126,8 +130,10 @@ defineExpose({ reload })
 const picking = shallowRef(false)
 const checked = ref(new Map<number, CertificateRow>())
 const pageRows = shallowRef<CertificateRow[]>([])
-const allOnPage = computed(() => !!pageRows.value.length && pageRows.value.every(row => checked.value.has(row.id)))
+const selectableRows = computed(() => pageRows.value.filter(row => !!row.id))
+const allOnPage = computed(() => !!selectableRows.value.length && selectableRows.value.every(row => checked.value.has(row.id!)))
 function selectRow(row: CertificateRow, on: boolean) {
+  if (!row.id) return
   if (on) checked.value.set(row.id, row)
   else checked.value.delete(row.id)
 }
@@ -171,7 +177,7 @@ const mountsOpen = shallowRef(false)
 const downloading = shallowRef<number>()
 const deleting = shallowRef<number>()
 async function download(row: CertificateRow) {
-  if (!canDownload.value || downloading.value) return
+  if (!row.id || !canDownload.value || downloading.value) return
   const endpoint = props.endpoint
   downloading.value = row.id
   try {
@@ -184,7 +190,7 @@ async function download(row: CertificateRow) {
   }
 }
 async function remove(row: CertificateRow) {
-  if (!managed.value || deleting.value) return
+  if (!row.id || !managed.value || deleting.value) return
   const endpoint = props.endpoint
   deleting.value = row.id
   try {
@@ -200,7 +206,7 @@ function open(row?: CertificateRow) {
   reading.value = false
   editing.value = row
   uploadFiles.value = []
-  draft.value = { name: row?.name || '', description: row?.description || '', base_version: row?.version }
+  draft.value = { name: row?.name || '', description: row?.description || '', base_version: row?.version, ...(row?.common_key ? {common_key:row.common_key} : {}) }
   error.value = ''
   clean()
   visible.value = true
@@ -257,12 +263,12 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
-    const path = editing.value ? props.endpoint + '/' + editing.value.id + '/rotate' : props.endpoint
+    const path = editing.value?.id ? props.endpoint + '/' + editing.value.id + '/rotate' : props.endpoint
     await api.post(path, draft.value)
     clean()
     visible.value = false
     await reload()
-    ElMessage.success('证书已保存，既有引用仍使用固定版本')
+    ElMessage.success(editing.value?.common_key ? '公共证书版本已保存' : '证书已保存，既有引用仍使用固定版本')
   } catch (e) {
     error.value = errorMessage(e, '上传失败')
   } finally {
@@ -270,6 +276,7 @@ async function save() {
   }
 }
 async function openVersions(row: CertificateRow) {
+  if (!row.id) return
   detail.value = row
   versionsOpen.value = true
   versionError.value = ''
@@ -290,7 +297,7 @@ async function openVersions(row: CertificateRow) {
     <PageHeader v-if="!embedded" title="证书管理" :refresh="reload" />
     <!-- @vue-generic {CertificateRow} -->
     <DataTable
-      ref="table"
+      ref="table" :row-key="row => row.id || 'common-' + row.common_key"
       aria-label="证书列表"
       empty-title="暂无证书"
       :endpoint="endpoint"
@@ -330,21 +337,23 @@ async function openVersions(row: CertificateRow) {
       </template>
       <template v-if="invalidUnit" #empty><slot name="filter-status" /></template>
       <template #feedback v-if="picking">
-        <div class="certificate-batch env-tool-group"><el-checkbox :model-value="allOnPage" :indeterminate="!allOnPage && pageRows.some(row => checked.has(row.id))"
-          @update:model-value="pageRows.forEach(row => selectRow(row, !!$event))">选择本页</el-checkbox>
+        <div class="certificate-batch env-tool-group"><el-checkbox :model-value="allOnPage" :indeterminate="!allOnPage && selectableRows.some(row => checked.has(row.id!))"
+          @update:model-value="selectableRows.forEach(row => selectRow(row, !!$event))">选择本页</el-checkbox>
           <span>已选 {{ checked.size }} 项</span><el-button size="small" :disabled="!checked.size" @click="editMetadata([...checked.values()])">设置分组</el-button></div>
       </template>
-      <template #cell-file="{ row }"><span>{{ row.filename || '—' }}</span><small class="cert-meta">v{{ row.version }} · {{ formatBytes(row.size) }}</small></template>
+      <template #cell-file="{ row }"><span>{{ row.filename || '—' }}</span><small v-if="row.version" class="cert-meta">v{{ row.version }} · {{ formatBytes(row.size) }}</small></template>
       <template #cell-state="{ row }">
         <el-tag size="small" :type="expiryBadge(row.not_after)?.type || (row.mounts?.length ? 'success' : 'info')" :title="row.not_after && formatValue('not_after', row.not_after)">
-          {{ expiryBadge(row.not_after)?.text || (row.mounts?.length ? '已挂载' : '未挂载') }}
+          {{ row.pending_upload ? '待上传' : expiryBadge(row.not_after)?.text || (row.mounts?.length ? '已引用' : '已上传') }}
         </el-tag>
         <el-button v-if="row.mounts?.length" link type="primary" @click="mounts = row; mountsOpen = true">{{ row.mounts.length }} 处引用</el-button>
       </template>
-      <template #cell-config_group="{ row }">{{ row.config_group || kinds.find(k => k.value === row.kind)?.label || '—' }}</template>
+      <template #cell-config_group="{ row }">{{ row.config_group || (row.is_common ? '公共证书' : '') || kinds.find(k => k.value === row.kind)?.label || '—' }}</template>
       <template #cell-name="{ row }">
-        <el-checkbox v-if="picking" class="cert-check" :model-value="checked.has(row.id)" :aria-label="'选择 ' + row.name" @update:model-value="selectRow(row, !!$event)" />
-        <el-button link type="primary" class="certificate-name" :title="row.name + ' · 版本记录'" @click="openVersions(row)">{{ row.name }}</el-button>
+        <el-checkbox v-if="picking && row.id" class="cert-check" :model-value="checked.has(row.id)" :aria-label="'选择 ' + row.name" @update:model-value="selectRow(row, !!$event)" />
+        <span v-if="row.pending_upload" class="certificate-name" :title="row.common_key">{{ row.common_key }}</span>
+        <el-button v-else link type="primary" class="certificate-name" :title="row.name + ' · 版本记录'" @click="openVersions(row)">{{ row.common_key || row.name }}</el-button>
+        <small v-if="embedded && row.is_common && row.config_group && row.config_group !== '公共证书'" class="cert-meta">环境公共</small>
       </template>
       <template #cell-kind="{ row }">{{ kinds.find((kind) => kind.value === row.kind)?.label || '—' }}</template>
       <template #cell-version="{ row }">{{ row.version ? 'v' + row.version : '—' }}</template>
@@ -358,7 +367,10 @@ async function openVersions(row: CertificateRow) {
         <span v-else class="muted">—</span>
       </template>
       <template #actions="{ row }">
-        <template v-if="embedded">
+        <template v-if="row.pending_upload">
+          <el-button v-if="managed" link type="primary" :aria-label="'上传 ' + row.common_key" @click="open(row)">上传文件</el-button>
+        </template>
+        <template v-else-if="embedded">
           <el-button link type="primary" @click="managed ? editMetadata([row]) : openVersions(row)">{{ managed ? '编辑' : '版本记录' }}</el-button>
           <el-dropdown v-if="managed || canDownload" trigger="click"><el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
             <template #dropdown><el-dropdown-menu>
@@ -391,7 +403,7 @@ async function openVersions(row: CertificateRow) {
     </EditorDialog>
     <EditorDialog
       v-model="visible"
-      :title="editing ? '上传证书新版本' : '上传证书'"
+      :title="editing?.pending_upload ? '上传公共证书' : editing ? '上传证书新版本' : '上传证书'"
       :busy="busy"
       :confirm-disabled="reading"
       :error="error"
@@ -400,9 +412,10 @@ async function openVersions(row: CertificateRow) {
     >
       <div class="stack">
         <FormSection title="证书信息">
+          <p v-if="editing?.common_key" class="cert-meta">环境公共挂载路径 <code>{{ editing.default_mount_path }}/{{ editing.common_key }}</code></p>
           <Fields v-model="draft" :disabled="busy" :fields="[
             { key: 'name', label: '证书名称', required: !editing, disabled: !!editing },
-            { key: 'description', label: '说明', disabled: !!editing },
+            { key: 'description', label: '说明', disabled: !!editing?.id },
             { key: 'note', label: '版本说明', wide: true },
           ]" />
         </FormSection>

@@ -229,7 +229,7 @@ var recycleIdentities = map[string]string{
 	"cluster":           "lower(a.name)=lower(d.name)",
 	"registry":          "a.scope_type=d.scope_type AND a.scope_id=d.scope_id AND a.name=d.name",
 	"resource":          "a.scope_type=d.scope_type AND a.scope_id=d.scope_id AND a.name=d.name",
-	"certificate":       "COALESCE(a.environment_id,0)=COALESCE(d.environment_id,0) AND a.name=d.name",
+	"certificate":       "COALESCE(a.environment_id,0)=COALESCE(d.environment_id,0) AND (a.name=d.name OR a.common_key=d.common_key)",
 	"config_set":        "a.scope_type=d.scope_type AND a.scope_id=d.scope_id AND a.level=d.level AND a.name=d.name",
 	"parameters":        "a.scope_type=d.scope_type AND a.scope_id=d.scope_id",
 	"config_field":      "a.environment_id=d.environment_id AND a.key_name=d.key_name AND a.app_id=d.app_id AND (a.level=d.level OR (a.category='request' AND d.category='request')) AND (a.category=d.category OR (a.category IN ('runtime','structure','deployment') AND d.category IN ('runtime','structure','deployment')))",

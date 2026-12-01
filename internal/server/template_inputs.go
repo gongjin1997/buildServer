@@ -86,6 +86,17 @@ func (s *Server) environmentTemplateInputs(q *Request) (any, error) {
 	}
 	out := store.Row{"files": files, "profile": delivery.ConfigProfileCNNCShared}
 	if unit == nil {
+		if q.User.Any("certificate.view") {
+			library, err := s.certificateLibrary(ctx, q.ID(), true)
+			if err != nil {
+				return nil, err
+			}
+			for _, c := range library {
+				if key := store.String(c["common_key"]); key != "" {
+					add("证书挂载", contracts.TemplateInput{Key: key, Path: commonCertificateDir + "/" + key, Source: "环境公共证书", Sensitive: true, Missing: store.Bool(c["pending_upload"])})
+				}
+			}
+		}
 		return out, nil
 	}
 	out["mode"] = serviceLifecycleMode(unit)
@@ -172,12 +183,19 @@ func (s *Server) environmentTemplateInputs(q *Request) (any, error) {
 			register(file, store.String(v["name"]))
 			add(file, contracts.TemplateInput{Key: param.Source, Path: "params." + param.Name, Source: "工作负载模板", Editable: true})
 		}
-		certs, err := s.unitCertificateRows(ctx, sid)
+		certs, err := s.effectiveCerts(ctx, unitTarget{Environment: q.ID(), App: store.Int(unit["app_id"]), Service: sid, Bound: store.Bool(unit["environment_bound"])})
 		if err != nil {
 			return nil, err
 		}
 		for _, c := range certs {
-			add("证书挂载", contracts.TemplateInput{Key: store.String(c["name"]), Path: store.String(c["mount_path"]), Source: "已绑定的证书版本", Sensitive: true})
+			name, source := store.String(c["name"]), "已绑定的证书版本"
+			if store.Bool(c["is_common"]) {
+				source = "环境公共证书"
+				if key := store.String(c["common_key"]); key != "" {
+					name = key
+				}
+			}
+			add("证书挂载", contracts.TemplateInput{Key: name, Path: store.String(c["mount_path"]), Source: source, Sensitive: true})
 		}
 	}
 	for i := range files {

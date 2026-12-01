@@ -12,6 +12,7 @@ interface CertificateReference {
   version: number
   mount_path: string
   name?: string
+  is_common?: boolean
 }
 const props = defineProps<{ environmentId: number; unitId: number; writable: boolean }>()
 const base = computed(() => '/api/environments/' + props.environmentId)
@@ -40,6 +41,7 @@ defineExpose({ reload })
 
 const certificatePath = computed(() => base.value + '/certificates')
 const references = computed<CertificateReference[]>(() => unit.value?.certificates || [])
+const specific = computed(() => references.value.filter(row => !row.is_common))
 const draft = ref<CertificateReference>({ certificate_id: 0, version: 0, mount_path: '' })
 const retained = shallowRef<CertificateReference[]>([])
 const editing = shallowRef<number | 'new'>()
@@ -96,7 +98,7 @@ async function open(certificateId?: number) {
   }
   editorPath.value = target
   editorVersion.value = source.version
-  retained.value = references.value.map(({ certificate_id, version, mount_path }) => ({ certificate_id, version, mount_path }))
+  retained.value = specific.value.map(({ certificate_id, version, mount_path }) => ({ certificate_id, version, mount_path }))
   draft.value = row
     ? { certificate_id: row.certificate_id, version: row.version, mount_path: row.mount_path }
     : { certificate_id: 0, version: 0, mount_path: '' }
@@ -110,7 +112,7 @@ async function open(certificateId?: number) {
     const items: LegacyFields[] = []
     let total = 1
     while (items.length < total) {
-      const page = await api.get<PageResult<LegacyFields>>(path, { limit: 100, offset: items.length })
+      const page = await api.get<PageResult<LegacyFields>>(path, { limit: 100, offset: items.length, versioned_only: 1 })
       if (!page.items.length) break
       items.push(...page.items)
       total = page.total
@@ -131,7 +133,7 @@ const editingCertificateName = computed(() => references.value.find(row => row.c
 async function save() {
   if (busy.value || !props.writable || !editing.value || editorPath.value !== unitPath.value) return
   const pin = { ...draft.value, mount_path: draft.value.mount_path.trim() }
-  const pins = editing.value === 'new' ? [...retained.value, pin]
+  const pins = editing.value === 'new' || !retained.value.some(row => row.certificate_id === editing.value) ? [...retained.value, pin]
     : retained.value.map(row => row.certificate_id === editing.value ? pin : row)
   if (pins.some(row => !row.certificate_id || !row.version || !row.mount_path.startsWith('/'))) {
     error.value = '每条引用都需要选择证书和固定版本，并填写绝对挂载路径'
@@ -152,7 +154,7 @@ async function remove(certificateId: number) {
   if (!row || !unit.value || !props.writable || busy.value || confirmationPending.value) return
   const target = unitPath.value
   const version = unit.value.version
-  const pins = references.value.filter(item => item.certificate_id !== row.certificate_id).map(
+  const pins = specific.value.filter(item => item.certificate_id !== row.certificate_id).map(
     ({ certificate_id, version, mount_path }) => ({ certificate_id, version, mount_path }),
   )
   confirmationPending.value = true
@@ -203,7 +205,7 @@ async function restore() {
     <div class="panel-heading">
       <div>
         <h2>部署单元证书引用</h2>
-        <p v-if="unit && references.length" class="muted reference-source">{{ unit.own_certificate_refs ? '部署单元覆盖' : '继承应用部署模板' }}</p>
+        <p v-if="unit && specific.length" class="muted reference-source">{{ unit.own_certificate_refs ? '部署单元覆盖' : '继承应用部署模板' }}</p>
       </div>
       <div v-if="writable && unit" class="env-tool-group">
         <el-button v-if="unit.own_certificate_refs" :disabled="busy || confirmationPending || loading" @click="restore">恢复模板引用</el-button>
@@ -250,7 +252,7 @@ async function restore() {
             <el-option v-if="draft.version && !versions[draft.certificate_id]?.some(item => item.number === draft.version)" :value="draft.version" :label="'v' + draft.version" />
             <el-option v-for="version in versions[draft.certificate_id]" :key="version.number" :value="version.number" :label="'v' + version.number + (version.note ? ' · ' + version.note : '')" />
           </el-select>
-          <el-tag v-else type="info" size="small">v{{ row.version }}</el-tag>
+          <template v-else><el-tag type="info" size="small">v{{ row.version }}</el-tag><small v-if="row.is_common" class="muted"> 环境公共</small></template>
         </template>
       </el-table-column>
       <el-table-column label="挂载路径" min-width="180">
@@ -263,12 +265,12 @@ async function restore() {
         <template #default="{ row }">
           <div class="pin-actions">
             <template v-if="editing === row.certificate_id">
-              <el-button link type="primary" :loading="busy" :disabled="!dirty || confirmationPending" @click="save">保存</el-button>
+              <el-button link type="primary" :loading="busy" :disabled="(!dirty && !row.is_common) || confirmationPending" @click="save">保存</el-button>
               <el-button link :disabled="busy || confirmationPending" @click="cancelEditor">取消</el-button>
             </template>
             <template v-else>
-              <el-button link type="primary" :disabled="busy || confirmationPending || loading" @click="open(row.certificate_id)">编辑</el-button>
-              <el-button link type="danger" :disabled="busy || confirmationPending || loading" @click="remove(row.certificate_id)">移除引用</el-button>
+              <el-button link type="primary" :disabled="busy || confirmationPending || loading" @click="open(row.certificate_id)">{{ row.is_common ? '固定版本' : '编辑' }}</el-button>
+              <el-button v-if="!row.is_common" link type="danger" :disabled="busy || confirmationPending || loading" @click="remove(row.certificate_id)">移除引用</el-button>
             </template>
           </div>
         </template>

@@ -255,6 +255,10 @@ func (s *Server) certificateMounts(q *Request, certs []store.Row, env int64) err
 			byID[cid] = append(byID[cid], v)
 		}
 	}
+	common, err := s.commonCertificatePins(q.Context(), env)
+	if err != nil {
+		return err
+	}
 	for _, u := range units {
 		if !s.serviceAllowed(q, u, "view") {
 			continue
@@ -263,7 +267,7 @@ func (s *Server) certificateMounts(q *Request, certs []store.Row, env int64) err
 		if store.Bool(u["environment_bound"]) && !store.Bool(u["own_certificate_refs"]) {
 			pins = apps[store.Int(u["app_id"])]
 		}
-		for _, p := range pins {
+		for _, p := range mergeCommonCertificates(pins, common) {
 			cid := store.Int(p["certificate_id"])
 			byID[cid] = append(byID[cid], store.Row{"unit_id": u["id"], "unit_name": u["name"], "app_name": u["app_name"], "project_name": u["project_name"], "mount_path": p["mount_path"], "version": p["version"]})
 		}

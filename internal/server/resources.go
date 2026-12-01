@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/x509"
@@ -607,7 +608,7 @@ func (s *Server) certificateRoutes() {
 			register("PUT", "/batch", "certificate.manage", s.batchCertificateMetadata)
 		}
 		register("GET", "", "certificate.view", func(q *Request) (any, error) {
-			rows, e := s.DB.Query(q.Context(), "SELECT c.*,v.number AS version,v.filename,v.size,v.sha256,v.metadata,v.not_after FROM certificates c LEFT JOIN certificate_versions v ON v.id=c.current_version_id WHERE c.deleted_at IS NULL AND COALESCE(c.environment_id,0)=$1 ORDER BY c.id DESC", routeID(q, "env"))
+			rows, e := s.certificateLibrary(q.Context(), routeID(q, "env"), q.Int("unit_id") == 0 && q.R.URL.Query().Get("versioned_only") != "1")
 			if e != nil {
 				return nil, e
 			}
@@ -685,10 +686,6 @@ func (s *Server) certificateRoutes() {
 					} else if strings.Contains(block.Type, "PRIVATE KEY") {
 						kind = "key"
 					}
-				} else if strings.HasSuffix(filename, ".p12") || strings.HasSuffix(filename, ".pfx") {
-					kind = "pkcs12"
-				} else if strings.HasSuffix(filename, ".jks") {
-					kind = "jks"
 				}
 				cipher, e := s.Box.Encrypt(base64.StdEncoding.EncodeToString(content))
 				if e != nil {
@@ -699,7 +696,7 @@ func (s *Server) certificateRoutes() {
 				e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
 					number := int64(1)
 					if rotate {
-						r, e := store.One(q.Context(), tx, "SELECT v.number FROM certificates c JOIN certificate_versions v ON c.current_version_id=v.id WHERE c.id=$1 AND c.deleted_at IS NULL FOR UPDATE OF c", id)
+						r, e := store.One(q.Context(), tx, "SELECT v.number,c.common_key FROM certificates c JOIN certificate_versions v ON c.current_version_id=v.id WHERE c.id=$1 AND c.deleted_at IS NULL FOR UPDATE OF c", id)
 						if e != nil {
 							return e
 						}
@@ -707,22 +704,45 @@ func (s *Server) certificateRoutes() {
 							return conflict("证书版本已更新")
 						}
 						number = store.Int(r["number"]) + 1
+						if key := store.String(r["common_key"]); key != "" {
+							filename = key
+						}
 					} else {
 						name := store.String(m["name"])
 						if name == "" {
-							name = filename
+							name = strings.TrimSpace(store.String(m["common_key"]))
+							if name == "" {
+								name = filename
+							}
 						}
 						mountPath := strings.TrimSpace(store.String(m["default_mount_path"]))
 						if mountPath == "" {
-							mountPath = "/opt/security/rootkeys"
+							mountPath = commonCertificateDir
 						}
 						if !validMount(mountPath) {
 							return invalid("默认挂载路径须为绝对路径")
 						}
-						var e error
-						id, e = store.Insert(q.Context(), tx, "certificates", store.Row{"environment_id": nullable(routeID(q, "env")), "name": name, "kind": kind, "description": store.String(m["description"]), "is_common": store.Bool(m["is_common"]), "default_mount_path": mountPath, "created_at": now(), "updated_at": now(), "created_by": q.User.ID()})
+						env := routeID(q, "env")
+						key, label, file, e := commonCertificateUpload(q.Context(), tx, env, m, name, filename, mountPath)
 						if e != nil {
 							return e
+						}
+						name, filename = label, file
+						var commonKey any
+						if key != "" {
+							commonKey = key
+						}
+						id, e = store.Insert(q.Context(), tx, "certificates", store.Row{"common_key": commonKey, "environment_id": nullable(routeID(q, "env")), "name": name, "kind": kind, "description": store.String(m["description"]), "is_common": commonKey != nil || store.Bool(m["is_common"]), "default_mount_path": mountPath, "created_at": now(), "updated_at": now(), "created_by": q.User.ID()})
+						if e != nil {
+							return e
+						}
+					}
+					if kind == "file" {
+						switch {
+						case strings.HasSuffix(filename, ".p12") || strings.HasSuffix(filename, ".pfx"):
+							kind = "pkcs12"
+						case strings.HasSuffix(filename, ".jks") || (filename == "cacerts" && bytes.HasPrefix(content, []byte{0xfe, 0xed, 0xfe, 0xed})):
+							kind = "jks"
 						}
 					}
 					vid, e := store.Insert(q.Context(), tx, "certificate_versions", store.Row{"certificate_id": id, "number": number, "filename": filename, "ciphertext": cipher, "size": len(content), "sha256": hex.EncodeToString(sum[:]), "metadata": store.JSON(metadata), "not_after": expiry, "note": store.String(m["note"]), "created_at": now(), "created_by": q.User.ID()})
@@ -762,7 +782,7 @@ func (s *Server) certificateRoutes() {
 
 func certificateMatches(q *Request, r store.Row) bool {
 	kind := q.R.URL.Query().Get("kind")
-	return (kind == "" || kind == store.String(r["kind"])) && matchSearch(q, r, "name", "filename", "description", "config_group")
+	return (kind == "" || kind == store.String(r["kind"])) && (matchSearch(q, r, "name", "filename", "description", "config_group", "common_key") || store.Bool(r["is_common"]) && matchSearch(q, store.Row{"group": "公共证书"}, "group"))
 }
 
 var _ = fmt.Sprint
