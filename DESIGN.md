@@ -392,7 +392,7 @@ flowchart LR
 - **认证与会话**：
   - 浏览器会话使用同源 `HttpOnly`、`SameSite=Lax` 的 Cookie `swr_v4_session`；HTTPS 反代下配置 `secure_cookie: true` 或 `BUILDER_SECURE_COOKIE=true`。
   - API 令牌使用 `Authorization: Bearer swrb_*`。
-  - 会话有效期 `session_hours`（默认 8，1–720）；勾选“记住登录”时取 `remember_hours`（默认 168，1–720），短于会话有效期时按会话有效期。两者均可在参数设置中在线修改，只影响之后的新登录。
+  - 会话有效期 `session_hours`（默认 8，1–720）；勾选“记住登录”时取 `remember_hours`（默认 168，1–720），短于会话有效期时按会话有效期。安全策略页签可修改会话有效期，两个值均可通过设置接口修改，对之后的新登录生效。
   - 每次认证成功后节流（5 分钟）刷新 `sessions.last_seen_at` / `api_tokens.last_used_at`，个人会话与令牌列表据此显示最后活动；登录成功写 `users.last_login_at`。
   - 新建、导入或重置的账号须在 `initial_password_hours`（默认 72，1–720）内首次登录改密，超时返回 `403 INITIAL_PASSWORD_EXPIRED`，由管理员重新重置；空库引导的管理员不受此限。
   - 客户端地址：默认取连接的 `RemoteAddr`；仅当连接来自 `server.trusted_proxies`（IP 或 CIDR，也可用 `BUILDER_TRUSTED_PROXIES` 逗号分隔）时，才从 `X-Forwarded-For` 自右向左取第一个不可信地址。登录限速、会话来源与全部审计统一使用该地址。
@@ -401,7 +401,7 @@ flowchart LR
 - **口令与静态加密**：
   - 密码使用 `PBKDF2-SHA256`（`200,000` 次迭代），普通密码最短 10 位（参数设置不能调低到 10 位以下）；`bootstrap_password_compat` 仅用于空库首次引导，并强制改密。
   - 配置文件里会悄悄关闭防护的取值，启动时回退为默认值并写告警日志：`lock_minutes`、`max_login_failures` 为 0 或超出范围（1–1440 分钟、1–100 次），`session_hours` 超出 1–720，`session_cookie` 不以 `swr_v4_` 开头（避免与同主机 v3 共用 Cookie）。`BUILDER_SECURE_COOKIE` 不是有效布尔值时忽略并告警。
-  - 登录限速“先占位、再校验”：检查锁定窗口时就记入本次尝试，并发请求同样计数（账号 + IP 达 `max_login_failures`、同账号跨 IP 达 2 倍即返回 `429 ACCOUNT_LOCKED`）；同时校验口令的请求数上限为 `max(2, CPU/2)`，2 秒内拿不到名额返回 `429 RATE_LIMITED`，避免随机用户名并发耗尽 CPU。失败次数（3–20）与锁定时长（1–1440 分钟）可在参数设置中在线修改，保存后立即生效。
+  - 登录限速“先占位、再校验”：检查锁定窗口时就记入本次尝试，并发请求同样计数（账号 + IP 达 `max_login_failures`、同账号跨 IP 达 2 倍即返回 `429 ACCOUNT_LOCKED`）；同时校验口令的请求数上限为 `max(2, CPU/2)`，2 秒内拿不到名额返回 `429 RATE_LIMITED`，避免随机用户名并发耗尽 CPU。失败次数（3–20）与锁定时长（1–1440 分钟）可通过设置接口修改，保存后立即生效。
   - 仓库、集群、敏感配置与证书凭据用 **Fernet（`enc:v2:`，AES-128-CBC + HMAC-SHA256）** 加密落库，并兼容解密 `enc:v1:`。
   - 主密钥取自 `BUILDER_SECRET_KEY`（SHA-256 派生）或 `<data_dir>/secret.key`（32 字节 URL-safe Base64，权限 `0600`）。两者同时存在时以环境变量为准并告警；`secret.key` 权限宽于 `0600` 时告警。
   - 主密钥指纹（HMAC 派生的 16 位十六进制，不可反推密钥）在首次启动时写入 `settings` 的 `system.key_fingerprint`，之后每次启动先比对，不一致即拒绝启动并提示核对 `BUILDER_SECRET_KEY` 或 `secret.key` 备份，避免凭据在构建或发布中途才解密失败。该键不经设置接口返回。
@@ -938,7 +938,7 @@ stateDiagram-v2
 - **导航层级**：一级用下划线标签（`family-links` 第一级、`SectionNav`）；二级用分段控件（`family-links` 第二级，目前用于访问控制下的账号 / 角色 / 授权；页内分类可用 `SectionNav class="is-pill"`）。系统设置的面包屑在首页「参数设置」上同样显示「系统设置」上级。
 - **状态计数筛选（`StatusFilter`）**：胶囊形单选标签，带色点与数量，键盘左右键切换。用于账号状态、授权状态、审计时间范围和回收站展示方式。
 - **系统设置各页编排**：
-  - 参数设置默认列出全部 12 项平台参数，按通用设置、构建配置、安全策略分组，展示生效值、说明、分区最近修改人和时间。分类切换沿用访问控制的二级分段导航，`?tab=security` 等直达链接选中对应分类。窄屏把当前值排在参数名旁边，说明另起一行。点击「编辑参数」打开标准编辑弹窗，跨分类修改共用一份草稿，可选常用值、还原单项、撤销修改或一次保存全部改动。默认初始密码只展示配置状态。版本冲突时可重新加载最新参数。
+  - 参数设置采用交付包 `4.0.0-dev.1-20261127.5` 的三个直接编辑页签。通用设置包含平台名称和应用发布开关，构建配置包含最大并发、上传上限和构建超时，安全策略包含密码最少长度、会话有效期和默认初始密码。保存只提交当前分类改动的字段。切换分类或刷新前确认是否放弃草稿，`?tab=build` 与 `?tab=security` 支持直达。数值校验使用当前服务端范围，默认初始密码只显示配置状态。
   - 账号：头像加「显示名称 / 用户名」合并为一列，另有授权概况、状态（已启用 / 待改密 / 已停用）与最近登录列。点击账号打开详情抽屉（基本信息、授权、最近操作）。编辑与重置密码使用弹窗；重置结果中的随机密码只显示一次，可一键复制。批量导入后「前往授权」会把导入的账号一次带入授权表单。
   - 角色：左侧按作用域分组的角色列表（显示获授权账号数，可搜索），右侧为角色详情与按权限分组的矩阵（已授予打勾，隐含权限标注来源）。编辑器使用分组勾选，选中权限时自动带入隐含权限，不能授予的权限置灰；内置角色只能「复制为新角色」。
   - 授权：状态计数标签；新增授权可多选账号，有效期可选长期、30 / 90 / 180 天或指定日期；已有授权可修改或续期。
@@ -987,7 +987,7 @@ stateDiagram-v2
 - **请求超时（`web/src/api/http.ts` 的 `timeouts`）**：读取默认 `20s`；写操作默认 `90s`（集群预检、纳管分析与登记、接管预览等需要逐个访问集群）；集群类读取（发布预检 `release-target?validate=true`、集群命名空间发现）显式使用 `90s`；表单上传 `120s`，构建上传 `30m`。写操作超时提示“请求等待超时，结果未知，请刷新核对后再操作”，避免盲目重复提交。
   - 构建记录（`/api/jobs`）、发布记录（`/api/deployments`）和发布候选（`/api/services/{id}/builds`）均使用数据库 `COUNT` 与 `LIMIT/OFFSET`；权限、关联对象、关键字、状态和审批条件先于分页。工作台汇总及其余低频列表仍保留既有读取方式，后续按数据量优化。
 - **表单与脏状态（`useDraft`）**：
-  - 业务表单和平台参数编辑弹窗使用顶置标签。`Account` 使用 `148px` 左侧标签。
+  - 业务表单使用顶置标签。个人账号和参数设置使用 `Fields` 行式表单，桌面标签宽 `148px`，手机标签位于控件上方。
   - 下拉框在 `change` 时校验，文本校验 `whitespace: true`。
   - 路由切换、标签切换、弹窗关闭、配置行切换前调用 `allowed()`，用户确认放弃后立即 `clean()`；行内编辑的显式「取消」直接丢弃草稿。
 - **弹窗宽度阶梯**：
@@ -1082,7 +1082,7 @@ stateDiagram-v2
 | 应用管理 | `/products`、`/projects`、`/projects/:id`、`/apps`、`/apps/:id`、`/apps/new`、`/apps/:id(\d+)/edit` | 树搜索防抖；校验错误精确定位；组织授权与分环境组织可编辑；配置制品版本登记 |
 | 环境管理 | `/environments`、`/environments/new`、`/environments/:id`、`/namespaces`、`/namespaces/:id`、`/environments/:environmentId(\d+)/namespaces/:id(\d+)` | 交付概览、基础设施、部署单元、配置与发布；60 项目录初始化；全视图筛选、批量暂存与 Excel 双向交接；准备与配置批次自动轮询 |
 | 资源与配置工具 | `/resources`、`/certificates`、`/configs`、`/configs/:setId(new\|\d+)`、`/environments/:environmentId(\d+)/config-sets/:setId(new\|\d+)`、`/parameters` | 资源跨级绑定与连通探测；证书到期预警与版本历史；结构参数 `choices` 下拉 |
-| 平台管理 | `/connections`（`/clusters` 重定向）、`/templates`（`/presets` 重定向）、`/presets/:id`、`/settings`、`/users`、`/roles`、`/bindings`、`/audit`、`/recycle` | CCE 状态与 7 天凭据预警；参数设置支持分类查看、跨分类编辑、只提交改动项，关闭发布开关需二次确认；账号状态计数、详情抽屉与重置密码；角色权限矩阵与分组编辑；批量授权与续期；审计时间快捷范围、导出与变更前后对照；回收站按批次整批恢复 |
+| 平台管理 | `/connections`（`/clusters` 重定向）、`/templates`（`/presets` 重定向）、`/presets/:id`、`/settings`、`/users`、`/roles`、`/bindings`、`/audit`、`/recycle` | CCE 状态与 7 天凭据预警；参数设置按页签编辑并保存本分类的改动项，关闭发布开关需二次确认；账号状态计数、详情抽屉与重置密码；角色权限矩阵与分组编辑；批量授权与续期；审计时间快捷范围、导出与变更前后对照；回收站按批次整批恢复 |
 
 ### 13.2 四层质量闸门（全部通过方可交付）
 1. **契约、静态分析与文档一致性**：

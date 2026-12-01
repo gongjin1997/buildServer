@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import ElementPlus, { ElMessage } from 'element-plus'
+import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { createPinia } from 'pinia'
-import { api, ApiError } from '../src/api/http'
+import { api } from '../src/api/http'
 import type { Session } from '../src/api/types'
 import { confirmAction } from '../src/composables/workflow'
 import { useSession } from '../src/stores/session'
@@ -57,142 +57,131 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-function parameterDialog() {
-  return new DOMWrapper(document.body.querySelector<HTMLElement>('.el-dialog')!)
+type PageView = Awaited<ReturnType<typeof mountPage>>['view']
+function fieldInput(view: PageView, label: string) {
+  const row = view.findAll('.el-form-item').find(item => item.get('label').text() === label)
+  if (!row) throw new Error('找不到设置项 ' + label)
+  return row.get<HTMLInputElement>('input')
 }
-async function openParameters(view: Awaited<ReturnType<typeof mountPage>>['view']) {
-  await button(view, '编辑参数')!.trigger('click')
-  await flushPromises()
-  return parameterDialog()
-}
-async function editNumber(dialog: DOMWrapper<HTMLElement>, label: string, value: number) {
-  const input = dialog.get('input[aria-label="' + label + '"]')
-  await input.setValue(String(value))
-  await input.trigger('change')
-  await flushPromises()
-}
+const fieldLabels = (view: PageView) => view.findAll('.settings-fields label').map(label => label.text())
 
-it('默认展示 12 项当前值，分类直达和浏览器返回同步，编辑才创建草稿', async () => {
+it('按 20261127.5 展示三个直接编辑的页签，分类直达与浏览器返回同步', async () => {
   vi.mocked(api.get).mockResolvedValue(structuredClone(settings))
   const { view, router } = await mountPage('/settings?tab=build', Settings)
   try {
-    const list = view.get('table[aria-label="平台参数及当前值"]')
-    expect(list.findAll('th[scope=row]').map(th => th.text())).toEqual(['最大并发', '上传上限', '构建超时'])
-    expect(list.text()).toContain('最近修改 · ops')
-    expect(list.text()).toContain('1 GiB')
-    expect(list.find('input').exists()).toBe(false)
-    await button(view, '全部参数')!.trigger('click')
+    expect(view.get('nav[aria-label="设置分类"]').findAll('button').map(b => b.text())).toEqual(['通用设置', '构建配置', '安全策略'])
+    expect(fieldLabels(view)).toEqual(['最大并发', '上传上限（MiB）', '构建超时（秒）'])
+    expect(fieldInput(view, '上传上限（MiB）').element.value).toBe('1024')
+    expect(view.find('table').exists()).toBe(false)
+    expect(view.get('footer button').attributes('disabled')).toBeDefined()
+    await button(view, '安全策略')!.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.query.tab).toBeUndefined()
-    expect(list.findAll('th[scope=row]')).toHaveLength(12)
-    expect(list.text()).toContain('已设置')
+    expect(router.currentRoute.value.query.tab).toBe('security')
+    expect(fieldLabels(view)).toEqual(['密码最少长度', '会话有效期（小时）', '默认初始密码'])
+    expect(fieldInput(view, '默认初始密码').element.value).toBe('')
     router.back()
     await flushPromises()
-    expect(view.get('button[aria-current="page"]').text()).toBe('构建配置')
-    const dialog = await openParameters(view)
-    expect(dialog.get('button[aria-current="page"]').text()).toBe('构建配置')
-    expect(dialog.get('.editor-footer-actions button.el-button--primary').attributes('disabled')).toBeDefined()
+    expect(view.get('button[aria-current=page]').text()).toBe('构建配置')
+    await button(view, '通用设置')!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBeUndefined()
+    expect(fieldLabels(view)).toEqual(['平台名称', '启用应用发布'])
   } finally { view.unmount() }
 })
 
-it('跨分类保留草稿，一次保存只提交修改字段与打开时的版本', async () => {
+it('撤销还原当前表单，保存只提交本页已修改的值和读取时的版本', async () => {
+  const data = structuredClone(settings)
   vi.mocked(api.get).mockImplementation(async path => path === '/api/auth/me'
-    ? { site_name: '交付平台', permissions: ['settings.manage'], global_permissions: ['settings.manage'] } as never
-    : structuredClone(settings) as never)
-  vi.mocked(api.put).mockResolvedValue({ changed: 2, version: 4 })
+    ? { site_name: data.general.site_name, permissions: ['settings.manage'], global_permissions: ['settings.manage'] } as never
+    : structuredClone(data) as never)
+  vi.mocked(api.put).mockImplementationOnce(async () => {
+    data.general.site_name = '交付平台'
+    data.version++
+    return { changed: 1, version: data.version } as never
+  })
   const { view } = await mountPage('/settings', Settings)
   try {
-    const dialog = await openParameters(view)
-    await dialog.get('input[maxlength="60"]').setValue(' 交付平台 ')
-    await button(dialog, '构建配置')!.trigger('click')
-    await editNumber(dialog, '最大并发', 4)
-    expect(dialog.get('[role=status]').text()).toBe('待保存 2 项')
-    await button(dialog, '通用设置 (1)')!.trigger('click')
-    expect(dialog.get<HTMLInputElement>('input[maxlength="60"]').element.value).toBe(' 交付平台 ')
-    await dialog.get('form').trigger('submit')
+    const input = fieldInput(view, '平台名称')
+    await input.setValue('待撤销')
+    await button(view, '撤销修改')!.trigger('click')
+    expect(input.element.value).toBe('构建平台')
+    expect(view.get('footer button').attributes('disabled')).toBeDefined()
+    await input.setValue('交付平台')
+    await button(view, '保存设置')!.trigger('click')
     await flushPromises()
-    expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/system/settings', {
-      base_version: 3, general: { site_name: '交付平台' }, build: { max_concurrent: 4 },
-    })
-    expect(confirmAction).not.toHaveBeenCalled()
+    expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/system/settings', { base_version: 3, general: { site_name: '交付平台' } })
+    expect(view.get('footer button').attributes('disabled')).toBeDefined()
+    expect(input.element.value).toBe('交付平台')
     expect(document.title).toBe('页面 · 交付平台')
-    expect(document.body.querySelector('.el-dialog')).toBeNull()
   } finally { view.unmount() }
 })
 
-it('定位其他分类的无效字段，关闭发布前确认，可取消并在保存后展示服务端提醒', async () => {
+it('有未保存的修改时切换分类需要确认，取消保留输入，确认后还原', async () => {
   vi.mocked(api.get).mockResolvedValue(structuredClone(settings))
-  vi.mocked(api.put).mockResolvedValue({ changed: 1, version: 4, warnings: ['现有默认初始密码短于新的最少长度'] })
+  const prompt = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel')
+  const { view, router } = await mountPage('/settings', Settings)
+  try {
+    await fieldInput(view, '平台名称').setValue('待核对')
+    await button(view, '构建配置')!.trigger('click')
+    await flushPromises()
+    expect(prompt).toHaveBeenCalledOnce()
+    expect(fieldInput(view, '平台名称').element.value).toBe('待核对')
+    await button(view, '构建配置')!.trigger('click')
+    await flushPromises()
+    const confirmDiscard = [...document.body.querySelectorAll<HTMLButtonElement>('.el-message-box__btns button')].find(item => item.textContent?.trim() === '确认')
+    expect(confirmDiscard).toBeDefined()
+    confirmDiscard!.click()
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('build')
+    await button(view, '通用设置')!.trigger('click')
+    await flushPromises()
+    expect(fieldInput(view, '平台名称').element.value).toBe(settings.general.site_name)
+    expect(api.put).not.toHaveBeenCalled()
+  } finally { prompt.mockRestore(); view.unmount() }
+})
+
+it('保留现行密码基线及服务端提醒，保存可见安全参数时保留已有密码和其他安全设置', async () => {
+  const data = structuredClone(settings)
+  vi.mocked(api.get).mockImplementation(async () => structuredClone(data) as never)
+  const warning = '现有默认初始密码短于新的最少长度，新增或导入账号前请重新设置'
+  vi.mocked(api.put).mockImplementationOnce(async () => {
+    data.security.password_min_length = 16
+    data.security.initial_password_usable = false
+    data.version++
+    return { changed: 1, version: data.version, warnings: [warning] } as never
+  })
   const { view } = await mountPage('/settings?tab=security', Settings)
   try {
-    const dialog = await openParameters(view)
-    await dialog.get('input[type=password]').setValue('short')
-    await button(dialog, '通用设置')!.trigger('click')
-    await dialog.get('form').trigger('submit')
+    const length = fieldInput(view, '密码最少长度')
+    expect(length.attributes('aria-valuemin')).toBe('10')
+    await length.setValue('16')
+    await length.trigger('change')
+    await button(view, '保存设置')!.trigger('click')
     await flushPromises()
-    expect(api.put).not.toHaveBeenCalled()
-    expect(dialog.get('button[aria-current=page]').text()).toContain('安全策略')
-    expect(dialog.text()).toContain('长度须为 10–128 位')
-    expect(document.activeElement).toBe(dialog.get('input[type=password]').element)
-    await button(dialog, '撤销修改')!.trigger('click')
-    await button(dialog, '通用设置')!.trigger('click')
-    await dialog.get('.el-switch').trigger('click')
+    expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/system/settings', { base_version: 3, security: { password_min_length: 16 } })
+    expect(view.text()).toContain(warning)
+    expect(view.text()).toContain('当前默认初始密码不可用，请填写新密码。')
+    expect(fieldInput(view, '默认初始密码').element.value).toBe('')
+  } finally { view.unmount() }
+})
+
+it('关闭发布前二次确认，版本冲突保留草稿并展示服务端原因', async () => {
+  vi.mocked(api.get).mockResolvedValue(structuredClone(settings))
+  vi.mocked(api.put).mockRejectedValueOnce(new Error('设置已更新，请刷新后再保存'))
+  const { view } = await mountPage('/settings', Settings)
+  try {
+    await view.get('.el-switch').trigger('click')
     vi.mocked(confirmAction).mockResolvedValueOnce(false)
-    await dialog.get('form').trigger('submit')
+    await button(view, '保存设置')!.trigger('click')
     await flushPromises()
-    expect(api.put).not.toHaveBeenCalled()
     expect(confirmAction).toHaveBeenCalledWith('确认关闭应用发布功能？', expect.any(String))
-    await dialog.get('form').trigger('submit')
+    expect(api.put).not.toHaveBeenCalled()
+    await button(view, '保存设置')!.trigger('click')
     await flushPromises()
     expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/system/settings', { base_version: 3, general: { deploy_enabled: false } })
-    expect(view.text()).toContain('现有默认初始密码短于新的最少长度')
-  } finally { view.unmount() }
-})
-
-it('不可用密码可直达更新，生成密码支持 128 位策略，常用值支持单项还原', async () => {
-  const unusable = structuredClone(settings)
-  unusable.security.initial_password_usable = false
-  vi.mocked(api.get).mockResolvedValue(unusable)
-  const { view } = await mountPage('/settings', Settings)
-  try {
-    await button(view, '更新默认初始密码')!.trigger('click')
-    await flushPromises()
-    const dialog = parameterDialog()
-    await editNumber(dialog, '密码最少长度', 128)
-    await button(dialog, '随机生成')!.trigger('click')
-    const password = dialog.get<HTMLInputElement>('input[type=password]').element.value
-    expect(password).toHaveLength(128)
-    expect(password).toMatch(/[0-9]/)
-    expect(password).toMatch(/[a-zA-Z]/)
-    await button(dialog, '构建配置')!.trigger('click')
-    await dialog.get('button[aria-label="上传上限常用值"]').trigger('click')
-    await flushPromises()
-    const preset = [...document.body.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')].find(item => item.textContent?.trim() === '2 GiB')!
-    preset.click()
-    await flushPromises()
-    expect(dialog.get('[role=status]').text()).toBe('待保存 3 项')
-    expect(dialog.text()).toContain('原值 · 1 GiB')
-    await dialog.get('button[aria-label="还原上传上限"]').trigger('click')
-    expect(dialog.get('[role=status]').text()).toBe('待保存 2 项')
-    expect(dialog.get<HTMLInputElement>('input[aria-label="上传上限"]').element.value).toBe('1024')
-    expect(view.text()).not.toContain(password)
-  } finally { view.unmount() }
-})
-
-it('过期版本保留草稿并提供重新加载入口，阻止用旧版本重复提交', async () => {
-  vi.mocked(api.get).mockResolvedValue(structuredClone(settings))
-  vi.mocked(api.put).mockRejectedValueOnce(Object.assign(new ApiError(409, '设置已更新'), { status: 409, message: '设置已更新' }))
-  const { view } = await mountPage('/settings', Settings)
-  try {
-    const dialog = await openParameters(view)
-    await dialog.get('input[maxlength="60"]').setValue('待核对的名称')
-    await dialog.get('form').trigger('submit')
-    await flushPromises()
-    expect(dialog.text()).toContain('重新加载最新参数')
-    expect(dialog.get<HTMLInputElement>('input[maxlength="60"]').element.value).toBe('待核对的名称')
-    expect(dialog.get('.editor-footer-actions button.el-button--primary').attributes('disabled')).toBeDefined()
-    await dialog.get('form').trigger('submit')
-    expect(api.put).toHaveBeenCalledTimes(1)
+    expect(view.text()).toContain('设置已更新，请刷新后再保存')
+    expect(view.get('input[role=switch]').attributes('aria-checked')).toBe('false')
+    expect(button(view, '撤销修改')).toBeDefined()
   } finally { view.unmount() }
 })
 

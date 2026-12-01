@@ -24,7 +24,7 @@ const props = withDefaults(
   }>(),
   { confirmText: '保存', canSave: true, size: 'medium' },
 )
-const emit = defineEmits<{ 'update:modelValue': [boolean]; save: []; opened: [] }>()
+const emit = defineEmits<{ 'update:modelValue': [boolean]; save: [] }>()
 const closing = shallowRef(false)
 const content = ref<HTMLElement>()
 const workspace = inject(editorPagesKey, undefined)
@@ -56,7 +56,6 @@ watch(shown, async (value) => {
   if (!value) return
   await nextTick()
   heading.value?.focus({ preventScroll: true })
-  emit('opened')
 })
 watch(() => props.error, async (value) => {
   if (!value) return
@@ -90,7 +89,7 @@ watch(() => props.error, async (value) => {
   </template>
   <el-dialog v-else :model-value="modelValue" :title="title" :width="widths[size]" class="editor-dialog"
     align-center :before-close="close" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy"
-    destroy-on-close append-to-body @opened="emit('opened')">
+    destroy-on-close append-to-body>
     <template #header="{ titleId }">
       <div class="editor-heading"><h2 :id="titleId">{{ title }}</h2><p v-if="description">{{ description }}</p></div>
     </template>
