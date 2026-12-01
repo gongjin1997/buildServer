@@ -85,6 +85,18 @@ func (s *Server) deploymentRoutes() {
 		if err != nil {
 			return nil, err
 		}
+		r["can_open_unit"], r["can_rollback"] = false, false
+		if store.Int(r["service_id"]) > 0 && s.serviceAllowed(q, r, "view") {
+			svc, err := s.service(q.Context(), store.Int(r["service_id"]))
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			if err == nil && s.serviceAllowed(q, svc, "view") {
+				r["can_open_unit"] = true
+				r["can_rollback"] = r["status"] == "success" && !store.Bool(r["is_current"]) && store.Int(r["revision_id"]) > 0 &&
+					unitReleaseBlock(svc) == nil && s.serviceAllowed(q, svc, "service.rollback")
+			}
+		}
 		r["can_resume"] = s.canResumeDeployment(q, r)
 		r["can_resolve"] = s.canResolveDeployment(q, r)
 		r["can_abort_rollout"] = s.canAbortDeploymentRollout(q, r)

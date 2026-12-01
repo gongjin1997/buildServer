@@ -5,6 +5,7 @@ import ExecutionOutput from "@/components/ExecutionOutput.vue";
 import ContextTrail from "@/components/ContextTrail.vue";
 import StatusTag from "@/components/StatusTag.vue";
 import RemovedObjects from "@/components/RemovedObjects.vue";
+import RollbackDialog from "@/components/RollbackDialog.vue";
 import ReleasePlanPreview from "@/components/ReleasePlanPreview.vue";
 import { formatValue, formatBytes, errorMessage } from "@/domain/format";
 import { clone } from "@/domain/forms";
@@ -338,6 +339,11 @@ const profileSchedule = computed({
   },
 });
 const approvalComment=ref('');
+const rollbackId = ref<number>();
+const releaseList = computed(() => {
+  const previous = router.options?.history.state?.releaseList
+  return typeof previous === 'string' && /^\/releases(?:\?|$)/.test(previous) ? previous : '/releases'
+});
 const resolveComment=ref('');
 const snapshotOpen=ref(false);
 const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec_json','policy_json','profile_json','error','dockerfile'].includes(k)&&typeof v!=='object'));
@@ -402,9 +408,12 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
       <el-button v-if="entity === 'releases' && record.can_resume" type="primary" :loading="busy" @click="action(`/api/deployments/${id}/resume`)">核对并继续下发</el-button>
       <el-button v-if="entity === 'releases' && record.can_abort_rollout" type="danger" plain :loading="busy" @click="action(`/api/deployments/${id}/abort-rollout`, { reason: '操作员人工中止滚动验证' })">中止滚动验证</el-button>
       <template v-if="entity === 'releases' && record.can_resolve"><el-input v-model="resolveComment" class="approval-comment-input" placeholder="核对结论（必填，例如：集群中仍为旧版本）" aria-label="核对结论" maxlength="2000"/><el-button type="danger" plain :loading="busy" @click="action(`/api/deployments/${id}/resolve`,{comment:resolveComment})">标记为失败（已人工核对）</el-button></template>
-      <el-button v-if="entity==='releases'&&record.service_id" @click="router.push(`/services/${record.service_id}?tab=release`)">服务发布与回滚</el-button>
+      <el-tag v-if="entity==='releases' && record.is_current" type="success" effect="plain">当前生效</el-tag>
+      <el-button v-if="entity==='releases' && record.can_rollback" @click="rollbackId = id">回滚到此版本</el-button>
+      <el-button v-if="entity==='releases' && record.can_open_unit" @click="router.push('/services/' + record.service_id)">查看部署单元</el-button>
     </div>
-    <div class="table-actions"><el-button v-if="entity==='jobs'&&record.status==='success'&&record.digest&&session.user?.deploy_enabled&&session.can('deploy.view')" type="primary" @click="router.push({path:'/releases',query:{project_id:record.project_id,app_id:record.app_id,job_id:id}})">发布此构建</el-button><el-button v-if="entity==='jobs'&&session.scoped('project',record.project_id,'build.run')" @click="router.push({path:'/build',query:{project_id:record.project_id,app_id:record.app_id,environment_id:record.environment_id||undefined}})">再次构建</el-button><el-button v-if="entity==='releases'&&record.can_cancel" :disabled="busy" @click="action(`/api/deployments/${id}/cancel`)">撤销发布申请</el-button><el-button v-if="entity==='releases'" @click="router.push({path:'/inbox',query:{attention:record.can_approve||record.can_reject?'approvals':'mine'}})">返回待办中心</el-button></div><el-alert v-if="entity==='releases'&&record.status==='pending_approval'" :title="`审批进度 ${record.approval_count||0} / ${record.required_approvals||1} 人。${record.review_reason||'等待独立审批'}`" type="info" :closable="false"/>
+    <div class="table-actions"><el-button v-if="entity==='jobs'&&record.status==='success'&&record.digest&&session.user?.deploy_enabled&&session.can('service.deploy')" type="primary" @click="router.push({path:'/services',query:{action:'publish',project_id:record.project_id,app_id:record.app_id,job_id:id}})">发布此构建</el-button><el-button v-if="entity==='jobs'&&session.scoped('project',record.project_id,'build.run')" @click="router.push({path:'/build',query:{project_id:record.project_id,app_id:record.app_id,environment_id:record.environment_id||undefined}})">再次构建</el-button><el-button v-if="entity==='releases'&&record.can_cancel" :disabled="busy" @click="action(`/api/deployments/${id}/cancel`)">撤销发布申请</el-button><el-button v-if="entity==='releases'" @click="router.push(releaseList)">返回发布记录</el-button></div><el-alert v-if="entity==='releases'&&record.status==='pending_approval'" :title="`审批进度 ${record.approval_count||0} / ${record.required_approvals||1} 人。${record.review_reason||'等待独立审批'}`" type="info" :closable="false"/>
+    <RollbackDialog v-if="entity==='releases' && rollbackId && record.service_id" :service-id="record.service_id" :deployment-id="rollbackId" @close="rollbackId = undefined" />
     <section aria-label="执行日志">
       <h3 class="section-title">执行日志</h3>
       <ExecutionOutput :key="entity + '-' + id" :log="log" :dockerfile="record.dockerfile" :trimmed="logTrimmed"

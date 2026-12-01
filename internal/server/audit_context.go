@@ -45,7 +45,7 @@ var auditCategories = []auditCategory{
 
 var auditModuleNames = map[string]string{
 	"accounts": "访问控制", "connections": "基础设施连接", "templates": "配置模板", "settings": "系统设置",
-	"build": "镜像构建", "release": "发布中心", "applications": "应用与部署单元", "environment": "环境", "other": "其他",
+	"build": "镜像构建", "release": "部署发布", "applications": "应用与部署单元", "environment": "环境", "other": "其他",
 }
 
 var auditActions = map[string]string{

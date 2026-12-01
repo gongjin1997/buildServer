@@ -225,3 +225,35 @@ func TestRollbackUsesConfirmedHistoricalObjects(t *testing.T) {
 		t.Fatal("rollback diverged from historical objects", err)
 	}
 }
+
+func TestReleaseRecordOwnsRollbackAndEffectiveVersion(t *testing.T) {
+	f := newWorkspaceListFixture(t)
+	scope := f.scope("ledger")
+	revision := f.insert("service_revisions", store.Row{"service_id": scope.service, "number": 1, "spec_json": `{"mode":"managed"}`, "created_by": f.admin.id})
+	f.update("services", scope.service, store.Row{"current_revision_id": revision, "deployed_revision_id": revision})
+	historical := f.deployment(scope, store.Row{"revision_id": revision})
+	current := f.deployment(scope, store.Row{"revision_id": revision})
+	readonly := f.user("ledger-read")
+	f.grant(readonly, "project", scope.project, "deploy.view")
+	rollback := f.user("ledger-rollback")
+	f.grant(rollback, "namespace", scope.namespace, "service.rollback", "deploy.view")
+	check := func(actor workspaceListActor, id int64, effective, canRollback bool) {
+		t.Helper()
+		code, row, _ := call(t, f.s, "GET", "/api/deployments/"+store.String(id), nil, actor.cookie, false)
+		if code != 200 || store.Bool(row["is_current"]) != effective || store.Bool(row["can_rollback"]) != canRollback {
+			t.Fatalf("deployment %d: http=%d current=%v rollback=%v", id, code, row["is_current"], row["can_rollback"])
+		}
+	}
+	check(rollback, historical, false, true)
+	check(rollback, current, true, false)
+	check(readonly, historical, false, false)
+	rows := f.page(readonly, "/api/deployments?service_id="+store.String(scope.service), 2, current, historical)
+	if !store.Bool(rows[0]["is_current"]) || store.Bool(rows[1]["is_current"]) {
+		t.Fatal("historical baseline marker is inconsistent")
+	}
+	f.update("services", scope.service, store.Row{"active_deployment_id": historical})
+	check(rollback, historical, true, false)
+	check(rollback, current, false, true)
+	f.update("services", scope.service, store.Row{"deleted_at": now()})
+	check(rollback, current, false, false)
+}

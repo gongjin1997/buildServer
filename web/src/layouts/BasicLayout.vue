@@ -8,6 +8,7 @@ import {
 import MenuIcon from '@/components/MenuIcon.vue'
 import WorkspaceSearch from '@/components/WorkspaceSearch.vue'
 import { provideEditorPages } from '@/composables/useEditorPages'
+import { useContextQuery } from '@/composables/useWorkspace'
 import { useContentScroll } from '@/composables/useContentScroll'
 import { ElMessage } from 'element-plus'
 import { canOpenPage, visibleMenu, environmentEntry, environmentTools } from '@/domain/navigation'
@@ -89,6 +90,10 @@ const familyNavigation = computed(() => {
   }
   return levels
 })
+const scope = useContextQuery()
+function sectionLink(path: string) {
+  return path === '/services' || path === '/releases' ? { path, query: scope.value } : path
+}
 const familyTabs = useTemplateRef<HTMLElement[]>('familyTabs')
 watchPostEffect(() => {
   if (!route.path) return
@@ -225,7 +230,7 @@ onMounted(() => {
       <main ref="content" class="content" id="main" tabindex="-1">
         <div v-show="!editorActive" class="page-frame">
           <nav v-for="level in familyNavigation" :key="level.label" ref="familyTabs" class="family-links" :aria-label="level.label">
-            <RouterLink v-for="link in level.links" :key="link.path" :to="link.path" :aria-current="link.active ? 'page' : undefined">{{ link.title }}</RouterLink>
+            <RouterLink v-for="link in level.links" :key="link.path" :to="sectionLink(link.path)" :aria-current="link.active ? 'page' : undefined">{{ link.title }}</RouterLink>
           </nav>
           <router-view v-slot="{ Component }"><component :is="Component" :key="route.name === 'service-onboarding' ? route.name : route.path" /></router-view>
         </div>

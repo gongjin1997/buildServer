@@ -5,7 +5,7 @@ import ServiceResourcesTab from '@/components/ServiceResourcesTab.vue'
 import ServiceWorkloadTab from '@/components/ServiceWorkloadTab.vue'
 import ServiceRuntimeTab from '@/components/ServiceRuntimeTab.vue'
 import { useServiceRuntime } from '@/composables/useServiceRuntime'
-import ServiceReleaseTab from '@/components/ServiceReleaseTab.vue'
+import ServiceRevisions from '@/components/ServiceRevisions.vue'
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -21,7 +21,6 @@ import { loadWorkspaceRecord } from "@/composables/useWorkspace";
 import PageHeader from "@/components/PageHeader.vue";
 import ContextTrail from "@/components/ContextTrail.vue";
 import DeploymentDialog from "@/components/DeploymentDialog.vue";
-import RollbackDialog from "@/components/RollbackDialog.vue";
 import StatusTag from "@/components/StatusTag.vue";
 
 // One deployment unit, edited in one place: identity and readiness, its configuration, resources and
@@ -40,9 +39,9 @@ const record = ref<ServiceRecord>(),
   loading = ref(false),
   editingSpec = ref(false),
   publishing = ref<number>(),
-  rollbackDeployment = ref<number>(),
+  publishingJob = ref<number>(),
   verifying = ref(false),
-  history = ref<InstanceType<typeof ServiceReleaseTab>>();
+  loadedUnit = ref<number>();
 const tabRefresh = ref(0);
 const { clean, allowed, dirty } = useDraft(draft),
   keys = operationKeys();
@@ -60,20 +59,25 @@ const can = (permission: string) => !!record.value?.permissions?.[permission];
 const canReadRuntime = computed(() => !!record.value && session.scoped("namespace", record.value.namespace_id, "namespace.view"));
 const canCreateIn = computed(() => !!record.value && session.scoped("namespace", record.value.namespace_id, "service.create"));
 const canDeploy = computed(() => can("service.deploy") && !!session.user?.deploy_enabled && !isDraft.value);
+const canReadReleases = computed(() => !!session.user?.deploy_enabled && !!record.value && (
+  session.scoped("namespace", record.value.namespace_id, "deploy.view") ||
+  session.scoped("project", record.value.project_id ?? 0, "deploy.view")
+));
+const releaseList = computed(() => ({ path: "/releases", query: { service_id: id.value, tab: "history" } }));
 const unavailableResources = computed(() => boundManaged.value && unit.value?.ready === false);
 const missingRequirements = computed(() => [...new Set<string>(unit.value?.missing || [])].join("、"));
 
-type Tab = "overview" | "config" | "resources" | "workload" | "release" | "runtime";
+type Tab = "overview" | "config" | "resources" | "workload" | "revisions" | "runtime";
 const legacyTabs: Record<string, [Tab, string?]> = {
-  spec: ["workload", "spec"], revisions: ["release", "revisions"], manifest: ["workload", "manifest"],
+  spec: ["workload", "spec"], manifest: ["workload", "manifest"],
   bindings: ["resources", "bindings"], "config-artifact": ["config", "artifact"], effective: ["config", "effective"],
   "live-config": ["runtime", "live"], "live-drift": ["runtime", "drift"],
 };
-const defaultSub: Record<Tab, string> = { overview: "", config: "values", resources: "bindings", workload: "spec", release: "history", runtime: "status" };
+const defaultSub: Record<Tab, string> = { overview: "", config: "values", resources: "bindings", workload: "spec", revisions: "", runtime: "status" };
 const tabs = computed(() => {
   const list: { name: Tab; label: string }[] = [{ name: "overview", label: "概览" }];
   if (managed.value) list.push({ name: "config", label: "配置" }, { name: "resources", label: "资源与证书" });
-  list.push({ name: "workload", label: "工作负载" }, { name: "release", label: "发布" });
+  list.push({ name: "workload", label: "工作负载" }, { name: "revisions", label: "规格修订" });
   if (canReadRuntime.value) list.push({ name: "runtime", label: "运行与线上" });
   return list;
 });
@@ -119,6 +123,7 @@ async function load() {
   controller = new AbortController();
   const signal = controller.signal;
   loading.value = true;
+  loadedUnit.value = undefined;
   error.value = "";
   try {
     const next = await loadWorkspaceRecord<ServiceRecord>(`/api/services/${id.value}`, Number(route.params.environmentId), signal);
@@ -144,6 +149,7 @@ async function load() {
       siblings.value = [];
     }
     await Promise.all(extras);
+    if (!signal.aborted) loadedUnit.value = next.id;
   } catch (e) {
     if (!signal.aborted) error.value = e instanceof Error ? e.message : "加载失败";
   } finally {
@@ -153,7 +159,6 @@ async function load() {
 async function refresh() {
   if (dirty.value && !(await allowed())) return;
   await load();
-  await history.value?.reload();
   if (runtimeActive.value) await runtimeState.refresh();
 }
 watch(id, () => {
@@ -162,6 +167,24 @@ watch(id, () => {
   editingSpec.value = false;
   void load();
 }, { immediate: true });
+function openPublish() {
+  if (!canDeploy.value || unavailableResources.value) return
+  publishingJob.value = Number(route.query.job_id) || undefined
+  publishing.value = id.value
+}
+watch([loadedUnit, () => route.query.action, () => route.query.tab, () => route.query.sub], () => {
+  if (loadedUnit.value !== id.value) return
+  if (route.query.action === "publish") {
+    if (canDeploy.value && !unavailableResources.value && (!boundManaged.value || unit.value)) openPublish()
+    else if (!isDraft.value && !unavailableResources.value) ElMessage.warning(canDeploy.value ? "请刷新部署单元，确认所需资源后再发布" : "当前账号不能发布此部署单元")
+    const { action, job_id, ...query } = route.query
+    void router.replace({ query: query.tab === "release" ? { ...query, tab: "overview", sub: undefined } : query })
+  } else if (route.query.tab === "release") {
+    // Bookmarks to the old embedded history now open the same scoped ledger as the menu.
+    if (route.query.sub !== "revisions" && canReadReleases.value) void router.replace(releaseList.value)
+    else void router.replace({ query: { ...route.query, tab: "revisions", sub: undefined } })
+  }
+})
 // Old bookmarks (?tab=spec, ?tab=live-drift …) land on the matching tab and view.
 watch(() => route.query.tab, (raw) => {
   const legacy = legacyTabs[String(raw || "")];
@@ -224,37 +247,21 @@ async function save() {
     busy.value = false;
   }
 }
-async function operation(kind: string, data: Record<string, unknown> = {}) {
-  if (busy.value || !(await confirmAction(kind === "rollback" ? "回滚到此发布？" : "重新发布当前部署单元？",
+async function restart() {
+  if (busy.value || !(await confirmAction("重新发布当前部署单元？",
     `${record.value?.name} · ${record.value?.environment_name || record.value?.namespace_name}。仍需遵循审批策略。`))) return;
   busy.value = true;
   error.value = "";
-  const path = `/api/services/${id.value}/${kind}`;
+  const path = `/api/services/${id.value}/restart`;
   try {
-    const result = await api.post<{id: number}>(path, data, { "Idempotency-Key": keys.key(path, data) });
-    keys.done(path, data);
+    const result = await api.post<{id: number}>(path, {}, { "Idempotency-Key": keys.key(path, {}) });
+    keys.done(path, {});
     window.dispatchEvent(new Event("swr-v4:inbox-changed"));
-    await router.push(`/releases/${result.id}`);
+    if (canReadReleases.value) await router.push(`/releases/${result.id}`);
+    else { ElMessage.success(`已提交发布 #${result.id}`); await load() }
   } catch (e) {
-    error.value = errorMessage(e, "提交失败");
-  } finally {
-    busy.value = false;
-  }
-}
-async function abortRollout(deploymentId: number) {
-  if (busy.value || !(await confirmAction(`中止滚动验证 #${deploymentId}？`,
-    "适用于卡在镜像拉取失败或反复重启的发布单。中止后将标记失败并立即释放发布锁，便于回滚或重新发布。"))) return;
-  busy.value = true;
-  error.value = "";
-  try {
-    await api.post(`/api/deployments/${deploymentId}/abort-rollout`, { reason: "操作员在部署单元详情中止滚动验证" });
-    ElMessage.success("已中止滚动验证并释放发布锁");
-    await refresh();
-  } catch (e) {
-    error.value = errorMessage(e, "中止滚动验证失败");
-  } finally {
-    busy.value = false;
-  }
+    error.value = errorMessage(e, "重新发布失败");
+  } finally { busy.value = false }
 }
 function legacyConfigs() {
   void router.push({ path: "/configs", query: { scope_type: "service", scope_id: id.value, project_id: record.value?.project_id, app_id: record.value?.app_id, service_id: id.value } });
@@ -292,7 +299,8 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
             <el-button @click="back">{{ route.params.environmentId ? '返回环境' : '返回列表' }}</el-button>
             <el-button v-if="isDraft && canCreateIn" type="primary" :loading="verifying" @click="verify">在线核验</el-button>
             <el-button v-if="imageOnly && !isDraft && canCreateIn" plain @click="router.push('/services/' + id + '/takeover')">整套配置接管</el-button>
-            <el-button v-if="canDeploy" type="primary" :disabled="unavailableResources" @click="publishing = id">发布镜像</el-button>
+            <el-button v-if="canReadReleases" @click="router.push(releaseList)">发布记录</el-button>
+            <el-button v-if="canDeploy" type="primary" :disabled="unavailableResources || (boundManaged && !unit)" @click="openPublish">发布镜像</el-button>
           </div>
         </div>
         <el-alert v-if="isDraft" type="warning" show-icon :closable="false" title="此部署单元尚未在线核验 CCE 工作负载">
@@ -323,19 +331,17 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
           :writable="can('service.config')" :busy="busy" :dirty="dirty" :tab-refresh="tabRefresh" @save="save" @cancel="cancelSpec"
           @structure="goto('config', 'values', { system_unit_category: 'structure' })" />
 
-        <ServiceReleaseTab v-else-if="tab === 'release'" ref="history" v-model:sub="sub" :id="id"
-          :current-revision="record.current_revision_id" :deployed-revision="record.deployed_revision_id"
-          :active-deployment="record.active_deployment_id"
-          :can-restart="can('service.operate') && !!session.user?.deploy_enabled && !isDraft"
-          :can-operate="can('service.operate')" :can-rollback="can('service.rollback')" :deploy-enabled="!!session.user?.deploy_enabled"
-          :is-draft="isDraft" :busy="busy" @restart="operation('restart')"
-          @abort="abortRollout" @rollback="rollbackDeployment = $event" />
+        <div v-else-if="tab === 'revisions'" class="stack">
+          <div v-if="can('service.operate') && session.user?.deploy_enabled && !isDraft" class="table-actions">
+            <el-button :disabled="busy || !record.deployed_revision_id" @click="restart">重新发布当前修订</el-button>
+          </div>
+          <ServiceRevisions :key="tabRefresh" :id="id" :current="record.current_revision_id" :deployed="record.deployed_revision_id ?? undefined" />
+        </div>
 
         <ServiceRuntimeTab v-else-if="tab === 'runtime'" v-model:sub="sub" :id="id" :state="runtimeState" />
       </section>
     </template>
-    <DeploymentDialog :service-id="publishing" :job-id="Number(route.query.job_id) || undefined" @close="publishing = undefined" />
-    <RollbackDialog v-if="rollbackDeployment" :service-id="id" :deployment-id="rollbackDeployment" @close="rollbackDeployment = undefined" />
+    <DeploymentDialog :service-id="publishing" :job-id="publishingJob" @close="publishing = undefined" />
   </div>
 </template>
 

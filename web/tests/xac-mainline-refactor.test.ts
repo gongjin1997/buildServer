@@ -207,7 +207,7 @@ const managedUnit = {
   permissions: { 'service.config': true, 'service.deploy': true },
 }
 
-it('部署单元页按 概览 / 配置 / 资源与证书 / 工作负载 / 发布 / 运行与线上 组织，并在单元页内编辑环境单元', async () => {
+it('部署单元页按 概览 / 配置 / 资源与证书 / 工作负载 / 规格修订 / 运行与线上 组织，并在单元页内编辑环境单元', async () => {
   const unitRecord = { id: 8, mode: 'managed', name: 'erp-orders', ready: false, missing: ['数据库'], version: 4,
     origin_du: 'metaerp-orders', real_du_name: 'cnnc-orders-pro', own_origin_du: '', own_real_du_name: 'cnnc-orders-pro',
     config_delivery_profile: 'cce-cnnc-shared', env_config_delivery_profile: '', lifecycle_mode: 'managed',
@@ -215,7 +215,7 @@ it('部署单元页按 概览 / 配置 / 资源与证书 / 工作负载 / 发布
   const { view, router } = await mountUnit(managedUnit, unitRecord, '/environments/2/services/8?tab=overview')
   try {
     await flushPromises()
-    expect(view.findAll('.el-tabs__item').map((el) => el.text().trim())).toEqual(['概览', '配置', '资源与证书', '工作负载', '发布', '运行与线上'])
+    expect(view.findAll('.el-tabs__item').map((el) => el.text().trim())).toEqual(['概览', '配置', '资源与证书', '工作负载', '规格修订', '运行与线上'])
     expect(view.text()).toContain('metaerp-orders')
     expect(view.text()).toContain('cnnc-orders-pro')
     expect(view.text()).toContain('CCE 共享配置包')
@@ -251,7 +251,7 @@ it('来自快照的待核验单元只能查看与在线核验，不能发布或�
   const { view } = await mountUnit(draft, { id: 9, mode: 'image_only', lifecycle_mode: 'draft', version: 3, attributes: {}, own_attributes: {}, bindings: [] }, '/environments/2/services/9')
   try {
     await flushPromises()
-    expect(view.findAll('.el-tabs__item').map((el) => el.text().trim())).toEqual(['概览', '工作负载', '发布', '运行与线上'])
+    expect(view.findAll('.el-tabs__item').map((el) => el.text().trim())).toEqual(['概览', '工作负载', '规格修订', '运行与线上'])
     expect(view.text()).toContain('待核验')
     expect(view.text()).toContain('此部署单元尚未在线核验 CCE 工作负载')
     expect(view.text()).toContain('sip-btp:1.0.3')

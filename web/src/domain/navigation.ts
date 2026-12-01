@@ -51,7 +51,7 @@ const apps: NavItem = { path: '/apps', title: '应用', permission: ['app.view']
 const products: NavItem = { path: '/products', title: '应用管理', permission: ['project.view', 'app.view'], icon: 'folder-tree' }
 const services: NavItem = {
   path: '/services',
-  title: '部署单元',
+  title: '单元列表',
   permission: ['namespace.view', 'app.view'],
   icon: 'server',
 }
@@ -59,8 +59,8 @@ const build: NavItem = { path: '/build', title: '构建镜像', permission: ['bu
 const jobs: NavItem = { path: '/jobs', title: '构建记录', permission: ['job.view'], icon: 'history' }
 const releases: NavItem = {
   path: '/releases',
-  title: '发布中心',
-  permission: ['deploy.view', 'service.deploy'],
+  title: '发布记录',
+  permission: ['deploy.view'],
   icon: 'rocket',
   deployment: true,
 }
@@ -117,11 +117,11 @@ const settingsSections: MenuSection[] = [
 ]
 export const groups: { title: string; children: MenuFamily[] }[] = [
   { title: '工作空间', children: [item(workbench), item(inbox)] },
-  {
-    title: '构建与发布',
-    children: [{ title: '镜像构建', icon: 'package', pages: [build, jobs] }, item(releases)],
-  },
-  { title: '应用与环境', children: [item(products), item(environmentEntry), item(services)] },
+  { title: '构建', children: [{ title: '镜像构建', icon: 'package', pages: [build, jobs] }] },
+  { title: '应用与环境', children: [item(products), item(environmentEntry), {
+    title: '部署单元', icon: 'server', pages: [services, releases],
+    sections: [services, releases].map(page => ({ title: page.title, pages: [page] })),
+  }] },
   {
     title: '平台管理',
     children: [

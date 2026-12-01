@@ -250,6 +250,9 @@ export interface Approval {
   created_at?: string
 }
 export interface DeploymentRecord {
+  is_current?: boolean
+  can_open_unit?: boolean
+  can_rollback?: boolean
   id: number
   kind: string
   status: string

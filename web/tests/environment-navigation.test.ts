@@ -100,8 +100,14 @@ it('合并菜单保留可访问的首个入口与每个子页的权限', () => {
     ['工作台',['/workbench']],['镜像构建',['/jobs']],['系统设置',['/bindings']],
   ])
   const menu=visibleMenu(()=>true)
-  expect(menu.map(g=>g.title)).toEqual(['工作空间','构建与发布','应用与环境','平台管理'])
-  expect(menu.flatMap(g=>g.children)).toHaveLength(10)
+  expect(menu.map(g=>g.title)).toEqual(['工作空间','构建','应用与环境','平台管理'])
+  expect(menu.flatMap(g=>g.children)).toHaveLength(9)
+  expect(menu.flatMap(g=>g.children).map(family=>family.title)).not.toContain('发布中心')
+  const deployment = menu.flatMap(g=>g.children).find(family=>family.title === '部署单元')
+  expect(deployment?.sections?.map(section=>[section.title, section.pages[0]?.path])).toEqual([
+    ['单元列表','/services'], ['发布记录','/releases'],
+  ])
+  expect(visibleMenu(page=>page.path === '/releases').flatMap(g=>g.children).map(f=>[f.title,f.pages[0]?.path])).toEqual([['部署单元','/releases']])
   const platform = menu.find(group => group.title === '平台管理')?.children
   expect(platform?.map(item => item.title)).toEqual(['基础设施', '配置模板', '系统设置'])
   expect(platform?.find(item => item.title === '系统设置')?.sections?.map(({ title, pages }) => [
