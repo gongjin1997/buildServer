@@ -102,9 +102,6 @@ export const router = createRouter({
 });
 router.beforeEach(async (to) => {
   const session = useSession();
-  const title = to.name === "service-onboarding" ? (to.params.method === "import" ? "纳管已有工作负载" : "新增部署单元") : to.meta.title
-  const setTitle = () => { document.title = `${title || "SWR"} · ${session.siteName || "SWR 镜像构建平台"}`; }
-  setTitle();
   const translated =
     legacy[to.path] ||
     (/^\/resources\/services\/\d+$/.test(to.path) ? to.path.replace("/resources", "") : undefined);
@@ -121,7 +118,6 @@ router.beforeEach(async (to) => {
   if (!session.loaded) {
     try {
       await session.load();
-      setTitle();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401)
         return { path: "/login", query: { next: to.fullPath } };
