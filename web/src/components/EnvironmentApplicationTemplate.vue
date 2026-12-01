@@ -173,7 +173,7 @@ function certificateName(id?: number) {
 <template>
   <el-button @click="load">{{ standalone ? '应用部署模板' : '查看应用模板' }}</el-button>
   <EditorDialog v-model="open" :title="appName + ' · 应用部署模板'" size="large" :error="error"
-    description="用于当前环境中此应用的部署单元。必需项缺失时可以登记，补齐后才可发布。"
+    description="必需项补齐后才可发布。"
     :busy="busy" :before-close="allowed" :can-save="writable && !!draft && !loading" @save="save">
     <div v-loading="loading" class="template-content">
       <el-button v-if="error && !draft && !loading" link type="primary" @click="load">重试</el-button>
@@ -198,14 +198,14 @@ function certificateName(id?: number) {
         </el-form-item>
         <el-form-item label="必需敏感引用">
           <el-input v-model="draft.secretRefs" type="textarea" :rows="2" aria-label="必需敏感引用" placeholder="每行一个键名" />
-          <p class="field-help">使用敏感配置的键名。在系统配置中维护敏感值。</p>
+          <p class="field-help">填写敏感配置的键名。</p>
         </el-form-item>
         <el-form-item label="必需资源">
           <el-select v-model="draft.required_resources" aria-label="必需资源" placeholder="选择资源类型，或输入类型/名称"
             multiple filterable allow-create default-first-option>
             <el-option v-for="(kind, value) in resourceKinds" :key="value" :value="value" :label="kind.label + ' · ' + value" />
           </el-select>
-          <p class="field-help">可只填写类型，也可添加 /名称 或 /别名 来限定所需资源。</p>
+          <p class="field-help">填写类型，或 类型/名称。</p>
         </el-form-item>
         <div class="panel-heading template-certificate-heading">
           <h3>证书引用</h3>

@@ -60,7 +60,7 @@ function changeSize(event: Event) {
             aria-label="跳转页码" @change="jump" @keydown.enter.prevent="jump" /> / {{ pageCount }}
         </span>
       </el-pagination>
-      <select v-if="showSize" aria-label="每页条数" :value="size" @change="changeSize">
+      <select v-if="showSize" class="native-select" aria-label="每页条数" :value="size" @change="changeSize">
         <option v-for="option in sizes" :key="option" :value="option">{{ option }} 条/页</option>
       </select>
     </div>
@@ -92,15 +92,7 @@ function changeSize(event: Event) {
 }
 .pager-summary { white-space: nowrap; }
 .pager-controls { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.pager-controls select {
-  min-height: 32px;
-  padding-inline: 7px 2px;
-  color: var(--hi-text-2);
-  font: inherit;
-  border: 1px solid var(--hi-border);
-  border-radius: var(--hi-radius-sm);
-  background-color: var(--hi-bg-card);
-}
+.pager-controls select { color: var(--hi-text-2); }
 .pager-position { display: none; }
 .pager-position input {
   width: 3.25em; height: 32px; padding: 0 2px; appearance: textfield;

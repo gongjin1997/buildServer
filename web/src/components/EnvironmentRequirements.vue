@@ -25,19 +25,19 @@ function options(row: LegacyFields) {
 </script>
 <template>
   <p v-if="!visibleItems.length" class="muted">暂无资源要求</p>
-  <ul v-else class="requirements">
+  <ul v-else class="requirements" :class="{ single: !!onlyKey }">
     <li v-for="row in visibleItems" :key="row.key">
       <div class="requirement-label">
         <b :title="row.hint">{{ row.label }}</b
-        ><small v-if="row.required">必需</small><small v-if="row.pinned_version && row.type !== 'swr' && row.type !== 'cluster'">固定版本 {{row.pinned_version}}{{row.version_available?' · 有新版本':''}}</small>
-        <span v-if="row.key === 'namespace'" class="namespace-hint">此处单选检测目标，环境可关联多个命名空间。</span>
+        ><small v-if="row.required" class="requirement-required">必需</small><small v-if="row.pinned_version && row.type !== 'swr' && row.type !== 'cluster'">固定版本 {{row.pinned_version}}{{row.version_available?' · 有新版本':''}}</small>
+        <span v-if="row.key === 'namespace'" class="namespace-hint">单选一个作为检测目标，不影响已关联的其他命名空间。</span>
       </div>
       <div class="requirement-target">
         <el-select
           v-if="editable && row.type !== 'image_secret' && row.status !== 'unsupported'"
-          :model-value="selections[row.key]"
+          :model-value="options(row).some((r: LegacyFields) => r.id === selections[row.key]) ? selections[row.key] : undefined"
           :aria-label="'选择' + row.label"
-          placeholder="选择已有资源"
+          :placeholder="options(row).length ? '选择已有资源' : '暂无可选资源'"
           clearable
           filterable
           @update:model-value="select(row, $event)"
@@ -108,6 +108,10 @@ function options(row: LegacyFields) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* One item inside its own dialog: the title and status are already shown above the choice. */
+.requirements.single li { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px 0; }
+.requirements.single :is(.requirement-label b, .requirement-required, .requirement-state) { display: none; }
+.requirements.single .requirement-label:not(:has(small:not(.requirement-required), .namespace-hint)) { display: none; }
 @media (max-width: 850px) {
   .requirements li,
   .requirements li:has(.requirement-check) {

@@ -84,13 +84,15 @@ const keyLabel = computed(() => {
 const mayApply = computed(() => !!preview.value?.can_apply && !!preview.value.token
   && !preview.value.counts.error && !preview.value.rows.some((row) => row.action === 'error'))
 const mobile = window.matchMedia('(max-width: 767px)')
-const compact = shallowRef(mobile.matches)
+// `compact` (prop) asks for the menu presentation; a narrow viewport gets it too and swaps the preview table for cards.
+const narrow = shallowRef(mobile.matches)
+const asMenu = computed(() => props.compact || narrow.value)
 const filteredRows = computed(() => {
   const rows = preview.value?.rows || []
   return actionFilter.value ? rows.filter((row) => row.action === actionFilter.value) : rows
 })
 const visibleRows = computed(() => filteredRows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-const handleViewport = (event: MediaQueryListEvent) => { compact.value = event.matches }
+const handleViewport = (event: MediaQueryListEvent) => { narrow.value = event.matches }
 mobile.addEventListener('change', handleViewport)
 watch(preview, () => { page.value = 1; actionFilter.value = '' })
 watch(actionFilter, () => { page.value = 1 })
@@ -209,7 +211,7 @@ function displayValue(value: string | undefined, secret: boolean | undefined) {
 </script>
 
 <template>
-  <el-dropdown v-if="compact" trigger="click">
+  <el-dropdown v-if="asMenu" trigger="click">
     <el-button aria-label="更多配置操作">更多操作</el-button>
     <template #dropdown><el-dropdown-menu>
       <el-dropdown-item v-if="writable" @click="openImport">导入</el-dropdown-item>
@@ -235,7 +237,7 @@ function displayValue(value: string | undefined, secret: boolean | undefined) {
           @click="download('template')">下载模板</el-button>
         <p v-if="file" class="muted transfer-file-name">{{ file.name }}</p>
       </div>
-      <p v-if="!file" class="muted transfer-file-name">支持 .xlsx，最大 10 MiB。可在模板中查看填写说明和字段参考。</p>
+      <p v-if="!file" class="muted transfer-file-name">支持 .xlsx，最大 10 MiB。</p>
       <template v-if="preview">
         <div class="transfer-summary" role="group" aria-label="导入预检统计与筛选">
           <el-check-tag :checked="actionFilter === ''" @change="actionFilter = ''">
@@ -248,7 +250,7 @@ function displayValue(value: string | undefined, secret: boolean | undefined) {
         </div>
         <el-alert v-if="preview.counts.error" title="请修正表格中的错误后重新上传。" type="warning" :closable="false" show-icon />
         <el-alert v-else-if="!mayApply" title="当前文件没有可提交的变更。" type="info" :closable="false" />
-        <ul v-if="compact && visibleRows.length" class="transfer-preview-list" aria-label="导入预览结果">
+        <ul v-if="narrow && visibleRows.length" class="transfer-preview-list" aria-label="导入预览结果">
           <li v-for="row in visibleRows" :key="row.row">
             <div class="transfer-preview-row-title">
               <strong>{{ row.key }}</strong>

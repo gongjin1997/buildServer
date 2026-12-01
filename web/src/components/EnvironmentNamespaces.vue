@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import SearchForm from '@/components/SearchForm.vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, ApiError } from '@/api/http'
 import type { EnvironmentNamespaceBatch, EnvironmentNamespaceBatchResult, EnvironmentNamespaceCandidates, NamespaceCandidate } from '@/api/generated'
@@ -13,7 +13,6 @@ import { useWorkspaceContext } from '@/composables/useWorkspace'
 import { useSession } from '@/stores/session'
 import type { TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
-import { EditPen, Connection, Document, Camera } from '@element-plus/icons-vue'
 import { useListLocation } from '@/composables/useListLocation'
 import EditorDialog from './EditorDialog.vue'
 import ClusterSnapshotDialog from './ClusterSnapshotDialog.vue'
@@ -22,6 +21,7 @@ const props = defineProps<{ environment: LegacyFields }>(),
 const base = computed(() => '/api/environments/' + props.environment.id),
   session = useSession(),
   route = useRoute(),
+  router = useRouter(),
   workspace = useWorkspaceContext()
 const table = ref<TableHandle>()
 const location = useListLocation('namespace_')
@@ -253,14 +253,13 @@ async function removeRegistration(id: number) {
 </script>
 <template>
   <div class="stack">
-    <p class="namespace-intro">命名空间是 Kubernetes 集群内放置工作负载和配置的范围。一个环境可以关联多个命名空间，每个部署单元选择其中一个。</p>
     <el-alert v-if="error && !nsOpen && !registrationId" type="error" :title="error" :closable="false" />
     <!-- @vue-generic {LegacyFields} -->
     <DataTable
       v-if="session.can('namespace.view', 'project.manage')"
       ref="table"
       endpoint="/api/namespaces"
-      aria-label="环境命名空间" :action-width="152"
+      aria-label="环境命名空间" :action-width="176"
       empty-title="当前环境尚无命名空间"
       :params="{ environment_id: environment.id, q: query }"
       :editing-row-key="rowId"
@@ -294,18 +293,20 @@ async function removeRegistration(id: number) {
           <el-button link type="primary" :loading="busy" :disabled="!dirty" @click="saveNs">保存</el-button>
           <el-button link :disabled="busy" @click="cancelNs">取消</el-button>
         </template>
-        <div v-else class="row-icons">
-          <el-button v-if="session.scoped('namespace', row.id, 'project.manage')" link type="primary" :icon="Connection" title="分配项目" :aria-label="'分配项目 ' + row.name" :disabled="busy || allocationBusy || rowId === row.id" @click="openAllocation(row)" />
-          <el-button v-if="session.scoped('namespace', row.id, 'namespace.view')" link type="primary" :icon="Camera" title="采集现状快照" :aria-label="'采集现状快照 ' + row.name" :disabled="busy || allocationBusy" @click="openSnapshot(row)" />
-          <el-button v-if="session.environment(props.environment.id, 'cluster.manage')" link :icon="EditPen" title="编辑登记" :aria-label="'编辑登记 ' + row.name" :disabled="busy || allocationBusy" @click="editRegistration(row)" />
-          <RouterLink v-if="session.scoped('namespace', row.id, 'namespace.view')" :to="'/environments/' + environment.id + '/namespaces/' + row.id" title="部署档案" :aria-label="'部署档案 ' + row.name"><el-icon><Document /></el-icon></RouterLink>
-          <el-dropdown v-if="session.environment(props.environment.id, 'cluster.manage')" trigger="click">
+        <template v-else>
+          <el-button v-if="session.scoped('namespace', row.id, 'project.manage')" link type="primary" :aria-label="'分配项目 ' + row.name" :disabled="busy || allocationBusy || rowId === row.id" @click="openAllocation(row)">分配项目</el-button>
+          <el-button v-if="session.environment(props.environment.id, 'cluster.manage')" link type="primary" :aria-label="'编辑登记 ' + row.name" :disabled="busy || allocationBusy" @click="editRegistration(row)">编辑</el-button>
+          <el-dropdown v-if="session.scoped('namespace', row.id, 'namespace.view') || session.environment(props.environment.id, 'cluster.manage')" trigger="click">
             <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
             <template #dropdown><el-dropdown-menu>
-              <el-dropdown-item class="danger-item" @click="removeRegistration(row.id)">删除本地登记</el-dropdown-item>
+              <template v-if="session.scoped('namespace', row.id, 'namespace.view')">
+                <el-dropdown-item :disabled="busy || allocationBusy" @click="openSnapshot(row)">采集现状快照</el-dropdown-item>
+                <el-dropdown-item @click="router.push('/environments/' + environment.id + '/namespaces/' + row.id)">部署档案</el-dropdown-item>
+              </template>
+              <el-dropdown-item v-if="session.environment(props.environment.id, 'cluster.manage')" divided class="danger-item" @click="removeRegistration(row.id)">删除本地登记</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
-        </div>
+        </template>
       </template>
       <template #row-editor="{ row }">
         <section class="stack" :aria-label="'分配命名空间 ' + row.name">
@@ -324,7 +325,7 @@ async function removeRegistration(id: number) {
           </el-form>
           <el-table :data="allocatedProjects" empty-text="尚未分配给项目">
             <el-table-column prop="name" label="已分配项目" />
-            <el-table-column fixed="right" label="操作" width="120"><template #default="{ row: project }">
+            <el-table-column fixed="right" label="操作" align="center" header-align="center" class-name="operation-column" width="120"><template #default="{ row: project }">
               <el-button link type="danger" :disabled="allocationBusy" @click="updateAllocation(project, true)">取消分配</el-button>
             </template></el-table-column>
           </el-table>
@@ -347,7 +348,7 @@ async function removeRegistration(id: number) {
     <EditorDialog
       :model-value="nsOpen"
       title="登记或关联命名空间"
-      description="选择同一集群中的一个或多个命名空间，追加到当前环境。"
+      description="可多选，追加到当前环境。"
       :confirm-text="ns.mode === 'select' ? (ns.selection.length ? `关联所选（${ns.selection.length}）` : '关联所选') : '保存'"
       size="small"
       :before-close="allowed"
@@ -388,7 +389,7 @@ async function removeRegistration(id: number) {
         </template>
         <el-form-item v-else label="命名空间名称">
           <el-input v-model="ns.name" aria-label="登记命名空间名称" :disabled="busy" />
-          <p class="field-help">先在平台保存登记，可在环境准备中创建集群命名空间。</p>
+          <p class="field-help">保存登记后，可在集群准备记录中创建。</p>
         </el-form-item>
       </el-form>
     </EditorDialog>
@@ -402,7 +403,6 @@ async function removeRegistration(id: number) {
 </template>
 
 <style scoped>
-.namespace-intro { margin: 0; color: var(--hi-text-2); font-size: 13px; line-height: 1.6; }
 .allocation-return { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
 .namespace-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .namespace-editor-actions .el-button { margin: 0; }

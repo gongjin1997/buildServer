@@ -127,7 +127,7 @@ watch(() => [props.environmentId, route?.query.reference_key] as const, ([, key]
     <section class="hi-card stack" aria-label="配置反查">
       <div class="panel-heading">
         <h3>配置键反查（影响范围追踪）</h3>
-        <span class="muted">定位配置目录、部署单元覆盖、配置制品与工作负载模板中的引用位置</span>
+        <span class="muted">查找一个配置键在哪些地方被引用</span>
       </div>
       <form class="filter-bar reference-form" @submit.prevent="lookupReferences">
         <el-input v-model="refKey" placeholder="输入配置键名，如 DATASOURCE_URL 或 REDIS_URL" clearable aria-label="反查配置键" />
@@ -194,7 +194,7 @@ watch(() => [props.environmentId, route?.query.reference_key] as const, ([, key]
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column v-if="writable" fixed="right" label="操作" width="90">
+        <el-table-column v-if="writable" fixed="right" label="操作" align="center" header-align="center" class-name="operation-column" width="90">
           <template #default="{ row }">
             <el-button link type="danger" :disabled="busy" @click="removeDeprecation(row as Deprecation)">移除</el-button>
           </template>

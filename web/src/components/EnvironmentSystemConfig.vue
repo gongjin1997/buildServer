@@ -15,7 +15,7 @@ import { recycleObject } from '@/composables/useRecycle'
 import { errorMessage } from '@/domain/format'
 import {
   blankDraft, choiceOptions, configKinds, initialRowValue, isFileKind, isUnitScopedView, kindLabel, rowDraft,
-  secretRow, sourceLabel, splitList, unitSecretOverride, valueLabel, versionFor,
+  rowState, secretRow, sourceLabel, splitList, unitSecretOverride, valueLabel, versionFor,
   type SystemConfigDraft, type SystemConfigRow, type SystemConfigView, type SystemConfigWrite,
 } from '@/domain/systemConfig'
 import type { TableHandle } from '@/components/dataTable'
@@ -86,11 +86,11 @@ defineExpose({ reload })
 
 const kindChoices = computed(() => configKinds.filter((kind) => (props.view === 'sensitive') === kind.value.startsWith('secret_')))
 const columns = [
-  { field: 'key', title: '配置键', minWidth: 170 },
-  { field: 'value', title: '值', minWidth: 148 },
-  { field: 'enabled', title: '状态', minWidth: 90 },
-  { field: 'description', title: '描述', minWidth: 144 },
-  { field: 'groups', title: '分组', minWidth: 100 },
+  { field: 'key', title: '配置键', minWidth: 230 },
+  { field: 'value', title: '值', minWidth: 180 },
+  { field: 'enabled', title: '状态', minWidth: 92 },
+  { field: 'description', title: '描述', minWidth: 210 },
+  { field: 'groups', title: '分组', minWidth: 110 },
 ]
 const label = computed(() => ({
   global: '全局配置',
@@ -115,6 +115,8 @@ function openConfigEffect() {
 const selectedUnitLabel = computed(() => unitOptions.value.find((item) => item.value === unitId.value)?.label)
 const transferTarget = computed(() => selectedUnitLabel.value ? label.value + ' · ' + selectedUnitLabel.value : label.value)
 const rowValueLabel = (row: SystemConfigRow) => valueLabel(props.view, row)
+// A snapshot value read from the namespace's shared files is the same for every unit of that namespace.
+const sharedFileRow = (row: SystemConfigRow) => /application-(global|iac)\.properties/.test(row.description || '')
 const rowSourceLabel = (row: SystemConfigRow) => sourceLabel(row, unitId.value)
 
 const selected = ref<SystemConfigRow>()
@@ -482,7 +484,7 @@ async function recycleField(row: SystemConfigRow) {
               <el-dropdown-item @click="router.push({path:'/environments/'+environmentId,query:{tab:'tools',panel:'inputs',unit_id:unitId}})">查看渲染模板</el-dropdown-item>
             </template>
           </EnvironmentConfigTransfer>
-          <el-button v-if="canEffectConfig" type="success" plain :disabled="batchMode || !!selected" @click="openConfigEffect">配置生效</el-button>
+          <el-button v-if="canEffectConfig" type="primary" plain :disabled="batchMode || !!selected" @click="openConfigEffect">配置生效</el-button>
         </div>
       </template>
       <template #feedback>
@@ -511,7 +513,7 @@ async function recycleField(row: SystemConfigRow) {
       </template>
       <template #cell-description="{ row }">
         <el-input v-if="isEditing(row) && !unitId" v-model="draft.description" aria-label="描述" :disabled="controlsDisabled" />
-        <span v-else>{{ row.description || (row.label !== row.key && row.label) || row.target_path || '—' }}</span>
+        <span v-else>{{ row.description || (row.label !== row.key && row.label) || '—' }}</span>
       </template>
       <template #cell-groups="{ row }">
         <el-input v-if="isEditing(row) && !unitId" v-model="draft.groupsText" aria-label="分组" placeholder="多个分组用逗号分隔" :disabled="controlsDisabled" />
@@ -536,6 +538,8 @@ async function recycleField(row: SystemConfigRow) {
             <EnvironmentConfigValueField inline :model-value="draft.value" :choices="valueChoices" :type="row.type"
               :placeholder="draft.value === '' ? (row.has_value || draft.valueMode === 'replace' ? '空字符串' : '待填写') : undefined"
               :disabled="controlsDisabled" @update:model-value="updateRowValue" />
+            <el-button v-if="row.preset_value && draft.value !== row.preset_value" link type="primary" :disabled="controlsDisabled"
+              :title="row.preset_value" @click="updateRowValue(row.preset_value)">采用预置值</el-button>
             <el-button v-if="draft.valueMode === 'replace'" link type="primary" :disabled="controlsDisabled" @click="keepRowValue">还原输入</el-button>
             <el-button v-else-if="!row.has_value && !valueChoices.length && row.type !== 'boolean'"
               link type="primary" :disabled="controlsDisabled" @click="draft.valueMode = 'replace'">设为空字符串</el-button>
@@ -560,12 +564,10 @@ async function recycleField(row: SystemConfigRow) {
         <el-tag v-else-if="isReference" :type="row.referenced ? 'success' : 'info'" size="small">
           {{ row.referenced ? unitSecretOverride(row) ? '单元敏感值' : '已引用' : '未引用' }}
         </el-tag>
-        <el-tag v-else-if="row.source === '集群快照'" size="small" type="info">{{ row.has_value ? '快照值' : '待核对' }}</el-tag>
-        <el-tag v-else :type="row.enabled ? 'success' : 'info'" size="small">
-          {{ row.enabled ? '已启用' : '未启用' }}
-        </el-tag>
+        <el-tag v-else-if="row.source === '集群快照'" size="small" type="info">{{ !row.has_value ? '待核对' : sharedFileRow(row) ? '共享文件值' : '快照值' }}</el-tag>
+        <el-tag v-else :type="rowState(row).tone" size="small">{{ rowState(row).label }}</el-tag>
         <el-switch v-if="isEditing(row) && !unitId && !isInventory" v-model="draft.locked" aria-label="锁定环境值" active-text="锁定" :disabled="controlsDisabled" />
-        <small v-else-if="row.locked || row.inherits_common || unitId || row.read_only_source" class="config-group muted" :title="kindLabel(row)">{{ rowSourceLabel(row) }}</small>
+        <small v-else-if="row.locked || row.inherits_common || row.observed || unitId || row.read_only_source" class="config-group muted" :title="kindLabel(row)">{{ row.observed && !row.locked ? '集群快照值' : rowSourceLabel(row) }}</small>
       </template>
       <template #actions="{ row }">
         <RouterLink v-if="row.read_only_source && row.source_url" :to="row.source_url">查看来源</RouterLink>
@@ -611,7 +613,6 @@ async function recycleField(row: SystemConfigRow) {
 .key-line { display:flex; align-items:center; gap:8px; }
 .key-line .el-checkbox { margin:0; height:auto; }
 .batch-select { flex-wrap:wrap; }
-.config-key { font-family: var(--hi-font-mono); overflow-wrap: anywhere; }
 .config-group { display: block; line-height: 17px; overflow: hidden; text-overflow: ellipsis; }
 .config-controls { display: flex; align-items: center; gap: 8px; }
 .config-controls > .el-select { flex: 1 1 0; min-width: 0; }

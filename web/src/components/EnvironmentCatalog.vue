@@ -10,6 +10,7 @@ import { confirmAction, useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import { recycleObject } from '@/composables/useRecycle'
 import { useSession } from '@/stores/session'
+import { useResourceTypes } from '@/composables/useResourceTypes'
 import type { TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
@@ -23,6 +24,7 @@ const tables = {
   architecture: '部署架构',
 }
 const levels: Record<string, string> = { global: '环境全局', default: '环境默认', application: '环境内应用' }
+const { label: resourceLabel } = useResourceTypes()
 const aliases: Record<string, string> = { redis_cluster: 'redis', cce_cluster: 'cluster', ingress_elb: 'elb', iam: 'iam_endpoint' }
 const location = useListLocation(() => props.fixedApp ? 'app_bindings_' : 'catalog_')
 const category = computed(() => props.fixedCategory || (Object.keys(tables).includes(location.value('category')) ? location.value('category') : ''))
@@ -128,10 +130,10 @@ async function onTransferred() {
   emit('saved')
 }
 const columns = [
-  { field: 'key', title: '配置键', minWidth: 170 },
-  { field: 'groups', title: '分组 / 值来源', minWidth: 140 },
-  { field: 'value', title: '当前值', minWidth: 292 },
-  { field: 'description', title: '描述', minWidth: 178 },
+  { field: 'key', title: '配置键', minWidth: 210 },
+  { field: 'groups', title: '分组 / 值来源', minWidth: 130 },
+  { field: 'value', title: '当前值', minWidth: 220 },
+  { field: 'description', title: '描述', minWidth: 200 },
   { field: 'category', title: '分类', minWidth: 110 },
   { field: 'level', title: '归属', minWidth: 120 },
   { field: 'enabled', title: '状态', minWidth: 96 },
@@ -148,8 +150,8 @@ const instanceNames = computed(() => {
 })
 const localNames = (row:LegacyFields) => instanceNames.value.get(aliases[row.resource] || row.resource) || []
 const activeColumns = computed(() => props.fixedApp ? [
-  {field:'binding_category',title:'类别',minWidth:88}, {field:'resource',title:'资源类型',minWidth:118},
-  {field:'value',title:'资源名称',minWidth:186}, {field:'enabled',title:'状态',minWidth:76},
+  {field:'binding_category',title:'类别',minWidth:88}, {field:'resource',title:'资源类型',minWidth:170},
+  {field:'value',title:'资源名称',minWidth:200}, {field:'enabled',title:'状态',minWidth:96},
 ] : props.fixedCategory
   ? ['key','value','enabled','description','groups'].map(field => { const column = columns.find(c => c.field === field)!; return { ...column, title: field === 'groups' ? '分组' : field === 'value' ? '值' : column.title } })
   : category.value ? columns.filter((column) => column.field !== 'category') : columns)
@@ -328,10 +330,13 @@ async function save(remove = false) {
       </template>
       <template #cell-key="{ row }">
         <el-input v-if="isEditing(row) && customRequest" v-model="parameterKey" aria-label="申请参数名称" :disabled="controlsDisabled" />
-        <span v-else class="catalog-key">{{ row.key }}</span>
+        <span v-else class="config-key">{{ row.key }}</span>
       </template>
       <template #cell-binding_category="{row}">{{ row.key.startsWith('application::') ? '应用资源' : '基础设施' }}</template>
-      <template #cell-resource="{row}">{{ row.resource }}</template>
+      <template #cell-resource="{row}">
+        <template v-if="resourceLabel(row.resource)">{{ resourceLabel(row.resource) }}<small class="type-key">{{ row.resource }}</small></template>
+        <template v-else>{{ row.resource }}</template>
+      </template>
       <template #cell-category="{ row }">{{ tables[row.category as keyof typeof tables] }}</template>
       <template #cell-groups="{ row }">
         <el-select v-if="isEditing(row)" v-model="source" aria-label="值来源" :disabled="controlsDisabled">
@@ -374,9 +379,10 @@ async function save(remove = false) {
           <span v-else class="muted">{{ source === 'keep' ? '已设置' : '待填写' }}</span>
         </template>
         <span v-else-if="fixedApp && !row.bindings.length && localNames(row).length">{{ localNames(row).join('、') }}</span>
+        <span v-else-if="!row.bindings.length && (fixedApp || !row.has_value)" class="empty-dash">—</span>
         <template v-else>{{ row.bindings.length
           ? row.bindings.map((b: LegacyFields) => b.name + ' · ' + b.version).join('、')
-          : fixedApp ? '—' : !row.has_value ? '待填写' : row.secret ? '已设置' : row.value === '' ? '空字符串' : row.value }}</template>
+          : row.secret ? '已设置' : row.value === '' ? '空字符串' : row.value }}</template>
       </template>
       <template #cell-description="{ row }">
         <div v-if="isEditing(row) && customRequest" class="catalog-controls">
@@ -388,9 +394,11 @@ async function save(remove = false) {
         <span v-else>{{ row.description || '—' }}</span>
       </template>
       <template #cell-enabled="{ row }">
-        <span v-if="fixedApp">{{ row.enabled && row.bindings.length ? '应用已关联' : localNames(row).length ? '实例已关联' : '待关联' }}</span>
+        <el-tag v-if="fixedApp" size="small" effect="light" disable-transitions
+          :type="row.enabled && row.bindings.length ? 'success' : localNames(row).length ? 'primary' : 'info'">{{ row.enabled && row.bindings.length ? '应用已关联' : localNames(row).length ? '实例已关联' : '待关联' }}</el-tag>
         <el-switch v-else-if="isEditing(row)" v-model="enabled" aria-label="启用" :disabled="controlsDisabled" />
-        <template v-else>{{ row.support === 'inventory' ? '登记项' : row.enabled ? '已启用' : '未启用' }}</template>
+        <el-tag v-else size="small" effect="light" disable-transitions
+          :type="row.support === 'inventory' ? 'info' : !row.enabled ? 'info' : row.has_value || row.bindings.length ? 'success' : 'warning'">{{ row.support === 'inventory' ? '登记项' : !row.enabled ? '未启用' : row.has_value || row.bindings.length ? '已启用' : '待填写' }}</el-tag>
       </template>
       <template #actions="{ row }">
         <template v-if="isEditing(row)">
@@ -411,8 +419,8 @@ async function save(remove = false) {
 </template>
 
 <style scoped>
-.catalog-key { font-family: var(--hi-font-mono); overflow-wrap: anywhere; }
 .catalog-feedback { margin-bottom: 12px; }
+.type-key { display: block; color: var(--hi-text-3); font-size: var(--hi-type-caption); line-height: 18px; }
 .catalog-controls { display: flex; align-items: center; gap: 8px; }
 .catalog-controls > .el-select { flex: 1 1 0; min-width: 0; }
 .catalog-versions { display: flex; flex-wrap: wrap; gap: 6px; }

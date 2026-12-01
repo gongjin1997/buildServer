@@ -291,7 +291,11 @@ it('offers certificate mount Excel import to unit maintainers without exposing t
   const wrapper = await render(component, { unit_id: 5 }, ['service.config', 'certificate.view'])
   try {
     const tools = wrapper.get('[role="group"][aria-label="证书挂载导入导出"]')
-    expect(tools.findAll('button').map(item => item.text().trim())).toEqual(['导入', '导出'])
+    expect(tools.findAll('button').map(item => item.text().trim())).toEqual(['更多操作'])
+    await tools.get('button').trigger('click')
+    await flushPromises()
+    const menu = [...document.body.querySelectorAll('.el-dropdown-menu__item')].map(item => item.textContent?.trim())
+    expect(menu).toEqual(expect.arrayContaining(['导入', '导出']))
     expect(wrapper.find('[aria-label="下载原文件"]').exists()).toBe(false)
     expect(wrapper.find('[aria-label="删除证书"]').exists()).toBe(false)
   } finally {

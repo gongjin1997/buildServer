@@ -51,20 +51,27 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 			bump("attention")
 		}
 	}
+	// "enabled" and "locked" count what the 全局配置 list shows with the same filter: environment-level,
+	// non-sensitive rows. Application presets and unit overrides are not environment configuration.
 	config, err := s.DB.One(ctx, `SELECT
-		COUNT(CASE WHEN enabled=TRUE THEN 1 END) AS enabled,
-		COUNT(CASE WHEN enabled=TRUE AND locked=TRUE THEN 1 END) AS locked,
-		COUNT(CASE WHEN definition LIKE '%"secret":true%' THEN 1 END) AS sensitive,
-		COUNT(CASE WHEN enabled=TRUE AND definition LIKE '%"secret":true%' AND (ciphertext IS NULL OR ciphertext='') THEN 1 END) AS sensitive_pending
-		FROM environment_catalog WHERE environment_id=$1 AND deleted_at IS NULL AND category='runtime'`, env)
+		COUNT(CASE WHEN enabled=TRUE AND app_id=0 AND project_id=0 AND definition NOT LIKE '%"secret":true%' THEN 1 END) AS enabled,
+		COUNT(CASE WHEN enabled=TRUE AND locked=TRUE AND app_id=0 AND project_id=0 AND definition NOT LIKE '%"secret":true%' THEN 1 END) AS locked,
+		COUNT(CASE WHEN category='runtime' AND definition LIKE '%"secret":true%' THEN 1 END) AS sensitive,
+		COUNT(CASE WHEN category='runtime' AND enabled=TRUE AND definition LIKE '%"secret":true%' AND (ciphertext IS NULL OR ciphertext='') THEN 1 END) AS sensitive_pending
+		FROM environment_catalog WHERE environment_id=$1 AND deleted_at IS NULL AND category IN ('runtime','structure','deployment')`, env)
 	if err != nil {
 		return nil, err
 	}
+	// Count what the ledger lists. A selection's target_id is only a resource ID when its type is a resource
+	// type: cluster and namespace selections have their own ID spaces.
 	resources, err := s.DB.One(ctx, `SELECT COUNT(*) AS total,
-		COUNT(CASE WHEN check_status='failed' THEN 1 END) AS failed,
-		COUNT(CASE WHEN check_status='' OR check_status IS NULL THEN 1 END) AS unchecked
-		FROM resources WHERE deleted_at IS NULL AND (scope_type='environment' AND scope_id=$1
-		OR scope_type='platform' AND id IN (SELECT target_id FROM environment_selections WHERE environment_id=$1))`, env)
+		COUNT(CASE WHEN r.check_status='failed' THEN 1 END) AS failed,
+		COUNT(CASE WHEN r.check_status='' OR r.check_status IS NULL THEN 1 END) AS unchecked
+		FROM resources r WHERE r.deleted_at IS NULL AND ((r.scope_type='environment' AND r.scope_id=$1)
+		OR (r.scope_type='namespace' AND EXISTS (SELECT 1 FROM namespaces n WHERE n.id=r.scope_id AND n.environment_id=$1 AND n.deleted_at IS NULL))
+		OR (r.scope_type='platform' AND (EXISTS (SELECT 1 FROM environment_selections es WHERE es.environment_id=$1 AND es.target_type=r.type AND es.target_id=r.id)
+			OR EXISTS (SELECT 1 FROM service_resource_bindings b JOIN services sv ON sv.id=b.service_id AND sv.deleted_at IS NULL
+				JOIN namespaces n ON n.id=sv.namespace_id AND n.deleted_at IS NULL WHERE b.resource_id=r.id AND n.environment_id=$1))))`, env)
 	if err != nil {
 		return nil, err
 	}

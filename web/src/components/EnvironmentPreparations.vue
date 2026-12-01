@@ -146,7 +146,7 @@ async function retry(row: LegacyFields) {
 </script>
 <template>
   <div class="stack">
-    <p class="field-help">每次选择一个命名空间，核对或创建 Namespace、引用或写入镜像拉取 Secret。执行结果会显示在下方。
+    <p class="field-help">为一个命名空间准备 Namespace 与镜像拉取 Secret。
       <RouterLink v-if="!environment.namespaces?.length" :to="{ query: { ...route.query, tab: 'infra', panel: 'namespaces' } }">先关联命名空间</RouterLink>
     </p>
     <el-alert v-if="error && !open" :title="error" type="error" :closable="false" />

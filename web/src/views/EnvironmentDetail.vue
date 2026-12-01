@@ -21,7 +21,7 @@ const EnvironmentInfoEditor = defineAsyncComponent(() => import('@/components/En
 const EnvironmentOverview = defineAsyncComponent(() => import('@/components/EnvironmentOverview.vue'))
 const EnvironmentRenderConfig = defineAsyncComponent(() => import('@/components/EnvironmentRenderConfig.vue'))
 const EnvironmentCatalog = defineAsyncComponent(() => import('@/components/EnvironmentCatalog.vue'))
-const EnvironmentBaseline = defineAsyncComponent(() => import('@/components/EnvironmentBaseline.vue'))
+const EnvironmentSlotEditor = defineAsyncComponent(() => import('@/components/EnvironmentSlotEditor.vue'))
 const EnvironmentRequest = defineAsyncComponent(() => import('@/components/EnvironmentRequest.vue'))
 const EnvironmentNamespaces = defineAsyncComponent(() => import('@/components/EnvironmentNamespaces.vue'))
 const EnvironmentReleases = defineAsyncComponent(() => import('@/components/EnvironmentReleases.vue'))
@@ -52,6 +52,7 @@ const environmentList = typeof sourceList === 'string' && /^\/environments(?:\?|
 const bindings = ref<{ reload?: () => Promise<unknown> }>()
 const system = ref<{ reload?: () => Promise<unknown> }>()
 const requests = ref<{ reload?: () => Promise<unknown> }>()
+const ledger = ref<{ reload?: () => Promise<unknown> }>()
 const applicationResources = ref<{ reload?: () => Promise<unknown> }>()
 const overview = ref<{ reload?: () => Promise<unknown> }>()
 const profiles = computed(() => session.can('environment.config', 'config.manage', 'namespace.view', 'service.config'))
@@ -109,7 +110,6 @@ const tools = computed(() => [
 const toolPanel = computed(() => route.query.tab === 'tools' ? tools.value.find((t) => t.key === route.query.panel)?.key : undefined)
 const section = computed(() => toolPanel.value ? undefined : sections.value.find((s) => s.key === route.query.tab) || sections.value[0])
 const panel = computed(() => toolPanel.value || section.value?.panels.find((p) => p.key === route.query.panel)?.key || section.value?.panels[0]?.key)
-const editingResourceTargets = computed(() => panel.value === 'resources' && !!(route.query.focus_slot || route.query.mode === 'targets'))
 const visiblePanels = computed(() => {
   const panels: Panel[] = section.value?.panels || []
   return panels.filter(p => !p.parent || !panels.some(other => other.key === p.parent))
@@ -120,7 +120,7 @@ provide(editorReturnLabel, computed(() => toolPanel.value ? tools.value.find((t)
 const systemView = computed(() => ['global', 'control', 'unit', 'sensitive', 'certificates'].find((view) => view === panel.value) as
   'global' | 'control' | 'unit' | 'sensitive' | 'certificates' | undefined)
 function destination(tab: string, panel?: string) {
-  const query = { ...route.query, tab, panel, mode: undefined, focus_slot: undefined, choose_resource: undefined, for_slot: undefined }
+  const query = { ...route.query, tab, panel, mode: undefined, slot: undefined, focus_slot: undefined, choose_resource: undefined, for_slot: undefined }
   return { path: '/environments/' + id.value, query, state: { environmentList } }
 }
 function overviewLink(tab: string, panel: string, filters: LocationQueryRaw = {}) {
@@ -388,20 +388,15 @@ function namespacesUpdated() {
             <RouterLink v-for="p in visiblePanels" :key="p.key" :to="destination(section.key, p.key)"
               :aria-current="p.key === panel ? 'page' : p.key === currentPanel?.parent ? 'location' : undefined">{{ p.label }}</RouterLink>
           </nav>
+          <RouterLink v-if="panel === 'templates' && profiles" :to="destination('units','architecture')" class="tool-close">架构字段</RouterLink>
+          <RouterLink v-else-if="panel === 'architecture'" :to="destination('units','templates')" class="tool-close">返回应用预置</RouterLink>
         </div>
         <div role="tabpanel" id="environment-panel" :data-step="section?.key || 'tools'" :aria-labelledby="'env-tab-' + (section?.key || 'overview')" class="stack environment-panel">
-        <RouterLink v-if="panel === 'templates' && profiles" :to="destination('units','architecture')">维护资源绑定的架构字段</RouterLink>
         <EnvironmentOverview v-if="section?.key === 'overview'" :key="id" ref="overview" :environment-id="id" :panel-link="overviewLink" />
         <EnvironmentNamespaces v-else-if="panel === 'namespaces'" :environment="env" @updated="namespacesUpdated" />
         <template v-else-if="panel === 'resources'">
-          <template v-if="editingResourceTargets">
-            <RouterLink :to="destination('infra','resources')">返回资源台账</RouterLink>
-            <EnvironmentBaseline single-slot :key="id" ref="requests" :environment-id="id" :namespaces="env.namespaces" @saved="load" />
-          </template>
-          <template v-else>
-            <RouterLink v-if="session.can('environment.config', 'namespace.view')" :to="{ ...destination('infra','resources'), query: { ...destination('infra','resources').query, mode: 'targets' } }">环境资源绑定</RouterLink>
-            <Resources v-if="session.can('resource.view', 'resource.manage')" :environment-id="id" />
-          </template>
+          <Resources v-if="session.can('resource.view', 'resource.manage')" ref="ledger" :environment-id="id" />
+          <EnvironmentSlotEditor :key="id" :environment-id="id" :namespaces="env.namespaces" @saved="load(); ledger?.reload?.()" />
         </template>
         <EnvironmentPreparations v-else-if="panel === 'preparations'" :key="id" :environment="env" @updated="load" />
         <EnvironmentRequest v-else-if="panel === 'request'" :key="id + '/parameters'" ref="requests" :environment-id="id" @saved="load" />

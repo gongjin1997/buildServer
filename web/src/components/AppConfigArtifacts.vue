@@ -73,7 +73,7 @@ async function upload() {
         <div class="artifact-files"><p v-for="(hash, kind) in row.manifest.files" :key="kind"><strong>{{ kind }}</strong> <code>{{ hash }}</code></p>
         <p>普通引用 {{row.manifest.ordinary_refs.length}} 项 · 敏感引用 {{row.manifest.sensitive_refs.length}} 项</p></div>
       </template></el-table-column>
-      <el-table-column v-if="writable" fixed="right" label="操作" width="128"><template #default="{ row }"><el-button link type="primary" @click="editor?.openSource(String(row.id))">派生新版本</el-button></template></el-table-column>
+      <el-table-column v-if="writable" fixed="right" label="操作" align="center" header-align="center" class-name="operation-column" width="128"><template #default="{ row }"><el-button link type="primary" @click="editor?.openSource(String(row.id))">派生新版本</el-button></template></el-table-column>
     </el-table>
     <div class="artifact-mobile">
       <article v-for="row in rows" :key="row.id"><h3>{{row.version}}</h3><p>普通 {{row.manifest.global_count}} 项 · 敏感 {{row.manifest.secret_count}} 项</p><p class="muted">{{formatValue('created_at',row.created_at)}}</p>

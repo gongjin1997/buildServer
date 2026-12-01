@@ -103,6 +103,7 @@
   --hi-focus-ring: 0 0 0 3px rgba(29, 99, 240, 0.14);
   --hi-brand-gradient: linear-gradient(135deg, #4f8cf7 0%, #1d63f0 52%, #1748c4 100%);
   --hi-font-num: 'DIN Alternate', 'DIN Pro', Bahnschrift, 'Roboto', var(--hi-font-system);
-  --hi-font-mono: Consolas, 'JetBrains Mono', SFMono-Regular, Menlo, 'Liberation Mono', 'Noto Sans Mono CJK SC', 'Microsoft YaHei', monospace;
+  // Code, image references, digests and logs only. Config keys and object names use the UI font.
+  --hi-font-mono: ui-monospace, SFMono-Regular, 'SF Mono', 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'Microsoft YaHei', monospace;
   --el-font-family-monospace: var(--hi-font-mono);
 }

@@ -363,7 +363,7 @@ const tierOrgEntries = computed(() => {
                 ><template #default="{ row }">{{
                   formatValue("tier", row.tier)
                 }}</template></el-table-column
-              ><el-table-column fixed="right" label="操作" min-width="180"
+              ><el-table-column fixed="right" label="操作" align="center" header-align="center" class-name="operation-column" min-width="180"
                 ><template #default="{ row }"
                   ><el-button
                     link

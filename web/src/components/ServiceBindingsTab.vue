@@ -76,7 +76,7 @@ async function unbind(resourceId: number, name: string) {
 <template>
   <div class="stack">
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-alert title="只允许绑定平台共享资源，或当前环境、命名空间的资源。使用别名可在配置中通过 ${别名.属性} 引用。" type="info" :closable="false" />
+    <el-alert title="配置中可用 ${别名.属性} 引用已绑定的资源。" type="info" :closable="false" />
     <el-form v-if="writable && canReadResources" label-position="top" :disabled="busy" class="binding-form">
       <el-form-item label="资源"><el-select v-model="resource" filterable placeholder="选择当前环境可用资源" aria-label="绑定资源">
         <el-option v-for="r in available" :key="r.id" :value="r.id" :label="`${r.name} · ${r.scope_name}`" /></el-select></el-form-item>
@@ -88,7 +88,7 @@ async function unbind(resourceId: number, name: string) {
       <el-table-column prop="parent_name" label="取值上级" />
       <el-table-column label="创建依赖"><template #default="{ row }">{{ row.dependency_names?.join('、') || '—' }}</template></el-table-column>
       <el-table-column prop="version" label="当前引用版本" />
-      <el-table-column fixed="right" label="操作" width="160"><template #default="{ row }">
+      <el-table-column fixed="right" label="操作" align="center" header-align="center" class-name="operation-column" width="160"><template #default="{ row }">
         <el-button v-if="canReadResources" link type="primary"
           @click="router.push({ path: '/resources', query: { environment_id: environmentId, service_id: serviceId, q: row.name } })">查看</el-button>
         <el-button v-if="writable" link type="danger" @click="unbind(row.resource_id, row.name)">解除绑定</el-button>

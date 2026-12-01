@@ -35,6 +35,10 @@ export interface SystemConfigRow {
   source_url?: string
   inherits_common?: boolean
   has_common?: boolean
+  /** XAC preset value offered while the key is empty; never rendered by itself. */
+  preset_value?: string | null
+  /** Value observed in the cluster snapshot and not confirmed yet. */
+  observed?: boolean
   output_file?: string
   target_path?: string
   can_recycle?: boolean
@@ -86,7 +90,7 @@ export const configKinds: { value: ConfigKind; label: string }[] = [
   { value: 'secret_file', label: '敏感文件' },
 ]
 export const configStateChoices = [
-  { value: 'locked', label: '管控项' }, { value: 'enabled', label: '已启用' },
+  { value: 'locked', label: '管控项' }, { value: 'enabled', label: '已启用' }, { value: 'disabled', label: '未启用' },
   { value: 'pending', label: '待配置' }, { value: 'required', label: '必需项' },
   { value: 'overridden', label: '已覆盖' },
 ]
@@ -108,6 +112,11 @@ export function kindLabel(row: SystemConfigRow) {
 }
 export function secretRow(row: SystemConfigRow) {
   return !!row.secret || String(row.kind).startsWith('secret_')
+}
+/** Row status: an enabled key without a value renders nothing, so it reads as 待填写 rather than 已启用. */
+export function rowState(row: SystemConfigRow): { label: string; tone: 'success' | 'warning' | 'primary' | 'info' } {
+  if (!row.enabled) return row.observed ? { label: '待确认', tone: 'primary' } : { label: '未启用', tone: 'info' }
+  return row.has_value ? { label: '已启用', tone: 'success' } : { label: '待填写', tone: 'warning' }
 }
 export function valueLabel(view: SystemConfigView, row: SystemConfigRow) {
   if (view === 'sensitive' || secretRow(row)) return row.has_value ? '已配置' : '未配置'

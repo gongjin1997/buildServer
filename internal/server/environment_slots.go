@@ -149,6 +149,8 @@ func workspaceFilters(q *Request, r store.Row) bool {
 		return store.Bool(r["locked"])
 	case "enabled":
 		return store.Bool(r["enabled"])
+	case "disabled":
+		return !store.Bool(r["enabled"])
 	case "required":
 		return store.Bool(r["required"])
 	case "pending":

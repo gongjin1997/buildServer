@@ -2248,6 +2248,10 @@
           "output_file": {
             "type": "string"
           },
+          "preset_value": {
+            "nullable": true,
+            "type": "string"
+          },
           "target_path": {
             "type": "string"
           },
@@ -2265,6 +2269,7 @@
           "value_type",
           "label",
           "default_value",
+          "preset_value",
           "output_file",
           "target_path",
           "version",

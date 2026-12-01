@@ -106,7 +106,8 @@ func (s *Server) deploymentWorkspaceRoutes() {
 					continue
 				}
 				out = append(out, store.Row{"id": "slot-" + key, "slot_key": key, "type": typ, "name": name,
-					"type_label": slot["label"], "scope_name": "环境", "readiness": slot["readiness"], "requirement_keys": []string{key}})
+					"type_label": slot["label"], "scope_name": "环境", "readiness": slot["readiness"], "selected_id": slot["selected_id"],
+					"requirement_keys": []string{key}})
 			}
 		}
 		return page(q, out), nil

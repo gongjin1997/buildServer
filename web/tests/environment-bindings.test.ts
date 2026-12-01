@@ -12,7 +12,7 @@ import { useSession } from '../src/stores/session'
 import EnvironmentUnits from '../src/components/EnvironmentUnits.vue'
 import UnitBindingsEditor from '../src/components/UnitBindingsEditor.vue'
 import EnvironmentCatalog from '../src/components/EnvironmentCatalog.vue'
-import EnvironmentBaseline from '../src/components/EnvironmentBaseline.vue'
+import EnvironmentSlotEditor from '../src/components/EnvironmentSlotEditor.vue'
 import EnvironmentRequest from '../src/components/EnvironmentRequest.vue'
 import EnvironmentNamespaces from '../src/components/EnvironmentNamespaces.vue'
 import EnvironmentApplicationTemplate from '../src/components/EnvironmentApplicationTemplate.vue'
@@ -119,7 +119,7 @@ it('把快照中的工作负载登记为待核验单元，并对待核验单元�
   const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
   const { wrapper } = await setup(component, { tab: 'units', panel: 'units' })
   try {
-    expect(wrapper.text()).toContain('集群快照中有 1 个工作负载尚未登记为部署单元')
+    expect(wrapper.findAll('button').map(button => button.text())).toContain('登记快照工作负载（1）')
     expect(wrapper.get('.unit-pane').text()).toContain('待核验')
     expect(wrapper.get('.unit-pane').text()).toContain('audit:1.0.0')
     await wrapper.findAll('button').find((element) => element.text().startsWith('登记快照工作负载'))!.trigger('click')
@@ -385,33 +385,44 @@ it('保存当前环境下应用模板的版本和各类显式声明', async () =
   }
 })
 
-it('铺底清单按环境关联判断必需项，引导缺少实例的条目登记，保留普通查看权限', async () => {
+it('资源项弹窗按环境关联显示状态，引导缺少实例的条目登记，保留普通查看权限', async () => {
   const slots = [
     { id: 1, key: 'namespace', type: 'namespace', required: true, candidates: [],
-      readiness: { label: '环境命名空间', namespace_count: 2, status: 'configured', reason: '已关联 2 个' } },
+      readiness: { label: '环境命名空间', required: true, namespace_count: 2, status: 'configured', reason: '已关联 2 个' } },
     { id: 2, key: 'image_secret', type: 'image_secret', required: true, candidates: [],
-      readiness: { label: '镜像拉取 Secret', status: 'missing', reason: '1 / 2 个命名空间已有有效准备回执' } },
-    { id: 3, key: 'redis/cache', type: 'redis', required: false, candidates: [], source: '环境自定义',
-      readiness: { label: 'Redis · cache', status: 'optional' } },
+      readiness: { label: '镜像拉取 Secret', required: true, status: 'missing', reason: '1 / 2 个命名空间已有有效准备回执' } },
+    { id: 3, key: 'redis/cache', type: 'redis', label: 'Redis · cache', required: false, candidates: [], source: '环境自定义',
+      readiness: { label: 'Redis · cache', required: false, status: 'optional' } },
   ]
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/resource-slots')
-    ? { items: slots, total: slots.length } : path === '/api/resource-types' ? { types: {} } : { items: [], selections: {}, version: 1, entries: [] }) as typeof api.get)
-  const component = defineComponent({ render: () => h(EnvironmentBaseline, { environmentId: 5 }) })
-  const { wrapper } = await setup(component, { tab: 'infra', panel: 'baseline' })
+    ? { items: slots, total: slots.length } : path === '/api/resource-types' ? { types: {}, config_keys: {} }
+      : { items: slots.map(({ key, type }) => ({ key, type, status: 'optional', options: [] })), selections: {}, version: 1, entries: [] }) as typeof api.get)
+  const component = defineComponent({ render: () => h(EnvironmentSlotEditor, { environmentId: 5 }) })
+  const { wrapper, router } = await setup(component, { tab: 'infra', panel: 'resources', slot: 'redis/cache' })
+  const dialog = () => document.body.querySelector<HTMLElement>('.el-dialog')!
+  const buttons = () => [...dialog().querySelectorAll('button')].map(b => b.textContent?.trim())
   try {
     const session = useSession()
     const user = session.user!
     session.apply({ ...user, permissions: ['namespace.view', 'resource.manage', 'environment.config'], global_permissions: ['environment.config', 'resource.manage'] })
     await flushPromises()
-    expect(wrapper.text()).toContain('1 项待关联')
-    expect(wrapper.get('section[aria-label="必需项"]').text()).toContain('已关联 2 个')
-    expect(wrapper.get('section[aria-label="必需项"]').text()).toContain('1 / 2')
-    expect(new URL(wrapper.get('section[aria-label="按需项"]').findAll('a').find(a=>a.text()==='登记实例')!.attributes('href') || '', 'http://localhost').searchParams.get('for_slot')).toBe('redis/cache')
-    expect(wrapper.findAll('button').some(b => b.text() === '添加资源项')).toBe(true)
-    session.apply({ ...user, permissions: ['namespace.view'], global_permissions: [] })
+    expect(dialog().textContent).toContain('Redis · cache')
+    expect(dialog().textContent).toContain('按需')
+    const register = [...dialog().querySelectorAll('a')].find(a => a.textContent === '登记实例')!
+    expect(new URL(register.getAttribute('href') || '', 'http://localhost').searchParams.get('for_slot')).toBe('redis/cache')
+    expect(buttons()).toContain('移除资源项')
+    await router.push({ path: '/environments/5', query: { tab: 'infra', panel: 'resources', slot: 'image_secret' } })
     await flushPromises()
-    expect(wrapper.findAll('button').some(b => b.text() === '添加资源项' || b.text() === '移除')).toBe(false)
-    expect(wrapper.get('section[aria-label="按需项"]').findAll('a').map(a=>a.text())).toEqual(['application-iac.properties'])
-    expect(wrapper.text()).toContain('已关联 2 个')
+    expect(dialog().textContent).toContain('待准备')
+    expect(dialog().textContent).toContain('1 / 2')
+    expect(buttons()).not.toContain('移除资源项')
+    expect([...dialog().querySelectorAll('a')].map(a => a.textContent)).toContain('准备拉取凭据')
+    session.apply({ ...user, permissions: ['namespace.view'], global_permissions: [] })
+    await router.push({ path: '/environments/5', query: { tab: 'infra', panel: 'resources', slot: 'redis/cache' } })
+    await flushPromises()
+    expect(dialog().textContent).toContain('Redis · cache')
+    expect(buttons()).not.toContain('移除资源项')
+    expect(buttons()).not.toContain('保存关联')
+    expect([...dialog().querySelectorAll('a')].map(a => a.textContent)).not.toContain('登记实例')
   } finally { wrapper.unmount() }
 })

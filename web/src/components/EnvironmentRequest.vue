@@ -136,7 +136,6 @@ async function save() {
       <el-button link type="primary" @click="load()">重试</el-button>
     </el-alert>
     <el-alert v-if="error && !editing" :title="error" type="error" show-icon :closable="false" />
-    <header class="init-heading"><h2>基础设施配置项</h2><p>区域、云账号和资源空间用于资源申请。实例连接键见资源台账。</p></header>
     <EnvironmentCatalog ref="directory" :environment-id="environmentId" fixed-category="request" :editing-request="!!editing" @saved="load">
       <template #operations>
         <el-button v-if="writable" type="primary" :disabled="!ready || busy || changingEditor || editing" @click="edit()" aria-label="新增自定义申请参数" title="新增自定义申请参数">新增<span class="visually-hidden">自定义申请</span>参数</el-button>
@@ -168,8 +167,6 @@ async function save() {
 </template>
 
 <style scoped>
-.init-heading h2 { margin: 0; font-size: 18px; }
-.init-heading p { margin: 4px 0 0; color: var(--hi-text-2); font-size: 13px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .request-editor-frame { margin-bottom: 12px; }
 .request-editor {

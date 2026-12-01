@@ -104,15 +104,16 @@ watch([search, file, list.page, list.size], () => {
   <section class="render-workspace" :aria-busy="loading">
     <el-alert v-if="error" :title="error" type="error" :closable="false"><el-button link @click="reload">刷新</el-button></el-alert>
     <template v-if="view === 'common'">
-      <h2>公共配置</h2><p class="muted">多个环境共用这里的默认值。环境或部署单元有单独设置时，按该范围的配置生效。</p>
+      <h2>公共默认值</h2><p class="muted">所有环境共用，环境与部署单元的设置优先。</p>
       <div class="render-filters"><el-input v-model="search" clearable aria-label="搜索公共配置键" placeholder="搜索配置键或名称" />
         <el-select :model-value="file" @update:model-value="chooseFile($event || '')" clearable aria-label="筛选输出文件" placeholder="全部输出文件"><el-option v-for="f in outputFiles" :key="f" :label="f" :value="f" /></el-select></div>
-      <div v-if="rowCount" class="env-sheet-scroll common-key-scroll"><table class="env-sheet common-key-table"><thead><tr><th>公共配置键</th><th>默认值</th><th>渲染到</th><th>操作</th></tr></thead>
-        <tbody><tr v-for="row in keyPageRows" :key="row.key_name"><th scope="row"><code>{{ row.key_name }}</code><small v-if="row.label && row.label !== row.key_name">{{ row.label }}</small></th>
+      <div v-if="rowCount" class="env-sheet-scroll common-key-scroll"><table class="env-sheet common-key-table"><thead><tr><th>公共配置键</th><th>默认值</th><th>渲染到</th><th class="action-column">操作</th></tr></thead>
+        <tbody><tr v-for="row in keyPageRows" :key="row.key_name"><th scope="row"><span class="config-key">{{ row.key_name }}</span><small v-if="row.label && row.label !== row.key_name">{{ row.label }}</small></th>
           <td data-label="默认值"><template v-if="editing?.key_name === row.key_name">
             <el-switch v-if="row.value_type === 'boolean'" v-model="value" active-value="true" inactive-value="false" :aria-label="row.label" />
             <el-input v-else v-model="value" :type="row.key_name.endsWith('.xml')?'textarea':'text'" aria-label="公共默认值" /></template>
-            <span v-else>{{ row.default_value === null ? '未设置' : row.default_value || '空字符串' }}</span></td>
+            <template v-else><span v-if="row.default_value === null" class="empty-dash">—</span><span v-else>{{ row.default_value || '空字符串' }}</span>
+              <small v-if="row.default_value === null && row.preset_value">预置值 {{ row.preset_value }}</small></template></td>
           <td data-label="渲染到">{{ row.output_file }}</td><td class="common-key-actions" data-label="操作"><div class="render-actions">
             <template v-if="editing?.key_name === row.key_name"><el-button link :disabled="busy" @click="cancel">取消</el-button><el-button link type="primary" :loading="busy" @click="save">保存</el-button></template>
             <template v-else><el-button v-if="session.global('config.manage')" link type="primary" @click="edit(row)">编辑默认</el-button>
@@ -126,7 +127,7 @@ watch([search, file, list.page, list.size], () => {
     <template v-else>
       <h2>渲染模板与配置项</h2>
       <div class="render-filters"><label>部署单元
-        <select aria-label="查看部署单元的模板输入" :value="unit || ''" @change="$router.push({query:{ ...$route.query, unit_id: ($event.target as HTMLSelectElement).value || undefined, inputs_page: undefined }})">
+        <select class="native-select" aria-label="查看部署单元的模板输入" :value="unit || ''" @change="$router.push({query:{ ...$route.query, unit_id: ($event.target as HTMLSelectElement).value || undefined, inputs_page: undefined }})">
           <option value="">环境共享配置</option><option v-for="u in units" :key="u.value" :value="u.value">{{ u.label }}</option>
         </select></label><el-input v-model="search" placeholder="搜索当前文件的键" aria-label="搜索模板输入" clearable /></div>
       <p v-if="unit && report?.mode && report.mode !== 'managed'" class="muted">此单元当前沿用集群已有配置，整套接管后可预览渲染输入。</p>
@@ -134,7 +135,7 @@ watch([search, file, list.page, list.size], () => {
       <p v-if="report?.ready === false && report.missing?.length" role="status" class="muted">预览待补充 · {{ report.missing.join('、') }}</p>
       <div v-if="report && files.length" class="render-files">
         <label class="render-file-picker">输出文件
-          <select aria-label="选择输出文件" :value="file" @change="chooseFile(($event.target as HTMLSelectElement).value)">
+          <select class="native-select" aria-label="选择输出文件" :value="file" @change="chooseFile(($event.target as HTMLSelectElement).value)">
             <option v-for="f in files" :key="f.name" :value="f.name">{{ f.name }}</option>
           </select>
         </label>
@@ -143,7 +144,7 @@ watch([search, file, list.page, list.size], () => {
           <p v-if="!selectedFile.inputs.length" class="muted">{{ file === 'application-iac.properties' ? '关联环境基础设施后，这里显示可导出的普通连接键。' : '当前范围没有此文件的额外输入。' }}</p>
           <p v-else-if="!visibleInputs.length" class="muted" role="status">没有匹配的输入项。<el-button link type="primary" @click="search = ''">清除搜索</el-button></p>
           <ul class="render-keys"><li v-for="k in inputPageRows" :key="k.key+' '+k.path">
-            <div><code>{{ k.key }}</code><small>{{ k.source }}<template v-if="k.path"> · {{ k.path }}</template></small></div>
+            <div><span class="config-key">{{ k.key }}</span><small>{{ k.source }}<template v-if="k.path"> · {{ k.path }}</template></small></div>
             <span v-if="k.missing">待填写</span><span v-if="k.sensitive">敏感</span>
             <RouterLink v-if="k.editable" :to="local(k.key, k.sensitive)">查看配置</RouterLink>
           </li></ul>
@@ -170,11 +171,7 @@ watch([search, file, list.page, list.size], () => {
 }
 .render-filters > *, .render-files > * { min-width: 0; max-width: 100%; }
 .render-filters label, .render-file-picker { display: grid; gap: 4px; }
-.render-workspace select {
-  width: 100%; min-width: 0; max-width: 100%;
-  padding: 7px; text-overflow: ellipsis; color: inherit;
-  border: 1px solid var(--hi-border); border-radius: var(--hi-radius-sm); background: var(--hi-bg-card);
-}
+.render-workspace select { width: 100%; }
 .render-workspace small { display:block;color:var(--hi-text-2);font-size:12px;font-weight:normal; }
 .render-files { display: grid; grid-template-columns: minmax(150px, 26%) minmax(0, 1fr); align-items: start; gap: 16px; }
 .render-file-picker { display: none; }

@@ -278,7 +278,7 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 		if chosen != nil {
 			status, reason = "configured", "已关联本地记录"
 		} else if id > 0 {
-			reason = "原引用已失效或无权访问"
+			reason = s.staleSelectionReason(q.Context(), req.Type, id)
 		} else if !req.Required {
 			status, reason = "optional", "按需选择"
 		}
@@ -336,6 +336,24 @@ func (s *Server) readiness(q *Request, env int64, raw any, platform string, sele
 	return store.Row{"items": items, "missing": missingKeys}, nil
 }
 
+// Why a stored selection no longer resolves. A cluster whose connection was never completed (or was
+// disabled) is the common case and has its own remedy, so name it instead of calling the reference stale.
+func (s *Server) staleSelectionReason(ctx context.Context, typ string, id int64) string {
+	if typ == "cluster" {
+		if c, err := s.DB.One(ctx, "SELECT name,enabled,status FROM clusters WHERE id=$1 AND deleted_at IS NULL", id); err == nil {
+			name := "「" + store.String(c["name"]) + "」"
+			switch {
+			case c["status"] == "draft":
+				return "集群" + name + "的连接尚未配置"
+			case !store.Bool(c["enabled"]):
+				return "集群" + name + "已停用"
+			}
+			return "集群" + name + "不适用于当前环境级别"
+		}
+	}
+	return "原引用已失效或无权访问"
+}
+
 func publicRequestEntries(raw any) []any {
 	entries := []any{}
 	for _, v := range store.Array(raw) {
@@ -352,7 +370,7 @@ func publicRequestEntries(raw any) []any {
 
 func (s *Server) saveEnvironmentRequest(q *Request, tx *sql.Tx, env int64, m, plan store.Row) error {
 	ctx := q.Context()
-	environment, e := store.One(ctx, tx, "SELECT id,ingress,required_resources,platform FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", env)
+	environment, e := store.One(ctx, tx, "SELECT id,tier,ingress,required_resources,platform FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", env)
 	if e != nil {
 		return e
 	}

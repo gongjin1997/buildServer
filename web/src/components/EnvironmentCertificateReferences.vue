@@ -261,7 +261,7 @@ async function restore() {
           <code v-else>{{ row.mount_path }}</code>
         </template>
       </el-table-column>
-      <el-table-column v-if="writable" label="操作" width="140">
+      <el-table-column fixed="right" v-if="writable" label="操作" align="center" header-align="center" class-name="operation-column" width="140">
         <template #default="{ row }">
           <div class="pin-actions">
             <template v-if="editing === row.certificate_id">

@@ -94,7 +94,7 @@ func fieldKind(d store.Row) string {
 	return "env"
 }
 
-const fieldQuery = `SELECT c.*,k.key_name AS common_key,k.version AS common_version,k.value_type AS common_type,k.output_file,k.target_path,k.label AS common_label,
+const fieldQuery = `SELECT c.*,k.key_name AS common_key,k.version AS common_version,k.value_type AS common_type,k.output_file,k.target_path,k.label AS common_label,k.preset_value AS common_preset,
  CASE WHEN c.inherit_common AND c.value_text IS NULL AND k.key_name IS NOT NULL THEN TRUE ELSE FALSE END AS uses_common,
  CASE WHEN c.inherit_common THEN COALESCE(c.value_text,k.default_value) ELSE c.value_text END AS value_text,u.service_id AS override_id,u.value_text AS unit_value,u.ciphertext AS unit_cipher,u.enabled AS unit_enabled,u.referenced
  FROM environment_catalog c LEFT JOIN common_render_keys k ON k.key_name=c.key_name AND k.category=c.category AND k.level=c.level AND c.app_id=0 AND c.project_id=0

@@ -134,6 +134,9 @@
 .env-sheet tbody tr:nth-child(even) { background: var(--el-fill-color-lighter); }
 .env-sheet tbody tr:hover { background: var(--hi-bg-hover); }
 .env-sheet td, .env-sheet tbody th { overflow-wrap: anywhere; }
+.env-sheet :is(td[data-label="操作"], th.action-column) { padding-inline: 16px; text-align: center; white-space: nowrap; }
+.env-sheet td[data-label="操作"] > div { flex-wrap: nowrap; justify-content: center; }
+.env-sheet:not(.common-key-table) th.action-column { width: 1%; }
 .page-editor {
   flex: 1;
   display: flex;

@@ -613,5 +613,13 @@
       "UPDATE services SET lifecycle_mode='draft',unit_version=unit_version+1 WHERE lifecycle_mode='inventory' OR lower(trim(CAST(unit_attributes AS JSON)->>'containerType'))='cae'",
       "UPDATE services SET unit_attributes=(SELECT CAST(json_object_agg(a.key,CASE WHEN a.key='containerType' THEN '\"cce\"'::json ELSE a.value END) AS TEXT) FROM json_each(CAST(services.unit_attributes AS JSON)) a) WHERE lower(trim(CAST(unit_attributes AS JSON)->>'containerType')) IN ('cae','k8s','kubernetes')"
     ]
+  },
+  {
+    "version": 38,
+    "name": "xac-preset-descriptions",
+    "sql": [
+      "ALTER TABLE common_render_keys ADD COLUMN preset_value TEXT",
+      "@038_xac_presets.sql"
+    ]
   }
 ]

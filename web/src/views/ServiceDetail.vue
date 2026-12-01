@@ -287,9 +287,7 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
               <StatusTag v-if="record.deployment_status" :status="record.deployment_status" />
               <el-tag v-if="boundManaged && ready != null" size="small" :type="ready ? 'success' : 'warning'" effect="plain">{{ ready ? '资源就绪' : '待补资源' }}</el-tag>
             </div>
-            <p class="muted">
-              {{ isDraft ? '请先在线核验 CCE 工作负载，再发布镜像。' : imageOnly ? '跟踪已有工作负载，发布时只更新指定容器的镜像。' : '平台渲染并发布此单元的全部对象。' }}
-            </p>
+            <p v-if="!isDraft" class="muted">{{ imageOnly ? '发布时只更新指定容器的镜像。' : '平台渲染并发布此单元的全部对象。' }}</p>
           </div>
           <div class="table-actions">
             <el-select v-if="siblingOptions.length > 1" class="unit-switch" :model-value="id" filterable aria-label="切换部署单元" @change="switchUnit">
@@ -304,7 +302,7 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
           </div>
         </div>
         <el-alert v-if="isDraft" type="warning" show-icon :closable="false" title="此部署单元尚未在线核验 CCE 工作负载">
-          <p>核验会读取集群中的工作负载，确认 UID 与容器一致后转为纳管单元，之后才能发布镜像或发起整套接管。</p>
+          <p>核验通过后转为纳管单元，可发布镜像或发起整套接管。</p>
         </el-alert>
         <el-alert v-if="unavailableResources" title="补齐所需资源与配置后才可发布" type="warning" show-icon :closable="false">
           <p>{{ missingRequirements }}</p>

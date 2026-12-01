@@ -48,15 +48,34 @@ func fieldVersion(r store.Row, unit store.Row) any {
 	}
 	return fmt.Sprintf("%v:%v", version, unit["unit_version"])
 }
+
+// The description an administrator reads: the environment's own text, else the one seeded with the
+// common key. The list, its search, and the Excel exchange all use it.
+func fieldDescription(r, d store.Row) string {
+	if text := strings.TrimSpace(store.String(d["description"])); text != "" {
+		return text
+	}
+	if label := store.String(r["common_label"]); label != store.String(r["key_name"]) {
+		return label
+	}
+	return ""
+}
+
 func fieldPublic(r, unit store.Row, t unitTarget) store.Row {
 	// Keep the stored presence visible to users selecting a reference, including when it is currently unused.
 	has := r["value_text"] != nil || r["ciphertext"] != nil || r["unit_value"] != nil || r["unit_cipher"] != nil
 	r = projectField(r, t)
 	d := store.Object(r["definition"])
-	out := store.Row{"id": r["id"], "key": r["key_name"], "kind": fieldKind(d), "category": r["category"], "secret": store.Bool(d["secret"]), "support": d["support"], "groups": store.Strings(d["groups"]), "description": d["description"], "has_value": has, "filename": d["filename"], "mount_path": d["mount_path"], "source": r["source"], "version": r["version"], "base_version": fieldVersion(r, unit), "enabled": r["enabled"], "locked": r["locked"], "overridden": r["overridden"], "referenced": r["referenced"], "app_id": r["app_id"], "required": requiredKeys(t.Profile, t.App, "required_params")[store.String(r["key_name"])] || requiredKeys(t.Profile, t.App, "secret_refs")[store.String(r["key_name"])]}
+	out := store.Row{"id": r["id"], "key": r["key_name"], "kind": fieldKind(d), "category": r["category"], "secret": store.Bool(d["secret"]), "support": d["support"], "groups": store.Strings(d["groups"]), "description": fieldDescription(r, d), "has_value": has, "filename": d["filename"], "mount_path": d["mount_path"], "source": r["source"], "version": r["version"], "base_version": fieldVersion(r, unit), "enabled": r["enabled"], "locked": r["locked"], "overridden": r["overridden"], "referenced": r["referenced"], "app_id": r["app_id"], "required": requiredKeys(t.Profile, t.App, "required_params")[store.String(r["key_name"])] || requiredKeys(t.Profile, t.App, "secret_refs")[store.String(r["key_name"])]}
 	if !store.Bool(d["secret"]) {
 		out["value"] = r["value_text"]
+		// The XAC preset value is a suggestion for an empty key. It never takes part in rendering.
+		if r["common_preset"] != nil {
+			out["preset_value"] = r["common_preset"]
+		}
 	}
+	// A value taken from the cluster snapshot stays disabled until an administrator confirms it.
+	out["observed"] = d["baseline_source"] != nil && !store.Bool(r["enabled"]) && has
 	out["has_common"] = r["common_key"] != nil
 	out["inherits_common"] = store.Bool(r["uses_common"]) && !store.Bool(r["overridden"])
 	out["output_file"], out["target_path"] = r["output_file"], r["target_path"]
@@ -241,7 +260,7 @@ func (s *Server) systemFields(q *Request) (any, error) {
 		if category != "request" && store.Bool(d["secret"]) != (view == "sensitive") {
 			continue
 		}
-		if needle != "" && !strings.Contains(strings.ToLower(store.String(r["key_name"])+" "+store.String(d["description"])+" "+strings.Join(store.Strings(d["groups"]), " ")), needle) {
+		if needle != "" && !strings.Contains(strings.ToLower(store.String(r["key_name"])+" "+fieldDescription(r, d)+" "+strings.Join(store.Strings(d["groups"]), " ")), needle) {
 			continue
 		}
 		protected := protectedRecycleField(r)
@@ -277,9 +296,20 @@ func (s *Server) systemFields(q *Request) (any, error) {
 		}
 	}
 	out = filtered
-	sort.SliceStable(out, func(i, j int) bool {
-		return (store.Bool(out[i]["overridden"]) || store.Bool(out[i]["enabled"])) && !(store.Bool(out[j]["overridden"]) || store.Bool(out[j]["enabled"]))
-	})
+	// Rows that carry a value lead: values in effect, then snapshot values awaiting confirmation,
+	// then enabled keys still to be filled in. Keys stay alphabetical within each group.
+	rank := func(r store.Row) int {
+		switch {
+		case store.Bool(r["overridden"]) || store.Bool(r["enabled"]) && store.Bool(r["has_value"]):
+			return 0
+		case store.Bool(r["observed"]):
+			return 1
+		case store.Bool(r["enabled"]):
+			return 2
+		}
+		return 3
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
 	return page(q, out), nil
 }
 func (s *Server) saveSystemField(q *Request) (any, error) {

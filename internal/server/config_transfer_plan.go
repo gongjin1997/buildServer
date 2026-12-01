@@ -330,7 +330,7 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 		body["enabled"] = hasText
 	}
 	changed := fresh || unit && r["override_id"] == nil
-	if desc := c["描述"]; !fresh && desc != "" && desc != store.String(d["description"]) && (!unit || store.Int(d["owner_unit"]) == t.target.Service) {
+	if desc := c["描述"]; !fresh && desc != "" && desc != fieldDescription(r, d) && (!unit || store.Int(d["owner_unit"]) == t.target.Service) {
 		body["description"] = desc
 		changed = true
 	}

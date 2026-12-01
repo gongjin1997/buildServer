@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import SearchForm from '@/components/SearchForm.vue'
 import { clone, validateFields } from "@/domain/forms";
-import { Connection, EditPen, Link, View } from '@element-plus/icons-vue';
 import { errorMessage } from "@/domain/format";
 import { useWorkspaceStore } from "@/stores/workspace";
 import PageHeader from "@/components/PageHeader.vue";
 import EditorDialog from "@/components/EditorDialog.vue";
 import ResourceEntryFields from "@/components/ResourceEntryFields.vue";
 import ResourceConfigKeys from "@/components/ResourceConfigKeys.vue";
-import type { InfrastructureKey, ResourceTypeDefinition } from "@/domain/environmentInfrastructure";
+import EnvironmentSlotDialog from "@/components/EnvironmentSlotDialog.vue";
+import { slotState, type InfrastructureKey, type LedgerRow, type ResourceTypeDefinition, type SlotState } from "@/domain/environmentInfrastructure";
 import type { LegacyFields } from "@/api/legacy"
 import type { Field } from "@/components/Fields.vue";
 import { computed, onMounted, onScopeDispose, ref, watch } from "vue";
@@ -34,9 +34,9 @@ const listParams = computed(() => ({
   ...(props.environmentId ? { service_id: context.value.service_id, app_id: location.value('ledger_app'), project_id: location.value('ledger_project'), include_requirements: '1' } : context.value), ...fixedScope.value, q:route.query.q, type:route.query.type,
 }));
 const columns = computed(() => props.environmentId ? [
-  { field: 'name', title: '资源名称', minWidth: 160 }, { field: 'type', title: '资源类型' },
-  { field: 'scope_name', title: '所属范围' }, { field: 'bound_services', title: '绑定项目 / 应用', minWidth: 170 },
-  { field: 'link_status', title: '状态', minWidth: 84 }, { field: 'version', title: '版本', minWidth: 68 }, { field: 'updated_at', title: '最近更新', minWidth: 140 },
+  { field: 'type', title: '资源项', minWidth: 160 }, { field: 'name', title: '实例名称', minWidth: 180 },
+  { field: 'scope_name', title: '所属范围', minWidth: 104 }, { field: 'bound_services', title: '绑定项目 / 应用', minWidth: 160 },
+  { field: 'link_status', title: '状态', minWidth: 92 }, { field: 'version', title: '版本', minWidth: 60 }, { field: 'updated_at', title: '最近更新', minWidth: 140 },
 ] : [
   { field: 'name', title: '资源名称' }, { field: 'type', title: '资源类型' }, { field: 'scope_type', title: '作用域' },
   { field: 'scope_name', title: '范围对象' }, { field: 'bound_services', title: '已绑定服务', minWidth: 240 }, { field: 'version', title: '版本' },
@@ -75,6 +75,34 @@ const session = useSession(),
   checkingId = ref<number>();
 const keyType=ref(''), keysOpen=ref(false)
 function showKeys(type: string) { keyType.value=type; keysOpen.value=true }
+// Ledger rows are either a registered instance or a resource item that has no instance yet.
+const canEditSlots = computed(() => !!props.environmentId && session.environment(props.environmentId, 'environment.config'))
+const addingSlot = ref(false)
+function itemLabel(row: LedgerRow) {
+  const type = row.type || ''
+  return row.slot_key ? row.readiness?.label || row.type_label || type : types.value[type]?.label || row.type_label || type
+}
+function instanceName(row: LedgerRow) {
+  const r = row.readiness
+  if (!row.slot_key || !r) return row.name
+  if (r.namespace_count || r.prepared_namespace_count !== undefined) return r.reason
+  return r.target || ''
+}
+function ledgerState(row: LedgerRow): SlotState {
+  if (row.slot_key && row.readiness) return slotState({ type: row.type || '', selected_id: row.selected_id, readiness: row.readiness })
+  if (row.check_status === 'failed') return { label: '检测失败', tone: 'danger' }
+  if (row.check_status === 'success') return { label: '检测通过', tone: 'success' }
+  return row.requirement_keys?.length ? { label: '已关联', tone: 'primary' } : { label: '已登记', tone: 'info' }
+}
+function slotLink(key: string) {
+  return { path: '/environments/' + props.environmentId, query: { ...route.query, tab: 'infra', panel: 'resources', mode: undefined, slot: key } }
+}
+async function slotAdded() {
+  useWorkspaceStore().invalidate()
+  await table.value?.reload()
+  message.success('已添加资源项')
+}
+defineExpose({ reload: () => table.value?.reload() })
 const usage=ref<LegacyFields|null>(null),usageOpen=ref(false);
 const usageKindNames: Record<string, string> = {
   service_binding: '服务绑定',
@@ -299,7 +327,7 @@ async function save() {
       busy.value = false
       await router.replace({ path: '/environments/' + props.environmentId, query: { tab: 'infra', panel: 'resources',
         focus_slot: slot.key, choose_resource: String(created.id), project_id: route.query.project_id, app_id: route.query.app_id } })
-      message.success('实例已登记，请确认铺底项的关联')
+      message.success('实例已登记，请确认关联')
     } else {
       await table.value?.reload()
       message.success("资源已保存")
@@ -320,12 +348,12 @@ async function remove(row: LegacyFields) {
 <template><div class="stack" :class="{'collection-page':!environmentId}"><PageHeader :compact="!!environmentId" :title="platformOnly ? '平台共享资源' : '资源管理'" :refresh="()=>table?.reload()"/>
   <!-- @vue-generic {LegacyFields} -->
   <DataTable ref="table" :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate"
-    :aria-label="environmentId ? '资源台账' : '资源管理'" :action-width="environmentId ? 148 : 210"
+    :aria-label="environmentId ? '资源台账' : '资源管理'" :action-width="environmentId ? 150 : 210"
     :endpoint="environmentId ? '/api/environments/' + environmentId + '/resources' : '/api/resources'" :params="listParams"
-    :editing-row-key="visible ? editing?.id : undefined" :columns="columns" :mobile-fields="environmentId ? ['name','type','scope_name','bound_services','link_status','version'] : undefined">
+    :editing-row-key="visible ? editing?.id : undefined" :columns="columns" :mobile-fields="environmentId ? ['type','name','scope_name','bound_services','link_status','version'] : undefined">
     <template #toolbar>
       <SearchForm v-if="environmentId" label="资源查询条件" @submit="applyQuery()" @reset="applyQuery(true)">
-          <div class="search-keyword"><label for="ledger-name">资源名称</label><el-input id="ledger-name" v-model="search" clearable placeholder="输入资源名称" /></div>
+          <div class="search-keyword"><label for="ledger-name">关键词</label><el-input id="ledger-name" v-model="search" clearable placeholder="实例名称或资源项" /></div>
         <div><label for="ledger-type">资源类型</label><el-select id="ledger-type" v-model="typeFilter" placeholder="全部类型" clearable filterable>
           <el-option v-for="(item,key) in types" :key="key" :label="item.label" :value="key" />
           <el-option v-for="(label,key) in {cluster:'目标集群',namespace:'命名空间',image_secret:'镜像拉取 Secret'}" :key="key" :label="label" :value="key" />
@@ -355,37 +383,53 @@ async function remove(row: LegacyFields) {
     </div></template>
     <template #operations>
       <el-button v-if="canCreate" type="primary" :disabled="opening || busy" @click="edit()">登记资源</el-button>
-      <EnvironmentConfigTransfer v-if="environmentId" :environment-id="environmentId" view="resources" target="资源台账"
+      <EnvironmentConfigTransfer v-if="environmentId" :environment-id="environmentId" view="resources" target="资源台账" compact
         :query="location.value('q')" :resource-type="location.value('type')" :service-id="context.service_id" :project-id="Number(location.value('ledger_project')) || undefined" :app-id="Number(location.value('ledger_app')) || undefined"
-        :writable="canCreate" @applied="table?.reload()" />
+        :writable="canCreate" @applied="table?.reload()">
+        <template #menu>
+          <el-dropdown-item v-if="canEditSlots" divided @click="addingSlot = true">添加资源项</el-dropdown-item>
+          <el-dropdown-item v-if="session.global('platform.admin')" @click="router.push({ path: '/environments/' + environmentId, query: { tab: 'tools', panel: 'cce-baseline' } })">导入集群快照</el-dropdown-item>
+        </template>
+      </EnvironmentConfigTransfer>
     </template>
     <template v-if="!environmentId" #empty><el-button v-if="canCreate && !route.query.q && !route.query.type" link type="primary" @click="edit()">登记首个资源</el-button></template>
     <template v-if="environmentId" #cell-name="{row}">
-      <span>{{ row.name }}</span>
-      <small v-if="row.requirement_keys?.length" class="ledger-key">{{ row.requirement_keys.join('、') }}</small>
+      <span v-if="instanceName(row)">{{ instanceName(row) }}</span><span v-else class="empty-dash">—</span>
     </template>
     <template #cell-type="{row,value}">
-      {{ types[String(value)]?.label || row.type_label || value }}
-      <el-button v-if="environmentId && (types[row.type] || configKeys[row.type]?.length)" class="ledger-keys" link type="primary" @click="showKeys(row.type)">查看配置键</el-button>
+      <template v-if="environmentId">
+        <span class="ledger-item">{{ itemLabel(row) }}</span>
+        <small v-if="row.requirement_keys?.length" class="ledger-key">{{ row.requirement_keys.join('、') }}</small>
+      </template>
+      <template v-else>{{ types[String(value)]?.label || row.type_label || value }}</template>
     </template>
     <template v-if="environmentId" #cell-version="{row}">{{ row.version ?? '—' }}</template>
-    <template v-if="environmentId" #cell-link_status="{row}">{{ row.slot_key ? row.readiness?.status === 'configured' ? '已关联' : '待关联' : row.requirement_keys?.length ? '已关联' : '已登记' }}</template>
+    <template v-if="environmentId" #cell-link_status="{row}"><el-tag size="small" effect="light" :type="ledgerState(row).tone" disable-transitions>{{ ledgerState(row).label }}</el-tag></template>
     <template #actions="{row}">
-      <RouterLink v-if="row.slot_key" :to="{ path: '/environments/' + environmentId, query: { tab: 'infra', panel: 'resources', mode: 'targets', slot: row.slot_key } }">查看资源项</RouterLink>
+      <RouterLink v-if="row.slot_key" :to="slotLink(row.slot_key)">{{ row.readiness?.status === 'configured' ? '查看' : row.type === 'image_secret' ? '准备' : '关联' }}</RouterLink>
       <template v-else-if="visible && editing?.id === row.id">
         <el-button v-if="writable(draft)" link type="primary" :loading="busy" @click="save">保存</el-button>
         <el-button link :disabled="busy" @click="cancelEditor">{{ writable(draft) ? '取消' : '关闭' }}</el-button>
       </template>
-      <div v-else :class="environmentId ? 'row-icons' : 'row-actions'">
-        <el-button link type="primary" :disabled="opening || busy" :icon="environmentId ? writable(row) ? EditPen : View : undefined" :title="writable(row) ? '编辑资源' : '查看资源'" :aria-label="(writable(row) ? '编辑资源 ' : '查看资源 ') + row.name" @click="edit(row)"><span v-if="!environmentId">{{ writable(row) ? '编辑' : '查看' }}</span></el-button>
-        <el-button link type="primary" :icon="environmentId ? Connection : undefined" :loading="checkingId === row.id" :disabled="opening || busy || (checkingId != null && checkingId !== row.id)" title="连通检测" :aria-label="'连通检测 ' + row.name" @click="checkResource(row)"><span v-if="!environmentId">检测</span></el-button>
-        <RouterLink v-if="row.type==='swr' && row.scope_type==='platform' && session.global('settings.manage')" :to="{path:'/connections',query:{tab:'registry',edit:row.id,return_environment:environmentId,return_panel:'catalog',project_id:route.query.project_id,app_id:route.query.app_id}}">维护连接</RouterLink>
-        <el-button v-if="!environmentId || row.scope_type !== 'platform'" link :icon="environmentId ? Link : undefined" title="查看引用" :aria-label="'查看引用 ' + row.name" @click="showUsage(row)"><span v-if="!environmentId">引用</span></el-button>
-        <el-dropdown v-if="writable(row)" trigger="click">
+      <template v-else>
+        <el-button link type="primary" :disabled="opening || busy" :aria-label="(writable(row) ? '编辑资源 ' : '查看资源 ') + row.name" @click="edit(row)">{{ writable(row) ? '编辑' : '查看' }}</el-button>
+        <el-button link type="primary" :loading="checkingId === row.id" :disabled="opening || busy || (checkingId != null && checkingId !== row.id)" :aria-label="'连通检测 ' + row.name" @click="checkResource(row)">检测</el-button>
+        <RouterLink v-if="!environmentId && row.type==='swr' && row.scope_type==='platform' && session.global('settings.manage')" :to="{path:'/connections',query:{tab:'registry',edit:row.id}}">维护连接</RouterLink>
+        <el-button v-if="!environmentId" link :aria-label="'查看引用 ' + row.name" @click="showUsage(row)">引用</el-button>
+        <el-dropdown v-if="environmentId || writable(row)" trigger="click">
           <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
-          <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除资源</el-dropdown-item></el-dropdown-menu></template>
+          <template #dropdown><el-dropdown-menu>
+            <template v-if="environmentId">
+              <el-dropdown-item v-for="key in row.requirement_keys || []" :key="key" @click="router.push(slotLink(key))">更换关联{{ row.requirement_keys.length > 1 ? ' · ' + key : '' }}</el-dropdown-item>
+              <el-dropdown-item v-if="types[row.type] || configKeys[row.type]?.length" @click="showKeys(row.type)">查看配置键</el-dropdown-item>
+              <el-dropdown-item v-if="row.scope_type !== 'platform'" @click="showUsage(row)">查看引用</el-dropdown-item>
+              <el-dropdown-item v-if="row.type==='swr' && row.scope_type==='platform' && session.global('settings.manage')"
+                @click="router.push({path:'/connections',query:{tab:'registry',edit:row.id,return_environment:environmentId,return_panel:'catalog',project_id:route.query.project_id,app_id:route.query.app_id}})">维护连接</el-dropdown-item>
+            </template>
+            <el-dropdown-item v-if="writable(row)" :divided="!!environmentId" class="danger-item" @click="remove(row)">删除资源</el-dropdown-item>
+          </el-dropdown-menu></template>
         </el-dropdown>
-      </div>
+      </template>
     </template>
     <template #row-editor="{ row }">
       <section class="resource-inline" :aria-label="(writable(row) ? '编辑资源 ' : '查看资源 ') + row.name">
@@ -402,6 +446,7 @@ async function remove(row: LegacyFields) {
         :busy="busy" :can-create="canCreate" :platform-registry-draft="platformRegistryDraft" :types="types" :parents="parents"
         :creation-dependencies="creationDependencies" :attr-fields="attrFields" :writable="writable" />
   </EditorDialog>
+<EnvironmentSlotDialog v-if="environmentId && canEditSlots" v-model="addingSlot" :environment-id="environmentId" :types="types as Record<string, ResourceTypeDefinition>" @added="slotAdded" />
 <el-dialog v-model="keysOpen" :title="(types[keyType]?.label || keyType) + ' · 配置键'" width="min(560px, 94vw)" append-to-body>
     <ResourceConfigKeys expanded :items="configKeys[keyType] || []" :definition="types[keyType] as ResourceTypeDefinition" />
   </el-dialog>
@@ -409,8 +454,8 @@ async function remove(row: LegacyFields) {
 </div></template>
 
 <style scoped>
-.ledger-keys { display:block; margin:2px 0; padding:0; }
-.ledger-key { display:block; overflow-wrap:anywhere; color:var(--hi-text-2); }
+.ledger-item { font-weight: 500; }
+.ledger-key { display: block; overflow-wrap: anywhere; color: var(--hi-text-3); font-size: var(--hi-type-caption); line-height: 18px; }
 .resource-inline { display: grid; gap: 12px; min-width: 0; }
 .resource-inline :deep(.form-section) { background: transparent; box-shadow: none; border: 0; padding: 0; }
 .resource-inline :deep(.form-section-heading) { margin-bottom: 8px; }

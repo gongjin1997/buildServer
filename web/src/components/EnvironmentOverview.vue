@@ -54,7 +54,7 @@ const inventory = computed(() => {
         { count: units.draft, label: '个待核验', to: props.panelLink('units', 'units', { units_lifecycle: 'draft', units_q: undefined }) },
         { count: units.attention, label: '个发布异常', to: unitsLink },
       ] },
-    { label: '已启用配置', icon: Tickets, count: config.enabled, to: props.panelLink('config', 'global'),
+    { label: '已启用全局配置', icon: Tickets, count: config.enabled, to: props.panelLink('config', 'global', { system_global_state: 'enabled' }),
       notes: config.locked ? ['已锁定 ' + config.locked] : [],
       alerts: [{ count: config.sensitive_pending, label: '项敏感配置待补', to: props.panelLink('config', 'sensitive') }] },
     { label: '资源台账', icon: Connection, count: resources.total, to: props.panelLink('infra', 'resources'),
@@ -114,7 +114,7 @@ const activity = computed(() => {
               <summary>命名空间 <span class="num">{{ data.namespaces.length }}</span></summary>
               <ul class="namespace-list">
                 <li v-for="ns in data.namespaces" :key="ns.id">
-                  <strong class="mono">{{ ns.name }}</strong><span>{{ ns.cluster_name }} · 授权项目 {{ ns.projects }}</span>
+                  <strong>{{ ns.name }}</strong><span>{{ ns.cluster_name }} · 授权项目 {{ ns.projects }}</span>
                 </li>
               </ul>
             </details>

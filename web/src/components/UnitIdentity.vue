@@ -87,14 +87,14 @@ async function save() {
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <dl v-if="!editing" class="identity-grid">
-      <div><dt>部署单元名</dt><dd class="mono">{{ unit.name }}</dd></div>
-      <div><dt>XAC 标准部署单元</dt><dd class="mono">{{ unit.origin_du || '—' }}<small v-if="!unit.own_origin_du" class="muted">按应用推导</small></dd></div>
-      <div><dt>实际部署单元名</dt><dd class="mono">{{ unit.real_du_name || '—' }}<small v-if="!unit.own_real_du_name" class="muted">按映射推导</small></dd></div>
+      <div><dt>部署单元名</dt><dd>{{ unit.name }}</dd></div>
+      <div><dt>XAC 标准部署单元</dt><dd>{{ unit.origin_du || '—' }}<small v-if="!unit.own_origin_du" class="muted">按应用推导</small></dd></div>
+      <div><dt>实际部署单元名</dt><dd>{{ unit.real_du_name || '—' }}<small v-if="!unit.own_real_du_name" class="muted">按映射推导</small></dd></div>
       <div><dt>运行平台</dt><dd>CCE</dd></div>
       <div><dt>配置交付模式</dt><dd>{{ configDeliveryLabel }}</dd></div>
       <div v-for="field in attributes" :key="field.key">
         <dt>{{ field.label }}</dt>
-        <dd class="mono">{{ unit.attributes?.[field.key] || '—' }}<small v-if="inheritedAttribute(field.key)" class="muted">沿用应用部署架构</small></dd>
+        <dd>{{ unit.attributes?.[field.key] || '—' }}<small v-if="inheritedAttribute(field.key)" class="muted">沿用应用部署架构</small></dd>
       </div>
     </dl>
     <el-form v-else label-position="top" class="identity-form" :disabled="busy" @submit.prevent>

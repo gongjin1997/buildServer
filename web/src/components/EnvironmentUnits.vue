@@ -232,17 +232,13 @@ function canVerify(unit: CatalogUnit) {
           <el-checkbox v-if="emptyApps" v-model="showEmptyApps">显示未部署的应用（{{ emptyApps }}）</el-checkbox>
         </div>
         <div class="table-actions">
-          <el-button v-if="canRegister" type="warning" plain @click="registerOpen = true">登记快照工作负载（{{ snapshot?.creatable }}）</el-button>
+          <el-button v-if="canRegister" @click="registerOpen = true">登记快照工作负载（{{ snapshot?.creatable }}）</el-button>
           <div class="env-tool-group">
             <EnvironmentConfigTransfer :environment-id="environmentId" view="bindings" target="环境部署单元与资源绑定"
               :writable="session.can('service.config', 'service.create')" @applied="reload" />
           </div>
         </div>
       </div>
-      <el-alert v-if="canRegister" type="warning" show-icon :closable="false"
-        :title="`集群快照中有 ${snapshot?.creatable} 个工作负载尚未登记为部署单元`">
-
-      </el-alert>
       <div class="unit-summary" aria-label="生命周期统计">
         <span>共 <b>{{ units.length }}</b> 个部署单元</span>
         <span v-for="(item, key) in unitLifecycles" v-show="counts[key]" :key="key"><el-tag size="small" :type="item.type" effect="light">{{ item.label }}</el-tag> {{ counts[key] }}</span>
@@ -269,33 +265,35 @@ function canVerify(unit: CatalogUnit) {
               </div>
             </header>
             <template v-if="activeUnit">
-            <div class="unit-pane-head">
-              <label v-if="(activeNode.units?.length || 0) > 1">部署实例
-                <el-select :model-value="activeUnit.id" aria-label="选择部署实例" @update:model-value="selectInstance">
+            <div class="unit-pane-head unit-instance">
+              <div class="unit-instance-name">
+                <el-select v-if="(activeNode.units?.length || 0) > 1" :model-value="activeUnit.id" aria-label="选择部署实例" @update:model-value="selectInstance">
                   <el-option v-for="unit in activeNode.units" :key="unit.id" :value="unit.id" :label="unit.namespace_name + ' / ' + unit.name" />
                 </el-select>
-              </label>
-              <span v-else>{{ activeUnit.namespace_name }} / {{ activeUnit.name }}</span>
-              <div class="table-actions"><el-tag :type="unitLifecycle(activeUnit.lifecycle_mode).type" size="small">{{ unitLifecycle(activeUnit.lifecycle_mode).label }}</el-tag>
-                <RouterLink :to="unitLink(activeUnit)">打开单元详情</RouterLink></div>
+                <strong v-else>{{ activeUnit.namespace_name }} / {{ activeUnit.name }}</strong>
+                <el-tag :type="unitLifecycle(activeUnit.lifecycle_mode).type" size="small" effect="light">{{ unitLifecycle(activeUnit.lifecycle_mode).label }}</el-tag>
+                <span class="unit-readiness" :title="readiness(activeUnit).title">{{ readiness(activeUnit).label }}</span>
+              </div>
+              <div class="table-actions">
+                <el-button v-if="canVerify(activeUnit)" link type="primary" :loading="verifying === activeUnit.id" @click="verify(activeUnit)">在线核验</el-button>
+                <RouterLink :to="{ query: { ...route.query, tab: 'config', panel: 'unit', unit_id: String(activeUnit.id) } }">部署单元配置</RouterLink>
+                <RouterLink :to="unitLink(activeUnit)">打开单元详情</RouterLink>
+              </div>
             </div>
-            <div class="unit-state"><small v-if="activeUnit.latest_image || activeUnit.observed_image" class="mono">{{ activeUnit.latest_image || activeUnit.observed_image }}</small><span :title="readiness(activeUnit).title">{{ readiness(activeUnit).label }}</span>
-              <el-button v-if="canVerify(activeUnit)" link type="primary" :loading="verifying === activeUnit.id" @click="verify(activeUnit)">在线核验</el-button>
-              <RouterLink :to="{ query: { ...route.query, tab: 'config', panel: 'unit', unit_id: String(activeUnit.id) } }">部署单元配置</RouterLink>
-            </div>
+            <p v-if="activeUnit.latest_image || activeUnit.observed_image" class="unit-image mono">{{ activeUnit.latest_image || activeUnit.observed_image }}</p>
             <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"><el-button link @click="loadDetail">重试</el-button></el-alert>
             <template v-if="detail" :key="activeUnit.id">
-              <details class="identity-details"><summary>部署单元信息</summary>
+              <details class="unit-fold"><summary>部署单元信息</summary>
                 <UnitIdentity :environment-id="environmentId" :unit="detail" :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
               </details>
             </template>
             </template>
-            <p v-else class="muted">该应用暂无部署实例。</p>
+            <p v-else class="muted unit-empty">该应用暂无部署实例。</p>
             <section class="app-bindings"><h3>应用关联资源</h3>
               <EnvironmentCatalog :key="activeNode.id" :environment-id="environmentId" :fixed-app="activeNode.app.id" :fixed-project="activeNode.projectId" :instance-bindings="detail?.bindings"
                 fixed-category="architecture" @saved="saved" />
             </section>
-            <details v-if="detail && activeUnit" :key="activeUnit.id" class="identity-details" :open="instanceOpen" @toggle="instanceOpen = ($event.currentTarget as HTMLDetailsElement).open">
+            <details v-if="detail && activeUnit" :key="activeUnit.id" class="unit-fold" :open="instanceOpen" @toggle="instanceOpen = ($event.currentTarget as HTMLDetailsElement).open">
               <summary>部署实例绑定 · {{ activeUnit.name }}</summary>
               <UnitBindingsEditor v-if="instanceOpen" :environment-id="environmentId" :unit="detail" :resources="catalog.resources" @saved="saved" />
             </details>
@@ -328,20 +326,35 @@ function canVerify(unit: CatalogUnit) {
 </template>
 
 <style scoped>
-.units-toolbar, .unit-summary, .unit-pane-head, .unit-state, .unit-create { display:flex; gap:10px 16px; align-items:center; flex-wrap:wrap; }
-.units-toolbar, .unit-pane-head { justify-content:space-between; }
-.unit-layout { display:grid; grid-template-columns:minmax(175px,25%) minmax(0,1fr); align-items:start; gap:16px; }
-.unit-tree,.unit-pane { min-width:0; border:1px solid var(--hi-border); border-radius:var(--hi-radius-sm); padding:14px; }
-.app-bindings { min-width:0; }
-.app-bindings h3 { margin:0 0 8px; }
-.unit-tree h2,.unit-pane h2 { margin:0 0 8px; font-size:16px; overflow-wrap:anywhere; }
-.unit-tree :deep(.el-tree-node__content) { min-height:36px; }
-.unit-tree :deep(.el-tree-node__content > span) { overflow:hidden; text-overflow:ellipsis; }
-.identity-details summary { cursor:pointer; color:var(--hi-text-2); padding:6px 0; }
-.unit-tree small { color:var(--hi-text-2); margin-left:6px; }
-.unit-pane { display:grid; gap:16px; }
-.unit-pane-head p { margin:0; color:var(--hi-text-2); }
-.unit-create label { display:grid; gap:4px; min-width:160px; }
+.units-toolbar, .unit-summary, .unit-pane-head, .unit-create, .unit-instance-name { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
+.units-toolbar, .unit-pane-head { justify-content: space-between; }
+.units-toolbar { margin-bottom: 0; }
+.unit-summary { color: var(--hi-text-2); font-size: var(--hi-type-label); }
+.unit-summary b { color: var(--hi-text-1); font-weight: 600; }
+.unit-layout { display: grid; grid-template-columns: minmax(180px, 24%) minmax(0, 1fr); align-items: start; gap: 16px; }
+.unit-tree, .unit-pane { min-width: 0; border: 1px solid var(--hi-border); border-radius: var(--hi-radius-sm); }
+.unit-tree { padding: 12px 8px 8px; }
+.unit-pane { display: grid; gap: 14px; padding: 16px 18px; }
+.unit-tree h2 { margin: 0 8px 8px; color: var(--hi-text-2); font-size: var(--hi-type-label); font-weight: 600; }
+.unit-pane h2 { margin: 0; font-size: var(--hi-type-title); overflow-wrap: anywhere; }
+.unit-create { gap: 6px 18px; font-size: var(--hi-type-label); }
+.unit-instance { padding-top: 12px; border-top: 1px solid var(--hi-border-light); }
+.unit-instance-name { min-width: 0; gap: 8px 10px; overflow-wrap: anywhere; }
+.unit-instance-name strong { font-weight: 600; }
+.unit-instance-name .el-select { width: min(100%, 320px); }
+.unit-instance .table-actions { gap: 6px 18px; font-size: var(--hi-type-label); }
+.unit-instance .table-actions .el-button { margin: 0; padding: 0; }
+.unit-readiness { color: var(--hi-text-2); font-size: var(--hi-type-label); }
+.unit-image { margin: -6px 0 0; color: var(--hi-text-3); overflow-wrap: anywhere; }
+.unit-empty { margin: 0; }
+.app-bindings { min-width: 0; }
+.app-bindings h3 { margin: 0 0 10px; }
+.unit-fold { border-top: 1px solid var(--hi-border-light); padding-top: 10px; }
+.unit-fold summary { cursor: pointer; color: var(--hi-text-1); font-weight: 600; padding: 2px 0; }
+.unit-fold[open] summary { margin-bottom: 10px; }
+.unit-tree :deep(.el-tree-node__content) { min-height: 34px; border-radius: var(--hi-radius-sm); }
+.unit-tree :deep(.el-tree-node__content > span) { overflow: hidden; text-overflow: ellipsis; }
+.unit-tree small { color: var(--hi-text-3); margin-left: 6px; }
 .unit-navigation-tree {
   max-height: min(62vh, 40rem);
   overflow: auto;
@@ -353,7 +366,7 @@ function canVerify(unit: CatalogUnit) {
   outline-offset: -2px;
 }
 @container environment (max-width: 720px) {
-  .unit-layout { grid-template-columns:minmax(0,1fr); }
+  .unit-layout { grid-template-columns: minmax(0, 1fr); }
   .unit-navigation-tree { max-height: min(34vh, 16rem); }
 }
 </style>

@@ -393,7 +393,7 @@ func protectNamespaceDetach(ctx context.Context, db store.Queryer, id int64) err
 	}
 	// Resources scoped to the namespace stop belonging to the environment once it is detached, so selections and
 	// catalog bindings that point at them must be cleared first (OLD-ENV-12).
-	selected, err := store.Query(ctx, db, `SELECT es.requirement FROM environment_selections es JOIN resources res ON res.id=es.target_id AND res.scope_type='namespace' AND res.scope_id=$1
+	selected, err := store.Query(ctx, db, `SELECT es.requirement FROM environment_selections es JOIN resources res ON res.id=es.target_id AND res.type=es.target_type AND res.scope_type='namespace' AND res.scope_id=$1
 		JOIN environments e ON e.id=es.environment_id AND e.deleted_at IS NULL ORDER BY es.requirement`, id)
 	if err != nil {
 		return err

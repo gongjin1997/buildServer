@@ -331,7 +331,7 @@ async function showExisting() {
   <div class="stack cce-baseline-panel">
     <section class="hi-card" aria-label="导入集群快照">
       <div class="panel-heading"><h2>导入集群快照</h2><span class="muted">当前环境 #{{ environmentId }}</span></div>
-      <el-alert type="info" :closable="false" show-icon title="从真实 cce-snapshot 建立离线基线；不连接集群，也不表示工作负载已纳管。" />
+      <el-alert type="info" :closable="false" show-icon title="从集群快照建立离线基线，不连接集群。" />
       <form class="baseline-form" @submit.prevent="previewBaseline">
         <div class="baseline-input">
           <label for="cce-snapshot">当前环境的快照 JSON</label>
@@ -342,7 +342,7 @@ async function showExisting() {
             <span v-else-if="filename" class="baseline-filename" :title="filename">已选择：{{ filename }}</span>
             <span v-else class="muted">未选择文件</span>
           </div>
-          <span id="cce-file-help" class="muted">原始 swr-cce-snapshot-v1 或 swr-cce-baseline-input-v1 现场包，仅 1 个文件，最大 4 MiB；集群由后端匹配。</span>
+          <span id="cce-file-help" class="muted">支持 swr-cce-snapshot-v1 与 swr-cce-baseline-input-v1，单个文件，最大 4 MiB。</span>
           <p v-if="fileError" role="alert" class="text-danger">{{ fileError }}</p>
         </div>
         <div class="baseline-input">
@@ -413,7 +413,7 @@ async function showExisting() {
         </tr></tbody>
       </table>
       <div v-if="preview.result.already_applied"><p role="status">该输入已导入，无需重复确认。</p><el-button @click="showExisting">查看既有基线</el-button></div>
-      <p v-else class="muted">确认仅保存当前环境的离线基线，后续仍需接入工作负载并配置缺失字段。</p>
+      <p v-else class="muted">只保存当前环境的离线基线。</p>
       <el-button v-if="!preview.result.already_applied" type="primary" :loading="busy === 'apply'" :disabled="!canApply" @click="applyBaseline">确认导入</el-button>
     </section>
 
@@ -467,7 +467,7 @@ async function showExisting() {
       </section>
       <section class="hi-card" aria-label="快照工作负载">
         <h3>快照工作负载</h3>
-        <p class="muted">导入会把这些工作负载登记为待核验的部署单元；在线核验确认线上对象后才能发布。实际状态请在环境的“部署单元”中核对。</p>
+        <p class="muted">导入后登记为待核验的部署单元，在线核验后才能发布。</p>
         <table class="baseline-table" aria-label="快照工作负载">
           <thead><tr><th scope="col">工作负载</th><th scope="col">命名空间 / 应用</th><th scope="col">容器 / 镜像</th><th scope="col">基线状态</th></tr></thead>
           <tbody><tr v-for="unit in visibleUnits" :key="unit.key">
@@ -481,7 +481,7 @@ async function showExisting() {
         <ListPager v-model:page="unitPage" v-model:size="unitSize" :total="units.length" />
       </section>
       <section class="hi-card" aria-label="字段清单">
-        <h3>字段作用域与配置状态</h3><p class="muted">仅展示字段元数据，不展示普通配置值、密钥或证书内容。</p>
+        <h3>字段作用域与配置状态</h3><p class="muted">只显示字段元数据，不含取值。</p>
         <div class="baseline-filters">
           <label>字段状态<select v-model="fieldState" aria-label="字段状态"><option value="">全部</option><option value="pending">待配置</option><option value="recorded">已记录</option></select></label>
           <label>字段作用域<select v-model="fieldScope" aria-label="字段作用域"><option value="">全部</option><option v-for="scope in scopes" :key="scope" :value="scope">{{ label(scope) }}</option></select></label>

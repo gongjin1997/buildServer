@@ -29,7 +29,7 @@ func (s *Server) environmentRenderKeys(q *Request) (any, error) {
 	if !s.envVisible(q.Context(), q.User, q.ID()) {
 		return nil, missing()
 	}
-	rows, err := s.DB.Query(q.Context(), `SELECT k.key_name,k.category,k.value_type,k.label,k.default_value,k.output_file,k.target_path,k.version,c.id AS field_id,
+	rows, err := s.DB.Query(q.Context(), `SELECT k.key_name,k.category,k.value_type,k.label,k.default_value,k.preset_value,k.output_file,k.target_path,k.version,c.id AS field_id,
  c.locked,c.enabled,c.inherit_common,c.value_text AS environment_value
  FROM common_render_keys k LEFT JOIN environment_catalog c ON c.environment_id=$1 AND c.app_id=0 AND c.project_id=0 AND c.level=k.level
  AND c.category=k.category AND c.key_name=k.key_name AND c.deleted_at IS NULL ORDER BY k.output_file,k.key_name`, q.ID())

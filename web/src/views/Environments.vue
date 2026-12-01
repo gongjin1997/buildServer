@@ -272,7 +272,7 @@ async function remove(id: number) {
 }
 .env-card code {
   margin: 4px 0 0 46px;
-  font: 12px/1.5 var(--hi-font-mono);
+  font: 12px/1.5 var(--el-font-family);
   color: var(--hi-text-2);
   overflow-wrap: anywhere;
 }

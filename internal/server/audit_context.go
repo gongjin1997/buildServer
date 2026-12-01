@@ -80,7 +80,7 @@ var auditActions = map[string]string{
 	"environment.unit.workload.template": "设置部署单元工作负载模板", "environment.namespace.add": "分配环境命名空间",
 	"environment.namespace.remove": "移除环境命名空间", "environment.preset.apply": "应用环境预置",
 	"environment.prepare": "准备环境资源", "environment.prepare.retry": "重试环境准备",
-	"config.common.update": "更新公共渲染配置", "environment.slot.add": "添加环境铺底项", "environment.slot.remove": "移除环境铺底项",
+	"config.common.update": "更新公共渲染配置", "environment.slot.add": "添加环境资源项", "environment.slot.remove": "移除环境资源项",
 	"environment.request.save": "保存初始化参数或资源关联", "environment.resource.check": "检测资源",
 	"environment.catalog.update": "编辑目录配置", "environment.catalog.upgrade": "升级环境目录", "environment.config_deprecation.save": "保存废弃配置规则", "environment.config_deprecation.delete": "删除废弃配置规则",
 	"environment.isolation.retry": "重试环境隔离", "environment.certificates.metadata": "修改证书分组与描述", "environment.fields.batch": "批量保存环境配置", "environment.field.save": "保存环境配置项",

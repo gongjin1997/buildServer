@@ -289,6 +289,7 @@ type CommonRenderKey struct {
 	ValueType    string  `json:"value_type"`
 	Label        string  `json:"label"`
 	DefaultValue *string `json:"default_value"`
+	PresetValue  *string `json:"preset_value"`
 	OutputFile   string  `json:"output_file"`
 	TargetPath   string  `json:"target_path"`
 	Version      int64   `json:"version"`

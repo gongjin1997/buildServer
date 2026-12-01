@@ -79,7 +79,7 @@ func (s *Server) addEnvironmentSlot(q *Request) (any, error) {
 		}
 		for _, req := range requirements(entries, store.String(r["platform"])) {
 			if req.Key == key {
-				return conflict("清单中已有此铺底项")
+				return conflict("已有此资源项，同类型需要多项时请填写名称区分")
 			}
 		}
 		created = true
@@ -118,7 +118,7 @@ func (s *Server) removeEnvironmentSlot(q *Request) (any, error) {
 			}
 		}
 		if len(entries) == len(kept) {
-			return conflict("只能移除本环境添加的铺底项")
+			return conflict("只能移除本环境添加的资源项")
 		}
 		if err := saveSlotDeclarations(ctx, tx, env, q.User.ID(), kept); err != nil {
 			return err
