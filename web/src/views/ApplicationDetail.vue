@@ -413,9 +413,9 @@ const tierOrgEntries = computed(() => {
                 >构建版本与日志</el-button
               ><el-button
                 v-if="
-                  session.can('deploy.view') && session.user?.deploy_enabled
+                  session.can('service.deploy') && session.user?.deploy_enabled
                 "
-                @click="go('/releases')"
+                @click="go('/releases', { action: 'publish' })"
                 >选择环境发布</el-button
               >
             </div></template
@@ -532,11 +532,11 @@ const tierOrgEntries = computed(() => {
             v-if="
               row.status === 'success' &&
               session.user?.deploy_enabled &&
-              session.can('deploy.view')
+              session.can('service.deploy')
             "
             link
             type="primary"
-            @click="go('/releases', { app_id: row.app_id, job_id: row.id })"
+            @click="go('/releases', { action: 'publish', app_id: row.app_id, job_id: row.id })"
             >发布此版本</el-button
           ></template
         ></DataTable

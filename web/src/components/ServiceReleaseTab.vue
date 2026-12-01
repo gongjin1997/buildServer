@@ -8,11 +8,11 @@ import ServiceRevisions from './ServiceRevisions.vue'
 
 defineProps<{
   id: number; currentRevision?: number; deployedRevision?: number | null; activeDeployment?: number | null
-  canDeploy: boolean; unavailableResources: boolean; canRestart: boolean; canOperate: boolean
+  canRestart: boolean; canOperate: boolean
   canRollback: boolean; deployEnabled: boolean; isDraft: boolean; busy: boolean
 }>()
 const sub = defineModel<string>('sub', { required: true })
-const emit = defineEmits<{ publish: []; restart: []; abort: [id: number]; rollback: [id: number] }>()
+const emit = defineEmits<{ restart: []; abort: [id: number]; rollback: [id: number] }>()
 const router = useRouter()
 const history = ref<TableHandle>()
 defineExpose({ reload: () => history.value?.reload() })
@@ -26,9 +26,8 @@ defineExpose({ reload: () => history.value?.reload() })
     </nav>
     <ServiceRevisions v-if="sub === 'revisions'" :id="id" :current="currentRevision" :deployed="deployedRevision ?? undefined" />
     <template v-else>
-      <div class="table-actions">
-        <el-button v-if="canDeploy" type="primary" :disabled="unavailableResources" @click="emit('publish')">选择版本发布</el-button>
-        <el-button v-if="canRestart"
+      <div v-if="canRestart" class="table-actions">
+        <el-button
           :disabled="busy || !deployedRevision" @click="emit('restart')">重新发布</el-button>
       </div>
       <el-alert v-if="isDraft" title="待核验部署单元不能发布，请先在线核验。" type="info" :closable="false" />

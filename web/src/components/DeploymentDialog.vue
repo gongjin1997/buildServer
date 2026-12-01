@@ -2,6 +2,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 import type { ReleaseTarget, BuildJob } from '@/api/generated'
 import { computed, ref, shallowRef, watch } from "vue";
+import { ElMessage } from "element-plus";
 import { getActivePinia } from "pinia";
 import { useRouter } from "vue-router";
 import { ApiError, api, timeouts } from "@/api/http";
@@ -170,10 +171,19 @@ async function submit() {
     });
     keys.done(path, body);
     clean();
+    const service = record.value
+    const canViewRelease = !session?.user || (service && (
+      session.scoped('namespace', service.namespace_id, 'deploy.view') ||
+      session.scoped('project', service.project_id, 'deploy.view')
+    ))
     emit("submitted", result.id);
     emit("close");
     window.dispatchEvent(new Event("swr-v4:inbox-changed"));
-    await router.push(`/releases/${result.id}`);
+    if (canViewRelease) await router.push(`/releases/${result.id}`);
+    else {
+      ElMessage.success(`已提交发布 #${result.id}`);
+      await router.push(`/services/${service!.id}`);
+    }
   } catch (e) {
     error.value = errorMessage(e, "提交失败");
     if (e instanceof ApiError && e.code === 'RELEASE_PLAN_CHANGED') refreshPreview();

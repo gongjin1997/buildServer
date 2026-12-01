@@ -30,7 +30,7 @@ const canCancel = computed(() => {
 })
 const canDeploy = computed(() => {
   const current = job.value
-  return !!current && current.status === 'success' && !!current.digest && !!session.user?.deploy_enabled && session.can('deploy.view')
+  return !!current && current.status === 'success' && !!current.digest && !!session.user?.deploy_enabled && session.can('service.deploy')
 })
 const canReconcile = computed(() => {
   const current = job.value
@@ -154,7 +154,7 @@ async function reconcile() {
       <footer class="job-footer action-group">
         <div class="action-group">
           <el-button link type="primary" @click="router.push(`/jobs/${id}`)">查看任务详情</el-button>
-          <el-button v-if="canDeploy" link type="primary" @click="router.push({ path: '/releases', query: { project_id: job?.project_id, app_id: job?.app_id, job_id: id } })">发布此镜像</el-button>
+          <el-button v-if="canDeploy" link type="primary" @click="router.push({ path: '/releases', query: { action: 'publish', project_id: job?.project_id, app_id: job?.app_id, job_id: id } })">发布此镜像</el-button>
         </div>
         <div class="action-group">
           <el-button v-if="canReconcile" type="primary" plain :loading="reconciling" @click="reconcile">核对仓库结果</el-button>

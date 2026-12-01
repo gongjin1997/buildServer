@@ -60,7 +60,7 @@ const jobs: NavItem = { path: '/jobs', title: '构建记录', permission: ['job.
 const releases: NavItem = {
   path: '/releases',
   title: '发布中心',
-  permission: ['deploy.view'],
+  permission: ['deploy.view', 'service.deploy'],
   icon: 'rocket',
   deployment: true,
 }

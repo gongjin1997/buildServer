@@ -207,10 +207,10 @@ onMounted(load)
           ><template #actions="{ row }"
             ><el-button link type="primary" @click="router.push('/jobs/' + row.id)">详情</el-button
             ><el-button
-              v-if="row.status === 'success' && row.digest && session.user?.deploy_enabled && session.can('deploy.view')"
+              v-if="row.status === 'success' && row.digest && session.user?.deploy_enabled && session.can('service.deploy')"
               link
               type="primary"
-              @click="router.push({ path: '/releases', query: { project_id: selected.id, app_id: app.id, job_id: row.id } })"
+              @click="router.push({ path: '/releases', query: { action: 'publish', project_id: selected.id, app_id: app.id, job_id: row.id } })"
               >发布此版本</el-button
             ></template
           ></DataTable

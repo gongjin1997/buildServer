@@ -325,10 +325,10 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
 
         <ServiceReleaseTab v-else-if="tab === 'release'" ref="history" v-model:sub="sub" :id="id"
           :current-revision="record.current_revision_id" :deployed-revision="record.deployed_revision_id"
-          :active-deployment="record.active_deployment_id" :can-deploy="canDeploy" :unavailable-resources="unavailableResources"
+          :active-deployment="record.active_deployment_id"
           :can-restart="can('service.operate') && !!session.user?.deploy_enabled && !isDraft"
           :can-operate="can('service.operate')" :can-rollback="can('service.rollback')" :deploy-enabled="!!session.user?.deploy_enabled"
-          :is-draft="isDraft" :busy="busy" @publish="publishing = id" @restart="operation('restart')"
+          :is-draft="isDraft" :busy="busy" @restart="operation('restart')"
           @abort="abortRollout" @rollback="rollbackDeployment = $event" />
 
         <ServiceRuntimeTab v-else-if="tab === 'runtime'" v-model:sub="sub" :id="id" :state="runtimeState" />
