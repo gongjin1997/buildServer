@@ -40,7 +40,7 @@ const record = ref<LegacyFields & NamedRecord>(),
   orgDraft = ref<ProjectRegistryOrg[]>([]),
   registryOptions = ref<NamedRecord[]>([]);
 async function startEditOrgs() {
-  if (!project.value || !session.global("project.manage") || orgsBusy.value) return;
+  if (!project.value || !session.platformAdmin || orgsBusy.value) return;
   orgsBusy.value = true;
   orgsError.value = "";
   try {
@@ -83,15 +83,21 @@ async function saveOrgs() {
 watch(
   [() => record.value?.id, () => route.query.edit_orgs],
   async ([loadedId, flag]) => {
-    if (!loadedId || !project.value || flag !== "1" || !session.global("project.manage")) return;
+    if (!loadedId || !project.value || flag !== "1" || !session.platformAdmin) return;
     await startEditOrgs();
     const { edit_orgs: _, ...rest } = route.query;
     void router.replace({ query: rest });
   },
 );
+const canListApps = computed(() => project.value && session.scoped('project', id.value, 'app.view'));
 const tab = computed({
   // "units" is the deployment-instance tab's name in links from unit pages.
-  get: () => { const raw = String(route.query.tab || "overview"); return raw === "units" ? "services" : raw },
+  get: () => {
+    const raw = String(route.query.tab || "overview");
+    if (raw === "overview" && !session.platformAdmin) return canListApps.value ? "apps" : "services";
+    if (raw === "apps" && !canListApps.value) return "services";
+    return raw === "units" ? "services" : raw;
+  },
   set: (value: string) => {
     void router.replace({ query: { ...route.query, tab: value } });
   },
@@ -273,11 +279,11 @@ const tierOrgEntries = computed(() => {
       </section>
       <section class="hi-card detail-tabs" :class="{ 'page-fill': tab === 'overview' || tab === 'config-artifacts' }">
         <el-tabs v-model="tab"
-          ><el-tab-pane label="概览" name="overview" /><el-tab-pane
-            v-if="project"
+          ><el-tab-pane v-if="session.platformAdmin" label="概览" name="overview" /><el-tab-pane
+            v-if="canListApps"
             label="应用目录"
             name="apps" /><el-tab-pane
-            v-if="!project" label="配置制品" name="config-artifacts" /><el-tab-pane
+            v-if="!project && session.platformAdmin" label="配置制品" name="config-artifacts" /><el-tab-pane
             :label="project ? '部署单元' : '部署实例'"
             name="services" /><el-tab-pane
             v-if="session.can('job.view')"
@@ -286,11 +292,11 @@ const tierOrgEntries = computed(() => {
             v-if="session.can('deploy.view') && session.user?.deploy_enabled"
             label="发布记录"
             name="releases" /><el-tab-pane
-            v-if="session.can('resource.view')"
+            v-if="session.platformAdmin"
             label="关联资源"
             name="resources"
         /></el-tabs>
-        <div v-if="tab === 'overview'" class="stack">
+        <div v-if="session.platformAdmin && tab === 'overview'" class="stack">
           <template v-if="project"
             ><div class="overview-intro">
               <div class="table-actions">
@@ -421,7 +427,7 @@ const tierOrgEntries = computed(() => {
             </div></template
           >
         </div>
-        <AppConfigArtifacts v-else-if="!project && tab==='config-artifacts'" :app-id="id" :writable="session.scoped('project', Number(record?.project_id), 'app.manage')" />
+        <AppConfigArtifacts v-else-if="session.platformAdmin && !project && tab==='config-artifacts'" :app-id="id" :writable="session.scoped('project', Number(record?.project_id), 'app.manage')" />
         <WorkspaceFilters
           v-else-if="tab !== 'apps' && tab !== 'jobs'"
           :fields="['environment_id']"
@@ -430,7 +436,7 @@ const tierOrgEntries = computed(() => {
       </section>
       <!-- @vue-generic {LegacyFields} -->
       <DataTable
-        v-if="tab === 'apps' && project"
+        v-if="tab === 'apps' && canListApps"
         :key="`apps-${refreshKey}`"
         title="项目应用"
         endpoint="/api/apps"
@@ -438,9 +444,9 @@ const tierOrgEntries = computed(() => {
         :columns="[
           { field: 'name', title: '应用名称' },
           { field: 'display_name', title: '中文名称' },
-          { field: 'repository', title: '仓库' },
+          ...(session.platformAdmin ? [{ field: 'repository', title: '仓库' },
           { field: 'platform', title: '架构' },
-          { field: 'default_mode', title: '默认构建' },
+          { field: 'default_mode', title: '默认构建' }] : []),
         ]"
         ><template #actions="{ row }"
           ><el-button
@@ -494,7 +500,7 @@ const tierOrgEntries = computed(() => {
           ><el-button
             link
             type="primary"
-            @click="router.push(row.environment_id ? `/environments/${row.environment_id}/services/${row.id}` : `/services/${row.id}`)"
+            @click="router.push(session.platformAdmin && row.environment_id ? `/environments/${row.environment_id}/services/${row.id}` : `/services/${row.id}`)"
             >打开</el-button
           ><el-button
             v-if="
@@ -503,7 +509,7 @@ const tierOrgEntries = computed(() => {
             "
             link
             type="primary"
-            @click="router.push(`/services/${row.id}?tab=release`)"
+            @click="go('/releases', { action: 'publish', app_id: row.app_id, service_id: row.id })"
             >发布</el-button
           ></template
         ></DataTable
@@ -567,7 +573,7 @@ const tierOrgEntries = computed(() => {
       >
       <!-- @vue-generic {LegacyFields} -->
       <DataTable
-        v-if="tab === 'resources'"
+        v-if="session.platformAdmin && tab === 'resources'"
         :key="`resources-${refreshKey}`"
         title="部署单元已绑定的资源"
         endpoint="/api/resources"

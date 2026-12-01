@@ -90,9 +90,12 @@ func TestVersionedTemplatesAndScopedManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	hit("POST", "/api/bindings", store.Row{"subject_id": user["id"], "role": "namespace_viewer", "scope_type": "namespace", "scope_id": old["namespace_id"]}, 200)
-	code, preview, _ := call(t, s, "POST", publishedPath+"/preview", previewInput, readOnly, true)
+	if code, _, _ := call(t, s, "POST", publishedPath+"/preview", previewInput, readOnly, true); code != 403 {
+		t.Fatal("non-admin read template preview", code)
+	}
+	code, preview, _ := call(t, s, "POST", publishedPath+"/preview", previewInput, cookie, true)
 	if code != 200 || !store.Bool(preview["ready"]) || preview["template_version_id"] != standard["id"] {
-		t.Fatalf("仅查看权限无法预览 ERP 发布版本: %d %v", code, preview)
+		t.Fatalf("管理员无法预览 ERP 发布版本: %d %v", code, preview)
 	}
 	if got := preStop(preview); got["sleep"] != nil || store.JSON(store.Object(got["exec"])["command"]) != `["/bin/sh","-c","sleep 15"]` {
 		t.Fatalf("ERP 模板未使用兼容退出动作: %v", got)

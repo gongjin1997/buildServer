@@ -87,6 +87,14 @@ func (s *Server) serviceView(q *Request, r store.Row) store.Row {
 	r["permissions"] = permissions
 	r["mode"] = store.Object(r["spec"])["mode"]
 	r["lifecycle_mode"] = serviceLifecycleMode(r)
+	if !q.User.Can("platform.admin") {
+		spec := store.Object(r["spec"])
+		target := store.Object(spec["target"])
+		out := selectFields(r, "id", "name", "project_id", "project_name", "app_id", "app_name", "app_display_name", "namespace_id", "namespace_name", "environment_id", "environment_name", "environment_bound", "cluster_name", "tier", "mode", "lifecycle_mode", "revision", "current_revision_id", "deployed_revision", "deployed_revision_id", "deployment_status", "latest_image", "latest_deployment_id", "active_deployment_id", "config_pending", "updated_at", "permissions")
+		out["workload_kind"] = delivery.WorkloadKind(spec)
+		out["workload_name"], out["container_name"], out["observed_image"] = target["name"], target["container"], target["image"]
+		return out
+	}
 	return r
 }
 func (s *Server) serviceRoutes() {
@@ -136,7 +144,15 @@ func (s *Server) serviceRoutes() {
 				r["app_display_name"] = name
 			}
 		}
-		return s.serviceView(q, r), nil
+		view := s.serviceView(q, r)
+		if !q.User.Can("platform.admin") && store.Bool(r["environment_bound"]) && view["mode"] == "managed" && s.serviceAllowed(q, r, "service.deploy") {
+			preview, err := s.unitPreview(q.Context(), r)
+			if err != nil {
+				return nil, err
+			}
+			view["ready"] = preview["ready"]
+		}
+		return view, nil
 	})
 	s.Handle("POST", "/api/services", "service.create", false, false, func(q *Request) (any, error) {
 		m, e := q.Body()
@@ -453,11 +469,14 @@ func (s *Server) serviceRoutes() {
 		}
 		ctx, cancel := context.WithTimeout(q.Context(), 30*time.Second)
 		defer cancel()
-		result, err := s.runtime(ctx, svc, q.R.URL.Query().Get("view") == "status")
+		result, err := s.runtime(ctx, svc, !q.User.Can("platform.admin") || q.R.URL.Query().Get("view") == "status")
 		if err != nil {
 			return nil, err
 		}
 		redactRuntime(result)
+		if !q.User.Can("platform.admin") {
+			return operationalRuntime(result), nil
+		}
 		return result, nil
 	})
 	s.Handle("GET", "/api/services/{id}/builds", "authenticated", false, false, func(q *Request) (any, error) {

@@ -30,7 +30,7 @@ func canGrantRole(p *access.Principal, role access.Role, scope string, id int64)
 	if !p.In(scope, id, scope+".member.manage") {
 		return false
 	}
-	for permission := range access.Expand(role.Permissions, scope) {
+	for permission := range role.EffectivePermissions() {
 		if strings.HasSuffix(permission, ".member.manage") || !p.In(scope, id, permission) {
 			return false
 		}

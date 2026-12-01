@@ -3,7 +3,7 @@ import { createRouter, createWebHistory, isNavigationFailure } from "vue-router"
 import { ElMessageBox } from "element-plus";
 import { useSession } from "@/stores/session";
 import { ApiError } from "@/api/http";
-import { entries, routedEntries, legacy, safeNext, platformRedirect, canOpenPage } from "@/domain/navigation";
+import { entries, routedEntries, legacy, safeNext, platformRedirect, canOpenPage, requiresPlatformAdmin } from "@/domain/navigation";
 import { environmentRedirect } from "@/domain/environment";
 const views: Record<string, RouteRecordSingleView["component"]> = {
   "/products":()=>import("@/views/ProductTree.vue"),
@@ -126,7 +126,10 @@ router.beforeEach(async (to) => {
   }
   if (session.user?.must_change_password && to.path !== "/account/password")
     return { path: "/account/password", query: { next: to.fullPath } };
-  const base = routedEntries.find((e) => to.path === e.path || to.path.startsWith(e.path + "/"));
+  if (!session.platformAdmin && requiresPlatformAdmin(to.path, to.query))
+    return { path: "/unavailable", query: { reason: "forbidden" } };
+  const path = to.path.toLowerCase();
+  const base = routedEntries.find((e) => path === e.path || path.startsWith(e.path + "/"));
   const permissions = to.meta.permissions as string[] | undefined ?? base?.permission;
   const hasPermission = !permissions?.length || !!base?.globalPermissions?.some(session.global) || (base?.globalOnly
     ? permissions.some(session.global)

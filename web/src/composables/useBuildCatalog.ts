@@ -295,7 +295,7 @@ export function useBuildCatalog(hooks: CatalogHooks) {
       if(!registryTarget.value){
         const preferredOrg = (erp.value && environment.value?.tier && selected.tier_organizations?.[environment.value.tier]) || selected.organization
         const matches=options.items.filter(r =>preferredOrg && r.organization===preferredOrg)
-        const only = (erp.value ? options.items.find(row => row.default) : undefined)
+        const only = options.items.find(row => row.default)
           ?? (options.items.length===1?options.items[0]:matches.length===1?matches[0]:undefined)
         targetKey.value=only?optionKey(only):''
       }

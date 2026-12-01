@@ -167,7 +167,7 @@ it('Detail 页支持 verifying 状态发布单的人工中止滚动验证（abor
 function mountUnit(record: Record<string, unknown>, unitRecord: Record<string, unknown>, path: string, permissions = ['namespace.view', 'service.config', 'service.deploy', 'resource.view', 'service.create']) {
   const pinia = createPinia()
   useSession(pinia).apply({
-    global_permissions: ['platform.admin', ...permissions], permissions, projects: [], namespaces: [], deploy_enabled: true,
+    platform_admin: true, global_permissions: ['platform.admin', 'deploy.view', ...permissions], permissions, projects: [], namespaces: [], deploy_enabled: true,
   } as unknown as Session)
   const router = createRouter({
     history: createMemoryHistory(),

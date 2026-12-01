@@ -40,6 +40,11 @@ export interface ServiceRecord extends RecordContext {
   latest_deployment_id?: number | null
   latest_image?: string
   deployment_status?: string
+  workload_kind?: string
+  workload_name?: string
+  container_name?: string
+  observed_image?: string
+  ready?: boolean
   origin_du?: string
   real_du_name?: string
   cluster_name?: string
@@ -62,7 +67,6 @@ export interface UnitBinding {
 export interface DeploymentUnit extends ServiceRecord {
   base_version?: number
   version?: number
-  ready?: boolean
   missing?: string[]
   own_attributes?: Record<string, string>
   attributes?: Record<string, string>

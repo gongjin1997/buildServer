@@ -29,6 +29,9 @@ func (s *Server) recycleRoutes() {
 		if err := readRecycleRequest(q, &input); err != nil {
 			return nil, err
 		}
+		if !q.User.Can("platform.admin") && input.Target.Type != "project" && input.Target.Type != "service" {
+			return nil, forbidden()
+		}
 		var view contracts.RecyclePreview
 		err := s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
 			plan, err := planRecycle(q.Context(), tx, q.User, input)
@@ -41,6 +44,9 @@ func (s *Server) recycleRoutes() {
 		var input contracts.RecycleRequest
 		if err := readRecycleRequest(q, &input); err != nil {
 			return nil, err
+		}
+		if !q.User.Can("platform.admin") && input.Target.Type != "project" && input.Target.Type != "service" {
+			return nil, forbidden()
 		}
 		key, err := recycleRequestKey(q)
 		if err != nil {

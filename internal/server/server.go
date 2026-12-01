@@ -217,6 +217,9 @@ func New(db *store.DB, box *security.Box, c config.Config) *Server {
 	return s
 }
 func (s *Server) Handle(method, path, permission string, public, deploy bool, h Handler) {
+	if !public && platformManagementRoute(method, path) {
+		permission = "platform.admin"
+	}
 	if !public && permission != "authenticated" {
 		if _, ok := access.Catalog.Permissions[permission]; !ok {
 			panic("未登记权限: " + permission)

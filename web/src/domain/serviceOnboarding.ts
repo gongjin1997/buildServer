@@ -23,10 +23,10 @@ export interface Catalog {
 export interface ManagedPreview {
   name: string
   workload_kind: WorkloadKind
-  bindings: Binding[]
-  missing: string[]
+  bindings?: Binding[]
+  missing?: string[]
   ready: boolean
-  objects: { kind: string; metadata: { name: string } }[]
+  objects?: { kind: string; metadata: { name: string } }[]
   preview_token: string
 }
 export interface ImportedContainer {

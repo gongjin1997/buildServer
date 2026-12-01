@@ -148,7 +148,7 @@ async function reconcile() {
         :dockerfile="job?.dockerfile ?? undefined"
         :trimmed="trimmed"
         log-label="构建日志内容"
-        show-dockerfile
+        :show-dockerfile="session.platformAdmin"
         fill
       />
       <footer class="job-footer action-group">

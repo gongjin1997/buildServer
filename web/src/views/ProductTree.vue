@@ -116,7 +116,7 @@ onMounted(load)
             </button>
             <RowMenu v-if="session.scoped('project', p.id, 'app.manage') || session.global('project.manage')" :label="'更多 ' + p.name + ' 操作'">
               <el-dropdown-item v-if="session.scoped('project', p.id, 'app.manage')" @click="router.push({path:'/apps/new',query:{project_id:p.id}})">新增应用</el-dropdown-item>
-              <el-dropdown-item v-if="session.global('project.manage')" @click="router.push('/projects/' + p.id + '?edit_orgs=1')">镜像组织授权</el-dropdown-item>
+              <el-dropdown-item v-if="session.platformAdmin" @click="router.push('/projects/' + p.id + '?edit_orgs=1')">镜像组织授权</el-dropdown-item>
               <el-dropdown-item v-if="session.global('project.manage')" class="danger-item" @click="remove('project', p.id)">删除项目</el-dropdown-item>
             </RowMenu>
           </div>
@@ -147,7 +147,7 @@ onMounted(load)
               >{{ app ? '应用详情' : '项目详情' }}</el-button
             >
             <el-button
-              v-if="!app && session.global('project.manage')"
+              v-if="!app && session.platformAdmin"
               @click="router.push('/projects/' + selected.id + '?edit_orgs=1')"
               >镜像组织授权</el-button
             >
@@ -219,8 +219,8 @@ onMounted(load)
         <DataTable v-if="!app && session.scoped('project', selected.id, 'app.view')" ref="appTable"
           endpoint="/api/apps" :params="{ project_id: selected.id }" title="项目应用" empty-title="项目下暂无应用"
           :actions="session.scoped('project', selected.id, 'app.manage')" :columns="[
-            { field: 'name', title: '应用名称' }, { field: 'display_name', title: '中文名称' }, { field: 'repository', title: '镜像仓库' },
-            { field: 'default_mode', title: '构建方式' }, { field: 'platform', title: '目标架构' },
+            { field: 'name', title: '应用名称' }, { field: 'display_name', title: '中文名称' }, ...(session.platformAdmin ? [{ field: 'repository', title: '镜像仓库' },
+            { field: 'default_mode', title: '构建方式' }, { field: 'platform', title: '目标架构' }] : []),
           ]">
           <template #cell-platform="{ value }">{{ value || '沿用基础镜像' }}</template>
           <template #cell-name="{ row }">

@@ -25,9 +25,9 @@ const emit = defineEmits<{ submit: [] }>()
       </el-descriptions>
       <el-alert v-for="note in plan.notes || []" :key="note" :title="note" type="warning" :closable="false" show-icon />
       <section>
-        <h3 class="section-title">制品目标路径</h3>
+        <h3 class="section-title">{{ files.some(file => file.destination) ? '制品目标路径' : '上传制品' }}</h3>
         <ul v-if="files.length" class="preview-files">
-          <li v-for="file in files" :key="file.name"><b>{{ file.name }}</b><code>{{ file.destination }}</code></li>
+          <li v-for="file in files" :key="file.name"><b>{{ file.name }}</b><code v-if="file.destination">{{ file.destination }}</code></li>
         </ul>
         <p v-else class="section-hint">尚未选择文件。</p>
       </section>

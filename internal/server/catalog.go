@@ -184,10 +184,14 @@ func (s *Server) catalogRoutes() {
 						continue
 					}
 				}
-				if search != "" && !strings.Contains(strings.ToLower(store.String(r["name"])+" "+store.String(r["slug"])+" "+store.String(r["project_name"])+" "+store.String(store.Object(r["data"])["repository"])+" "+appDisplayName(store.Object(r["data"]))), search) {
+				searchText := store.String(r["name"]) + " " + store.String(r["slug"]) + " " + store.String(r["project_name"]) + " " + appDisplayName(store.Object(r["data"]))
+				if q.User.Can("platform.admin") {
+					searchText += " " + store.String(store.Object(r["data"])["repository"])
+				}
+				if search != "" && !strings.Contains(strings.ToLower(searchText), search) {
 					continue
 				}
-				out = append(out, s.catalogView(kind, r))
+				out = append(out, s.visibleCatalogRecord(q, kind, r))
 			}
 			return page(q, out), nil
 		})
@@ -199,8 +203,8 @@ func (s *Server) catalogRoutes() {
 			if !visible(q, r) {
 				return nil, missing()
 			}
-			out := s.catalogView(kind, r)
-			if kind == "projects" {
+			out := s.visibleCatalogRecord(q, kind, r)
+			if kind == "projects" && q.User.Can("platform.admin") {
 				orgs, e := s.DB.Query(q.Context(), "SELECT g.namespace,g.base_prefixes_json,g.registry_id,r.name AS registry_name FROM project_registry_orgs g LEFT JOIN resources r ON r.id=g.registry_id WHERE g.project_id=$1 ORDER BY r.name,g.namespace", q.ID())
 				if e != nil {
 					return nil, e
@@ -348,6 +352,9 @@ func (s *Server) catalogRoutes() {
 							return e
 						}
 						if orgs, ok := m["registry_orgs"]; ok {
+							if !q.User.Can("platform.admin") {
+								return forbidden()
+							}
 							return s.saveProjectOrgsTx(q.Context(), tx, id, store.Array(orgs))
 						}
 						return nil
@@ -360,7 +367,7 @@ func (s *Server) catalogRoutes() {
 				}
 				q.Audit(kind+".save", id)
 				r, e := s.get(q.Context(), kind, id)
-				return s.catalogView(kind, r), e
+				return s.visibleCatalogRecord(q, kind, r), e
 			})
 		}
 		s.Handle("DELETE", "/api/"+kind+"/{id}", manage, false, false, func(q *Request) (any, error) {
@@ -511,6 +518,18 @@ func (s *Server) saveNamespaceRegistration(q *Request, method string, previous, 
 		return store.Update(ctx, tx, "namespaces", id, fields)
 	})
 	return id, err
+}
+func (s *Server) visibleCatalogRecord(q *Request, kind string, row store.Row) store.Row {
+	if kind == "apps" && !q.User.Can("platform.admin") {
+		app := selectFields(row, "id", "name", "project_id", "project_name", "created_at", "updated_at")
+		data := store.Object(row["data"])
+		app["display_name"] = appDisplayName(data)
+		if q.User.In("project", store.Int(row["project_id"]), "build.run") {
+			app["build_profile"], app["default_mode"] = row["build_profile"], data["default_mode"]
+		}
+		return app
+	}
+	return s.catalogView(kind, row)
 }
 func (s *Server) catalogView(kind string, r store.Row) store.Row {
 	if r == nil {

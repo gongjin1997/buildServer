@@ -173,7 +173,7 @@ watch(search, () => {
           <h3>权限明细</h3>
           <el-switch v-model="grantedOnly" active-text="只看已授予" />
         </div>
-        <PermissionMatrix :model-value="current.permissions" :scope="current.scope_type" :catalog="catalog.permission_catalog"
+        <PermissionMatrix :model-value="current.permissions" :effective-permissions="current.effective_permissions" :scope="current.scope_type" :catalog="catalog.permission_catalog"
           :groups="catalog.permission_groups" :granted-only="grantedOnly" />
       </section>
     </div>

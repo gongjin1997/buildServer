@@ -17,10 +17,10 @@ type AppBindingWrite struct {
 type AppBindingPreview struct {
 	Name         string           `json:"name"`
 	WorkloadKind string           `json:"workload_kind"`
-	Bindings     []UnitBinding    `json:"bindings"`
+	Bindings     []UnitBinding    `json:"bindings,omitempty"`
 	Ready        bool             `json:"ready"`
-	Missing      []string         `json:"missing"`
-	Objects      []map[string]any `json:"objects"`
+	Missing      []string         `json:"missing,omitempty"`
+	Objects      []map[string]any `json:"objects,omitempty"`
 	PreviewToken string           `json:"preview_token"`
 }
 type UnitCertificate struct {

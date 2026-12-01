@@ -83,9 +83,11 @@ func (s *Server) buildRoutes() {
 			if err != nil {
 				return nil, err
 			}
-			return s.erpBuildPlan(q, app, m, scope)
+			plan, err := s.erpBuildPlan(q, app, m, scope)
+			return visibleBuildPlan(q, plan), err
 		}
-		return s.buildPlan(q, app, m)
+		plan, err := s.buildPlan(q, app, m)
+		return visibleBuildPlan(q, plan), err
 	})
 	s.Handle("GET", "/api/apps/{id}/versions", "app.view", false, false, func(q *Request) (any, error) {
 		return s.appVersions(q, true)
@@ -107,7 +109,7 @@ func (s *Server) buildRoutes() {
 		r["can_reconcile"] = buildPermission(q.User, r, "build.run")
 		r["files"] = store.Array(r["files"])
 		r["notes"] = store.Array(r["notes"])
-		hideBuildInputs(r)
+		hideBuildInputs(q, r)
 		return r, nil
 	})
 	s.Handle("GET", "/api/jobs/{id}/log", "job.view", false, false, func(q *Request) (any, error) {
@@ -256,7 +258,12 @@ func (s *Server) reconcileMismatch(job, info store.Row, platform string) string 
 	return ""
 }
 
-func hideBuildInputs(r store.Row) {
+func hideBuildInputs(q *Request, r store.Row) {
+	if !q.User.Can("platform.admin") {
+		for _, key := range []string{"dockerfile", "root_base_image", "root_base_digest", "base_registry_id", "base_registry_name", "base_registry_version"} {
+			delete(r, key)
+		}
+	}
 	delete(r, "app_snapshot")
 	delete(r, "request_key")
 	delete(r, "request_hash")

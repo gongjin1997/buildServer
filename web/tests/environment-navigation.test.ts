@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { environmentRedirect } from '../src/domain/environment'
-import { canOpenPage, entries, environmentTools, platformRedirect, routedEntries, visibleMenu } from '../src/domain/navigation'
+import { canOpenPage, entries, environmentTools, platformRedirect, requiresPlatformAdmin, routedEntries, visibleMenu } from '../src/domain/navigation'
 import { environmentOwnsScope, type WorkspaceContext } from '../src/composables/useWorkspace'
 
 it('环境仅有一个主导航入口，公共工具保留各自的路由权限', () => {
@@ -114,21 +114,21 @@ it('合并菜单保留可访问的首个入口与每个子页的权限', () => {
   ])
 })
 
-it('系统设置按授权范围暴露有权访问的分区和默认入口', () => {
-  const allowed = (global: string[], scoped: string[] = []) => visibleMenu((page) => canOpenPage(page, {
-    global: (code) => global.includes(code),
-    can: (...codes) => codes.some((code) => global.includes(code) || scoped.includes(code)),
-    user: { deploy_enabled: true },
-  })).flatMap((group) => group.children).find((family) => family.title === '系统设置')
-  const scoped = allowed([], ['project.member.manage', 'user.manage', 'settings.manage', 'audit.view'])
-  expect(scoped?.sections?.map((section) => section.title)).toEqual(['访问控制'])
-  expect(scoped?.pages.map((page) => page.path)).toEqual(['/bindings'])
-  expect(allowed(['settings.manage'])?.pages.map((page) => page.path)).toEqual(['/settings', '/recycle'])
-  expect(allowed(['audit.view'])?.pages.map((page) => page.path)).toEqual(['/audit'])
-  expect(allowed(['role.manage'])?.pages.map((page) => page.path)).toEqual(['/roles', '/bindings', '/recycle'])
-  expect(allowed(['user.manage'])?.pages.map((page) => page.path)).toEqual(['/users', '/roles', '/bindings', '/recycle'])
-  expect(allowed([], ['service.delete'])?.pages.map((page) => page.path)).toEqual(['/recycle'])
-  expect(allowed([])).toBeUndefined()
+it('五类管理入口按平台管理员身份显示，部署单元与发布记录保留业务授权', () => {
+  const menu = (admin: boolean) => visibleMenu(page => canOpenPage(page, {
+    can: () => true, global: () => true, user: { deploy_enabled: true, platform_admin: admin },
+  })).flatMap(group => group.children.flatMap(family => family.pages.map(page => page.path)))
+  const management = ['/environments', '/templates', '/settings', '/connections', '/users', '/roles', '/bindings', '/audit', '/recycle']
+  expect(menu(true)).toEqual(expect.arrayContaining(management))
+  expect(menu(false).filter(path => management.includes(path))).toEqual([])
+  expect(menu(false)).toEqual(expect.arrayContaining(['/products', '/services', '/releases', '/build']))
+  for (const [path, query] of [
+    ['/apps/2/edit', {}], ['/apps', { edit: '2' }], ['/apps/2', { tab: 'config-artifacts' }],
+    ['/projects/1', { edit_orgs: '1' }], ['/services/3', { tab: 'runtime', sub: 'live' }],
+    ['/environments/7/services/3', {}], ['/configs/2', {}], ['/EnvIronMents/7', {}], ['/SERVICES/3/TAKEOVER/', {}],
+  ] as const) expect(requiresPlatformAdmin(path, query)).toBe(true)
+  expect(requiresPlatformAdmin('/services/3', { tab: 'release' })).toBe(false)
+  expect(requiresPlatformAdmin('/account')).toBe(false)
 })
 
 it('原镜像仓库和预制资源书签保留原项与环境上下文', () => {

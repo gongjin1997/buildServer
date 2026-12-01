@@ -383,7 +383,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
       <el-descriptions class="erp-job-details" title="构建输入" :column="1" border>
         <el-descriptions-item label="构建环境">{{ record.environment_name }} · v{{ record.environment_version }}</el-descriptions-item>
         <el-descriptions-item label="实际构建方式">{{ record.mode === 'full' ? '全量构建' : '累加构建' }} · {{ record.platform }}</el-descriptions-item>
-        <el-descriptions-item label="环境基础镜像"><code>{{ record.root_base_image }}</code><br /><code>{{ record.root_base_digest }}</code></el-descriptions-item>
+        <el-descriptions-item v-if="session.platformAdmin" label="环境基础镜像"><code>{{ record.root_base_image }}</code><br /><code>{{ record.root_base_digest }}</code></el-descriptions-item>
         <el-descriptions-item label="实际基线">
           <code>{{ record.base_image }}</code>
           <RouterLink v-if="record.base_job_id" :to="`/jobs/${record.base_job_id}`">基线任务 #{{ record.base_job_id }}</RouterLink>
@@ -408,7 +408,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
     <section aria-label="执行日志">
       <h3 class="section-title">执行日志</h3>
       <ExecutionOutput :key="entity + '-' + id" :log="log" :dockerfile="record.dockerfile" :trimmed="logTrimmed"
-        :show-dockerfile="entity === 'jobs'" log-label="执行日志" log-placeholder="暂无日志" />
+        :show-dockerfile="session.platformAdmin && entity === 'jobs'" log-label="执行日志" log-placeholder="暂无日志" />
     </section>
     <el-table v-if="record.approvals?.length" :data="record.approvals"><el-table-column prop="display_name" label="审批人"/><el-table-column prop="decision" label="决定"><template #default="{ row }"><StatusTag :status="row.decision" /></template></el-table-column><el-table-column prop="comment" label="意见"/></el-table>
   </section>

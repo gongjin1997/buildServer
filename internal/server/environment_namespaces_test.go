@@ -127,16 +127,16 @@ func TestEnvironmentNamespaceCandidatesAndRegistration(t *testing.T) {
 	hit(admin, "POST", "/api/namespaces", store.Row{"name": "wrong-cluster", "cluster_id": otherCluster, "environment_id": environment}, 409)
 
 	environmentOperator := hit(admin, "POST", "/api/users", store.Row{"username": "local-namespace-operator", "password": "FixtureOperator1234"}, 200)
-	hit(admin, "POST", "/api/roles", store.Row{"code": "local-namespace-operator", "name": "环境配置", "scope_type": "global", "permissions": []string{"environment.config"}}, 200)
-	hit(admin, "POST", "/api/bindings", store.Row{"subject_id": environmentOperator["id"], "role": "local-namespace-operator", "scope_type": "global"}, 200)
+	hit(admin, "POST", "/api/roles", store.Row{"code": "local-namespace-operator", "name": "环境配置", "scope_type": "global", "permissions": []string{"environment.config"}}, 400)
+	hit(admin, "POST", "/api/bindings", store.Row{"subject_id": environmentOperator["id"], "role": "config_admin", "scope_type": "global"}, 200)
 	status, login, operator := call(t, s, "POST", "/api/auth/login", store.Row{"username": "local-namespace-operator", "password": "FixtureOperator1234"}, nil, true)
 	if status != 200 || operator == nil {
 		t.Fatal(status, login)
 	}
 	hit(operator, "PUT", "/api/account/password", store.Row{"old_password": "FixtureOperator1234", "new_password": "FixtureOperator5678"}, 200)
-	operatorCandidates := hit(operator, "GET", base+"/namespace-candidates", nil, 200)
-	if got := states(operatorCandidates); got["local-only"] != "associate" || got["live-new"] != "" || got["other-environment"] != "" || pages.Load() != 2 {
-		t.Fatalf("local scope queried or exposed remote data: %v", operatorCandidates)
+	hit(operator, "GET", base+"/namespace-candidates", nil, 403)
+	if pages.Load() != 2 {
+		t.Fatal("denied discovery contacted CCE")
 	}
 	registration := func(name, mode string, cluster int64) store.Row {
 		return store.Row{"cluster_id": cluster, "name": name, "mode": mode}
@@ -144,7 +144,8 @@ func TestEnvironmentNamespaceCandidatesAndRegistration(t *testing.T) {
 	registrationPath := base + "/namespace-registrations"
 	hit(operator, "POST", registrationPath, registration("live-new", "discover", cluster), 403)
 	hit(operator, "POST", registrationPath, registration("manual-new", "manual", cluster), 403)
-	hit(operator, "POST", base+"/namespaces", store.Row{"namespace_id": local, "cluster_id": cluster}, 200)
+	hit(operator, "POST", base+"/namespaces", store.Row{"namespace_id": local, "cluster_id": cluster}, 403)
+	hit(admin, "POST", base+"/namespaces", store.Row{"namespace_id": local, "cluster_id": cluster}, 200)
 	hit(admin, "POST", registrationPath, registration("wrong-cluster", "manual", otherCluster), 409)
 	hit(admin, "POST", registrationPath, registration("ending-live", "discover", cluster), 409)
 	hit(admin, "POST", registrationPath, registration("gone", "discover", cluster), 409)
@@ -177,14 +178,15 @@ func TestEnvironmentNamespaceCandidatesAndRegistration(t *testing.T) {
 		hit(admin, "POST", batchPath, batch(a, a), 400)
 		hit(admin, "POST", batchPath, store.Row{"cluster_id": otherCluster, "items": []store.Row{a}}, 409)
 		hit(operator, "POST", batchPath, batch(a, discovered), 403)
-		hit(operator, "POST", batchPath, batch(a, store.Row{"name": "other-environment", "namespace_id": occupied}), 409)
+		hit(admin, "POST", batchPath, batch(a, store.Row{"name": "other-environment", "namespace_id": occupied}), 409)
 		hit(admin, "POST", batchPath, batch(a, discovered), 502)
 		owner, err := s.DB.One(ctx, "SELECT environment_id FROM namespaces WHERE id=$1", first)
 		if err != nil || owner["environment_id"] != nil {
 			t.Fatal("a rejected batch partially attached a namespace", owner, err)
 		}
 		startPages := pages.Load()
-		if saved := hit(operator, "POST", batchPath, batch(a), 200); store.Int(saved["associated"]) != 1 || pages.Load() != startPages {
+		hit(operator, "POST", batchPath, batch(a), 403)
+		if saved := hit(admin, "POST", batchPath, batch(a), 200); store.Int(saved["associated"]) != 1 || pages.Load() != startPages {
 			t.Fatal("a local-only batch must work without discovery", saved)
 		}
 		denyDiscovery.Store(false)

@@ -14,7 +14,7 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ query }),
   onBeforeRouteUpdate: vi.fn(),
 }))
-vi.mock('../src/stores/session', () => ({ useSession: () => ({ can: () => true, scoped, user: { id: 7 } }) }))
+vi.mock('../src/stores/session', () => ({ useSession: () => ({ platformAdmin: true, can: () => true, scoped, user: { id: 7 } }) }))
 vi.mock('../src/composables/workflow', () => ({ useDraft: () => ({ clean: vi.fn(), allowed: vi.fn() }) }))
 vi.mock('../src/api/http', () => ({ api: { get: vi.fn() }, request: vi.fn(), upload: vi.fn() }))
 

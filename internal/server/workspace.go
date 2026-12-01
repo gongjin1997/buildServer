@@ -271,7 +271,7 @@ func (s *Server) visibleJobs(q *Request, paginated bool) ([]store.Row, int64, er
 	}
 	rows, total, err := s.workspaceList(q, jobListSelect+" WHERE "+strings.Join(where, " AND "), "j.id DESC", args, paginated)
 	for _, r := range rows {
-		hideBuildInputs(r)
+		hideBuildInputs(q, r)
 	}
 	return rows, total, err
 }
@@ -307,6 +307,10 @@ func (s *Server) deploymentView(q *Request, r store.Row) store.Row {
 	r["can_cancel"] = deploymentCancelOwner(q, r) && deploymentCanCancel(r)
 	delete(r, "needs_reconciliation")
 	delete(r, "namespace_policy")
+	if !q.User.Can("platform.admin") {
+		delete(r, "policy_snapshot")
+		delete(r, "config_artifact")
+	}
 	return r
 }
 func (s *Server) visibleDeployments(q *Request, paginated bool) ([]store.Row, int64, error) {

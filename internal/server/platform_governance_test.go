@@ -34,14 +34,10 @@ func TestGrantCandidatesRespectScopeAndAudit(t *testing.T) {
 	hit(manager, "GET", "/api/bindings/candidates", nil, 403)
 	managerGrant := hit(admin, "POST", "/api/bindings", makeGrant(m["id"], "project_admin", project["id"]), 200)
 	hit(manager, "DELETE", "/api/bindings/"+store.String(managerGrant["id"]), nil, 403)
-	candidates := hit(manager, "GET", "/api/bindings/candidates", nil, 200)
-	objects := store.Array(candidates["objects"])
-	if len(objects) != 1 || store.Object(objects[0])["scope_id"] != project["id"] {
-		t.Fatal("project grant candidates escaped their authorized scope", objects)
-	}
-	available := store.JSON(store.Object(objects[0])["roles"])
-	if !strings.Contains(available, "project_viewer") || strings.Contains(available, "project_admin") {
-		t.Fatal("candidates include escalated role or omit permitted role", available)
+	hit(manager, "GET", "/api/bindings/candidates", nil, 403)
+	candidates := hit(admin, "GET", "/api/bindings/candidates", nil, 200)
+	if !strings.Contains(store.JSON(candidates["objects"]), "project_viewer") {
+		t.Fatal("missing project grant candidates")
 	}
 	accounts := store.JSON(candidates["accounts"])
 	if strings.Contains(accounts, "qa-disabled") || strings.Contains(accounts, password) || strings.Contains(accounts, "private@localhost") {
@@ -49,24 +45,25 @@ func TestGrantCandidatesRespectScopeAndAudit(t *testing.T) {
 	}
 	hit(manager, "POST", "/api/bindings", makeGrant(subject["id"], "project_viewer", outside["id"]), 403)
 	hit(manager, "POST", "/api/bindings", makeGrant(subject["id"], "project_admin", project["id"]), 403)
-	hit(manager, "POST", "/api/bindings", makeGrant(disabled["id"], "project_viewer", project["id"]), 400)
+	hit(admin, "POST", "/api/bindings", makeGrant(disabled["id"], "project_viewer", project["id"]), 400)
 	hit(admin, "POST", "/api/bindings", store.Row{"subject_id": subject["id"], "role": "platform_admin", "scope_type": "global", "scope_id": 0}, 403)
 	payload := makeGrant(subject["id"], "project_viewer", project["id"])
-	grant := hit(manager, "POST", "/api/bindings", payload, 200)
-	hit(manager, "POST", "/api/bindings", payload, 409)
-	list := hit(manager, "GET", "/api/bindings?role=project_viewer&user_id="+store.String(subject["id"]), nil, 200)
+	hit(manager, "POST", "/api/bindings", payload, 403)
+	grant := hit(admin, "POST", "/api/bindings", payload, 200)
+	hit(admin, "POST", "/api/bindings", payload, 409)
+	list := hit(admin, "GET", "/api/bindings?role=project_viewer&user_id="+store.String(subject["id"]), nil, 200)
 	if store.Int(list["total"]) != 1 || !store.Bool(store.Object(store.Array(list["items"])[0])["can_revoke"]) {
 		t.Fatal("scoped grant management missing", list)
 	}
 	id := store.String(grant["id"])
-	hit(manager, "DELETE", "/api/bindings/"+id, nil, 204)
-	renewal := hit(manager, "POST", "/api/bindings", payload, 200)
+	hit(admin, "DELETE", "/api/bindings/"+id, nil, 204)
+	renewal := hit(admin, "POST", "/api/bindings", payload, 200)
 	if store.String(renewal["id"]) != id {
 		t.Fatal("renewal should retain audit identity")
 	}
 	hit(manager, "GET", "/api/audit?object_type=binding&object_id="+id, nil, 403)
 	from := url.QueryEscape(time.Now().Add(-time.Hour).UTC().Format(time.RFC3339))
-	audit := hit(admin, "GET", "/api/audit?object_type=binding&object_id="+id+"&result=success&actor=qa-member&from="+from, nil, 200)
+	audit := hit(admin, "GET", "/api/audit?object_type=binding&object_id="+id+"&result=success&actor=admin&from="+from, nil, 200)
 	items := store.Array(audit["items"])
 	if len(items) != 3 || store.Object(items[0])["action_label"] != "授予角色" || store.Object(store.Object(items[0])["detail"])["scope_type"] != "project" {
 		t.Fatal("audit did not return expected grant lifecycle", audit)

@@ -16,6 +16,7 @@ type Permission struct {
 	Scopes          []string `json:"scopes"`
 	Implies         []string `json:"implies"`
 	Grantable       bool     `json:"grantable"`
+	AdminOnly       bool     `json:"admin_only,omitempty"`
 	ProductionGuard string   `json:"production_guard,omitempty"`
 }
 type Role struct {
@@ -87,6 +88,30 @@ func Expand(codes []string, scope string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// EffectivePermissions keeps operational permissions implied by older roles, while reserving
+// management access to the active built-in platform administrator binding.
+func (r Role) EffectivePermissions() map[string]bool {
+	codes := r.Permissions
+	administrator := r.Builtin && r.Code == "platform_admin" && r.Scope == "global"
+	if !administrator {
+		codes = make([]string, 0, len(r.Permissions))
+		for _, code := range r.Permissions {
+			if code != "*" {
+				codes = append(codes, code)
+			}
+		}
+	}
+	set := Expand(codes, r.Scope)
+	if !administrator {
+		for code := range set {
+			if Catalog.Permissions[code].AdminOnly {
+				delete(set, code)
+			}
+		}
+	}
+	return set
 }
 
 type Principal struct {
@@ -243,7 +268,7 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 		if role.ProductionNamespaceOnly() && !p.ProductionNamespaces[id] {
 			continue
 		}
-		set := Expand(role.Permissions, scope)
+		set := role.EffectivePermissions()
 		target := p.Global
 		if scope == "project" {
 			if p.Projects[id] == nil {

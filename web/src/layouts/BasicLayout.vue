@@ -196,7 +196,7 @@ onMounted(() => {
           </template>
           <component :is="heading?.object ? 'span' : 'h1'" class="current-title" aria-current="page" :title="title">{{ title }}</component>
         </nav>
-        <WorkspaceSearch v-if="canSearch && !session.user?.must_change_password && !editorActive" />
+        <WorkspaceSearch :include-environments="session.platformAdmin" v-if="canSearch && !session.user?.must_change_password && !editorActive" />
         <div class="shell-actions">
           <div ref="pageHeaderTarget" v-show="!editorActive" class="refresh-target" />
           <InboxBell v-if="!session.user?.must_change_password" />

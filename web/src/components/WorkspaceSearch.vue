@@ -6,6 +6,8 @@ import type { InputInstance } from 'element-plus'
 import { api } from '@/api/http'
 import type { WorkspaceSearchItem, WorkspaceSearchResult } from '@/api/generated'
 
+const props = defineProps<{ includeEnvironments?: boolean }>()
+const searchLabel = computed(() => props.includeEnvironments ? '搜索项目、应用、环境或服务' : '搜索项目、应用或服务')
 const route = useRoute()
 const router = useRouter()
 const labels = { project: '项目', app: '应用', environment: '环境', service: '服务' }
@@ -130,7 +132,7 @@ onBeforeUnmount(() => {
     </button>
     <div :id="listId + '-panel'" class="workspace-search-panel">
       <el-input ref="input" v-model="query" container-role="combobox" :prefix-icon="Search" clearable
-        placeholder="搜索项目、应用、环境或服务" aria-label="搜索项目、应用、环境或服务"
+        :placeholder="searchLabel" :aria-label="searchLabel"
         aria-autocomplete="list" aria-haspopup="listbox" :aria-expanded="!!searchTerm" :aria-controls="listId"
         :aria-activedescendant="active >= 0 ? listId + '-' + active : undefined" autocomplete="off"
         @focus="engaged = true" @click="engaged = true" @input="engaged = true" @keydown="keys">

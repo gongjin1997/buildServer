@@ -145,10 +145,10 @@ type BuildTarget struct {
 	Timeout         *float64                 `json:"timeout,omitempty"`
 	ID              int64                    `json:"id"`
 	Name            string                   `json:"name"`
-	Server          string                   `json:"server"`
+	Server          string                   `json:"server,omitempty"`
 	Organization    string                   `json:"organization"`
 	Version         int64                    `json:"version"`
-	Tiers           []string                 `json:"tiers"`
+	Tiers           []string                 `json:"tiers,omitempty"`
 	Default         bool                     `json:"default,omitempty"`
 }
 type BuildTargets struct {
@@ -161,9 +161,9 @@ type ReleaseTarget struct {
 	SourceImage     string           `json:"source_image"`
 	TargetImage     string           `json:"target_image"`
 	Digest          string           `json:"digest"`
-	RegistryID      *int64           `json:"registry_id"`
-	RegistryVersion *int64           `json:"registry_version"`
-	ClusterID       int64            `json:"cluster_id"`
+	RegistryID      *int64           `json:"registry_id,omitempty"`
+	RegistryVersion *int64           `json:"registry_version,omitempty"`
+	ClusterID       int64            `json:"cluster_id,omitempty"`
 	Namespace       string           `json:"namespace"`
 	Ready           bool             `json:"ready"`
 	PreviewToken    string           `json:"preview_token,omitempty"`

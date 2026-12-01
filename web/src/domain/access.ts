@@ -10,6 +10,7 @@ export interface PermissionDef {
   scopes: string[]
   implies: string[]
   grantable: boolean
+  admin_only?: boolean
 }
 export interface PermissionGroup { code: string; label: string }
 export interface RoleRecord {
@@ -52,6 +53,7 @@ export function expandPermissions(codes: Iterable<string>, scope: string, catalo
     if (scope === 'project') out.add('project.view')
     if (scope === 'namespace') out.add('namespace.view')
   }
+  for (const code of out) if (catalog[code]?.admin_only) out.delete(code)
   return out
 }
 

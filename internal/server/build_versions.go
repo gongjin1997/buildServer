@@ -128,6 +128,9 @@ func (s *Server) appVersions(q *Request, details bool) (any, error) {
 			}
 		}
 	}
+	if !q.User.Can("platform.admin") {
+		delete(result, "root_connection")
+	}
 	if !details {
 		return result, nil
 	}

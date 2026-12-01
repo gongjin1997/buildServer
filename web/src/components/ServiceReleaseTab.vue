@@ -6,9 +6,12 @@ import type { TableHandle } from './dataTable'
 import DataTable from './DataTable.vue'
 import ServiceRevisions from './ServiceRevisions.vue'
 
+import { useSession } from '@/stores/session'
+const session = useSession()
+
 defineProps<{
   id: number; currentRevision?: number; deployedRevision?: number | null; activeDeployment?: number | null
-  canRestart: boolean; canOperate: boolean
+  canViewHistory: boolean; canRestart: boolean; canOperate: boolean
   canRollback: boolean; deployEnabled: boolean; isDraft: boolean; busy: boolean
 }>()
 const sub = defineModel<string>('sub', { required: true })
@@ -20,11 +23,11 @@ defineExpose({ reload: () => history.value?.reload() })
 
 <template>
   <div class="stack">
-    <nav class="section-menu is-pill" aria-label="发布视图">
+    <nav v-if="session.platformAdmin" class="section-menu is-pill" aria-label="发布视图">
       <button type="button" :aria-current="sub === 'history' ? 'true' : undefined" @click="sub = 'history'">发布记录</button>
       <button type="button" :aria-current="sub === 'revisions' ? 'true' : undefined" @click="sub = 'revisions'">规格修订</button>
     </nav>
-    <ServiceRevisions v-if="sub === 'revisions'" :id="id" :current="currentRevision" :deployed="deployedRevision ?? undefined" />
+    <ServiceRevisions v-if="session.platformAdmin && sub === 'revisions'" :id="id" :current="currentRevision" :deployed="deployedRevision ?? undefined" />
     <template v-else>
       <div v-if="canRestart" class="table-actions">
         <el-button
@@ -33,7 +36,7 @@ defineExpose({ reload: () => history.value?.reload() })
       <el-alert v-if="isDraft" title="待核验部署单元不能发布，请先在线核验。" type="info" :closable="false" />
       <el-alert v-if="!deployEnabled" title="发布模块未启用" type="info" :closable="false" />
       <!-- @vue-generic {DeploymentRecord} -->
-      <DataTable v-else ref="history" endpoint="/api/deployments" :params="{ service_id: id }"
+      <DataTable v-else-if="canViewHistory" ref="history" endpoint="/api/deployments" :params="{ service_id: id }"
         :columns="[{ field: 'id', title: '发布编号', minWidth: 90 }, { field: 'image', title: '镜像', minWidth: 250 }, { field: 'status', title: '状态' }, { field: 'operator', title: '提交人' }, { field: 'created_at', title: '时间', minWidth: 180 }]">
         <template #actions="{ row }">
           <el-button link type="primary" @click="router.push(`/releases/${row.id}`)">详情</el-button>

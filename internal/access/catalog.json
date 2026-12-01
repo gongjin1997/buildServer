@@ -46,7 +46,8 @@
         "global"
       ],
       "implies": [],
-      "grantable": false
+      "grantable": false,
+      "admin_only": true
     },
     "settings.manage": {
       "code": "settings.manage",
@@ -56,7 +57,8 @@
         "global"
       ],
       "implies": [],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "audit.view": {
       "code": "audit.view",
@@ -66,7 +68,8 @@
         "global"
       ],
       "implies": [],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "user.manage": {
       "code": "user.manage",
@@ -76,7 +79,8 @@
         "global"
       ],
       "implies": [],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "role.manage": {
       "code": "role.manage",
@@ -86,7 +90,8 @@
         "global"
       ],
       "implies": [],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "project.view": {
       "code": "project.view",
@@ -122,7 +127,8 @@
       "implies": [
         "project.view"
       ],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "app.view": {
       "code": "app.view",
@@ -148,7 +154,8 @@
       "implies": [
         "app.view"
       ],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "build.run": {
       "code": "build.run",
@@ -175,7 +182,8 @@
       "implies": [
         "app.view"
       ],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "job.view": {
       "code": "job.view",
@@ -228,8 +236,9 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true,
-      "production_guard": "production.config"
+      "grantable": false,
+      "production_guard": "production.config",
+      "admin_only": true
     },
     "namespace.view": {
       "code": "namespace.view",
@@ -253,8 +262,9 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true,
-      "production_guard": "production.config"
+      "grantable": false,
+      "production_guard": "production.config",
+      "admin_only": true
     },
     "service.create": {
       "code": "service.create",
@@ -282,8 +292,9 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true,
-      "production_guard": "production.config"
+      "grantable": false,
+      "production_guard": "production.config",
+      "admin_only": true
     },
     "service.deploy": {
       "code": "service.deploy",
@@ -352,8 +363,9 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true,
-      "production_guard": "production.secret"
+      "grantable": false,
+      "production_guard": "production.secret",
+      "admin_only": true
     },
     "pod.log.view": {
       "code": "pod.log.view",
@@ -406,8 +418,9 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true,
-      "production_guard": "production.config"
+      "grantable": false,
+      "production_guard": "production.config",
+      "admin_only": true
     },
     "config.manage": {
       "code": "config.manage",
@@ -420,7 +433,8 @@
       "implies": [
         "project.view"
       ],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "secret.view": {
       "code": "secret.view",
@@ -435,8 +449,9 @@
         "project.view",
         "namespace.view"
       ],
-      "grantable": true,
-      "production_guard": "production.secret"
+      "grantable": false,
+      "production_guard": "production.secret",
+      "admin_only": true
     },
     "certificate.view": {
       "code": "certificate.view",
@@ -446,7 +461,8 @@
         "global"
       ],
       "implies": [],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "certificate.manage": {
       "code": "certificate.manage",
@@ -458,8 +474,9 @@
       "implies": [
         "certificate.view"
       ],
-      "grantable": true,
-      "production_guard": "production.config"
+      "grantable": false,
+      "production_guard": "production.config",
+      "admin_only": true
     },
     "resource.view": {
       "code": "resource.view",
@@ -470,7 +487,8 @@
         "namespace"
       ],
       "implies": [],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "resource.manage": {
       "code": "resource.manage",
@@ -483,8 +501,9 @@
       "implies": [
         "resource.view"
       ],
-      "grantable": true,
-      "production_guard": "production.config"
+      "grantable": false,
+      "production_guard": "production.config",
+      "admin_only": true
     },
     "deploy.manage": {
       "code": "deploy.manage",
@@ -519,7 +538,7 @@
     },
     "production.config": {
       "code": "production.config",
-      "label": "管理生产环境、部署单元及资源",
+      "label": "生产部署单元登记、核验与删除",
       "group": "production",
       "scopes": [
         "global",
@@ -537,7 +556,8 @@
         "namespace"
       ],
       "implies": [],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "production.deploy": {
       "code": "production.deploy",
@@ -610,7 +630,7 @@
         "project.view",
         "resource.view"
       ],
-      "description": "只读查看全部项目、命名空间、发布记录、证书与操作审计（不含敏感配置明文）",
+      "description": "只读查看项目、部署单元、构建与发布记录",
       "builtin": true,
       "enabled": true
     },
@@ -627,7 +647,7 @@
         "resource.manage",
         "secret.view"
       ],
-      "description": "维护平台、项目及非生产环境的配置、证书和资源。",
+      "description": "可查看授权业务目录，平台配置由平台管理员维护",
       "builtin": true,
       "enabled": true
     },
@@ -660,7 +680,7 @@
         "project.view",
         "secret.view"
       ],
-      "description": "管理项目成员、应用、构建与项目层配置，可取消项目内任何构建",
+      "description": "管理项目内构建任务，查看应用和版本",
       "builtin": true,
       "enabled": true
     },
@@ -676,7 +696,7 @@
         "job.view",
         "project.view"
       ],
-      "description": "维护应用、上传制品构建镜像，取消自己的构建",
+      "description": "查看项目应用、上传制品、构建镜像和取消自己的构建",
       "builtin": true,
       "enabled": true
     },
@@ -712,7 +732,7 @@
         "service.operate",
         "service.rollback"
       ],
-      "description": "管理命名空间成员、环境配置、资源、新建与导入服务、服务配置、发布、回滚与密钥",
+      "description": "管理命名空间内的部署单元登记、发布、回滚与运维",
       "builtin": true,
       "enabled": true
     },
@@ -741,7 +761,7 @@
         "service.deploy",
         "service.operate"
       ],
-      "description": "配置、发布非生产服务，查看资源。",
+      "description": "发布与运维获授权的服务，查看运行状态",
       "builtin": true,
       "enabled": true
     },

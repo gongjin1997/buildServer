@@ -227,13 +227,13 @@ func (s *Server) resolveBuildConnection(q *Request, app, m store.Row) (liveSetti
 	return cfg, selected, err
 }
 func (s *Server) projectRegistryRoutes() {
-	s.Handle("GET", "/api/apps/{id}/build-targets", "authenticated", false, false, func(q *Request) (any, error) {
+	s.Handle("GET", "/api/apps/{id}/build-targets", "build.run", false, false, func(q *Request) (any, error) {
 		app, err := s.get(q.Context(), "apps", q.ID())
 		if err != nil {
 			return nil, err
 		}
 		pid := store.Int(app["project_id"])
-		if !q.User.In("project", pid, "app.view") && !q.User.In("project", pid, "build.run") {
+		if !q.User.In("project", pid, "build.run") {
 			return nil, missing()
 		}
 		if app["build_profile"] == buildengine.ERPProfile {
@@ -250,15 +250,15 @@ func (s *Server) projectRegistryRoutes() {
 							for _, option := range options {
 								s.describeERPBuildSource(q.Context(), env, option)
 							}
-							return store.Row{
+							return visibleBuildTargets(q, store.Row{
 								"items":        options,
 								"environments": envs,
 								"environment":  store.Row{"id": onlyID, "name": env["name"], "tier": env["tier"], "erp_base_image": env["erp_base_image"]},
-							}, nil
+							}), nil
 						}
 					}
 				}
-				return store.Row{"items": []store.Row{}, "environments": envs}, nil
+				return visibleBuildTargets(q, store.Row{"items": []store.Row{}, "environments": envs}), nil
 			}
 			env, err := s.erpBuildEnvironment(q, app, id)
 			if err != nil {
@@ -276,13 +276,24 @@ func (s *Server) projectRegistryRoutes() {
 					resp["environments"] = envs
 				}
 			}
-			return resp, err
+			return visibleBuildTargets(q, resp), err
 		}
 		rows, err := s.projectRegistries(q.Context(), pid, store.String(store.Object(app["data"])["repository"]))
 		if !q.User.InTier("project", pid, "build.run", "prod") {
 			rows = slices.DeleteFunc(rows, func(r store.Row) bool { return q.User.ProductionRegistries[store.Int(r["id"])] })
 		}
-		return store.Row{"items": rows}, err
+		if org := store.String(store.Object(app["data"])["organization"]); org != "" {
+			var preferred []store.Row
+			for _, row := range rows {
+				if row["organization"] == org {
+					preferred = append(preferred, row)
+				}
+			}
+			if len(preferred) == 1 {
+				preferred[0]["default"] = true
+			}
+		}
+		return visibleBuildTargets(q, store.Row{"items": rows}), err
 	})
 	s.Handle("GET", "/api/environments/erp-base-connections", "environment.config", false, false, func(q *Request) (any, error) {
 		if !q.User.Can("environment.config") {

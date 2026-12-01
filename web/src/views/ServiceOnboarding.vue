@@ -27,12 +27,13 @@ function routeId(value: unknown) {
 
 const importing = computed(() => route.params.method === 'import')
 const title = computed(() => importing.value ? '纳管已有工作负载' : '新增部署单元')
-const fromBindings = computed(() => route.query.from === 'bindings')
+const fromBindings = computed(() => session.platformAdmin && route.query.from === 'bindings')
 const environmentId = shallowRef(routeId(route.query.environment_id))
 const step = shallowRef(0)
+const inherited = computed(() => !session.platformAdmin && !importing.value)
 const steps = computed(() => importing.value
   ? ['方式与归属', '发现工作负载', '选择容器', '预览与纳管']
-  : ['方式与归属', '工作负载', '服务配置', '预览与创建'])
+  : inherited.value ? ['方式与归属', '确认登记'] : ['方式与归属', '工作负载', '服务配置', '预览与创建'])
 const form = ref({
   project_id: routeId(route.query.project_id),
   app_id: routeId(route.query.app_id),
@@ -42,7 +43,14 @@ const form = ref({
 })
 const catalog = shallowRef<Catalog>()
 const environments = shallowRef<Named[]>([])
-const scope = shallowRef<{ projects: Named[]; apps: Application[] }>()
+interface OnboardingScope {
+  projects: Named[]
+  apps: Application[]
+  environments: Named[]
+  namespaces: (Namespace & { environment_id: number })[]
+  project_namespaces: Catalog['project_namespaces']
+}
+const scope = shallowRef<OnboardingScope>()
 const scopeLoading = shallowRef(true)
 const scopeError = shallowRef('')
 const unavailableTarget = shallowRef(false)
@@ -57,7 +65,7 @@ onScopeDispose(() => { active = false })
 const projects = computed(() => catalog.value?.projects || scope.value?.projects || [])
 const apps = computed(() => (catalog.value?.apps || scope.value?.apps || []).filter(app => app.project_id === form.value.project_id))
 const selectedApp = computed(() => apps.value.find(app => app.id === form.value.app_id))
-const { summary: template, loading: templateLoading, error: templateError, retry: retryTemplate } = useServiceTemplate(computed(() => environments.value.find(env => env.id === environmentId.value)?.id), computed(() => selectedApp.value?.id), importing)
+const { summary: template, loading: templateLoading, error: templateError, retry: retryTemplate } = useServiceTemplate(computed(() => session.platformAdmin ? environments.value.find(env => env.id === environmentId.value)?.id : undefined), computed(() => selectedApp.value?.id), importing)
 const templateLink = computed(() => ({path: '/environments/' + environmentId.value, query: { tab: 'units', panel: 'templates', app_id: form.value.app_id }}))
 const declaredConfig = computed(() => [
   { label: '必需参数', values: template.value?.parameters || [] },
@@ -142,7 +150,7 @@ async function loadScope() {
   scopeLoading.value = true
   scopeError.value = ''
   try {
-    const result = await api.get<{ projects: Named[]; apps: Application[]; environments: Named[]; namespaces: (Namespace & {environment_id: number})[] }>(
+    const result = await api.get<OnboardingScope>(
       '/api/workspace/context', {}, controller.signal)
     if (controller.signal.aborted) return
     scope.value = result
@@ -179,7 +187,9 @@ async function load() {
   loadController = current
   loading.value = true
   try {
-    const result = await api.get<Catalog>('/api/environments/' + id + '/app-bindings', {}, current.signal)
+    const result = session.platformAdmin
+      ? await api.get<Catalog>('/api/environments/' + id + '/app-bindings', {}, current.signal)
+      : { projects: scope.value.projects, apps: scope.value.apps, namespaces: scope.value.namespaces.filter(ns => ns.environment_id === id), project_namespaces: scope.value.project_namespaces, defaults: [], resources: [] }
     if (current.signal.aborted) return
     catalog.value = result
     form.value.project_id = soleOrSelected(projects.value, form.value.project_id)
@@ -212,6 +222,7 @@ function managedRequest(): ManagedRequest {
   if (!project_id || !app_id || !namespace_id || !selectionReady.value) {
     throw new Error('请选择应用及项目已获分配的目标命名空间')
   }
+  if (inherited.value) return { project_id, app_id, namespace_id, name: name.trim() || undefined }
   const overrides = bindingOverrides.value?.map(binding => {
     if (!binding.resource_id || !candidates.value.some(resource => resource.id === binding.resource_id)) {
       throw new Error('请为每条绑定选择当前命名空间可用的资源')
@@ -241,7 +252,7 @@ async function advance() {
   if (!canAdvance.value) return
   if (step.value === 3) { await save(); return }
   const analyzeWorkload = importing.value && step.value === 1
-  const previewManifest = !importing.value && step.value === 2
+  const previewManifest = !importing.value && (step.value === 2 || inherited.value)
   if (!analyzeWorkload && !previewManifest) { goStep(step.value + 1); return }
   error.value = ''
   busy.value = true
@@ -253,7 +264,7 @@ async function advance() {
       if (!active) return
       managedPreview.value = result
     }
-    goStep(step.value + 1)
+    goStep(inherited.value ? 3 : step.value + 1)
   } catch (reason) {
     if (active) error.value = reason instanceof Error ? reason.message : '预览失败'
   } finally {
@@ -376,7 +387,7 @@ function leave() {
       <el-button type="primary" @click="router.push('/services/' + importedServiceId)">打开部署单元</el-button>
     </div>
   </section>
-  <TaskWizard v-else class="service-wizard" :title="title" :steps="steps" :step="step" :busy="busy" :disabled="!canAdvance"
+  <TaskWizard v-else class="service-wizard" :title="title" :steps="steps" :step="inherited && step === 3 ? 1 : step" :busy="busy" :disabled="!canAdvance"
     step-label="服务接入步骤" :body-heading="step === 0 ? '方式' : undefined" :confirm-text="confirmText" :cancel-text="fromBindings ? '返回资源绑定' : '返回服务管理'"
     @submit="advance" @previous="previous" @cancel="leave">
         <el-alert v-if="scopeError || loadError" :title="scopeError || loadError" type="error" :closable="false" show-icon>
@@ -399,7 +410,7 @@ function leave() {
                 <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
               </el-select>
             </el-form-item>
-            <el-form-item label="应用（镜像仓库）" required>
+            <el-form-item :label="session.platformAdmin ? '应用（镜像仓库）' : '应用'" required>
               <el-select v-model="form.app_id" aria-label="应用" :placeholder="form.project_id ? '选择应用' : '先选择项目'" :disabled="!form.project_id" filterable>
                 <el-option v-for="a in apps" :key="a.id" :label="a.repository ? appLabel(a) + ' · ' + a.repository : appLabel(a)" :value="a.id" />
               </el-select>
@@ -420,16 +431,16 @@ function leave() {
               </el-select>
             </el-form-item>
           </el-form>
-          <p v-if="!scopeLoading && !scopeError && !environments.length" class="empty-target">暂无可接入服务的环境。<RouterLink to="/environments">查看环境</RouterLink></p>
+          <p v-if="!scopeLoading && !scopeError && !environments.length" class="empty-target">暂无可接入服务的环境。<RouterLink v-if="session.platformAdmin" to="/environments">查看环境</RouterLink></p>
           <p v-else-if="unavailableTarget && !environmentId && !scopeError" class="empty-target">原先选定的环境不可用，请重新选择目标环境。</p>
-          <p v-else-if="catalog && form.project_id && !namespaces.length" class="empty-target">当前项目在该环境中没有可创建服务的命名空间。<RouterLink :to="workspaceLink('infra', 'namespaces')">查看命名空间分配</RouterLink></p>
+          <p v-else-if="catalog && form.project_id && !namespaces.length" class="empty-target">当前项目在该环境中没有可创建服务的命名空间。<RouterLink v-if="session.platformAdmin" :to="workspaceLink('infra', 'namespaces')">查看命名空间分配</RouterLink></p>
           <p v-if="!scopeLoading && !scopeError && !projects.length" class="empty-target">当前账号没有可选项目。</p>
           <p v-else-if="!scopeLoading && form.project_id && !apps.length" class="empty-target">该项目尚无可选应用。<RouterLink :to="{path: '/products', query:{ project_id:form.project_id }}">查看应用管理</RouterLink></p>
-          <template v-if="!importing">
+          <template v-if="session.platformAdmin && !importing">
             <h3>部署模板</h3>
             <ServiceTemplateSummary :summary="template" :link="templateLink" :loading="templateLoading" :error="templateError" @retry="retryTemplate" />
           </template>
-          <p v-else class="import-note">支持纳管 Deployment / DaemonSet，自动识别容器所属镜像仓库与组织。</p>
+          <p v-else-if="importing" class="import-note">支持纳管 Deployment / DaemonSet，自动识别容器所属镜像仓库与组织。</p>
         </template>
 
         <template v-else-if="step === 1">
@@ -496,7 +507,7 @@ function leave() {
           </div>
           <el-button link type="primary" :disabled="busy" @click="addBinding">新增资源绑定</el-button>
         </template>
-        <p v-else class="muted no-bindings">当前单元尚未选择资源。<RouterLink :to="workspaceLink('infra', 'resources')">查看资源台账</RouterLink></p>
+        <p v-else class="muted no-bindings">当前单元尚未选择资源。<RouterLink v-if="session.platformAdmin" :to="workspaceLink('infra', 'resources')">查看资源台账</RouterLink></p>
         </template>
 
         <template v-else-if="step === 3">
@@ -512,13 +523,15 @@ function leave() {
               <div v-if="selectedContainer?.registry_name || selectedContainer?.registry_host"><dt>镜像仓库</dt><dd>{{ selectedContainer.registry_name || selectedContainer.registry_host }}</dd></div>
               <div v-if="selectedContainer?.organization"><dt>镜像组织</dt><dd>{{ selectedContainer.organization }}</dd></div>
             </dl>
-            <p class="import-note">确认后登记镜像发布关系，并自动同步识别出的镜像组织。</p>
+            <p class="import-note">确认后登记此工作负载与应用的镜像发布关系。</p>
           </template>
           <template v-else-if="managedPreview">
             <el-alert v-if="!managedPreview.ready" title="必需资源待补，暂不可发布" type="warning" show-icon :closable="false">
               <ul v-if="managedPreview.missing?.length" class="missing-list"><li v-for="item in new Set(managedPreview.missing)" :key="item">{{ item }}</li></ul>
               <p>可以先登记服务，补齐资源后再发布。</p>
             </el-alert>
+            <p v-if="inherited">工作负载类型：{{ managedPreview.workload_kind }}</p>
+            <template v-else>
             <h3>待发布清单 <small>{{ managedPreview.workload_kind }}</small></h3>
             <p v-if="!managedPreview.objects?.length" class="muted">当前预览未生成资源对象。</p>
             <details v-for="object in managedPreview.objects" :key="object.kind + '/' + object.metadata.name" class="manifest-object">
@@ -531,6 +544,7 @@ function leave() {
                 <el-tag v-if="binding.version" size="small" type="info">v{{ binding.version }}</el-tag>
               </li>
             </ul>
+            </template>
           </template>
         </template>
         <el-alert v-if="error" :title="error" type="error" role="alert" :closable="false" show-icon />

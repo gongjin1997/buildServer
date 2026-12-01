@@ -180,13 +180,13 @@ func TestAccountWorkbookImportAtomicConcurrentAndAuthorized(t *testing.T) {
 	admin := loginTest(t, s)
 	actor := accountRequest(t, s, admin, 200, "POST", "/api/users", store.Row{"username": "account-importer", "password": "ImporterInitial9876"})
 	const importerRole = "manage-imported-accounts"
-	accountRequest(t, s, admin, 200, "POST", "/api/roles", store.Row{
+	accountRequest(t, s, admin, 400, "POST", "/api/roles", store.Row{
 		"code": importerRole, "name": "账号维护", "scope_type": "global", "permissions": []string{"user.manage"},
 	})
 	_, importer := accountLogin(t, s, "account-importer", "ImporterInitial9876", 200)
 	accountRequest(t, s, importer, 200, "PUT", "/api/account/password", store.Row{"old_password": "ImporterInitial9876", "new_password": "ImporterChanged9876"})
 	accountRequest(t, s, importer, 403, "GET", accountImportBase+"template", nil)
-	accountRequest(t, s, admin, 200, "POST", "/api/bindings", store.Row{"subject_id": actor["id"], "role": importerRole, "scope_type": "global", "scope_id": 0})
+	accountRequest(t, s, admin, 200, "POST", "/api/bindings", store.Row{"subject_id": actor["id"], "role": "auditor", "scope_type": "global", "scope_id": 0})
 	accountRequest(t, s, importer, 403, "GET", "/api/system/settings", nil)
 	accountRequest(t, s, importer, 403, "GET", "/api/audit", nil)
 	accountRequest(t, s, importer, 403, "POST", "/api/users", store.Row{"username": "forbidden-admin", "platform_admin": true, "password": "ExplicitFixture4321"})
@@ -194,6 +194,8 @@ func TestAccountWorkbookImportAtomicConcurrentAndAuthorized(t *testing.T) {
 	if code != 403 || denied["code"] != "CSRF_HEADER_REQUIRED" {
 		t.Fatal("confirming an import must require the same-origin submission header", code, denied)
 	}
+	accountRequest(t, s, importer, 403, "GET", accountImportBase+"template", nil)
+	accountRequest(t, s, admin, 200, "PUT", "/api/users/"+store.String(actor["id"]), store.Row{"platform_admin": true})
 	template := accountRequest(t, s, importer, 200, "GET", accountImportBase+"template", nil)
 	data, err := base64.StdEncoding.DecodeString(store.String(template["content_base64"]))
 	if err != nil {

@@ -296,7 +296,7 @@ func (s *Server) fixedDeploymentPlan(q *Request, deployment store.Row) (store.Ro
 			}
 		}
 	}
-	return result, nil
+	return visibleReleasePlan(q, result), nil
 }
 
 func releaseBusy() error {
@@ -388,7 +388,7 @@ func (s *Server) rollbackPreview(q *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return store.Row{"ready": true, "baseline_id": nullable(baseline), "source_deployment_id": sourceID, "target_image": artifact["image"],
+	return visibleReleasePlan(q, store.Row{"ready": true, "baseline_id": nullable(baseline), "source_deployment_id": sourceID, "target_image": artifact["image"],
 		"digest": artifact["digest"], "namespace": ns["name"], "resources": resources, "dependencies": releaseDependencies(objects),
-		"preview_token": s.rollbackToken(q.User.ID(), svc, ns, artifact, baseline, cluster, store.Digest([]any{objects, inputs}))}, nil
+		"preview_token": s.rollbackToken(q.User.ID(), svc, ns, artifact, baseline, cluster, store.Digest([]any{objects, inputs}))}), nil
 }

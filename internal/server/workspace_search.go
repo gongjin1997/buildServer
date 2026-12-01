@@ -72,6 +72,9 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 		rank int
 	}
 	for _, source := range sources {
+		if source.kind == contracts.WorkspaceSearchEnvironment && !q.User.Can("platform.admin") {
+			continue
+		}
 		if source.kind == contracts.WorkspaceSearchEnvironment && !allEnvironments && !q.User.Any("namespace.view") {
 			continue
 		}

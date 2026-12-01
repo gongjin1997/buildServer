@@ -334,6 +334,11 @@ func (s *Server) bindApplication(q *Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	if !q.User.Can("platform.admin") {
+		if err := only(m, "project_id", "app_id", "namespace_id", "name", "preview_token"); err != nil {
+			return nil, forbidden()
+		}
+	}
 	ctx := q.Context()
 	pid, aid, nid := store.Int(m["project_id"]), store.Int(m["app_id"]), store.Int(m["namespace_id"])
 	if !q.User.In("namespace", nid, "service.create") || !q.User.In("project", pid, "app.view") {
@@ -407,6 +412,9 @@ func (s *Server) bindApplication(q *Request) (any, error) {
 	}
 	result["bindings"] = pins
 	if previewOnly {
+		if !q.User.Can("platform.admin") {
+			return selectFields(result, "name", "workload_kind", "ready", "preview_token"), nil
+		}
 		return result, nil
 	}
 	if store.String(m["preview_token"]) == "" || m["preview_token"] != result["preview_token"] {
@@ -473,6 +481,19 @@ func (s *Server) unitRecord(q *Request, id int64) (store.Row, error) {
 	svc, e := s.workspaceUnit(q, id, false)
 	if e != nil {
 		return nil, e
+	}
+	if !q.User.Can("platform.admin") {
+		out := s.serviceView(q, svc)
+		out["service_id"], out["version"] = id, svc["unit_version"]
+		out["ready"] = true
+		if out["mode"] != "image_only" {
+			preview, err := s.unitPreview(q.Context(), svc)
+			if err != nil {
+				return nil, err
+			}
+			out["ready"] = preview["ready"]
+		}
+		return out, nil
 	}
 	mode := store.Object(svc["spec"])["mode"]
 	originDU, realDU := serviceDUIdentity(svc)

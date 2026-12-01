@@ -49,7 +49,11 @@ func (s *Server) deploymentRoutes() {
 			if e != nil {
 				return nil, e
 			}
-			return s.submitDeployment(q, svc, kind, m)
+			row, err := s.submitDeployment(q, svc, kind, m)
+			if err == nil && !q.User.Can("platform.admin") {
+				return selectFields(store.Object(row), "id", "service_id", "status", "kind", "image", "digest"), nil
+			}
+			return row, err
 		})
 	}
 	s.Handle("GET", "/api/deployments", "deploy.view", false, true, func(q *Request) (any, error) {

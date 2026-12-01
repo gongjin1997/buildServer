@@ -234,6 +234,9 @@ var _ = fmt.Sprint
 // importSuggestions 汇总纳管后建议补齐的配置：应用分环境镜像位置、项目仓库组织授权与环境预制资源槽位。
 // 仅读取，不写入；前端按 allowed 决定是否提供一键确认。
 func (s *Server) importSuggestions(q *Request, app, ns store.Row, org, repo string, matchedReg store.Row) []store.Row {
+	if !q.User.Can("platform.admin") {
+		return nil
+	}
 	ctx := q.Context()
 	out := []store.Row{}
 	if fresh, err := s.get(ctx, "apps", store.Int(app["id"])); err == nil {

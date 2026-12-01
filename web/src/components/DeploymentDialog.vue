@@ -98,7 +98,7 @@ const recommended = computed(() => {
   const key = target.value?.recommended_location
   return key && key !== target.value?.target_location ? candidates.value.find((c) => c.location === key) : undefined
 })
-const canGrant = computed(() => !!record.value?.project_id && !!session?.global('project.manage') && !!target.value?.registry_id)
+const canGrant = computed(() => !!record.value?.project_id && !!session?.platformAdmin && !!target.value?.registry_id)
 function chooseLocation(key: string) {
   if (busy.value || checking.value || key === target.value?.target_location) return
   location.value = key
@@ -243,13 +243,13 @@ async function submit() {
                 }}</span></el-descriptions-item
               > <el-descriptions-item label="环境目标镜像"><span class="mono">{{target?.target_image || (checking?'正在校验…':'待校验')}}</span></el-descriptions-item
               ><el-descriptions-item v-if="currentLocation" label="发布位置">{{ currentLocation.label }}<span v-if="target?.registry_name" class="muted"> · {{ target.registry_name }}</span></el-descriptions-item
-              ><el-descriptions-item v-if="record.mode!=='image_only'" label="固定配置制品">{{target?.config_artifact?.version || '通用配置'}}</el-descriptions-item><el-descriptions-item label="摘要"
+              ><el-descriptions-item v-if="session?.platformAdmin && record.mode!=='image_only'" label="固定配置制品">{{target?.config_artifact?.version || '通用配置'}}</el-descriptions-item><el-descriptions-item label="摘要"
                 ><span class="mono">{{
                   selected.digest
                 }}</span></el-descriptions-item
               ></el-descriptions
             ><el-alert v-if="targetError || target?.message" :title="targetError || target?.message" type="warning" :closable="false">
-              <div v-if="showOrgShortcuts" class="org-fix-links">
+              <div v-if="session?.platformAdmin && showOrgShortcuts" class="org-fix-links">
                 <el-button v-if="record?.project_id && session?.global('project.manage')" link type="primary"
                   @click="jumpToConfig('/projects/' + record.project_id + '?edit_orgs=1')">去项目配置镜像组织授权</el-button>
                 <el-button v-if="record?.app_id && session?.scoped('project', record.project_id, 'app.manage')" link type="primary"

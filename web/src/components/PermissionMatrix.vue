@@ -9,6 +9,7 @@ const props = defineProps<{
   scope: string
   catalog: Record<string, PermissionDef>
   groups: PermissionGroup[]
+  effectivePermissions?: string[]
   editable?: boolean
   grantedOnly?: boolean
   disabled?: boolean
@@ -16,7 +17,7 @@ const props = defineProps<{
 }>()
 const selected = defineModel<string[]>({ default: () => [] })
 const explicit = computed(() => new Set(selected.value))
-const effective = computed(() => expandPermissions(selected.value, props.scope, props.catalog))
+const effective = computed(() => props.effectivePermissions ? new Set(props.effectivePermissions) : expandPermissions(selected.value, props.scope, props.catalog))
 const sources = computed(() => impliedSources(selected.value, props.scope, props.catalog))
 // Retired permissions (the legacy group) are never shown; read-only views list the rest, granted or not.
 const visible = computed(() => permissionGroups(props.scope, props.catalog, props.groups, permission =>

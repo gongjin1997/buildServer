@@ -57,10 +57,14 @@ const environmentId = computed(() => Number(record.value?.environment_id) || Num
 const environmentUnit = computed(() => !!record.value?.environment_bound && environmentId.value > 0);
 const boundManaged = computed(() => environmentUnit.value && managed.value);
 const can = (permission: string) => !!record.value?.permissions?.[permission];
+const canViewHistory = computed(() => !!record.value && (
+  session.scoped("namespace", record.value.namespace_id, "deploy.view") || session.scoped("project", record.value.project_id, "deploy.view")
+));
 const canReadRuntime = computed(() => !!record.value && session.scoped("namespace", record.value.namespace_id, "namespace.view"));
 const canCreateIn = computed(() => !!record.value && session.scoped("namespace", record.value.namespace_id, "service.create"));
 const canDeploy = computed(() => can("service.deploy") && !!session.user?.deploy_enabled && !isDraft.value);
-const unavailableResources = computed(() => boundManaged.value && unit.value?.ready === false);
+const ready = computed(() => unit.value?.ready ?? record.value?.ready);
+const unavailableResources = computed(() => boundManaged.value && ready.value === false);
 const missingRequirements = computed(() => [...new Set<string>(unit.value?.missing || [])].join("、"));
 
 type Tab = "overview" | "config" | "resources" | "workload" | "release" | "runtime";
@@ -72,9 +76,10 @@ const legacyTabs: Record<string, [Tab, string?]> = {
 const defaultSub: Record<Tab, string> = { overview: "", config: "values", resources: "bindings", workload: "spec", release: "history", runtime: "status" };
 const tabs = computed(() => {
   const list: { name: Tab; label: string }[] = [{ name: "overview", label: "概览" }];
-  if (managed.value) list.push({ name: "config", label: "配置" }, { name: "resources", label: "资源与证书" });
-  list.push({ name: "workload", label: "工作负载" }, { name: "release", label: "发布" });
-  if (canReadRuntime.value) list.push({ name: "runtime", label: "运行与线上" });
+  if (session.platformAdmin && managed.value) list.push({ name: "config", label: "配置" }, { name: "resources", label: "资源与证书" });
+  if (session.platformAdmin) list.push({ name: "workload", label: "工作负载" });
+  if (canViewHistory.value || can("service.operate")) list.push({ name: "release", label: "发布" });
+  if (canReadRuntime.value) list.push({ name: "runtime", label: session.platformAdmin ? "运行与线上" : "运行状态" });
   return list;
 });
 const tab = computed<Tab>({
@@ -101,7 +106,7 @@ function environmentLink(nextTab: string, panel?: string) {
   return { path: "/environments/" + environmentId.value, query: { tab: nextTab, panel, project_id: record.value?.project_id, app_id: record.value?.app_id, unit_id: id.value } };
 }
 function unitLink(unitId: number) {
-  return { path: environmentUnit.value ? `/environments/${environmentId.value}/services/${unitId}` : `/services/${unitId}`, query: { tab: route.query.tab, sub: route.query.sub } };
+  return { path: session.platformAdmin && environmentUnit.value ? `/environments/${environmentId.value}/services/${unitId}` : `/services/${unitId}`, query: { tab: route.query.tab, sub: route.query.sub } };
 }
 const serviceList = router.options.history.state?.serviceList;
 function back() {
@@ -132,11 +137,13 @@ async function load() {
     tabRefresh.value++;
     const extras: Promise<unknown>[] = [];
     if (next.environment_bound && env) {
-      extras.push(
+      if (session.platformAdmin) extras.push(
         api.get<DeploymentUnit>("/api/environments/" + env + "/units/" + id.value, {}, signal).then((r) => { if (!signal.aborted) unit.value = r }).catch(() => { if (!signal.aborted) unit.value = undefined }),
+      );
+      extras.push(
         fetchAll<ServiceRecord>("/api/services", { environment_id: env }, signal).then((r) => { if (!signal.aborted) siblings.value = r }).catch(() => undefined),
       );
-      if (next.mode !== "image_only" && session.can("resource.view")) {
+      if (session.platformAdmin && next.mode !== "image_only" && session.can("resource.view")) {
         extras.push(api.get<{ items: UnitBindingOption[] }>("/api/environments/" + env + "/binding-resources", {}, signal).then((r) => { if (!signal.aborted) bindable.value = r.items }).catch(() => undefined));
       }
     } else {
@@ -234,7 +241,8 @@ async function operation(kind: string, data: Record<string, unknown> = {}) {
     const result = await api.post<{id: number}>(path, data, { "Idempotency-Key": keys.key(path, data) });
     keys.done(path, data);
     window.dispatchEvent(new Event("swr-v4:inbox-changed"));
-    await router.push(`/releases/${result.id}`);
+    if (canViewHistory.value) await router.push(`/releases/${result.id}`);
+    else { ElMessage.success(`已提交发布 #${result.id}`); await load(); }
   } catch (e) {
     error.value = errorMessage(e, "提交失败");
   } finally {
@@ -277,7 +285,7 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
               <h1>{{ record.name }}</h1>
               <el-tag :type="lifecycleTag.type" effect="light" disable-transitions>{{ lifecycleTag.label }}</el-tag>
               <StatusTag v-if="record.deployment_status" :status="record.deployment_status" />
-              <el-tag v-if="boundManaged && unit" size="small" :type="unit.ready ? 'success' : 'warning'" effect="plain">{{ unit.ready ? '资源就绪' : '待补资源' }}</el-tag>
+              <el-tag v-if="boundManaged && ready != null" size="small" :type="ready ? 'success' : 'warning'" effect="plain">{{ ready ? '资源就绪' : '待补资源' }}</el-tag>
             </div>
             <p class="muted">
               {{ isDraft ? '请先在线核验 CCE 工作负载，再发布镜像。' : imageOnly ? '跟踪已有工作负载，发布时只更新指定容器的镜像。' : '平台渲染并发布此单元的全部对象。' }}
@@ -291,7 +299,7 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
             </el-select>
             <el-button @click="back">{{ route.params.environmentId ? '返回环境' : '返回列表' }}</el-button>
             <el-button v-if="isDraft && canCreateIn" type="primary" :loading="verifying" @click="verify">在线核验</el-button>
-            <el-button v-if="imageOnly && !isDraft && canCreateIn" plain @click="router.push('/services/' + id + '/takeover')">整套配置接管</el-button>
+            <el-button v-if="session.platformAdmin && imageOnly && !isDraft && canCreateIn" plain @click="router.push('/services/' + id + '/takeover')">整套配置接管</el-button>
             <el-button v-if="canDeploy" type="primary" :disabled="unavailableResources" @click="publishing = id">发布镜像</el-button>
           </div>
         </div>
@@ -300,7 +308,7 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
         </el-alert>
         <el-alert v-if="unavailableResources" title="补齐所需资源与配置后才可发布" type="warning" show-icon :closable="false">
           <p>{{ missingRequirements }}</p>
-          <el-button link type="primary" @click="goto('resources', 'bindings')">前往资源与证书</el-button>
+          <el-button v-if="session.platformAdmin" link type="primary" @click="goto('resources', 'bindings')">前往资源与证书</el-button>
         </el-alert>
         <ContextTrail :record="record" :service-name="record.name" :environment-context="!!route.params.environmentId" />
       </section>
@@ -310,7 +318,7 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
         </el-tabs>
 
         <ServiceOverviewTab v-if="tab === 'overview'" :record="record" :unit="unit" :environment-id="environmentId"
-          :can-read-runtime="canReadRuntime" @saved="unitSaved" @runtime="goto('runtime', $event)" />
+          :can-read-runtime="canReadRuntime" :can-view-history="canViewHistory" @saved="unitSaved" @runtime="goto('runtime', $event)" />
 
         <ServiceConfigTab v-else-if="tab === 'config'" v-model:sub="sub" :id="id" :environment-id="environmentId"
           :environment-unit="environmentUnit" :writable="can('service.config')" @settings="legacyConfigs" @saved="load" />
@@ -325,7 +333,7 @@ const siblingOptions = computed(() => siblings.value.map((s) => ({ value: s.id, 
 
         <ServiceReleaseTab v-else-if="tab === 'release'" ref="history" v-model:sub="sub" :id="id"
           :current-revision="record.current_revision_id" :deployed-revision="record.deployed_revision_id"
-          :active-deployment="record.active_deployment_id"
+          :active-deployment="record.active_deployment_id" :can-view-history="canViewHistory"
           :can-restart="can('service.operate') && !!session.user?.deploy_enabled && !isDraft"
           :can-operate="can('service.operate')" :can-rollback="can('service.rollback')" :deploy-enabled="!!session.user?.deploy_enabled"
           :is-draft="isDraft" :busy="busy" @restart="operation('restart')"

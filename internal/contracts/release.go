@@ -31,7 +31,7 @@ type ReleasePlan struct {
 	ImageChanged         *bool                `json:"image_changed,omitempty"`
 	BaselineID           *int64               `json:"baseline_id,omitempty"`
 	Resources            []ManifestResource   `json:"resources"`
-	Dependencies         []ManifestDependency `json:"dependencies"`
+	Dependencies         []ManifestDependency `json:"dependencies,omitempty"`
 	Diagnostics          []ManifestDiagnostic `json:"diagnostics,omitempty"`
 	Steps                []ReleaseStep        `json:"steps,omitempty"`
 	// ConfigWarnings lists active configuration deprecations that have not reached their deadline yet.

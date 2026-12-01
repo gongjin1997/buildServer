@@ -150,12 +150,12 @@ func TestWorkspaceSearchUsesDetailPermissionsAndSafeContext(t *testing.T) {
 	if p[0]["code"] != "search-project" || p[1]["project_name"] != "检索项目" || store.Int(p[2]["id"]) != svc || store.Int(p[3]["id"]) != secondService || p[2]["namespace_name"] == p[3]["namespace_name"] {
 		t.Fatalf("unexpected product or service context: %v", p)
 	}
-	n := collect(namespaceUser, "environment", "service")
-	if n[0]["code"] != "QA-SEARCH" || n[1]["environment_name"] != "检索环境" || n[1]["project_name"] != "检索项目" || store.Int(n[1]["environment_id"]) != env {
+	n := collect(namespaceUser, "service")
+	if n[0]["environment_name"] != "检索环境" || n[0]["project_name"] != "检索项目" || store.Int(n[0]["environment_id"]) != env {
 		t.Fatalf("unexpected environment context: %v", n)
 	}
 	grant(namespaceUser, "namespace_viewer", "namespace", secondNamespace)
-	collect(namespaceUser, "environment", "service", "service")
+	collect(namespaceUser, "service", "service")
 	collect(unscoped)
 	collect(admin, "project", "app", "environment", "service", "service")
 

@@ -265,7 +265,7 @@ func (s *Server) releaseTargetPreview(q *Request) (any, error) {
 		if problem.Code == "REGISTRY_ORGANIZATION_DENIED" || problem.Code == "REGISTRY_ORGANIZATION_NOT_ALLOWED" {
 			s.probeReleaseLocations(ctx, artifact, result, "")
 		}
-		return result, nil
+		return visibleReleasePlan(q, result), nil
 	}
 	digest, err := s.artifactDigest(ctx, image, artifact["registry_id"], artifact["registry_version"])
 	if err != nil {
@@ -278,11 +278,11 @@ func (s *Server) releaseTargetPreview(q *Request) (any, error) {
 				s.probeReleaseLocations(ctx, artifact, result, store.String(artifact["target_location"]))
 			}
 		}
-		return result, nil
+		return visibleReleasePlan(q, result), nil
 	}
 	if digest != store.String(artifact["digest"]) {
 		result["message"] = "目标镜像摘要不符"
-		return result, nil
+		return visibleReleasePlan(q, result), nil
 	}
 	s.markReleaseLocation(result, store.String(artifact["target_location"]), true)
 	resources, err := s.releasePlanResources(ctx, plan.objects, plan.inputs, plan.baseline)
@@ -319,13 +319,13 @@ func (s *Server) releaseTargetPreview(q *Request) (any, error) {
 		result["dependencies"], result["diagnostics"] = deps, diagnostics
 		if err != nil {
 			result["message"] = err.Error()
-			return result, nil
+			return visibleReleasePlan(q, result), nil
 		}
 		result["validated"] = true
 	}
 	result["preview_token"] = s.imageReleaseToken(q.User.ID(), plan)
 	result["ready"] = true
-	return result, nil
+	return visibleReleasePlan(q, result), nil
 }
 
 // markReleaseLocation 记录某个候选位置是否已存在本次构建的镜像摘要。

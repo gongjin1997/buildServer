@@ -42,7 +42,7 @@ const canEdit = (permission?: string) => !!permission && (['presets', 'projects'
   ? session.global(permission) : session.can(permission))
 const contextual=computed(()=>['projects','apps','services','jobs','namespaces'].includes(key.value));
 const filterFields=computed(()=>key.value==='projects'?['environment_id']:key.value==='apps'?['project_id','environment_id']:key.value==='jobs'?['project_id','environment_id','app_id']:key.value==='namespaces'?['project_id','environment_id']:['project_id','app_id','service_id','environment_id','namespace_id']);
-const columns=computed(()=>key.value==='apps'?[{field:'name',title:'应用名称'},{field:'display_name',title:'中文名称'},{field:'project_name',title:'所属项目'},{field:'repository',title:'镜像仓库'},{field:'platform',title:'架构'},{field:'default_mode',title:'构建方式'}]:key.value==='services'?[{field:'project_name',title:'项目',minWidth:130},{field:'app_name',title:'应用',minWidth:145},{field:'name',title:'服务（部署单元）',minWidth:165},{field:'environment_name',title:'环境'},{field:'namespace_name',title:'命名空间',minWidth:140},{field:'lifecycle_mode',title:'生命周期'},{field:'latest_image',title:'最近镜像版本'},{field:'deployment_status',title:'最近发布'}]:key.value==='jobs'?[{field:'id',title:'构建编号'},{field:'app_name',title:'应用'},{field:'project_name',title:'项目'},{field:'new_tag',title:'版本'},{field:'status',title:'状态'},{field:'created_at',title:'创建时间'}]:definition.value.columns);
+const columns=computed(()=>key.value==='apps'?[{field:'name',title:'应用名称'},{field:'display_name',title:'中文名称'},{field:'project_name',title:'所属项目'},...(session.platformAdmin ? [{field:'repository',title:'镜像仓库'},{field:'platform',title:'架构'},{field:'default_mode',title:'构建方式'}] : [])]:key.value==='services'?[{field:'project_name',title:'项目',minWidth:130},{field:'app_name',title:'应用',minWidth:145},{field:'name',title:'服务（部署单元）',minWidth:165},{field:'environment_name',title:'环境'},{field:'namespace_name',title:'命名空间',minWidth:140},{field:'lifecycle_mode',title:'生命周期'},{field:'latest_image',title:'最近镜像版本'},{field:'deployment_status',title:'最近发布'}]:key.value==='jobs'?[{field:'id',title:'构建编号'},{field:'app_name',title:'应用'},{field:'project_name',title:'项目'},{field:'new_tag',title:'版本'},{field:'status',title:'状态'},{field:'created_at',title:'创建时间'}]:definition.value.columns);
 const registryOptions=ref<NamedRecord[]>([])
 const table = ref<TableHandle>(),
   query = ref(String(route.query.q || "")),
@@ -126,7 +126,7 @@ async function loadEditor(row?: LegacyFields) {
   try {
     const [record, registryData] = await Promise.all([
       row && ['apps', 'projects', 'presets'].includes(entity) ? api.get<LegacyFields>(`${endpoint}/${row.id}`, {}, signal) : row,
-      entity === 'projects' ? api.get<{items: NamedRecord[]}>('/api/projects/registry-options', {}, signal) : undefined,
+      entity === 'projects' && session.platformAdmin ? api.get<{items: NamedRecord[]}>('/api/projects/registry-options', {}, signal) : undefined,
     ]);
     if (signal.aborted) return;
     if (record && !canEditRow(record)) throw new Error('当前账号没有此记录的编辑权限');
@@ -175,7 +175,7 @@ async function save() {
   const data: LegacyFields = {};
   for (const f of editorFields.value)
     if (draft.value[f.key] !== undefined) data[f.key] = draft.value[f.key];
-  if (key.value === 'projects') {
+  if (key.value === 'projects' && session.platformAdmin) {
     const grants = draft.value.registry_orgs || [];
     if (grants.some((g: LegacyFields) => g.registry_id == null || !String(g.namespace || '').trim())) {
       error.value = '请为每条授权选择仓库并填写组织';
@@ -292,7 +292,7 @@ defineExpose({ reload: () => table.value?.reload() });
       <template #cell-lifecycle_mode="{row}"><el-tag size="small" effect="light" :type="unitLifecycle(row.lifecycle_mode).type">{{ unitLifecycle(row.lifecycle_mode).label }}</el-tag></template>
       <template #cell-latest_image="{row}"><span :title="row.latest_image || ''">{{ imageVersion(row.latest_image) }}</span></template>
       <template #cell-deployment_status="{row}"><StatusTag v-if="row.deployment_status" :status="row.deployment_status"/><span v-else>尚未发布</span><div v-if="row.config_pending" class="muted">配置待发布</div></template>
-      <template #actions="{row}"><el-button v-if="definition.detail" link type="primary" @click="router.push(detailLink(row))">详情</el-button><RouterLink v-if="key==='services' && row.mode !== 'image_only' && row.environment_id && row.permissions?.['service.config']"
+      <template #actions="{row}"><el-button v-if="definition.detail" link type="primary" @click="router.push(detailLink(row))">详情</el-button><RouterLink v-if="session.platformAdmin && key==='services' && row.mode !== 'image_only' && row.environment_id && row.permissions?.['service.config']"
         :to="{ path: '/services/' + row.id, query: { tab: 'config' } }">配置</RouterLink><el-button v-if="canEditRow(row)" link type="primary" :aria-expanded="rowKey(row) === editingRowKey" :disabled="!!editing || saving" @click="edit(row, $event)">编辑</el-button><el-dropdown v-if="canRecycle(row)" trigger="click" :disabled="!!editing">
         <el-button link :aria-label="'更多 ' + (row.name || row.username || row.code) + ' 操作'">更多</el-button>
         <template #dropdown><el-dropdown-menu><el-dropdown-item class="danger-item" @click="remove(row)">删除</el-dropdown-item></el-dropdown-menu></template>

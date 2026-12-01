@@ -13,7 +13,9 @@ func (s *Server) productTree(q *Request) (any, error) {
 	}
 	byProject := map[int64][]store.Row{}
 	for _, a := range apps {
-		a["repository"] = store.Object(a["data"])["repository"]
+		if q.User.Can("platform.admin") {
+			a["repository"] = store.Object(a["data"])["repository"]
+		}
 		if name := appDisplayName(store.Object(a["data"])); name != "" {
 			a["display_name"] = name
 		}

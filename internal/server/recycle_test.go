@@ -135,13 +135,14 @@ func TestRecycleAccountProtectsDisabledAdminAndRevokesSessions(t *testing.T) {
 		return recycleOK(t, s, c, method, path, want, data, "")
 	}
 	managerID := hit(manager, "GET", "/api/auth/me", 200, nil)["id"]
-	hit(admin, "POST", "/api/roles", 200, store.Row{"code": "recycle-account-admin", "name": "账号管理", "scope_type": "global", "permissions": []string{"user.manage"}})
-	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": managerID, "role": "recycle-account-admin", "scope_type": "global"})
+	hit(admin, "POST", "/api/roles", 400, store.Row{"code": "recycle-account-admin", "name": "账号管理", "scope_type": "global", "permissions": []string{"user.manage"}})
+	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": managerID, "role": "auditor", "scope_type": "global"})
 	disabled := hit(admin, "POST", "/api/users", 200, store.Row{"username": "recycle-disabled-admin", "password": "SyntheticAccountPassword9", "platform_admin": true, "enabled": false})
 	path := "/api/users/" + store.String(disabled["id"])
 	hit(manager, "PUT", path, 403, store.Row{"enabled": true})
 	hit(manager, "POST", path+"/reset-password", 403, store.Row{"password": "UnauthorizedReplacement12"})
-	hit(manager, "DELETE", path, 400, nil)
+	hit(manager, "DELETE", path, 403, nil)
+	hit(admin, "DELETE", path, 400, nil)
 
 	user := workspaceUser(t, s, admin, "recycle-account-session", false)
 	me := hit(user, "GET", "/api/auth/me", 200, nil)
@@ -288,7 +289,7 @@ func TestRecycleServicePreservesKubernetesAndChecksUIDForRestore(t *testing.T) {
 	}
 }
 
-// An account manager only manages accounts whose permissions it holds itself.
+// Account management, including lower-privilege targets, requires a platform administrator.
 func TestAccountManagerCannotTakeOverWiderAccounts(t *testing.T) {
 	s := testServer(t)
 	admin := loginTest(t, s)
@@ -298,19 +299,17 @@ func TestAccountManagerCannotTakeOverWiderAccounts(t *testing.T) {
 		return recycleOK(t, s, c, method, path, want, data, "")
 	}
 	managerID := hit(manager, "GET", "/api/auth/me", 200, nil)["id"]
-	hit(admin, "POST", "/api/roles", 200, store.Row{"code": "scoped-account-admin", "name": "账号管理", "scope_type": "global", "permissions": []string{"user.manage"}})
-	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": managerID, "role": "scoped-account-admin", "scope_type": "global"})
-	hit(admin, "POST", "/api/roles", 200, store.Row{"code": "scoped-settings", "name": "设置管理", "scope_type": "global", "permissions": []string{"settings.manage"}})
+	hit(admin, "POST", "/api/roles", 400, store.Row{"code": "scoped-account-admin", "name": "账号管理", "scope_type": "global", "permissions": []string{"user.manage"}})
+	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": managerID, "role": "auditor", "scope_type": "global"})
+	hit(admin, "POST", "/api/roles", 400, store.Row{"code": "scoped-settings", "name": "设置管理", "scope_type": "global", "permissions": []string{"settings.manage"}})
 	wider := hit(admin, "POST", "/api/users", 200, store.Row{"username": "scoped-settings-owner", "password": "SyntheticAccountPassword9"})
-	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": wider["id"], "role": "scoped-settings", "scope_type": "global"})
+	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": wider["id"], "role": "config_admin", "scope_type": "global"})
 	plain := hit(admin, "POST", "/api/users", 200, store.Row{"username": "scoped-plain", "password": "SyntheticAccountPassword9"})
 	widerPath := "/api/users/" + store.String(wider["id"])
-	if body := hit(manager, "POST", widerPath+"/reset-password", 403, store.Row{"mode": "manual", "password": "UnauthorizedReplacement12"}); !strings.Contains(store.String(body["detail"])+store.String(body["message"]), "管理范围") {
-		t.Fatalf("reset of a wider account: %v", body)
-	}
+	hit(manager, "POST", widerPath+"/reset-password", 403, store.Row{"mode": "manual", "password": "UnauthorizedReplacement12"})
 	hit(manager, "PUT", widerPath, 403, store.Row{"enabled": false})
 	if status, _, _ := call(t, s, "DELETE", widerPath, nil, manager, true); status < 400 {
 		t.Fatalf("removing a wider account must be refused: %d", status)
 	}
-	hit(manager, "POST", "/api/users/"+store.String(plain["id"])+"/reset-password", 200, store.Row{"mode": "manual", "password": "AllowedReplacement123"})
+	hit(manager, "POST", "/api/users/"+store.String(plain["id"])+"/reset-password", 403, store.Row{"mode": "manual", "password": "AllowedReplacement123"})
 }

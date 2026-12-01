@@ -52,7 +52,7 @@ watch(() => props.plan.baseline_id, () => { selection.value = '' })
         <template v-if="selected">
           <h4>{{ selected.kind }} / {{ selected.name }}</h4>
           <pre v-if="selected.yaml" class="code" tabindex="0" aria-label="发布对象 YAML">{{ selected.yaml }}</pre>
-          <p v-else>此对象将在本次发布清理。</p>
+          <p v-else-if="selected.change === 'removed'">此对象将在本次发布清理。</p>
           <details v-if="selected.previous_yaml && ['changed', 'removed'].includes(selected.change)">
             <summary>生效基线 YAML</summary><pre class="code" tabindex="0" aria-label="生效基线 YAML">{{ selected.previous_yaml }}</pre>
           </details>

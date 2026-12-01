@@ -133,12 +133,33 @@ export const groups: { title: string; children: MenuFamily[] }[] = [
 ]
 export const entries = groups.flatMap((group) => group.children.flatMap((family) => family.pages))
 export const routedEntries = [...entries, projects,apps,...environmentTools]
+const managementPages = new Set([
+  environmentEntry, ...environmentTools, connections, templates, ...settingsSections.flatMap(section => section.pages),
+].map(page => page.path))
+const serviceConfigurationTabs = new Set([
+  'config', 'workload', 'resources', 'spec', 'manifest', 'bindings', 'config-artifact', 'effective',
+  'revisions', 'live-config', 'live-drift',
+])
+
+export function requiresPlatformAdmin(path: string, query: Record<string, unknown> = {}) {
+  const normalized = path.toLowerCase().replace(/\/+$/, '')
+  const base = '/' + normalized.split('/')[1]
+  const tab = String(query.tab ?? '')
+  if (managementPages.has(base)) return true
+  if (base === '/apps') return /\/(new|edit)$/.test(normalized) || !!query.edit || ['config-artifacts', 'resources'].includes(tab)
+  if (base === '/projects') return !!query.edit_orgs || tab === 'resources'
+  if (base === '/services') {
+    return normalized.endsWith('/takeover') || serviceConfigurationTabs.has(tab) ||
+      (tab === 'release' && query.sub === 'revisions') || (tab === 'runtime' && ['live', 'drift'].includes(String(query.sub)))
+  }
+  return false
+}
 export function canOpenPage(page: NavItem, session: {
   can: (...permissions: string[]) => boolean
   global: (permission: string) => boolean
-  user: { deploy_enabled: boolean } | null
+  user: { deploy_enabled: boolean; platform_admin?: boolean } | null
 }) {
-  return (!page.deployment || !!session.user?.deploy_enabled) && (!page.permission.length ||
+  return (!requiresPlatformAdmin(page.path) || session.user?.platform_admin === true) && (!page.deployment || !!session.user?.deploy_enabled) && (!page.permission.length ||
     !!page.globalPermissions?.some(session.global) ||
     (page.globalOnly ? page.permission.some(session.global) : session.can(...page.permission)))
 }

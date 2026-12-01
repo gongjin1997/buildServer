@@ -74,7 +74,7 @@ func TestArtifactEditorTemplateFilesAndVersions(t *testing.T) {
 	developer := workspaceUser(t, s, admin, "artifact-editor-user", false)
 	uid := hit(developer, "GET", "/api/auth/me", nil, 200)["id"]
 	hit(admin, "POST", "/api/bindings", store.Row{"subject_id": uid, "role": "developer", "scope_type": "project", "scope_id": svc["project_id"]}, 200)
-	if strings.Contains(store.JSON(hit(developer, "GET", path, nil, 200)), "qa-synthetic-secret") {
+	if strings.Contains(store.JSON(hit(developer, "GET", path, nil, 403)), "qa-synthetic-secret") {
 		t.Fatal("草稿读取返回了敏感原文")
 	}
 	hit(developer, "POST", path+"/reveal", rev(local), 403)
@@ -92,7 +92,8 @@ func TestArtifactEditorTemplateFilesAndVersions(t *testing.T) {
 	}
 	selection := get(target)
 	hit(admin, "PUT", target, store.Row{"base_version": selection["base_version"], "config_artifact_version_id": version["id"], "runtime_sources": store.Row{}}, 200)
-	changed := write(developer, path, local, store.Row{"config_global": b64("sample=replaced\n")}, 200)
+	write(developer, path, local, store.Row{}, 403)
+	changed := write(admin, path, local, store.Row{"config_global": b64("sample=replaced\n")}, 200)
 	if len(store.Object(changed["files"])) != 2 || file(changed, "config_secret")["text"] != nil {
 		t.Fatal("单文件替换丢失或泄漏另一份")
 	}

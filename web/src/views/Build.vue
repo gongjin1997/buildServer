@@ -121,13 +121,13 @@ function buildFinished(job: BuildJob) {
               <el-form-item v-if="app && registryOptions.length" label="推送仓库与组织"><el-select :model-value="targetKey || undefined" aria-label="推送仓库与组织" placeholder="选择推送仓库与组织" @update:model-value="chooseRegistry">
                 <el-option v-for="o in registryOptions" :key="optionKey(o)" :value="optionKey(o)" :label="`${o.name} / ${o.organization}${o.default ? '（默认）' : ''}`"/>
               </el-select></el-form-item>
-              <p v-else-if="app && (!erp || environment) && !versionsLoading && !versionsError" class="field-help">项目尚未分配可用的仓库和组织。<RouterLink v-if="session.scoped('project',app.project_id,'project.view')" :to="'/projects/'+app.project_id">查看项目仓库授权</RouterLink></p>
+              <p v-else-if="app && (!erp || environment) && !versionsLoading && !versionsError" class="field-help">项目尚未分配可用的仓库和组织。<RouterLink v-if="session.platformAdmin" :to="'/projects/'+app.project_id">查看项目仓库授权</RouterLink></p>
               <div v-if="app" class="version-summary">
                 <p v-if="repository" class="repository mono">{{ repository }}</p>
                 <dl class="version-facts">
                   <div><dt>{{ erp ? '仓库上一版本' : '上一版本' }}</dt><dd>{{ versionsLoading ? '读取中…' : (versionPlan?.preview_required ? '预览时确定' : versionPlan?.latest || (versionPlan ? '暂无历史版本' : '尚未读取')) }}</dd></div>
                   <div><dt>下一版本</dt><dd>{{ draft.tag.trim() || versionPlan?.new_tag || '自动生成' }}</dd></div>
-                  <div><dt>目标架构</dt><dd>{{ app.platform || '沿用基础镜像' }}</dd></div>
+                  <div v-if="session.platformAdmin"><dt>目标架构</dt><dd>{{ app.platform || '沿用基础镜像' }}</dd></div>
                 </dl>
               </div>
               <el-alert v-if="versionsError" title="应用镜像版本未能完整加载" type="warning" :closable="false" show-icon class="version-alert">
@@ -161,7 +161,7 @@ function buildFinished(job: BuildJob) {
                   </el-select>
                   <p v-if="erp && versionPlan && !baselineTags.length && !versionPlan.warning" class="field-help">暂无兼容基线，将使用基础镜像全量构建。</p>
                 </el-form-item>
-                <el-form-item v-if="erp || mode === 'full'" :label="erp ? '环境基础镜像' : '基础镜像'" class="wide">
+                <el-form-item v-if="session.platformAdmin && (erp || mode === 'full')" :label="erp ? '环境基础镜像' : '基础镜像'" class="wide">
                   <el-input
                     :model-value="expectedBase || ''"
                     :placeholder="erp ? '选择环境后显示' : (app ? '应用尚未配置基础镜像' : '选择应用后显示')"
@@ -175,6 +175,7 @@ function buildFinished(job: BuildJob) {
                     :to="{ path: '/environments/' + environmentId, query: { edit_env: '1' } }">调整环境基础镜像连接</RouterLink>
                 </el-form-item>
               </div>
+              <p v-if="!session.platformAdmin && rootError" class="field-help" role="alert">{{ rootError }}</p>
             </section>
 
             <section class="build-section" aria-labelledby="build-artifacts-title">
@@ -189,13 +190,13 @@ function buildFinished(job: BuildJob) {
               <ul v-if="files.length" class="build-files">
                 <li v-for="file in fileList" :key="file.uid">
                   <el-icon><Document /></el-icon>
-                  <div><b>{{ file.name }}</b><small v-if="app">{{ destination(file.name) }}</small></div>
+                  <div><b>{{ file.name }}</b><small v-if="app && session.platformAdmin">{{ destination(file.name) }}</small></div>
                   <span>{{ formatBytes(file.size || 0) }}</span>
                   <el-button text :icon="Delete" :disabled="busy" :aria-label="`移除 ${file.name}`" @click="removeFile(file.uid)" />
                 </li>
               </ul>
               <p v-if="erp" class="field-help upload-hint">镜像内路径 <code>{{ erpArtifactPath }}</code></p>
-              <p v-else-if="app" class="field-help upload-hint">
+              <p v-else-if="app && session.platformAdmin" class="field-help upload-hint">
                 目标目录 <code>{{ app.target_dir || '/app' }}</code><span v-if="app.extract_zip">，ZIP 文件将解压并合并到该目录。</span>
               </p>
               <el-form-item label="构建说明" class="remark-field">
@@ -221,7 +222,7 @@ function buildFinished(job: BuildJob) {
     </div>
 
     <BuildPreviewDialog v-model="previewOpen" :plan="plan" :erp="erp"
-      :files="files.map(file => ({ name: file.name, destination: destination(file.name) }))" @submit="runBuild(true)" />
+      :files="files.map(file => ({ name: file.name, destination: session.platformAdmin ? destination(file.name) : '' }))" @submit="runBuild(true)" />
   </div>
 </template>
 

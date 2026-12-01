@@ -5,7 +5,7 @@ import ElementPlus from 'element-plus'
 import ServiceOnboarding from '../src/views/ServiceOnboarding.vue'
 import { api } from '../src/api/http'
 
-const { push } = vi.hoisted(() => ({ push: vi.fn() }))
+const { push, account } = vi.hoisted(() => ({ push: vi.fn(), account: { platformAdmin: true } }))
 const query: Record<string, string> = {}
 const params = { method: 'new' }
 vi.mock('vue-router', () => ({
@@ -15,7 +15,7 @@ vi.mock('vue-router', () => ({
   onBeforeRouteUpdate: vi.fn(),
 }))
 vi.mock('../src/stores/session', () => ({
-  useSession: () => ({ global: () => true, scoped: () => true }),
+  useSession: () => ({ ...account, global: () => true, scoped: () => true }),
 }))
 vi.mock('../src/api/http', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
 
@@ -35,6 +35,7 @@ const base = '/api/environments/8/app-bindings'
 let view: ReturnType<typeof mount>
 
 beforeEach(() => {
+  account.platformAdmin = true
   Object.assign(query, { from: 'bindings', environment_id: '8', project_id: '11', app_id: '21', namespace_id: '31' })
   mockCatalog(catalog)
 })
@@ -69,6 +70,22 @@ function button(text: string) {
 function selector(label: string) {
   return view.findAllComponents({ name: 'ElSelect' }).find(component => component.props('ariaLabel') === label)!
 }
+
+it('普通登记账号沿用配置，仅请求归属、登记预览和确认', async () => {
+  account.platformAdmin = false
+  vi.mocked(api.post).mockResolvedValueOnce({ name: 'orders', workload_kind: 'Deployment', ready: true, preview_token: 'inherited' }).mockResolvedValueOnce({ service_id: 77, ready: true })
+  await start()
+  expect(view.findAll('nav li')).toHaveLength(2)
+  expect(view.text()).not.toContain('部署模板')
+  expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).toEqual(['/api/workspace/context'])
+  await next()
+  expect(view.get('h2').text()).toBe('确认登记')
+  expect(view.text()).not.toContain('待发布清单')
+  expect(JSON.parse(JSON.stringify(vi.mocked(api.post).mock.calls[0]![1]))).toEqual({ project_id: 11, app_id: 21, namespace_id: 31 })
+  await button('创建托管服务').trigger('click')
+  await flushPromises()
+  expect(push).toHaveBeenCalledWith('/services/77')
+})
 
 it('生成已有预置的托管清单，并可幂等重试登记待补服务', async () => {
   vi.mocked(api.post)

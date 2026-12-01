@@ -401,6 +401,10 @@ func TestExcelScopeAndLegacyRequestDirectory(t *testing.T) {
 		}
 	}
 	code, v, _ = call(t, s, "GET", base+"/catalog?q=FORM_ONLY&category=request", nil, reader, false)
+	if code != 403 {
+		t.Fatal(code, v)
+	}
+	code, v, _ = call(t, s, "GET", base+"/catalog?q=FORM_ONLY&category=request", nil, admin, false)
 	rows := store.Array(v["items"])
 	if code != 200 || len(rows) != 1 || !store.Bool(store.Object(rows[0])["secret"]) || store.Int(store.Object(rows[0])["version"]) != 1 || strings.Contains(store.JSON(v), "legacy-test-value") {
 		t.Fatal(code, v)

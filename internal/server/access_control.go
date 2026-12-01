@@ -67,7 +67,7 @@ func (s *Server) listRoles(q *Request) (any, error) {
 	scope := q.R.URL.Query().Get("scope_type")
 	items := []store.Row{}
 	for _, r := range roles {
-		effective := access.Sorted(access.Expand(r.Permissions, r.Scope))
+		effective := access.Sorted(r.EffectivePermissions())
 		row := store.Row{"code": r.Code, "name": r.Name, "scope_type": r.Scope, "permissions": r.Permissions, "effective_permissions": effective,
 			"permission_count": len(effective), "description": r.Description, "builtin": r.Builtin, "enabled": r.Enabled}
 		if r.ID > 0 {
@@ -141,8 +141,13 @@ func (s *Server) saveRole(q *Request) (any, error) {
 	if len(perms) == 0 {
 		return nil, invalid("请至少选择一项权限")
 	}
+	var retainedAdminOnly []string
 	for _, code := range perms {
 		p, ok := access.Catalog.Permissions[code]
+		if !creating && p.AdminOnly {
+			retainedAdminOnly = append(retainedAdminOnly, code)
+			continue
+		}
 		if !ok || !p.Grantable || !access.Expand([]string{code}, scope)[code] {
 			return nil, invalid("权限不适用于该作用域")
 		}
@@ -190,6 +195,11 @@ func (s *Server) saveRole(q *Request) (any, error) {
 			changed = append(changed, "description")
 		}
 		before := store.Strings(current["permissions"])
+		for _, code := range retainedAdminOnly {
+			if !slices.Contains(before, code) {
+				return invalid("此权限仅限平台管理员")
+			}
+		}
 		var added, removed []string
 		for _, code := range perms {
 			if !slices.Contains(before, code) {

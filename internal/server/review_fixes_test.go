@@ -240,7 +240,7 @@ func TestLegacyTemplateInstructionBoundary(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	path := "/api/apps/" + store.String(app)
-	if code, body, _ := call(t, s, "PUT", path, store.Row{"name": "legacy-tpl", "max_layers": 5}, developer, true); code != 200 {
+	if code, body, _ := call(t, s, "PUT", path, store.Row{"name": "legacy-tpl", "max_layers": 5}, admin, true); code != 200 {
 		t.Fatal("unchanged stored template must not block other fields", code, body)
 	}
 	for _, template := range []string{
@@ -251,12 +251,12 @@ func TestLegacyTemplateInstructionBoundary(t *testing.T) {
 		"FROM {{BASE_IMAGE}}\nonbuild run id\n",
 	} {
 		code, body, _ := call(t, s, "PUT", path, store.Row{"name": "legacy-tpl", "full_template": template}, developer, true)
-		if code != 403 || body["code"] != "BUILD_TEMPLATE_DENIED" {
+		if code != 403 || body["code"] != "FORBIDDEN" {
 			t.Fatal(template, code, body)
 		}
 	}
 	safe := "FROM {{BASE_IMAGE}}\nWORKDIR {{TARGET_DIR}}\n{{COPY_FILES}}\nCMD [\"run\"]\n"
-	if code, body, _ := call(t, s, "PUT", path, store.Row{"name": "legacy-tpl", "full_template": safe}, developer, true); code != 200 {
+	if code, body, _ := call(t, s, "PUT", path, store.Row{"name": "legacy-tpl", "full_template": safe}, developer, true); code != 403 {
 		t.Fatal(code, body)
 	}
 	if code, body, _ := call(t, s, "PUT", path, store.Row{"name": "legacy-tpl", "full_template": stored}, admin, true); code != 200 {
@@ -280,7 +280,7 @@ func TestLegacyTemplateInstructionBoundary(t *testing.T) {
 }
 
 // CFG-01：命名空间级 secret.view 只能查看本单元实际使用的敏感值，不能借单元读取环境中其他应用专用的口令。
-func TestNamespaceSecretViewLimitedToConsumedFields(t *testing.T) {
+func TestNamespaceSecretsRequirePlatformAdministrator(t *testing.T) {
 	s := testServer(t)
 	admin := loginTest(t, s)
 	ctx := context.Background()
@@ -316,7 +316,8 @@ func TestNamespaceSecretViewLimitedToConsumedFields(t *testing.T) {
 	reveal := func(field any) string {
 		return "/api/environments/" + eid + "/system-config/" + store.String(field) + "/reveal"
 	}
-	if got := hit(viewer, "POST", reveal(used["id"]), store.Row{"unit_id": sid}, 200); got["value"] != "used-secret" {
+	hit(viewer, "POST", reveal(used["id"]), store.Row{"unit_id": sid}, 403)
+	if got := hit(admin, "POST", reveal(used["id"]), store.Row{"unit_id": sid}, 200); got["value"] != "used-secret" {
 		t.Fatal(got)
 	}
 	hit(viewer, "POST", reveal(other["id"]), store.Row{"unit_id": sid}, 403)

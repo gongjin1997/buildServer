@@ -1,11 +1,12 @@
 import type { Session } from '@/api/types'
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api, cancelRequests } from '@/api/http'
 import { useWorkspaceStore } from './workspace'
 import { useInboxStore } from './inbox'
 export const useSession = defineStore('swr-v4-session', () => {
   const user = ref<Session | null>(null), loaded = ref(false)
+  const platformAdmin = computed(() => user.value?.platform_admin === true)
   const siteName = ref('SWR 镜像构建平台')
   const version = ref('')
   async function loadBrand() {
@@ -37,5 +38,5 @@ export const useSession = defineStore('swr-v4-session', () => {
     const production = tier === 'prod' || (!!id && user.value?.production_environments?.includes(id))
     return global(code) && (!production || !guard || global(guard))
   }
-  return { siteName, version, loadBrand, user, loaded, apply, load, login, clear, logout, can, global, scoped, environment }
+  return { platformAdmin, siteName, version, loadBrand, user, loaded, apply, load, login, clear, logout, can, global, scoped, environment }
 })

@@ -372,10 +372,7 @@
         "required": [
           "name",
           "workload_kind",
-          "bindings",
           "ready",
-          "missing",
-          "objects",
           "preview_token"
         ],
         "type": "object"
@@ -944,8 +941,7 @@
         "required": [
           "id",
           "name",
-          "tier",
-          "erp_base_image"
+          "tier"
         ],
         "type": "object"
       },
@@ -1536,10 +1532,8 @@
         "required": [
           "id",
           "name",
-          "server",
           "organization",
-          "version",
-          "tiers"
+          "version"
         ],
         "type": "object"
       },
@@ -4748,8 +4742,7 @@
           }
         },
         "required": [
-          "resources",
-          "dependencies"
+          "resources"
         ],
         "type": "object"
       },
@@ -4901,13 +4894,9 @@
         },
         "required": [
           "resources",
-          "dependencies",
           "source_image",
           "target_image",
           "digest",
-          "registry_id",
-          "registry_version",
-          "cluster_id",
           "namespace",
           "ready"
         ],
@@ -4999,7 +4988,6 @@
         },
         "required": [
           "resources",
-          "dependencies",
           "objects",
           "inputs",
           "validated"
@@ -5257,7 +5245,6 @@
         },
         "required": [
           "resources",
-          "dependencies",
           "ready",
           "source_deployment_id",
           "target_image",
@@ -6259,7 +6246,7 @@
           }
         ],
         "summary": "/api/apps",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/display-names": {
@@ -6288,7 +6275,7 @@
           }
         ],
         "summary": "/api/apps/display-names",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/{id}": {
@@ -6324,7 +6311,7 @@
           }
         ],
         "summary": "/api/apps/{id}",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_apps_id",
@@ -6412,7 +6399,7 @@
           }
         ],
         "summary": "/api/apps/{id}",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/{id}/build-migration": {
@@ -6468,7 +6455,7 @@
           }
         ],
         "summary": "/api/apps/{id}/build-migration",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/{id}/build-migration/preview": {
@@ -6514,7 +6501,7 @@
           }
         ],
         "summary": "/api/apps/{id}/build-migration/preview",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/{id}/build-targets": {
@@ -6568,7 +6555,7 @@
           }
         ],
         "summary": "/api/apps/{id}/build-targets",
-        "x-permission": "authenticated"
+        "x-permission": "build.run"
       }
     },
     "/api/apps/{id}/build-versions": {
@@ -6697,7 +6684,7 @@
           }
         ],
         "summary": "/api/apps/{id}/config-artifact-draft",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_apps_id_config-artifact-draft",
@@ -6759,7 +6746,7 @@
           }
         ],
         "summary": "/api/apps/{id}/config-artifact-draft",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/{id}/config-artifact-draft/publish": {
@@ -6815,7 +6802,7 @@
           }
         ],
         "summary": "/api/apps/{id}/config-artifact-draft/publish",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/{id}/config-artifact-draft/reveal": {
@@ -6879,7 +6866,7 @@
           }
         ],
         "summary": "/api/apps/{id}/config-artifact-draft/reveal",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/{id}/config-artifacts": {
@@ -6925,7 +6912,7 @@
           }
         ],
         "summary": "/api/apps/{id}/config-artifacts",
-        "x-permission": "app.view"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_apps_id_config-artifacts",
@@ -6997,7 +6984,7 @@
           }
         ],
         "summary": "/api/apps/{id}/config-artifacts",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/{id}/preview": {
@@ -7100,7 +7087,7 @@
           }
         ],
         "summary": "/api/apps/{id}/tier-targets/{tier}",
-        "x-permission": "app.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/apps/{id}/versions": {
@@ -7292,7 +7279,7 @@
           }
         ],
         "summary": "/api/audit",
-        "x-permission": "audit.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/audit/export": {
@@ -7402,7 +7389,7 @@
           }
         ],
         "summary": "/api/audit/export",
-        "x-permission": "audit.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/auth/config": {
@@ -7602,7 +7589,7 @@
           }
         ],
         "summary": "/api/bindings",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_bindings",
@@ -7646,7 +7633,7 @@
           }
         ],
         "summary": "/api/bindings",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/bindings/candidates": {
@@ -7675,7 +7662,7 @@
           }
         ],
         "summary": "/api/bindings/candidates",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/bindings/{id}": {
@@ -7711,7 +7698,7 @@
           }
         ],
         "summary": "/api/bindings/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_bindings_id",
@@ -7758,7 +7745,7 @@
           }
         ],
         "summary": "/api/bindings/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/builds": {
@@ -7910,7 +7897,7 @@
           }
         ],
         "summary": "/api/certificates",
-        "x-permission": "certificate.view"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_certificates",
@@ -7937,7 +7924,7 @@
           }
         ],
         "summary": "/api/certificates",
-        "x-permission": "certificate.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/certificates/{id}": {
@@ -7973,7 +7960,7 @@
           }
         ],
         "summary": "/api/certificates/{id}",
-        "x-permission": "certificate.manage"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_certificates_id",
@@ -8010,7 +7997,7 @@
           }
         ],
         "summary": "/api/certificates/{id}",
-        "x-permission": "certificate.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/certificates/{id}/content": {
@@ -8049,7 +8036,7 @@
           }
         ],
         "summary": "/api/certificates/{id}/content",
-        "x-permission": "secret.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/certificates/{id}/rotate": {
@@ -8088,7 +8075,7 @@
           }
         ],
         "summary": "/api/certificates/{id}/rotate",
-        "x-permission": "certificate.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/clusters": {
@@ -8124,7 +8111,7 @@
           }
         ],
         "summary": "/api/clusters",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_clusters",
@@ -8168,7 +8155,7 @@
           }
         ],
         "summary": "/api/clusters",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/clusters/cce/discover": {
@@ -8214,7 +8201,7 @@
           }
         ],
         "summary": "/api/clusters/cce/discover",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/clusters/{id}": {
@@ -8250,7 +8237,7 @@
           }
         ],
         "summary": "/api/clusters/{id}",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_clusters_id",
@@ -8294,7 +8281,7 @@
           }
         ],
         "summary": "/api/clusters/{id}",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_clusters_id",
@@ -8348,7 +8335,7 @@
           }
         ],
         "summary": "/api/clusters/{id}",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/clusters/{id}/discovery": {
@@ -8387,7 +8374,7 @@
           }
         ],
         "summary": "/api/clusters/{id}/discovery",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/clusters/{id}/snapshot": {
@@ -8426,7 +8413,7 @@
           }
         ],
         "summary": "/api/clusters/{id}/snapshot",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/clusters/{id}/test": {
@@ -8482,7 +8469,7 @@
           }
         ],
         "summary": "/api/clusters/{id}/test",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/clusters/{id}/usage": {
@@ -8521,7 +8508,7 @@
           }
         ],
         "summary": "/api/clusters/{id}/usage",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/common-render-keys/{key}": {
@@ -8577,7 +8564,7 @@
           }
         ],
         "summary": "/api/common-render-keys/{key}",
-        "x-permission": "config.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/config-artifact-template": {
@@ -8613,7 +8600,7 @@
           }
         ],
         "summary": "/api/config-artifact-template",
-        "x-permission": "config.manage"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_config-artifact-template",
@@ -8657,7 +8644,7 @@
           }
         ],
         "summary": "/api/config-artifact-template",
-        "x-permission": "config.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/config-artifact-template/reveal": {
@@ -8703,7 +8690,7 @@
           }
         ],
         "summary": "/api/config-artifact-template/reveal",
-        "x-permission": "config.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/config-releases/{id}": {
@@ -8742,7 +8729,7 @@
           }
         ],
         "summary": "/api/config-releases/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/config-releases/{id}/cancel": {
@@ -8781,7 +8768,7 @@
           }
         ],
         "summary": "/api/config-releases/{id}/cancel",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/config-sets": {
@@ -8810,7 +8797,7 @@
           }
         ],
         "summary": "/api/config-sets",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_config-sets",
@@ -8847,7 +8834,7 @@
           }
         ],
         "summary": "/api/config-sets",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/config-sets/{id}": {
@@ -8883,7 +8870,7 @@
           }
         ],
         "summary": "/api/config-sets/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_config-sets_id",
@@ -8920,7 +8907,7 @@
           }
         ],
         "summary": "/api/config-sets/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_config-sets_id",
@@ -8967,7 +8954,7 @@
           }
         ],
         "summary": "/api/config-sets/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/config-sets/{id}/reveal": {
@@ -9006,7 +8993,7 @@
           }
         ],
         "summary": "/api/config-sets/{id}/reveal",
-        "x-permission": "secret.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/config-sets/{id}/versions": {
@@ -9045,7 +9032,7 @@
           }
         ],
         "summary": "/api/config-sets/{id}/versions",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/deployments": {
@@ -9475,7 +9462,7 @@
           }
         ],
         "summary": "/api/environments",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments",
@@ -9530,7 +9517,7 @@
           }
         ],
         "summary": "/api/environments",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/erp-base-connections": {
@@ -9583,7 +9570,7 @@
           }
         ],
         "summary": "/api/environments/erp-base-connections",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/preview": {
@@ -9622,7 +9609,7 @@
           }
         ],
         "summary": "/api/environments/preview",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{env}/certificates": {
@@ -9683,7 +9670,7 @@
           }
         ],
         "summary": "/api/environments/{env}/certificates",
-        "x-permission": "certificate.view"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments_env_certificates",
@@ -9720,7 +9707,7 @@
           }
         ],
         "summary": "/api/environments/{env}/certificates",
-        "x-permission": "certificate.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{env}/certificates/batch": {
@@ -9776,7 +9763,7 @@
           }
         ],
         "summary": "/api/environments/{env}/certificates/batch",
-        "x-permission": "certificate.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{env}/certificates/{id}": {
@@ -9820,7 +9807,7 @@
           }
         ],
         "summary": "/api/environments/{env}/certificates/{id}",
-        "x-permission": "certificate.manage"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_environments_env_certificates_id",
@@ -9865,7 +9852,7 @@
           }
         ],
         "summary": "/api/environments/{env}/certificates/{id}",
-        "x-permission": "certificate.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{env}/certificates/{id}/content": {
@@ -9912,7 +9899,7 @@
           }
         ],
         "summary": "/api/environments/{env}/certificates/{id}/content",
-        "x-permission": "secret.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{env}/certificates/{id}/rotate": {
@@ -9959,7 +9946,7 @@
           }
         ],
         "summary": "/api/environments/{env}/certificates/{id}/rotate",
-        "x-permission": "certificate.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}": {
@@ -10005,7 +9992,7 @@
           }
         ],
         "summary": "/api/environments/{id}",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_environments_id",
@@ -10049,7 +10036,7 @@
           }
         ],
         "summary": "/api/environments/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_environments_id",
@@ -10103,7 +10090,7 @@
           }
         ],
         "summary": "/api/environments/{id}",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/app-bindings": {
@@ -10142,7 +10129,7 @@
           }
         ],
         "summary": "/api/environments/{id}/app-bindings",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments_id_app-bindings",
@@ -10302,7 +10289,7 @@
           }
         ],
         "summary": "/api/environments/{id}/app-bindings/{app}/template",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_environments_id_app-bindings_app_template",
@@ -10357,7 +10344,7 @@
           }
         ],
         "summary": "/api/environments/{id}/app-bindings/{app}/template",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/apply-preset": {
@@ -10396,7 +10383,7 @@
           }
         ],
         "summary": "/api/environments/{id}/apply-preset",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/apply-preset/preview": {
@@ -10435,7 +10422,7 @@
           }
         ],
         "summary": "/api/environments/{id}/apply-preset/preview",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/binding-resources": {
@@ -10474,7 +10461,7 @@
           }
         ],
         "summary": "/api/environments/{id}/binding-resources",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/catalog": {
@@ -10520,7 +10507,7 @@
           }
         ],
         "summary": "/api/environments/{id}/catalog",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/catalog-upgrade": {
@@ -10559,7 +10546,7 @@
           }
         ],
         "summary": "/api/environments/{id}/catalog-upgrade",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments_id_catalog-upgrade",
@@ -10596,7 +10583,7 @@
           }
         ],
         "summary": "/api/environments/{id}/catalog-upgrade",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/catalog/options": {
@@ -10635,7 +10622,7 @@
           }
         ],
         "summary": "/api/environments/{id}/catalog/options",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/catalog/{item}": {
@@ -10692,7 +10679,7 @@
           }
         ],
         "summary": "/api/environments/{id}/catalog/{item}",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/cce-baseline": {
@@ -10899,7 +10886,7 @@
           }
         ],
         "summary": "/api/environments/{id}/checks",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-copy": {
@@ -10955,7 +10942,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-copy",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-copy/preview": {
@@ -11011,7 +10998,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-copy/preview",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-deprecations": {
@@ -11050,7 +11037,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-deprecations",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments_id_config-deprecations",
@@ -11087,7 +11074,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-deprecations",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-deprecations/{dep}": {
@@ -11131,7 +11118,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-deprecations/{dep}",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-references": {
@@ -11170,7 +11157,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-references",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-releases": {
@@ -11209,7 +11196,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-releases",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments_id_config-releases",
@@ -11266,7 +11253,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-releases",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-releases/preview": {
@@ -11305,7 +11292,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-releases/preview",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-transfer/apply": {
@@ -11476,7 +11463,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-transfer/apply",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-transfer/export": {
@@ -11637,7 +11624,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-transfer/export",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-transfer/preview": {
@@ -11804,7 +11791,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-transfer/preview",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/config-transfer/template": {
@@ -11951,7 +11938,7 @@
           }
         ],
         "summary": "/api/environments/{id}/config-transfer/template",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/export": {
@@ -11990,7 +11977,7 @@
           }
         ],
         "summary": "/api/environments/{id}/export",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/inherited-copies": {
@@ -12029,7 +12016,7 @@
           }
         ],
         "summary": "/api/environments/{id}/inherited-copies",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/isolation/retry": {
@@ -12068,7 +12055,7 @@
           }
         ],
         "summary": "/api/environments/{id}/isolation/retry",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/migration-review": {
@@ -12107,7 +12094,7 @@
           }
         ],
         "summary": "/api/environments/{id}/migration-review",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/migration-review/confirm": {
@@ -12146,7 +12133,7 @@
           }
         ],
         "summary": "/api/environments/{id}/migration-review/confirm",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/namespace-candidates": {
@@ -12201,7 +12188,7 @@
           }
         ],
         "summary": "/api/environments/{id}/namespace-candidates",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/namespace-registrations": {
@@ -12257,7 +12244,7 @@
           }
         ],
         "summary": "/api/environments/{id}/namespace-registrations",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/namespaces": {
@@ -12296,7 +12283,7 @@
           }
         ],
         "summary": "/api/environments/{id}/namespaces",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/namespaces/batch": {
@@ -12352,7 +12339,7 @@
           }
         ],
         "summary": "/api/environments/{id}/namespaces/batch",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/namespaces/{namespace_id}": {
@@ -12396,7 +12383,7 @@
           }
         ],
         "summary": "/api/environments/{id}/namespaces/{namespace_id}",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/overview": {
@@ -12435,7 +12422,7 @@
           }
         ],
         "summary": "/api/environments/{id}/overview",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/pending-services": {
@@ -12474,7 +12461,7 @@
           }
         ],
         "summary": "/api/environments/{id}/pending-services",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/preparations": {
@@ -12513,7 +12500,7 @@
           }
         ],
         "summary": "/api/environments/{id}/preparations",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments_id_preparations",
@@ -12570,7 +12557,7 @@
           }
         ],
         "summary": "/api/environments/{id}/preparations",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/preparations/{task}": {
@@ -12617,7 +12604,7 @@
           }
         ],
         "summary": "/api/environments/{id}/preparations/{task}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/preparations/{task}/retry": {
@@ -12664,7 +12651,7 @@
           }
         ],
         "summary": "/api/environments/{id}/preparations/{task}/retry",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/render-keys": {
@@ -12710,7 +12697,7 @@
           }
         ],
         "summary": "/api/environments/{id}/render-keys",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/resource-request": {
@@ -12749,7 +12736,7 @@
           }
         ],
         "summary": "/api/environments/{id}/resource-request",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_environments_id_resource-request",
@@ -12796,7 +12783,7 @@
           }
         ],
         "summary": "/api/environments/{id}/resource-request",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/resource-slots": {
@@ -12842,7 +12829,7 @@
           }
         ],
         "summary": "/api/environments/{id}/resource-slots",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments_id_resource-slots",
@@ -12896,7 +12883,7 @@
           }
         ],
         "summary": "/api/environments/{id}/resource-slots",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/resource-slots/{slot}": {
@@ -12950,7 +12937,7 @@
           }
         ],
         "summary": "/api/environments/{id}/resource-slots/{slot}",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/resources": {
@@ -12989,7 +12976,7 @@
           }
         ],
         "summary": "/api/environments/{id}/resources",
-        "x-permission": "resource.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/snapshot-units": {
@@ -13028,7 +13015,7 @@
           }
         ],
         "summary": "/api/environments/{id}/snapshot-units",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments_id_snapshot-units",
@@ -13065,7 +13052,7 @@
           }
         ],
         "summary": "/api/environments/{id}/snapshot-units",
-        "x-permission": "service.create"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/system-config": {
@@ -13195,7 +13182,7 @@
           }
         ],
         "summary": "/api/environments/{id}/system-config",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_environments_id_system-config",
@@ -13242,7 +13229,7 @@
           }
         ],
         "summary": "/api/environments/{id}/system-config",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/system-config/batch": {
@@ -13298,7 +13285,7 @@
           }
         ],
         "summary": "/api/environments/{id}/system-config/batch",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/system-config/{field}": {
@@ -13342,7 +13329,7 @@
           }
         ],
         "summary": "/api/environments/{id}/system-config/{field}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_environments_id_system-config_field",
@@ -13397,7 +13384,7 @@
           }
         ],
         "summary": "/api/environments/{id}/system-config/{field}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/system-config/{field}/reveal": {
@@ -13444,7 +13431,7 @@
           }
         ],
         "summary": "/api/environments/{id}/system-config/{field}/reveal",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/template-inputs": {
@@ -13490,7 +13477,7 @@
           }
         ],
         "summary": "/api/environments/{id}/template-inputs",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/units/{unit}": {
@@ -13537,7 +13524,7 @@
           }
         ],
         "summary": "/api/environments/{id}/units/{unit}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_environments_id_units_unit",
@@ -13592,7 +13579,7 @@
           }
         ],
         "summary": "/api/environments/{id}/units/{unit}",
-        "x-permission": "service.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/units/{unit}/bindings/{resource}/check": {
@@ -13657,7 +13644,7 @@
           }
         ],
         "summary": "/api/environments/{id}/units/{unit}/bindings/{resource}/check",
-        "x-permission": "service.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/units/{unit}/certificates": {
@@ -13714,7 +13701,7 @@
           }
         ],
         "summary": "/api/environments/{id}/units/{unit}/certificates",
-        "x-permission": "service.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/units/{unit}/manifest": {
@@ -13768,7 +13755,7 @@
           }
         ],
         "summary": "/api/environments/{id}/units/{unit}/manifest",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/units/{unit}/verify": {
@@ -13879,7 +13866,7 @@
           }
         ],
         "summary": "/api/environments/{id}/units/{unit}/workload-template",
-        "x-permission": "service.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/units/{unit}/workload-template/preview": {
@@ -13943,7 +13930,7 @@
           }
         ],
         "summary": "/api/environments/{id}/units/{unit}/workload-template/preview",
-        "x-permission": "service.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/environments/{id}/workload-template": {
@@ -13989,7 +13976,7 @@
           }
         ],
         "summary": "/api/environments/{id}/workload-template",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_environments_id_workload-template",
@@ -14043,7 +14030,7 @@
           }
         ],
         "summary": "/api/environments/{id}/workload-template",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/info": {
@@ -14303,7 +14290,7 @@
           }
         ],
         "summary": "/api/namespaces",
-        "x-permission": "namespace.view"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_namespaces",
@@ -14330,7 +14317,7 @@
           }
         ],
         "summary": "/api/namespaces",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/namespaces/{id}": {
@@ -14378,7 +14365,7 @@
           }
         ],
         "summary": "/api/namespaces/{id}",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_namespaces_id",
@@ -14415,7 +14402,7 @@
           }
         ],
         "summary": "/api/namespaces/{id}",
-        "x-permission": "namespace.view"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_namespaces_id",
@@ -14464,7 +14451,7 @@
           }
         ],
         "summary": "/api/namespaces/{id}",
-        "x-permission": "cluster.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/namespaces/{id}/discovery": {
@@ -14503,7 +14490,7 @@
           }
         ],
         "summary": "/api/namespaces/{id}/discovery",
-        "x-permission": "namespace.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/namespaces/{id}/effective-config": {
@@ -14542,7 +14529,7 @@
           }
         ],
         "summary": "/api/namespaces/{id}/effective-config",
-        "x-permission": "namespace.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/namespaces/{id}/imports/analyze": {
@@ -14659,7 +14646,7 @@
           }
         ],
         "summary": "/api/namespaces/{id}/profile",
-        "x-permission": "namespace.view"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_namespaces_id_profile",
@@ -14696,7 +14683,7 @@
           }
         ],
         "summary": "/api/namespaces/{id}/profile",
-        "x-permission": "environment.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/namespaces/{id}/snapshot": {
@@ -14735,7 +14722,7 @@
           }
         ],
         "summary": "/api/namespaces/{id}/snapshot",
-        "x-permission": "namespace.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/openapi.json": {
@@ -14793,7 +14780,7 @@
           }
         ],
         "summary": "/api/parameters",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_parameters",
@@ -14820,7 +14807,7 @@
           }
         ],
         "summary": "/api/parameters",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/parameters/catalog": {
@@ -14849,7 +14836,7 @@
           }
         ],
         "summary": "/api/parameters/catalog",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/parameters/{id}": {
@@ -14885,7 +14872,7 @@
           }
         ],
         "summary": "/api/parameters/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/presets": {
@@ -14924,7 +14911,7 @@
           }
         ],
         "summary": "/api/presets",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_presets",
@@ -14951,7 +14938,7 @@
           }
         ],
         "summary": "/api/presets",
-        "x-permission": "config.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/presets/{id}": {
@@ -14987,7 +14974,7 @@
           }
         ],
         "summary": "/api/presets/{id}",
-        "x-permission": "config.manage"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_presets_id",
@@ -15024,7 +15011,7 @@
           }
         ],
         "summary": "/api/presets/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_presets_id",
@@ -15061,7 +15048,7 @@
           }
         ],
         "summary": "/api/presets/{id}",
-        "x-permission": "config.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/product-tree": {
@@ -15182,7 +15169,7 @@
           }
         ],
         "summary": "/api/projects/registry-options",
-        "x-permission": "project.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/projects/{id}": {
@@ -15331,7 +15318,7 @@
           }
         ],
         "summary": "/api/projects/{id}/namespaces",
-        "x-permission": "project.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/projects/{id}/namespaces/{namespace_id}": {
@@ -15375,7 +15362,7 @@
           }
         ],
         "summary": "/api/projects/{id}/namespaces/{namespace_id}",
-        "x-permission": "project.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/projects/{id}/registry-orgs": {
@@ -15414,7 +15401,7 @@
           }
         ],
         "summary": "/api/projects/{id}/registry-orgs",
-        "x-permission": "project.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/projects/{id}/registry-orgs/grant": {
@@ -15453,7 +15440,7 @@
           }
         ],
         "summary": "/api/projects/{id}/registry-orgs/grant",
-        "x-permission": "project.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/recycle": {
@@ -15525,7 +15512,7 @@
           }
         ],
         "summary": "/api/recycle",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/recycle/apply": {
@@ -15687,7 +15674,7 @@
           }
         ],
         "summary": "/api/recycle/restore",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/recycle/restore/preview": {
@@ -15733,7 +15720,7 @@
           }
         ],
         "summary": "/api/recycle/restore/preview",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/registries": {
@@ -15769,7 +15756,7 @@
           }
         ],
         "summary": "/api/registries",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_registries",
@@ -15813,7 +15800,7 @@
           }
         ],
         "summary": "/api/registries",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/registries/test-draft": {
@@ -15859,7 +15846,7 @@
           }
         ],
         "summary": "/api/registries/test-draft",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/registries/{id}": {
@@ -15895,7 +15882,7 @@
           }
         ],
         "summary": "/api/registries/{id}",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_registries_id",
@@ -15939,7 +15926,7 @@
           }
         ],
         "summary": "/api/registries/{id}",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_registries_id",
@@ -15993,7 +15980,7 @@
           }
         ],
         "summary": "/api/registries/{id}",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/registries/{id}/test": {
@@ -16039,7 +16026,7 @@
           }
         ],
         "summary": "/api/registries/{id}/test",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/registries/{id}/test-draft": {
@@ -16095,7 +16082,7 @@
           }
         ],
         "summary": "/api/registries/{id}/test-draft",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/registries/{id}/usage": {
@@ -16134,7 +16121,7 @@
           }
         ],
         "summary": "/api/registries/{id}/usage",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/resource-types": {
@@ -16163,7 +16150,7 @@
           }
         ],
         "summary": "/api/resource-types",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/resources": {
@@ -16192,7 +16179,7 @@
           }
         ],
         "summary": "/api/resources",
-        "x-permission": "resource.view"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_resources",
@@ -16219,7 +16206,7 @@
           }
         ],
         "summary": "/api/resources",
-        "x-permission": "resource.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/resources/{id}": {
@@ -16255,7 +16242,7 @@
           }
         ],
         "summary": "/api/resources/{id}",
-        "x-permission": "resource.manage"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_resources_id",
@@ -16292,7 +16279,7 @@
           }
         ],
         "summary": "/api/resources/{id}",
-        "x-permission": "resource.view"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_resources_id",
@@ -16329,7 +16316,7 @@
           }
         ],
         "summary": "/api/resources/{id}",
-        "x-permission": "resource.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/resources/{id}/check": {
@@ -16368,7 +16355,7 @@
           }
         ],
         "summary": "/api/resources/{id}/check",
-        "x-permission": "resource.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/resources/{id}/reveal": {
@@ -16407,7 +16394,7 @@
           }
         ],
         "summary": "/api/resources/{id}/reveal",
-        "x-permission": "secret.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/resources/{id}/usage": {
@@ -16446,7 +16433,7 @@
           }
         ],
         "summary": "/api/resources/{id}/usage",
-        "x-permission": "resource.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/resources/{id}/versions": {
@@ -16485,7 +16472,7 @@
           }
         ],
         "summary": "/api/resources/{id}/versions",
-        "x-permission": "resource.view"
+        "x-permission": "platform.admin"
       }
     },
     "/api/roles": {
@@ -16530,7 +16517,7 @@
           }
         ],
         "summary": "/api/roles",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_roles",
@@ -16557,7 +16544,7 @@
           }
         ],
         "summary": "/api/roles",
-        "x-permission": "role.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/roles/{code}": {
@@ -16593,7 +16580,7 @@
           }
         ],
         "summary": "/api/roles/{code}",
-        "x-permission": "role.manage"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_roles_code",
@@ -16630,7 +16617,7 @@
           }
         ],
         "summary": "/api/roles/{code}",
-        "x-permission": "role.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services": {
@@ -16686,7 +16673,7 @@
           }
         ],
         "summary": "/api/services",
-        "x-permission": "service.create"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/preview": {
@@ -16715,7 +16702,7 @@
           }
         ],
         "summary": "/api/services/preview",
-        "x-permission": "service.create"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/templates": {
@@ -16744,7 +16731,7 @@
           }
         ],
         "summary": "/api/services/templates",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}": {
@@ -16854,7 +16841,7 @@
           }
         ],
         "summary": "/api/services/{id}",
-        "x-permission": "service.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/adopt": {
@@ -16913,7 +16900,7 @@
           }
         ],
         "summary": "/api/services/{id}/adopt",
-        "x-permission": "service.deploy"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/bindings": {
@@ -16952,7 +16939,7 @@
           }
         ],
         "summary": "/api/services/{id}/bindings",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_services_id_bindings",
@@ -16989,7 +16976,7 @@
           }
         ],
         "summary": "/api/services/{id}/bindings",
-        "x-permission": "service.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/bindings/{resource_id}": {
@@ -17033,7 +17020,7 @@
           }
         ],
         "summary": "/api/services/{id}/bindings/{resource_id}",
-        "x-permission": "service.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/builds": {
@@ -17118,7 +17105,7 @@
           }
         ],
         "summary": "/api/services/{id}/config-artifact",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_services_id_config-artifact",
@@ -17172,7 +17159,7 @@
           }
         ],
         "summary": "/api/services/{id}/config-artifact",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/deployments": {
@@ -17270,7 +17257,7 @@
           }
         ],
         "summary": "/api/services/{id}/effective-config",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/live-config": {
@@ -17309,7 +17296,7 @@
           }
         ],
         "summary": "/api/services/{id}/live-config",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/live-drift": {
@@ -17348,7 +17335,7 @@
           }
         ],
         "summary": "/api/services/{id}/live-drift",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/manifest": {
@@ -17387,7 +17374,7 @@
           }
         ],
         "summary": "/api/services/{id}/manifest",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/release-target": {
@@ -17505,7 +17492,7 @@
           }
         ],
         "summary": "/api/services/{id}/render",
-        "x-permission": "service.config"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/restart": {
@@ -17593,7 +17580,7 @@
           }
         ],
         "summary": "/api/services/{id}/revisions",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/rollback": {
@@ -17806,7 +17793,7 @@
           }
         ],
         "summary": "/api/services/{id}/takeover",
-        "x-permission": "service.create"
+        "x-permission": "platform.admin"
       }
     },
     "/api/services/{id}/takeover/preview": {
@@ -17845,7 +17832,7 @@
           }
         ],
         "summary": "/api/services/{id}/takeover/preview",
-        "x-permission": "service.create"
+        "x-permission": "platform.admin"
       }
     },
     "/api/system/registry/test": {
@@ -17881,7 +17868,7 @@
           }
         ],
         "summary": "/api/system/registry/test",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/system/settings": {
@@ -17917,7 +17904,7 @@
           }
         ],
         "summary": "/api/system/settings",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_system_settings",
@@ -17954,7 +17941,7 @@
           }
         ],
         "summary": "/api/system/settings",
-        "x-permission": "settings.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/users": {
@@ -18015,7 +18002,7 @@
           }
         ],
         "summary": "/api/users",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_users",
@@ -18059,7 +18046,7 @@
           }
         ],
         "summary": "/api/users",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/users/import/apply": {
@@ -18120,7 +18107,7 @@
           }
         ],
         "summary": "/api/users/import/apply",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/users/import/preview": {
@@ -18176,7 +18163,7 @@
           }
         ],
         "summary": "/api/users/import/preview",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/users/import/template": {
@@ -18212,7 +18199,7 @@
           }
         ],
         "summary": "/api/users/import/template",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/users/initial-password": {
@@ -18248,7 +18235,7 @@
           }
         ],
         "summary": "/api/users/initial-password",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/users/{id}": {
@@ -18284,7 +18271,7 @@
           }
         ],
         "summary": "/api/users/{id}",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_users_id",
@@ -18321,7 +18308,7 @@
           }
         ],
         "summary": "/api/users/{id}",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       },
       "put": {
         "operationId": "PUT_api_users_id",
@@ -18358,7 +18345,7 @@
           }
         ],
         "summary": "/api/users/{id}",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/users/{id}/reset-password": {
@@ -18414,7 +18401,7 @@
           }
         ],
         "summary": "/api/users/{id}/reset-password",
-        "x-permission": "user.manage"
+        "x-permission": "platform.admin"
       }
     },
     "/api/workload-templates": {
@@ -18459,7 +18446,7 @@
           }
         ],
         "summary": "/api/workload-templates",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "post": {
         "operationId": "POST_api_workload-templates",
@@ -18503,7 +18490,7 @@
           }
         ],
         "summary": "/api/workload-templates",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/workload-templates/{id}": {
@@ -18549,7 +18536,7 @@
           }
         ],
         "summary": "/api/workload-templates/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       },
       "get": {
         "operationId": "GET_api_workload-templates_id",
@@ -18593,7 +18580,7 @@
           }
         ],
         "summary": "/api/workload-templates/{id}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/workload-templates/{id}/draft": {
@@ -18649,7 +18636,7 @@
           }
         ],
         "summary": "/api/workload-templates/{id}/draft",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/workload-templates/{id}/preview": {
@@ -18705,7 +18692,7 @@
           }
         ],
         "summary": "/api/workload-templates/{id}/preview",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/workload-templates/{id}/versions": {
@@ -18761,7 +18748,7 @@
           }
         ],
         "summary": "/api/workload-templates/{id}/versions",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/workload-templates/{id}/versions/{version}": {
@@ -18815,7 +18802,7 @@
           }
         ],
         "summary": "/api/workload-templates/{id}/versions/{version}",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/workload-templates/{id}/versions/{version}/preview": {
@@ -18879,7 +18866,7 @@
           }
         ],
         "summary": "/api/workload-templates/{id}/versions/{version}/preview",
-        "x-permission": "authenticated"
+        "x-permission": "platform.admin"
       }
     },
     "/api/workspace/context": {

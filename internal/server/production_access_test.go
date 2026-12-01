@@ -73,6 +73,11 @@ func TestProductionActionsUseTargetAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.grant(operator, "namespace", live.namespace, "service.create", "production.config")
+	operatorPermissions, err := access.Load(t.Context(), f.s.DB, u)
+	if err != nil || !operatorPermissions.In("namespace", live.namespace, "service.create") || operatorPermissions.Any("environment.config") {
+		t.Fatal("production registration must retain its scoped operational grant", err)
+	}
 	if !buildPermission(p, run, "build.run") || buildPermission(p, store.Row{"project_id": dev.project, "environment_id": live.environment}, "build.run") {
 		t.Fatal("production build permission escaped its project")
 	}
@@ -85,7 +90,7 @@ func TestProductionActionsUseTargetAndScope(t *testing.T) {
 	for _, trial := range []struct {
 		scope workspaceListScope
 		want  int
-	}{{live, 403}, {dev, 200}} {
+	}{{live, 403}, {dev, 403}} {
 		code, r, _ := call(t, f.s, "GET", fmt.Sprintf("/api/environments/%d/migration-review", trial.scope.environment), nil, config.cookie, false)
 		if code != trial.want {
 			t.Fatal("environment access", code, r)
@@ -93,8 +98,8 @@ func TestProductionActionsUseTargetAndScope(t *testing.T) {
 	}
 	f.grant(config, "global", 0, "production.config")
 	code, _, _ := call(t, f.s, "GET", fmt.Sprintf("/api/environments/%d/migration-review", live.environment), nil, config.cookie, false)
-	if code != 200 {
-		t.Fatal("production environment grant", code)
+	if code != 403 {
+		t.Fatal("production configuration requires platform administrator", code)
 	}
 	cfgUser, err := f.s.get(t.Context(), "users", config.id)
 	if err != nil {
@@ -104,12 +109,12 @@ func TestProductionActionsUseTargetAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.In("environment", live.environment, "secret.view") || !cfg.In("environment", dev.environment, "secret.view") {
+	if cfg.In("environment", live.environment, "secret.view") || cfg.In("environment", dev.environment, "secret.view") {
 		t.Fatal("production config grant revealed a sensitive value")
 	}
 	f.grant(config, "global", 0, "production.secret")
 	cfg, err = access.Load(t.Context(), f.s.DB, cfgUser)
-	if err != nil || !cfg.In("environment", live.environment, "secret.view") {
+	if err != nil || cfg.In("environment", live.environment, "secret.view") {
 		t.Fatal("production sensitive access", err)
 	}
 	// Production review is independently grantable. Only the matching scope may decide.

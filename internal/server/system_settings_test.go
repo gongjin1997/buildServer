@@ -298,7 +298,7 @@ func TestRoleEditorAndBatchGrantLifecycle(t *testing.T) {
 	managerID := store.Int(accountRequest(t, s, manager, 200, "GET", "/api/auth/me", nil)["id"])
 	hit(200, "POST", "/api/bindings", store.Row{"subject_id": managerID, "role": "project_admin", "scope_type": "project", "scope_id": outside["id"]})
 	accountRequest(t, s, manager, 403, "PUT", "/api/bindings/"+id, store.Row{"note": "越权"})
-	if roles := accountRequest(t, s, manager, 200, "GET", "/api/roles", nil); strings.Contains(store.JSON(roles), "grant_count") {
+	if roles := accountRequest(t, s, manager, 403, "GET", "/api/roles", nil); strings.Contains(store.JSON(roles), "grant_count") {
 		t.Fatal("scoped managers must not see platform-wide grant counts")
 	}
 }

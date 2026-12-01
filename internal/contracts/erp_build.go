@@ -23,7 +23,7 @@ type BuildEnvironment struct {
 	Code         string `json:"code,omitempty"`
 	Tier         string `json:"tier"`
 	Version      int64  `json:"version,omitempty"`
-	ERPBaseImage string `json:"erp_base_image"`
+	ERPBaseImage string `json:"erp_base_image,omitempty"`
 }
 
 type ERPBaseConnection struct {
