@@ -461,7 +461,7 @@ function namespacesUpdated() {
                 {{ review.changes?.length }} 个服务来源变化，{{ review.unresolved_locks?.length }}
                 个锁定项待处理。
               </p>
-              <pre class="code">{{ JSON.stringify(review.changes, null, 2) }}</pre>
+              <details v-if="review.changes?.length" class="migration-detail"><summary>查看变化明细</summary><pre class="code">{{ JSON.stringify(review.changes, null, 2) }}</pre></details>
               <el-button
                 v-if="env.config_policy === 'review-required'"
                 :disabled="review.unresolved_locks.length > 0"

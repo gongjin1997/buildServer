@@ -150,6 +150,17 @@ const instanceNames = computed(() => {
   return out
 })
 const localNames = (row:LegacyFields) => instanceNames.value.get(aliases[row.resource] || row.resource) || []
+// For one application the whole list fits on a page; say how much of it is linked before the rows.
+const pageRows = ref<LegacyFields[]>([]), pageTotal = ref(0)
+function pageLoaded(result: { items: LegacyFields[]; total: number }) {
+  pageRows.value = result.items
+  pageTotal.value = result.total
+}
+const bindingSummary = computed(() => {
+  if (!props.fixedApp || !pageRows.value.length || pageTotal.value > pageRows.value.length) return undefined
+  const linked = pageRows.value.filter(row => row.enabled && row.bindings?.length || localNames(row).length).length
+  return { linked, pending: pageRows.value.length - linked, total: pageRows.value.length }
+})
 const activeColumns = computed(() => props.fixedApp ? [
   {field:'binding_category',title:'类别',minWidth:88}, {field:'resource',title:'资源类型',minWidth:170},
   {field:'value',title:'资源名称',minWidth:200}, {field:'enabled',title:'状态',minWidth:96},
@@ -294,6 +305,7 @@ async function save(remove = false) {
       :action-width="fixedCategory === 'request' ? 180 : 124"
       inline-edit
       :editing-row-key="selected?.id"
+      @loaded="pageLoaded"
     >
       <template v-if="fixedCategory === 'request'" #operations>
         <slot name="operations" />
@@ -326,6 +338,11 @@ async function save(remove = false) {
       </template>
       <template #feedback>
         <slot name="feedback" />
+        <p v-if="bindingSummary" class="binding-summary" role="status">
+          <span><strong>{{ bindingSummary.linked }}</strong> 项已关联</span>
+          <span v-if="bindingSummary.pending" class="is-pending"><strong>{{ bindingSummary.pending }}</strong> 项待关联</span>
+          <span class="muted">共 {{ bindingSummary.total }} 项</span>
+        </p>
         <el-alert v-if="error || optionsError" class="catalog-feedback" :title="error || optionsError" type="error" show-icon :closable="false">
           <el-button v-if="optionsError" link type="primary" :disabled="controlsDisabled" @click="loadOptions">重新加载资源选项</el-button>
         </el-alert>
@@ -420,6 +437,9 @@ async function save(remove = false) {
 </template>
 
 <style scoped>
+.binding-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 10px; color: var(--hi-text-2); font-size: var(--hi-type-label); }
+.binding-summary strong { color: var(--hi-text-1); font-weight: 600; font-variant-numeric: tabular-nums; }
+.binding-summary .is-pending, .binding-summary .is-pending strong { color: var(--hi-warning-text); }
 .request-value-editor { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
 .request-value-editor > .request-source { flex: none; width: 112px; }
 .request-value-editor > :not(.request-source) { flex: 1; min-width: 0; }

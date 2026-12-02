@@ -125,7 +125,6 @@ watch([search, file, list.page, list.size], () => {
       <ListPager sticky :page="list.page.value" :size="list.size.value" :total="rowCount" @change="list.paginate" />
     </template>
     <template v-else>
-      <h2>渲染模板与配置项</h2>
       <div class="render-filters"><label>部署单元
         <select class="native-select" aria-label="查看部署单元的模板输入" :value="unit || ''" @change="$router.push({query:{ ...$route.query, unit_id: ($event.target as HTMLSelectElement).value || undefined, inputs_page: undefined }})">
           <option value="">环境共享配置</option><option v-for="u in units" :key="u.value" :value="u.value">{{ u.label }}</option>
@@ -139,13 +138,17 @@ watch([search, file, list.page, list.size], () => {
             <option v-for="f in files" :key="f.name" :value="f.name">{{ f.name }}</option>
           </select>
         </label>
-        <nav aria-label="输出文件"><button v-for="f in files" :key="f.name" type="button" :aria-current="file === f.name ? 'page' : undefined" @click="chooseFile(f.name)">{{ f.name }}</button></nav>
+        <nav aria-label="输出文件"><button v-for="f in files" :key="f.name" type="button" :aria-current="file === f.name ? 'page' : undefined" @click="chooseFile(f.name)">
+          <span class="file-name">{{ f.name }}</span>
+          <span v-if="f.inputs.some(i => i.missing)" class="file-missing" :title="'待填写 ' + f.inputs.filter(i => i.missing).length + ' 项'">缺 {{ f.inputs.filter(i => i.missing).length }}</span>
+          <span class="file-count" :title="f.inputs.length + ' 项输入'">{{ f.inputs.length }}</span>
+        </button></nav>
         <section v-if="selectedFile"><h3>{{ selectedFile.name }}</h3><p class="muted">{{ selectedFile.object }}</p>
           <p v-if="!selectedFile.inputs.length" class="muted">{{ file === 'application-iac.properties' ? '关联环境基础设施后，这里显示可导出的普通连接键。' : '当前范围没有此文件的额外输入。' }}</p>
           <p v-else-if="!visibleInputs.length" class="muted" role="status">没有匹配的输入项。<el-button link type="primary" @click="search = ''">清除搜索</el-button></p>
           <ul class="render-keys"><li v-for="k in inputPageRows" :key="k.key+' '+k.path">
             <div><span class="config-key">{{ k.key }}</span><small>{{ k.source }}<template v-if="k.path"> · {{ k.path }}</template></small></div>
-            <span v-if="k.missing">待填写</span><span v-if="k.sensitive">敏感</span>
+            <el-tag v-if="k.missing" type="warning" size="small">待填写</el-tag><el-tag v-if="k.sensitive" type="info" size="small">敏感</el-tag>
             <RouterLink v-if="k.editable" :to="local(k.key, k.sensitive)">查看配置</RouterLink>
           </li></ul>
           <ListPager sticky :page="list.page.value" :size="list.size.value" :total="rowCount" @change="list.paginate" />
@@ -176,7 +179,11 @@ watch([search, file, list.page, list.size], () => {
 .render-files { display: grid; grid-template-columns: minmax(150px, 26%) minmax(0, 1fr); align-items: start; gap: 16px; }
 .render-file-picker { display: none; }
 .render-files > nav { display:flex;flex-direction:column;gap:2px; }
-.render-files > nav button { background:transparent;border:0;text-align:start;padding:8px 10px;color:var(--hi-text-2);cursor:pointer;overflow-wrap:anywhere; }
+.render-files > nav button { display:flex;align-items:center;gap:6px;background:transparent;border:0;text-align:start;padding:8px 10px;color:var(--hi-text-2);cursor:pointer;overflow-wrap:anywhere; }
+.render-files > nav .file-name { flex:1;min-width:0; }
+.render-files > nav .file-count { flex:none;min-width:22px;padding:0 6px;border-radius:999px;background:var(--hi-bg-soft);color:var(--hi-text-3);font-size:11px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums; }
+.render-files > nav button[aria-current] .file-count { background:#fff; }
+.render-files > nav .file-missing { flex:none;padding:0 6px;border-radius:4px;background:var(--el-color-warning-light-9);color:var(--hi-warning-text);font-size:11px;line-height:18px; }
 .render-files > nav button[aria-current] { background:var(--hi-bg-soft);color:var(--el-color-primary);font-weight:600; }
 .render-keys { list-style:none;padding:0;margin:0; }
 .render-keys li { display:flex; flex-wrap:wrap; align-items:center;gap:6px 10px;padding:8px 2px;border-bottom:1px solid var(--hi-border-light); }

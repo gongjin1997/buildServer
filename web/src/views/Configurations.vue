@@ -176,9 +176,9 @@ function writable(row:LegacyFields){
   </div>
 <div v-else class="stack" :class="{'collection-page':!environmentId}"><PageHeader :compact="!!environmentId" :title="platformOnly ? '平台默认配置' : '应用配置'" :refresh="()=>table?.reload()"/>
   <!-- @vue-generic {LegacyFields} -->
-  <DataTable ref="table" :title="environmentId ? '配置集' : undefined" endpoint="/api/config-sets" :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate" :params="{scope_type:route.query.scope_type,scope_id:route.query.scope_id,environment_id:environmentId,level:route.query.level,sensitive:route.query.sensitive,q:location.value('q')||undefined}" :columns="[{field:'name',title:'配置名称'},{field:'scope_type',title:'作用域'},{field:'scope_name',title:'范围对象',minWidth:220},{field:'kind',title:'内容类型'},{field:'level',title:'优先级'},{field:'version',title:'版本'}]">
+  <DataTable ref="table" endpoint="/api/config-sets" :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate" :params="{scope_type:route.query.scope_type,scope_id:route.query.scope_id,environment_id:environmentId,level:route.query.level,sensitive:route.query.sensitive,q:location.value('q')||undefined}" :columns="[{field:'name',title:'配置名称'},{field:'scope_type',title:'作用域'},{field:'scope_name',title:'范围对象',minWidth:220},{field:'kind',title:'内容类型'},{field:'level',title:'优先级'},{field:'version',title:'版本'}]">
     <template #toolbar>
-      <ListSearch v-model="search" label="搜索配置集" placeholder="按配置集名称搜索" @submit="applySearch()" @reset="applySearch(true)" />
+      <ListSearch v-model="search" label="搜索配置集" placeholder="按配置集名称搜索" :instant="!!environmentId" @submit="applySearch()" @reset="applySearch(true)" />
       <template v-if="environmentId">
         <el-select :model-value="route.query.level || ''" placeholder="全部优先级" aria-label="配置优先级" @update:model-value="setFilter('level', $event)">
           <el-option label="全部优先级" value=""/><el-option label="环境全局" value="global"/><el-option label="服务" value="service"/><el-option label="默认" value="default"/>

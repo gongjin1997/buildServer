@@ -171,6 +171,16 @@ function closeEditor() {
   draft.value = { attributes: {} }
   clean()
 }
+function inlineKey(event: KeyboardEvent, row: LedgerRow) {
+  if (busy.value || event.isComposing) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    void cancelEditor()
+  } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && writable(row)) {
+    event.preventDefault()
+    void save()
+  }
+}
 async function cancelEditor() {
   if (busy.value) return
   if (await allowed()) closeEditor()
@@ -434,11 +444,17 @@ async function remove(row: LegacyFields) {
       </template>
     </template>
     <template #row-editor="{ row }">
-      <section class="resource-inline" :aria-label="(writable(row) ? '编辑资源 ' : '查看资源 ') + row.name">
+      <section class="resource-inline" :aria-label="(writable(row) ? '编辑资源 ' : '查看资源 ') + row.name" @keydown="inlineKey($event, row)">
         <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
         <ResourceEntryFields v-model="draft" :editing="editing" :environment-id="environmentId" :platform-only="platformOnly"
         :busy="busy" :can-create="canCreate" :platform-registry-draft="platformRegistryDraft" :types="types" :parents="parents"
         :creation-dependencies="creationDependencies" :attr-fields="attrFields" :writable="writable" />
+        <!-- The form can be taller than the screen; its actions follow the last field as well as the row. -->
+        <footer class="resource-inline-actions">
+          <el-button v-if="writable(row)" type="primary" :loading="busy" @click="save">保存</el-button>
+          <el-button :disabled="busy" @click="cancelEditor">{{ writable(row) ? '取消' : '关闭' }}</el-button>
+          <span v-if="writable(row)" class="muted">Ctrl + 回车保存，Esc 取消</span>
+        </footer>
       </section>
     </template>
   </DataTable>
@@ -456,6 +472,9 @@ async function remove(row: LegacyFields) {
 </div></template>
 
 <style scoped>
+.resource-inline-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hi-border-light); }
+.resource-inline-actions .el-button + .el-button { margin-left: 0; }
+.resource-inline-actions .muted { margin-left: 4px; font-size: var(--hi-type-caption); }
 .ledger-item { font-weight: 500; }
 .ledger-key { display: block; overflow-wrap: anywhere; color: var(--hi-text-3); font-size: var(--hi-type-caption); line-height: 18px; }
 .resource-inline { display: grid; gap: 12px; min-width: 0; }

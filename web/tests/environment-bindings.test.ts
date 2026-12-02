@@ -429,3 +429,23 @@ it('资源项弹窗按环境关联显示状态，引导缺少实例的条目登�
     expect([...dialog().querySelectorAll('a')].map(a => a.textContent)).not.toContain('登记实例')
   } finally { wrapper.unmount() }
 })
+
+it('应用关联资源在表格上方汇总已关联与待关联的数量', async () => {
+  const rows = [
+    { id: 41, key: 'application::gauss_db', category: 'architecture', level: 'application', resource: 'gauss_db', groups: [], bindings: [{ id: 3, name: 'erp-db', version: 2, type: 'gauss_db' }], enabled: true, has_value: false, version: 1 },
+    { id: 42, key: 'application::redis', category: 'architecture', level: 'application', resource: 'redis', groups: [], bindings: [], enabled: false, has_value: false, version: 1 },
+    { id: 43, key: 'application::kafka_app', category: 'architecture', level: 'application', resource: 'kafka_app', groups: [], bindings: [], enabled: false, has_value: false, version: 1 },
+  ]
+  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/options')
+    ? { apps: [], targets: [], types: {} } : { items: rows, total: rows.length }) as typeof api.get)
+  const component = defineComponent({ render: () => h(EnvironmentCatalog, { environmentId: 5, fixedCategory: 'architecture', fixedApp: 14, fixedProject: 12 }) })
+  const { wrapper } = await setup(component, {})
+  try {
+    const summary = wrapper.get('.binding-summary').text().replace(/\s+/g, ' ')
+    expect(summary).toContain('1 项已关联')
+    expect(summary).toContain('2 项待关联')
+    expect(summary).toContain('共 3 项')
+  } finally {
+    wrapper.unmount()
+  }
+})
