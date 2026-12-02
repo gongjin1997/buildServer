@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowRight, Box, Clock, Collection, Connection, Document, Tickets } from '@element-plus/icons-vue'
+import { Box, Clock, Collection, Connection, Document, Tickets } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
 import { useSession } from '@/stores/session'
 import { errorMessage, formatValue } from '@/domain/format'
@@ -88,107 +88,107 @@ const activity = computed(() => {
       <el-button link @click="reload">重试</el-button>
     </el-alert>
     <template v-if="data">
+      <ul class="overview-tiles" aria-label="环境资源">
+        <li v-for="row in inventory" :key="row.label" class="overview-tile">
+          <component :is="row.to ? RouterLink : 'div'" :to="row.to" class="tile-main">
+            <span class="tile-label"><el-icon aria-hidden="true"><component :is="row.icon" /></el-icon>{{ row.label }}</span>
+            <strong class="tile-count">{{ row.count ?? '—' }}</strong>
+          </component>
+          <div class="tile-notes">
+            <template v-for="notice in row.alerts" :key="notice.label">
+              <component v-if="notice.count" :is="notice.to ? RouterLink : 'span'" :to="notice.to" class="tile-alert">{{ notice.count }} {{ notice.label }}</component>
+            </template>
+            <span v-for="note in row.notes" :key="note">{{ note }}</span>
+            <span v-if="!row.notes.length && !row.alerts.some(a => a.count)" class="tile-ok">无待处理</span>
+          </div>
+        </li>
+      </ul>
       <div class="overview-columns">
         <EnvironmentReadiness :environment-id="environmentId" :items="data.readiness" :panel-link="panelLink" />
-        <section class="overview-card" aria-labelledby="inventory-title">
-          <h2 id="inventory-title">环境资源</h2>
-          <ul class="inventory-list">
-            <li v-for="row in inventory" :key="row.label">
-              <component :is="row.to ? RouterLink : 'div'" :to="row.to" class="inventory-row">
-                <el-icon class="inventory-icon" aria-hidden="true"><component :is="row.icon" /></el-icon>
-                <span>{{ row.label }}</span><strong class="num">{{ row.count ?? '—' }}</strong>
-                <el-icon v-if="row.to" class="inventory-arrow" aria-hidden="true"><ArrowRight /></el-icon>
-              </component>
-              <div v-if="row.notes.length || row.alerts.some(a => a.count)" class="inventory-notes">
-                <span v-for="note in row.notes" :key="note">{{ note }}</span>
-                <template v-for="notice in row.alerts" :key="notice.label">
-                  <component v-if="notice.count" :is="notice.to ? RouterLink : 'span'" :to="notice.to" class="inventory-notice">
-                    {{ notice.count }} {{ notice.label }}
-                  </component>
-                </template>
-              </div>
-            </li>
-          </ul>
-          <div class="namespace-footer">
-            <details v-if="data.namespaces?.length">
-              <summary>命名空间 <span class="num">{{ data.namespaces.length }}</span></summary>
-              <ul class="namespace-list">
-                <li v-for="ns in data.namespaces" :key="ns.id">
-                  <strong>{{ ns.name }}</strong><span>{{ ns.cluster_name }} · 授权项目 {{ ns.projects }}</span>
-                </li>
-              </ul>
-            </details>
-            <span v-else>尚未关联命名空间</span>
-            <RouterLink v-if="namespaceLink" :to="namespaceLink" aria-label="管理命名空间">管理命名空间</RouterLink>
-          </div>
-        </section>
-      </div>
-      <section class="overview-card activity" aria-labelledby="activity-title">
-        <div class="activity-heading">
-          <h2 id="activity-title">最近交付记录</h2>
-          <nav v-if="configHistory || releaseHistory" aria-label="更多交付记录">
-            <RouterLink v-if="configHistory" :to="configHistory">配置生效记录</RouterLink>
-            <RouterLink v-if="releaseHistory" :to="releaseHistory">发布记录</RouterLink>
-          </nav>
+        <div class="overview-side">
+          <section class="overview-card activity" aria-labelledby="activity-title">
+            <div class="card-heading">
+              <h2 id="activity-title">最近交付</h2>
+              <nav v-if="configHistory || releaseHistory" aria-label="更多交付记录">
+                <RouterLink v-if="configHistory" :to="configHistory">配置生效</RouterLink>
+                <RouterLink v-if="releaseHistory" :to="releaseHistory">发布记录</RouterLink>
+              </nav>
+            </div>
+            <ul v-if="activity.length" class="activity-list">
+              <li v-for="item in activity.slice(0, 6)" :key="item.key">
+                <div class="activity-main">
+                  <component :is="item.to ? RouterLink : 'span'" :to="item.to" class="activity-title">{{ item.title }}</component>
+                  <span class="activity-meta">{{ item.type }} · <time :datetime="item.time">{{ formatValue('created_at', item.time) }}</time></span>
+                </div>
+                <StatusTag :status="item.status" />
+              </li>
+            </ul>
+            <p v-else class="activity-empty"><el-icon aria-hidden="true"><Clock /></el-icon>暂无交付记录</p>
+          </section>
+          <section class="overview-card" aria-labelledby="namespaces-title">
+            <div class="card-heading">
+              <h2 id="namespaces-title">命名空间<span class="num">{{ data.namespaces?.length ?? 0 }}</span></h2>
+              <RouterLink v-if="namespaceLink" :to="namespaceLink">管理</RouterLink>
+            </div>
+            <ul v-if="data.namespaces?.length" class="namespace-list">
+              <li v-for="ns in data.namespaces" :key="ns.id">
+                <strong>{{ ns.name }}</strong><span>{{ ns.cluster_name }} · 授权项目 {{ ns.projects }}</span>
+              </li>
+            </ul>
+            <p v-else class="activity-empty">尚未关联命名空间</p>
+          </section>
         </div>
-        <ul v-if="activity.length" class="activity-list">
-          <li v-for="item in activity" :key="item.key">
-            <span class="activity-type"><el-icon aria-hidden="true"><component :is="item.icon" /></el-icon>{{ item.type }}</span>
-            <component :is="item.to ? RouterLink : 'span'" :to="item.to" class="activity-title">{{ item.title }}</component>
-            <StatusTag :status="item.status" />
-            <time :datetime="item.time">{{ formatValue('created_at', item.time) }}</time>
-          </li>
-        </ul>
-        <p v-else class="activity-empty"><el-icon aria-hidden="true"><Clock /></el-icon>当前环境暂无交付记录</p>
-      </section>
+      </div>
     </template>
   </div>
 </template>
 
 <style scoped>
 .environment-overview { display: grid; gap: 14px; min-height: 100px; align-content: start; }
-.overview-columns { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-.overview-card { min-width: 0; padding: 20px clamp(16px, 1.65vw, 26px); background: var(--hi-bg-card); border: 1px solid var(--hi-border); border-radius: var(--hi-radius); box-shadow: var(--hi-shadow); }
-.overview-card :deep(h2) { margin: 0; color: var(--hi-text-1); font-size: 18px; line-height: 1.5; }
-.inventory-list, .namespace-list, .activity-list { list-style: none; margin: 0; padding: 0; }
-.inventory-list { margin-top: 8px; }
-.inventory-list li + li, .namespace-footer, .activity-list li, .activity-empty { border-top: 1px solid var(--hi-border-light); }
-.inventory-row { display: flex; align-items: center; gap: 11px; min-height: 50px; color: var(--hi-text-1); font-weight: 500; }
-a.inventory-row:hover { color: var(--el-color-primary); }
-.inventory-icon { flex: none; width: 30px; height: 30px; font-size: 17px; border-radius: var(--hi-radius-sm); background: var(--hi-bg-soft); color: var(--hi-text-2); }
-.inventory-row strong { margin-left: auto; font-size: 22px; line-height: 1.3; }
-.inventory-arrow { color: var(--hi-text-3); font-size: 12px; }
-.inventory-notes { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: -4px 0 10px 41px; font-size: 13px; color: var(--hi-text-2); }
-.inventory-notice { color: var(--hi-warning-text); }
-a.inventory-notice { text-decoration: underline; text-underline-offset: 3px; }
-.namespace-footer, .activity-heading, .activity-heading nav { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; }
-.namespace-footer { padding-top: 12px; color: var(--hi-text-2); font-size: 13px; }
-.namespace-footer details { flex: 1 1 160px; min-width: 0; }
-.namespace-footer summary { width: fit-content; cursor: pointer; font-weight: 500; }
-.namespace-footer .num { margin-left: 3px; }
-.namespace-list li { display: grid; gap: 2px; margin-top: 8px; overflow-wrap: anywhere; }
-.activity-heading { margin-bottom: 12px; }
-.activity-heading nav { font-size: 13px; }
-.activity-list li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto 145px; align-items: center; gap: 10px; padding: 12px 0; }
-.activity-list li:last-child { padding-bottom: 0; }
-.activity-type, .activity-empty { display: flex; align-items: center; gap: 8px; color: var(--hi-text-2); }
-.activity-type, .activity-list time { font-size: 13px; }
-.activity-title { overflow-wrap: anywhere; font-weight: 500; }
-.activity-list time { justify-self: end; color: var(--hi-text-2); }
-.activity-empty { margin: 0; padding: 20px 0 4px; }
-.activity-empty .el-icon { font-size: 18px; }
-@container environment (max-width: 740px) {
+.overview-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.overview-tile {
+  display: grid; align-content: start; gap: 8px; min-width: 0; padding: 16px 18px;
+  background: var(--hi-bg-card); border: 1px solid var(--hi-border); border-radius: var(--hi-radius); box-shadow: var(--hi-shadow);
+}
+.overview-tile:has(a.tile-main:hover) { border-color: var(--el-color-primary-light-7); }
+.tile-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; color: var(--hi-text-1); }
+.tile-label { display: inline-flex; align-items: center; gap: 8px; color: var(--hi-text-2); font-size: var(--hi-type-label); }
+.tile-label .el-icon {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--hi-radius-sm);
+  background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-size: 15px;
+}
+.tile-count { font: 600 28px/1 var(--hi-font-num); font-variant-numeric: tabular-nums; }
+a.tile-main:hover .tile-count { color: var(--el-color-primary); }
+.tile-notes { display: flex; flex-wrap: wrap; gap: 2px 10px; min-height: 20px; color: var(--hi-text-3); font-size: var(--hi-type-caption); line-height: 20px; }
+.tile-alert { color: var(--hi-warning-text); }
+a.tile-alert:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tile-ok { color: var(--el-color-success-dark-2); }
+.overview-columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.overview-side { display: grid; gap: 14px; min-width: 0; }
+.overview-card { min-width: 0; padding: 18px clamp(16px, 1.6vw, 24px); background: var(--hi-bg-card); border: 1px solid var(--hi-border); border-radius: var(--hi-radius); box-shadow: var(--hi-shadow); }
+.overview-card :deep(h2) { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--hi-text-1); font-size: 16px; line-height: 1.5; }
+.card-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; }
+.card-heading nav { display: flex; gap: 14px; font-size: var(--hi-type-label); }
+.card-heading > a { font-size: var(--hi-type-label); }
+.card-heading .num {
+  min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--hi-bg-soft); color: var(--hi-text-2);
+  font-size: 12px; font-weight: 500; line-height: 20px; text-align: center;
+}
+.activity-list, .namespace-list { list-style: none; margin: 0; padding: 0; }
+.activity-list li, .namespace-list li { border-top: 1px solid var(--hi-border-light); }
+.activity-list li { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
+.activity-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.activity-title { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.activity-meta { color: var(--hi-text-3); font-size: var(--hi-type-caption); }
+.activity-empty { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 0 4px; color: var(--hi-text-3); font-size: var(--hi-type-label); }
+.namespace-list li { display: grid; gap: 2px; padding: 9px 0; overflow-wrap: anywhere; }
+.namespace-list strong { font-weight: 500; }
+.namespace-list span { color: var(--hi-text-3); font-size: var(--hi-type-caption); }
+@container environment (max-width: 900px) {
   .overview-columns { grid-template-columns: minmax(0, 1fr); }
 }
 @container environment (max-width: 500px) {
-  .environment-overview, .overview-columns { gap: 10px; }
-  .overview-card { padding: 15px 14px; }
-  .activity-list li { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; }
-  .activity-type { grid-column: 1; }
-  .activity-list .status-tag { grid-column: 2; grid-row: 1; }
-  .activity-title { grid-column: 1 / -1; grid-row: 2; }
-  .activity-list time { grid-column: 1 / -1; justify-self: start; }
-  .activity-heading a, .namespace-footer a, .namespace-footer summary { display: inline-flex; align-items: center; min-height: 36px; }
-  .namespace-footer summary { display: list-item; line-height: 36px; }
+  .environment-overview, .overview-columns, .overview-side, .overview-tiles { gap: 10px; }
+  .overview-card, .overview-tile { padding: 14px; }
 }
 </style>

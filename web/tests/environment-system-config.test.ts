@@ -303,7 +303,7 @@ it('offers certificate mount Excel import to unit maintainers without exposing t
   }
 })
 
-it('查询和重置分别提交与清除普通配置的详细筛选', async () => {
+it('详细筛选在提交时生效，清空筛选清除普通配置的详细条件', async () => {
   vi.mocked(api.get).mockResolvedValue({ items: [], total: 0 })
   const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'global' }) })
   const wrapper = await render(component, { system_global_page: '3' })
@@ -319,7 +319,7 @@ it('查询和重置分别提交与清除普通配置的详细筛选', async () =
     await flushPromises()
     expect(api.get).toHaveBeenLastCalledWith(environmentConfigPath,
       expect.objectContaining({ key: 'TIMEOUT', value: '180', offset: 0 }), expect.any(AbortSignal))
-    await form.findAll('button').find((button) => button.text() === '重置')!.trigger('click')
+    await form.findAll('button').find((button) => button.text() === '清空筛选')!.trigger('click')
     await flushPromises()
     expect(api.get).toHaveBeenLastCalledWith(environmentConfigPath,
       expect.objectContaining({ key: undefined, value: undefined, offset: 0 }), expect.any(AbortSignal))

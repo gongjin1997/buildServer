@@ -437,6 +437,7 @@ onMounted(() => {
   color: var(--hi-text-3);
 }
 .content {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;

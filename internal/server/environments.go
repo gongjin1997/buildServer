@@ -73,6 +73,28 @@ func (s *Server) environmentRoutes() {
 				envHasVisibleNS[eid] = true
 			}
 		}
+		// The environment directory is a management page: administrators also see how many units each environment holds,
+		// how many still wait for online verification, and when it last released.
+		units, releases := map[int64]store.Row{}, map[int64]any{}
+		if q.User.Can("platform.admin") {
+			rows, e := s.DB.Query(q.Context(), `SELECT n.environment_id,COUNT(*) AS units,SUM(CASE WHEN s.lifecycle_mode='draft' THEN 1 ELSE 0 END) AS drafts
+				FROM services s JOIN namespaces n ON n.id=s.namespace_id AND n.deleted_at IS NULL
+				WHERE s.deleted_at IS NULL AND n.environment_id IS NOT NULL GROUP BY n.environment_id`)
+			if e != nil {
+				return nil, e
+			}
+			for _, r := range rows {
+				units[store.Int(r["environment_id"])] = r
+			}
+			last, e := s.DB.Query(q.Context(), `SELECT n.environment_id,MAX(d.created_at) AS last_release_at FROM deployments d
+				JOIN namespaces n ON n.id=d.namespace_id WHERE n.environment_id IS NOT NULL GROUP BY n.environment_id`)
+			if e != nil {
+				return nil, e
+			}
+			for _, r := range last {
+				releases[store.Int(r["environment_id"])] = r["last_release_at"]
+			}
+		}
 		out := []store.Row{}
 		needle := strings.ToLower(q.R.URL.Query().Get("q"))
 		tier := q.R.URL.Query().Get("tier")
@@ -87,7 +109,12 @@ func (s *Server) environmentRoutes() {
 			if tier != "" && tier != store.String(r["tier"]) {
 				continue
 			}
-			out = append(out, formatEnvironmentView(q, r, nsByEnv[eid]))
+			view := formatEnvironmentView(q, r, nsByEnv[eid])
+			if q.User.Can("platform.admin") {
+				view["unit_count"], view["draft_unit_count"] = store.Int(units[eid]["units"]), store.Int(units[eid]["drafts"])
+				view["last_release_at"] = releases[eid]
+			}
+			out = append(out, view)
 		}
 		return page(q, out), nil
 	})

@@ -10,7 +10,7 @@ const emit = defineEmits<{ change: [value?: number] }>()
 </script>
 
 <template>
-  <div>
+  <div class="unit-picker">
     <label :for="id">部署单元名称</label>
     <el-select :id="id" :model-value="value" :placeholder="placeholder" :loading="loading"
       clearable filterable @update:model-value="emit('change', typeof $event === 'number' ? $event : undefined)">

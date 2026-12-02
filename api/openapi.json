@@ -3310,6 +3310,10 @@
           "docker_env": {
             "type": "string"
           },
+          "draft_unit_count": {
+            "format": "int64",
+            "type": "integer"
+          },
           "erp_base_image": {
             "type": "string"
           },
@@ -3331,6 +3335,10 @@
             "type": "string"
           },
           "isolation_status": {
+            "type": "string"
+          },
+          "last_release_at": {
+            "nullable": true,
             "type": "string"
           },
           "name": {
@@ -3367,6 +3375,10 @@
           },
           "tier": {
             "type": "string"
+          },
+          "unit_count": {
+            "format": "int64",
+            "type": "integer"
           },
           "updated_at": {
             "type": "string"

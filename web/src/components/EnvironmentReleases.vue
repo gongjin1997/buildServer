@@ -200,7 +200,8 @@ defineExpose({ reload: () => history.value?.reload() })
     <DataTable
       ref="history"
       :endpoint="endpoint"
-      title="配置发布批次"
+      title="配置生效批次"
+      empty-title="还没有配置生效批次"
       :columns="[
         { field: 'id', title: '批次' },
         { field: 'status', title: '状态' },
@@ -215,7 +216,11 @@ defineExpose({ reload: () => history.value?.reload() })
       >
       <template #actions="{ row }"
         ><el-button type="primary" link @click="progress(row.id)">查看批次</el-button></template
-      ></DataTable
+      >
+      <template #empty>
+        <p class="release-empty-help">修改全局配置、部署单元配置或证书后，先「预览配置影响」，确认受影响的部署单元再批量生效。</p>
+        <el-button v-if="session.environment(props.environmentId, 'environment.config')" type="primary" @click="show">预览配置影响</el-button>
+      </template></DataTable
     >
     <section v-if="selected" class="hi-card">
       <div class="panel-heading">
@@ -293,3 +298,7 @@ defineExpose({ reload: () => history.value?.reload() })
     >
   </div>
 </template>
+
+<style scoped>
+.release-empty-help { max-width: 440px; margin: 0 auto 12px; color: var(--hi-text-3); font-size: var(--hi-type-label); line-height: 1.7; text-align: center; }
+</style>

@@ -2,10 +2,10 @@
 import type { Environment } from '@/api/generated'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, Collection, Plus, Sort } from '@element-plus/icons-vue'
+import { MoreFilled, Plus, Sort } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
 import type { PageResult } from '@/api/types'
-import { tiers, platformName } from '@/domain/environment'
+import { tiers } from '@/domain/environment'
 import { formatValue } from '@/domain/format'
 import { useTable } from '@/composables/useTable'
 import { useListLocation } from '@/composables/useListLocation'
@@ -79,7 +79,7 @@ async function remove(id: number) {
       <el-radio-group :model-value="tier" class="tier-filters" aria-label="环境级别" @update:model-value="filter({ tier: String($event) || undefined })">
         <el-radio-button v-for="t in [{value: '', label: '全部环境'}, ...tiers]" :key="t.value" :value="t.value">{{ t.label }}</el-radio-button>
       </el-radio-group>
-      <ListSearch v-model="search" label="搜索环境" placeholder="环境名称或编码"
+      <ListSearch v-model="search" label="搜索环境" placeholder="搜索环境名称或编码" instant
         @submit="filter({q: $event || undefined})" @reset="filter({q: undefined})" />
       <div class="table-actions directory-actions">
         <el-dropdown trigger="click" @command="filter({ sort: $event })">
@@ -103,77 +103,41 @@ async function remove(id: number) {
     >
     <section v-else class="directory-results" v-loading="loading" aria-label="环境列表" :aria-busy="loading">
       <div v-if="rows.length" class="env-grid">
-        <article
-          v-for="env in rows"
-          :key="env.id"
-          class="env-card"
-          :class="'tier-' + env.tier"
-          :aria-label="env.name"
-        >
-          <div class="env-card-top">
-            <h2>
-              <span class="env-symbol"
-                ><el-icon><Collection /></el-icon
-              ></span>
-              <RouterLink :to="environmentLink(env.id)" :aria-label="'打开环境 · ' + env.name">{{
-                env.name
-              }}</RouterLink>
-            </h2>
-            <div class="env-status-actions">
-              <el-tag
-              size="small"
-              :type="
-                env.tier === 'prod'
-                  ? 'warning'
-                  : env.tier === 'test'
-                    ? 'success'
-                    : 'primary'
-              "
-              >{{ formatValue('tier', env.tier) }}</el-tag
-            >
-            <el-dropdown v-if="session.environment(env.id, 'environment.config', env.tier)" trigger="click">
-              <el-button link :aria-label="'更多 ' + env.name + ' 操作'">更多</el-button>
+        <article v-for="env in rows" :key="env.id" class="env-card" :data-tier="env.tier" :aria-label="env.name">
+          <header class="env-card-head">
+            <div class="env-card-name">
+              <h2><RouterLink :to="environmentLink(env.id)" :aria-label="'打开环境 · ' + env.name">{{ env.name }}</RouterLink></h2>
+              <span class="env-card-code">{{ env.code }}<template v-if="env.slice"> · 切片 {{ env.slice }}</template><template v-if="env.arch"> · {{ String(env.arch).toUpperCase() }}</template> · {{ formatValue('updated_at', env.updated_at).split(' ')[0] }} 更新</span>
+            </div>
+            <span class="env-tier" :data-tier="env.tier">{{ formatValue('tier', env.tier) }}</span>
+            <el-dropdown v-if="session.environment(env.id, 'environment.config', env.tier)" trigger="click" class="env-card-more">
+              <el-button text :aria-label="'更多 ' + env.name + ' 操作'"><el-icon><MoreFilled /></el-icon></el-button>
               <template #dropdown><el-dropdown-menu>
-                <el-dropdown-item class="danger-item" @click="remove(env.id)">删除环境</el-dropdown-item>
+                <el-dropdown-item @click="router.push(environmentLink(env.id, 'tools', 'cce-baseline'))">导入集群快照</el-dropdown-item>
+                <el-dropdown-item divided class="danger-item" @click="remove(env.id)">删除环境</el-dropdown-item>
               </el-dropdown-menu></template>
-            </el-dropdown></div>
-          </div>
-          <code>{{ env.code }}</code>
-          <dl>
+            </el-dropdown>
+          </header>
+          <dl class="env-figures">
             <div>
-              <dt>运行平台</dt>
-              <dd>{{ platformName(env.platform) }}</dd>
+              <dt>部署单元</dt>
+              <dd><strong>{{ env.unit_count ?? 0 }}</strong><span v-if="env.draft_unit_count" class="env-figure-note">{{ env.draft_unit_count }} 个待核验</span></dd>
             </div>
             <div>
               <dt>命名空间</dt>
-              <dd>{{ env.namespace_count ?? 0 }}</dd>
+              <dd><strong>{{ env.namespace_count ?? 0 }}</strong></dd>
             </div>
-            <div v-if="env.region">
-              <dt>区域</dt>
-              <dd>{{ env.region }}</dd>
+            <div>
+              <dt>最近发布</dt>
+              <dd><span class="env-figure-date">{{ env.last_release_at ? formatValue('created_at', env.last_release_at).split(' ')[0] : '尚未发布' }}</span></dd>
             </div>
           </dl>
-          <p class="env-updated" :class="{ review: env.config_policy === 'review-required' }">
-            {{
-              env.config_policy === 'review-required'
-                ? '覆盖规则待确认'
-                : '更新于 ' + formatValue('updated_at', env.updated_at).split(' ')[0]
-            }}
-          </p>
-          <footer>
-            <RouterLink :to="environmentLink(env.id, 'infra')"
-              >基础设施 <el-icon><ArrowRight /></el-icon
-            ></RouterLink>
-            <RouterLink
-              v-if="session.can('namespace.view', 'app.view', 'service.create', 'service.config')"
-              :to="environmentLink(env.id, 'units')"
-              >部署单元</RouterLink
-            >
-            <RouterLink
-              v-if="session.can('environment.config', 'config.manage', 'namespace.view', 'service.config', 'certificate.view')"
-              :to="environmentLink(env.id, 'config')"
-              >配置</RouterLink
-            >
+          <p v-if="env.config_policy === 'review-required'" class="env-card-alert">覆盖规则待确认，发布前请核对</p>
+          <footer class="env-card-links">
+            <RouterLink :to="environmentLink(env.id, 'infra')">基础设施</RouterLink>
+            <RouterLink v-if="session.can('namespace.view', 'app.view', 'service.create', 'service.config')" :to="environmentLink(env.id, 'units')">部署单元</RouterLink>
+            <RouterLink v-if="session.can('environment.config', 'config.manage', 'namespace.view', 'service.config', 'certificate.view')"
+              :to="environmentLink(env.id, 'config')">配置</RouterLink>
             <RouterLink v-if="session.can('namespace.view', 'app.view', 'environment.config', 'service.config', 'deploy.view')"
               :to="environmentLink(env.id, 'release')">发布</RouterLink>
           </footer>
@@ -204,128 +168,62 @@ async function remove(id: number) {
   flex: 1 0 auto;
   align-content: start;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(340px, (100% - 32px)/3)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 16px;
 }
 .env-card {
+  --tier: var(--el-color-primary);
   position: relative;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px 0;
   background: var(--hi-bg-card);
   border: 1px solid var(--hi-border);
   border-radius: var(--hi-radius);
   box-shadow: var(--hi-shadow);
-  padding: 20px 22px 0;
+  transition: border-color .15s, box-shadow .15s, transform .15s;
 }
-.env-card:only-child {
-  width: min(100%, 560px);
+.env-card[data-tier=test] { --tier: var(--el-color-success); }
+.env-card[data-tier=prod] { --tier: var(--el-color-warning); }
+.env-card::before {
+  content: ''; position: absolute; inset: -1px auto -1px -1px; width: 4px; border-radius: var(--hi-radius) 0 0 var(--hi-radius); background: var(--tier);
 }
-.env-card:hover,
-.env-card:focus-within {
-  border-color: var(--el-color-primary-light-7);
-  box-shadow: var(--hi-shadow-hover);
+.env-card:hover, .env-card:focus-within { border-color: var(--el-color-primary-light-7); box-shadow: var(--hi-shadow-hover); }
+.env-card-head { display: flex; align-items: flex-start; gap: 10px; }
+.env-card-name { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.env-card h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
+.env-card h2 a { color: var(--hi-text-1); overflow-wrap: anywhere; }
+.env-card h2 a::after { content: ''; position: absolute; inset: 0; border-radius: var(--hi-radius); }
+.env-card h2 a:hover { color: var(--el-color-primary); }
+.env-card-code { color: var(--hi-text-3); font-size: var(--hi-type-caption); overflow-wrap: anywhere; }
+.env-tier {
+  flex: none; margin-top: 3px; padding: 0 8px; border-radius: 999px; font-size: 12px; line-height: 20px;
+  color: var(--el-color-primary-dark-2); background: var(--el-color-primary-light-9);
 }
-.env-card-top,
-.env-card h2,
-.env-card footer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.env-card-top {
-  justify-content: space-between;
-}
-.env-status-actions { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; flex: none; }
-.env-card h2 {
-  margin: 0;
-  font-size: 19px;
-  line-height: 1.4;
-  min-width: 0;
-}
-.env-card h2 a {
-  color: var(--hi-text-1);
-  overflow-wrap: anywhere;
-}
-.env-card h2 a::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: var(--hi-radius);
-}
-.env-card footer a {
-  position: relative;
-  z-index: 1;
-}
-.env-card h2 a:hover {
-  color: var(--el-color-primary);
-}
-.env-symbol {
-  flex: none;
-  display: grid;
-  place-items: center;
-  height: 36px;
-  width: 36px;
-  border-radius: 8px;
-  background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
-}
-.env-card code {
-  margin: 4px 0 0 46px;
-  font: 12px/1.5 var(--el-font-family);
-  color: var(--hi-text-2);
-  overflow-wrap: anywhere;
-}
-.env-card dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
-  gap: 12px;
-  margin: 18px 0 10px;
-}
-.env-card dt,
-.env-updated {
-  font-size: 12px;
-  color: var(--hi-text-2);
-}
-.env-card dd {
-  margin: 4px 0 0;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.env-updated {
-  margin: 4px 0 12px;
-}
-.env-updated.review {
-  color: var(--el-color-warning-dark-2);
-}
-.env-card footer {
-  gap: 6px 20px;
-  flex-wrap: wrap;
+.env-tier[data-tier=test] { color: var(--el-color-success-dark-2); background: var(--el-color-success-light-9); }
+.env-tier[data-tier=prod] { color: var(--hi-warning-text); background: var(--el-color-warning-light-9); }
+.env-card-more { position: relative; z-index: 1; margin: -2px -8px 0 0; }
+.env-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 12px 14px; border-radius: var(--hi-radius-sm); background: var(--hi-bg-soft); }
+.env-figures dt { color: var(--hi-text-3); font-size: var(--hi-type-caption); }
+.env-figures dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; margin: 4px 0 0; min-width: 0; }
+.env-figures strong { color: var(--hi-text-1); font: 600 20px/1.2 var(--hi-font-num); font-variant-numeric: tabular-nums; }
+.env-figure-note { color: var(--hi-warning-text); font-size: var(--hi-type-caption); }
+.env-figure-date { color: var(--hi-text-1); font-size: var(--hi-type-label); font-variant-numeric: tabular-nums; line-height: 24px; }
+.env-card-alert { margin: -6px 0 0; color: var(--hi-warning-text); font-size: var(--hi-type-caption); }
+.env-card-links {
+  position: relative; z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; margin-top: auto;
   border-top: 1px solid var(--hi-border-light);
-  margin-top: auto;
 }
-.env-card footer a {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  min-height: 44px;
-  font-size: 13px;
-}
-.env-card footer a:first-child {
-  font-weight: 600;
-}
+.env-card-links a { display: inline-flex; align-items: center; min-height: 42px; font-size: var(--hi-type-label); }
+.env-card-updated { margin-left: auto; color: var(--hi-text-3); font-size: var(--hi-type-caption); font-variant-numeric: tabular-nums; }
 @media (max-width: 767px) {
   .directory-toolbar { gap: 10px; }
   .directory-toolbar > .search-form { order: 2; flex-basis: 100%; }
   .directory-actions { gap: 6px; flex-wrap: wrap; }
-  .env-card {
-    padding: 16px 18px 0;
-  }
-  .env-card h2 a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
+  .env-card { padding: 16px 16px 0; }
+  .env-card-updated { display: none; }
 }
 @media (min-width: 768px) {
   .directory-toolbar {

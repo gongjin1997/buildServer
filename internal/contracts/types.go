@@ -58,8 +58,12 @@ type Environment struct {
 	// Visible namespaces of the environment and their count.
 	Namespaces     []EnvironmentNamespace `json:"namespaces,omitempty"`
 	NamespaceCount int                    `json:"namespace_count,omitempty"`
-	CreatedAt      string                 `json:"created_at,omitempty"`
-	UpdatedAt      string                 `json:"updated_at,omitempty"`
+	// Directory figures, returned to platform administrators by GET /api/environments.
+	UnitCount      int     `json:"unit_count,omitempty"`
+	DraftUnitCount int     `json:"draft_unit_count,omitempty"`
+	LastReleaseAt  *string `json:"last_release_at,omitempty"`
+	CreatedAt      string  `json:"created_at,omitempty"`
+	UpdatedAt      string  `json:"updated_at,omitempty"`
 }
 type EnvironmentNamespace struct {
 	ID        int64  `json:"id"`

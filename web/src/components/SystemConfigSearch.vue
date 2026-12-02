@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Search } from '@element-plus/icons-vue'
 import type { AppOption, UnitOption } from '@/composables/useEnvironmentUnits'
 import { configCategories, configStateChoices, type ConfigFilterKey, type SystemConfigView } from '@/domain/systemConfig'
 import EnvironmentUnitPicker from './EnvironmentUnitPicker.vue'
@@ -27,6 +28,7 @@ const emit = defineEmits<{ submit: []; reset: []; changeApp: [] }>()
 
 <template>
   <SearchForm label="配置查询条件" :expandable="expandable" :applied-advanced="appliedAdvanced" :filled-advanced="filledAdvanced"
+    :values="[filters, unitDraft, appDraft]" :active="Object.values(filters).filter(value => !!String(value ?? '').trim()).length"
     @submit="emit('submit')" @reset="emit('reset')" v-slot="{ expanded }">
     <div v-if="view === 'unit' && !fixedUnit">
       <label for="config-app">应用</label>
@@ -39,7 +41,7 @@ const emit = defineEmits<{ submit: []; reset: []; changeApp: [] }>()
     <template v-if="showFields">
       <div class="search-keyword">
         <label for="config-q">关键词</label>
-        <el-input id="config-q" v-model="filters.q" placeholder="配置键、分组或描述" clearable />
+        <el-input id="config-q" v-model="filters.q" :prefix-icon="Search" placeholder="搜索配置键、分组或描述" clearable />
       </div>
       <div v-if="view === 'sensitive' || expanded">
         <label for="config-kind">类型</label>

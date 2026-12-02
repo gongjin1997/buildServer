@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Search } from '@element-plus/icons-vue'
 import SearchForm from '@/components/SearchForm.vue'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
@@ -302,10 +303,11 @@ async function save(remove = false) {
         </div>
       </template>
       <template v-if="!fixedApp" #filters>
-        <SearchForm label="配置目录查询条件" @submit="search()" @reset="search(true)">
+        <SearchForm label="配置目录查询条件" :values="[queryDraft.trim(), categoryDraft, stateDraft]"
+          :active="[queryDraft.trim(), categoryDraft, stateDraft].filter(Boolean).length" @submit="search()" @reset="search(true)">
           <div class="search-keyword">
             <label for="catalog-query">关键词</label>
-            <el-input id="catalog-query" v-model="queryDraft" :placeholder="fixedCategory ? '搜索参数名或分组' : '搜索配置键或分组'" clearable />
+            <el-input id="catalog-query" v-model="queryDraft" :prefix-icon="Search" :placeholder="fixedCategory ? '搜索参数名或分组' : '搜索配置键或分组'" clearable />
           </div>
           <div v-if="!fixedCategory">
             <label for="catalog-category">配置分类</label>
@@ -409,9 +411,9 @@ async function save(remove = false) {
         </template>
         <template v-else-if="writable(row)">
           <el-button link type="primary" :disabled="controlsDisabled || editingRequest" @click="edit(row)">
-            {{ fixedApp ? '编辑关联' : fixedCategory === 'request' ? '编辑参数' : '配置' }}
+            {{ fixedApp ? '编辑关联' : fixedCategory === 'request' ? '编辑' : '配置' }}
           </el-button>
-          <el-button v-if="row.can_recycle && !fixedApp" link type="danger" :disabled="controlsDisabled || editingRequest" @click="recycleField(row)">删除</el-button>
+          <el-button v-if="row.can_recycle && !fixedApp" link class="quiet-danger" :disabled="controlsDisabled || editingRequest" @click="recycleField(row)">删除</el-button>
         </template>
       </template>
     </DataTable>

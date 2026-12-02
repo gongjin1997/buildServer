@@ -3,7 +3,7 @@ import type { ProductApp } from '@/api/generated'
 import type { CatalogUnit } from '@/api/models'
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Search } from '@element-plus/icons-vue'
+import { ArrowDown, Plus, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, ApiError } from '@/api/http'
 import { useSession } from '@/stores/session'
@@ -260,28 +260,36 @@ function canVerify(unit: CatalogUnit) {
           <template v-if="activeNode?.app">
             <header class="unit-pane-head">
               <h2>{{ activeNode.label }}</h2>
-              <div v-if="createApp" class="unit-create">
-                <RouterLink :to="createLink(createApp,'new')">新增托管单元</RouterLink>
-                <RouterLink :to="createLink(createApp,'import')">登记已有工作负载</RouterLink>
-              </div>
+              <el-dropdown v-if="createApp" trigger="click">
+                <el-button :icon="Plus">新增部署单元<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+                <template #dropdown><el-dropdown-menu>
+                  <el-dropdown-item @click="router.push(createLink(createApp,'new'))">新增托管单元</el-dropdown-item>
+                  <el-dropdown-item @click="router.push(createLink(createApp,'import'))">登记已有工作负载</el-dropdown-item>
+                </el-dropdown-menu></template>
+              </el-dropdown>
             </header>
             <template v-if="activeUnit">
-            <div class="unit-pane-head unit-instance">
-              <div class="unit-instance-name">
-                <el-select v-if="(activeNode.units?.length || 0) > 1" :model-value="activeUnit.id" aria-label="选择部署实例" @update:model-value="selectInstance">
-                  <el-option v-for="unit in activeNode.units" :key="unit.id" :value="unit.id" :label="unit.namespace_name + ' / ' + unit.name" />
-                </el-select>
-                <strong v-else>{{ activeUnit.namespace_name }} / {{ activeUnit.name }}</strong>
-                <el-tag :type="unitLifecycle(activeUnit.lifecycle_mode).type" size="small" effect="light">{{ unitLifecycle(activeUnit.lifecycle_mode).label }}</el-tag>
-                <span class="unit-readiness" :title="readiness(activeUnit).title">{{ readiness(activeUnit).label }}</span>
+            <div class="unit-instance">
+              <div class="unit-instance-main">
+                <div class="unit-instance-name">
+                  <el-select v-if="(activeNode.units?.length || 0) > 1" :model-value="activeUnit.id" aria-label="选择部署实例" @update:model-value="selectInstance">
+                    <el-option v-for="unit in activeNode.units" :key="unit.id" :value="unit.id" :label="unit.namespace_name + ' / ' + unit.name" />
+                  </el-select>
+                  <strong v-else>{{ activeUnit.name }}</strong>
+                  <el-tag :type="unitLifecycle(activeUnit.lifecycle_mode).type" size="small" effect="light">{{ unitLifecycle(activeUnit.lifecycle_mode).label }}</el-tag>
+                </div>
+                <p class="unit-instance-meta">
+                  <span>命名空间 {{ activeUnit.namespace_name }}</span>
+                  <span :title="readiness(activeUnit).title">{{ readiness(activeUnit).label }}</span>
+                </p>
+                <p v-if="activeUnit.latest_image || activeUnit.observed_image" class="unit-image mono" :title="activeUnit.latest_image || activeUnit.observed_image">{{ activeUnit.latest_image || activeUnit.observed_image }}</p>
               </div>
-              <div class="table-actions">
-                <el-button v-if="canVerify(activeUnit)" link type="primary" :loading="verifying === activeUnit.id" @click="verify(activeUnit)">在线核验</el-button>
-                <RouterLink :to="{ query: { ...route.query, tab: 'config', panel: 'unit', unit_id: String(activeUnit.id) } }">部署单元配置</RouterLink>
-                <RouterLink :to="unitLink(activeUnit)">打开单元详情</RouterLink>
+              <div class="unit-instance-actions">
+                <el-button v-if="canVerify(activeUnit)" type="primary" :loading="verifying === activeUnit.id" @click="verify(activeUnit)">在线核验</el-button>
+                <el-button @click="router.push({ query: { ...route.query, tab: 'config', panel: 'unit', unit_id: String(activeUnit.id) } })">单元配置</el-button>
+                <el-button link type="primary" @click="router.push(unitLink(activeUnit))">单元详情</el-button>
               </div>
             </div>
-            <p v-if="activeUnit.latest_image || activeUnit.observed_image" class="unit-image mono">{{ activeUnit.latest_image || activeUnit.observed_image }}</p>
             <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"><el-button link @click="loadDetail">重试</el-button></el-alert>
             <template v-if="detail" :key="activeUnit.id">
               <details class="unit-fold"><summary>部署单元信息</summary>
@@ -329,6 +337,8 @@ function canVerify(unit: CatalogUnit) {
 .units-toolbar, .unit-summary, .unit-pane-head, .unit-create, .unit-instance-name { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
 .units-toolbar, .unit-pane-head { justify-content: space-between; }
 .units-toolbar { margin-bottom: 0; }
+.units-toolbar .table-filters > .el-input { width: 300px; }
+.units-toolbar .table-filters > .el-select { width: 180px; }
 .unit-summary { color: var(--hi-text-2); font-size: var(--hi-type-label); }
 .unit-summary b { color: var(--hi-text-1); font-weight: 600; }
 .unit-layout { display: grid; grid-template-columns: minmax(180px, 24%) minmax(0, 1fr); align-items: start; gap: 16px; }
@@ -338,14 +348,18 @@ function canVerify(unit: CatalogUnit) {
 .unit-tree h2 { margin: 0 8px 8px; color: var(--hi-text-2); font-size: var(--hi-type-label); font-weight: 600; }
 .unit-pane h2 { margin: 0; font-size: var(--hi-type-title); overflow-wrap: anywhere; }
 .unit-create { gap: 6px 18px; font-size: var(--hi-type-label); }
-.unit-instance { padding-top: 12px; border-top: 1px solid var(--hi-border-light); }
+.unit-instance {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px;
+  padding: 14px 16px; border-radius: var(--hi-radius-sm); background: var(--hi-bg-soft);
+}
+.unit-instance-main { display: grid; gap: 6px; flex: 1 1 320px; min-width: 0; }
 .unit-instance-name { min-width: 0; gap: 8px 10px; overflow-wrap: anywhere; }
-.unit-instance-name strong { font-weight: 600; }
-.unit-instance-name .el-select { width: min(100%, 320px); }
-.unit-instance .table-actions { gap: 6px 18px; font-size: var(--hi-type-label); }
-.unit-instance .table-actions .el-button { margin: 0; padding: 0; }
-.unit-readiness { color: var(--hi-text-2); font-size: var(--hi-type-label); }
-.unit-image { margin: -6px 0 0; color: var(--hi-text-3); overflow-wrap: anywhere; }
+.unit-instance-name strong { font-size: var(--hi-type-body); font-weight: 600; }
+.unit-instance-name .el-select { width: min(100%, 340px); }
+.unit-instance-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--hi-text-2); font-size: var(--hi-type-caption); }
+.unit-instance-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.unit-instance-actions .el-button + .el-button { margin-left: 0; }
+.unit-image { overflow: hidden; margin: 0; color: var(--hi-text-3); font-size: var(--hi-type-caption); text-overflow: ellipsis; white-space: nowrap; }
 .unit-empty { margin: 0; }
 .app-bindings { min-width: 0; }
 .app-bindings h3 { margin: 0 0 10px; }

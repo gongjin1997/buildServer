@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Upload } from '@element-plus/icons-vue'
 import { api, ApiError } from '@/api/http'
@@ -325,6 +325,15 @@ async function showExisting() {
   await loadBaseline()
   if (path === base.value) existingSection.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
+// A field shared by many workloads lists every source path; show two and fold the rest.
+const openSources = ref(new Set<string>())
+const sourceLines = (source?: string) => (source || '').split('\n').map(line => line.trim()).filter(Boolean)
+function toggleSources(key: string) {
+  const next = new Set(openSources.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  openSources.value = next
+}
 </script>
 
 <template>
@@ -491,7 +500,15 @@ async function showExisting() {
           <tbody><tr v-for="(field, index) in visibleFields" :key="index">
             <td data-label="字段">{{ field.key }}<span class="baseline-secondary">{{ field.category }} · {{ field.kind }}</span></td>
             <td data-label="作用域 / 对象">{{ label(field.scope) }}<span class="baseline-secondary">{{ [field.namespace, appNames.get(field.app_key) || field.app_key, field.unit].filter(Boolean).join(' / ') || '—' }}</span></td>
-            <td data-label="来源">{{ field.source || '—' }}</td>
+            <td data-label="来源" class="baseline-sources">
+              <template v-if="sourceLines(field.source).length">
+                <span v-for="line in (openSources.has(field.key + index) ? sourceLines(field.source) : sourceLines(field.source).slice(0, 2))" :key="line" class="baseline-source">{{ line }}</span>
+                <button v-if="sourceLines(field.source).length > 2" type="button" class="baseline-more" @click="toggleSources(field.key + index)">
+                  {{ openSources.has(field.key + index) ? '收起' : `还有 ${sourceLines(field.source).length - 2} 处` }}
+                </button>
+              </template>
+              <template v-else>—</template>
+            </td>
             <td data-label="配置状态">{{ field.pending ? '待配置' : '已记录' }}<span v-if="field.secret" class="baseline-secondary">敏感字段 · 值不显示</span><span v-if="field.reason" class="baseline-secondary">{{ field.reason }}</span></td>
           </tr></tbody>
         </table>
@@ -503,6 +520,9 @@ async function showExisting() {
 </template>
 
 <style scoped>
+.baseline-sources { min-width: 240px; }
+.baseline-source { display: block; color: var(--hi-text-2); font-size: var(--hi-type-caption); line-height: 1.6; overflow-wrap: anywhere; }
+.baseline-more { margin-top: 2px; padding: 0; border: 0; background: none; color: var(--el-color-primary); font: inherit; font-size: var(--hi-type-caption); cursor: pointer; }
 .cce-baseline-panel { min-width: 0; }
 .baseline-form, .baseline-input { display: flex; flex-direction: column; gap: 8px; }
 .baseline-form { margin-top: 16px; gap: 16px; }

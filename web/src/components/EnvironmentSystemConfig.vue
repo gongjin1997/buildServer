@@ -57,6 +57,12 @@ const search = useSystemConfigFilters({
   catalog: () => unitCatalog.catalog.value,
 })
 const { filters, unitDraft, appDraft, eligibleUnits, visibleTextFilters, params, activeAdvanced, filledAdvanced } = search
+// The unit view opens on the first unit instead of an empty page asking for one.
+watch([() => props.view, () => units.value.length, unitLoading], () => {
+  if (props.view !== 'unit' || props.fixedUnit || route.query.unit_id || unitLoading.value) return
+  const first = eligibleUnits.value[0]?.value ?? units.value[0]?.id
+  if (first) void router.replace({ query: { ...route.query, unit_id: String(first) } })
+}, { immediate: true })
 
 const globalWrite = computed(() => session.environment(props.environmentId, 'environment.config'))
 const unitWrite = computed(() => !!choice.value && session.scoped('namespace', choice.value.namespace_id, 'service.config'))

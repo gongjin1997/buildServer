@@ -438,3 +438,7 @@ h3 { font-size: var(--hi-type-body); }
   .env-table .table-toolbar > .table-actions, .env-table .table-toolbar > .table-actions .env-tool-group { gap: 5px; }
   .env-table .table-toolbar > .table-actions .el-button { padding-inline: 8px; }
 }
+
+/* Destructive row actions read as ordinary text until pointed at; the confirmation dialog states the consequence. */
+:root .el-button.is-link.quiet-danger { color: var(--hi-text-2); }
+:root .el-button.is-link.quiet-danger:hover, :root .el-button.is-link.quiet-danger:focus-visible { color: var(--el-color-danger); }

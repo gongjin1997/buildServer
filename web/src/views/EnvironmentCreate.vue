@@ -39,12 +39,21 @@ const destinationQuery = computed(() => {
 })
 const steps = ['基本信息', '资源要求', '配置预置', '确认']
 const basicFields = computed(() => [
-  { key: 'code', label: '环境编码', required: true },
+  { key: 'code', label: '环境编码', required: true, placeholder: '例如 sit15，创建后不可修改' },
   ...editableEnvironmentFields(session.environment(undefined, 'environment.config', 'prod')),
   ...environmentExtendedFields,
-  { key: 'preset_id', label: '环境预置', type: 'select' as const, options: presets.value },
+  { key: 'preset_id', label: '环境预置', type: 'select' as const, options: presets.value, placeholder: '不套用预置' },
   descriptionField,
 ])
+// The first step is laid out in three groups; validation still covers every field.
+const fieldGroups = computed(() => {
+  const pick = (...keys: string[]) => keys.flatMap(key => basicFields.value.filter(field => field.key === key))
+  return [
+    { key: 'identity', title: '环境标识', hint: '名称与级别决定审批规则和镜像组织映射', fields: pick('code', 'name', 'tier', 'description') },
+    { key: 'runtime', title: '运行环境', hint: '对应 XAC 的架构、切片与 docker_env，用于部署单元命名和路径', fields: pick('arch', 'region', 'slice', 'docker_env') },
+    { key: 'preset', title: '镜像与预置', hint: '构建 ERP 镜像使用的基础镜像，以及创建时套用的环境预置', fields: pick('preset_id') },
+  ]
+})
 const selectedPresetLabel = computed(() => presets.value.find(p => p.value === draft.value.preset_id)?.label)
 const missingLabels = computed(() =>
   (plan.value?.readiness?.items || [])
@@ -134,8 +143,14 @@ async function create() {
     @cancel="router.push({ path: '/environments', query: route.query })">
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <template v-if="step === 0">
-      <Fields v-model="draft" :disabled="busy" :fields="basicFields" />
-      <ERPBaseImageFields v-model="draft" :disabled="busy" />
+      <section v-for="group in fieldGroups" :key="group.key" class="create-group" :aria-labelledby="'create-' + group.key">
+        <header class="create-group-head">
+          <h3 :id="'create-' + group.key">{{ group.title }}</h3>
+          <p>{{ group.hint }}</p>
+        </header>
+        <ERPBaseImageFields v-if="group.key === 'preset'" v-model="draft" :disabled="busy" />
+        <Fields v-model="draft" :disabled="busy" :fields="group.fields" />
+      </section>
     </template>
     <template v-else-if="step === 1">
       <EnvironmentRequirements :items="plan?.readiness?.items || []" v-model:selections="draft.selections" editable />
@@ -177,3 +192,15 @@ async function create() {
     </template>
   </TaskWizard>
 </template>
+
+<style scoped>
+.create-group { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px 32px; padding: 20px 0; border-top: 1px solid var(--hi-border-light); }
+.create-group:first-of-type { padding-top: 4px; border-top: 0; }
+.create-group-head h3 { margin: 0 0 6px; font-size: var(--hi-type-body); font-weight: 600; color: var(--hi-text-1); }
+.create-group-head p { margin: 0; color: var(--hi-text-3); font-size: var(--hi-type-caption); line-height: 1.6; }
+.create-group > :not(.create-group-head) { grid-column: 2; min-width: 0; }
+@media (max-width: 900px) {
+  .create-group { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .create-group > :not(.create-group-head) { grid-column: 1; }
+}
+</style>

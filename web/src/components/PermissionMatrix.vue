@@ -89,8 +89,11 @@ defineExpose({ grantedCount })
 </template>
 
 <style scoped>
-.permission-matrix { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; align-items: start; }
-.permission-group { min-width: 0; border: 1px solid var(--hi-border-light); border-radius: var(--hi-radius-sm); background: var(--hi-bg-card); }
+.permission-matrix { columns: 300px; column-gap: 12px; }
+.permission-group {
+  display: block; width: 100%; min-width: 0; margin-bottom: 12px; break-inside: avoid;
+  border: 1px solid var(--hi-border-light); border-radius: var(--hi-radius-sm); background: var(--hi-bg-card);
+}
 .permission-group header {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px;
   padding: 6px 12px; border-bottom: 1px solid var(--hi-border-light); background: var(--hi-bg-soft); border-radius: var(--hi-radius-sm) var(--hi-radius-sm) 0 0;
@@ -100,7 +103,7 @@ defineExpose({ grantedCount })
 .production-note { margin: 10px 12px 4px; font-size: var(--hi-type-caption); color: var(--hi-text-2); }
 .permission-count { color: var(--hi-text-3); font: 500 var(--hi-type-caption)/1 var(--hi-font-num); font-variant-numeric: tabular-nums; }
 .permission-group ul { margin: 0; padding: 4px 12px; list-style: none; }
-.permission-group li { display: flex; align-items: center; gap: 8px; min-height: 34px; color: var(--hi-text-3); font-size: var(--hi-type-label); }
+.permission-group li { position: relative; display: flex; align-items: center; gap: 8px; min-height: 34px; color: var(--hi-text-3); font-size: var(--hi-type-label); }
 .permission-group li + li { border-top: 1px dashed var(--hi-border-light); }
 .permission-group li.granted { color: var(--hi-text-1); }
 .permission-mark { flex: none; font-size: 14px; color: var(--hi-text-3); }
@@ -113,7 +116,7 @@ defineExpose({ grantedCount })
   font-size: 11px; line-height: 18px; cursor: help;
 }
 .permission-code { margin-left: auto; flex: none; color: var(--hi-text-3); font-size: 11px; opacity: .8; }
-.permission-empty { margin: 0; color: var(--hi-text-3); }
+.permission-empty { margin: 0; color: var(--hi-text-3); column-span: all; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 767px) {
   .permission-code { display: none; }

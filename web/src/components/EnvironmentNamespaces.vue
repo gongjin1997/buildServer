@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Search } from '@element-plus/icons-vue'
 import SearchForm from '@/components/SearchForm.vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -272,8 +273,9 @@ async function removeRegistration(id: number) {
       ]"
     >
       <template #toolbar>
-        <SearchForm label="命名空间查询条件" @submit="location.filter({ q: search.trim() || undefined })" @reset="search = ''; location.filter({ q: undefined })">
-          <div><label for="namespace-search">命名空间或集群</label><el-input id="namespace-search" v-model="search" clearable placeholder="输入名称" /></div>
+        <SearchForm label="命名空间查询条件" :values="search.trim()" :active="search.trim() ? 1 : 0"
+          @submit="location.filter({ q: search.trim() || undefined })" @reset="search = ''; location.filter({ q: undefined })">
+          <div class="search-keyword"><label for="namespace-search">命名空间或集群</label><el-input id="namespace-search" v-model="search" :prefix-icon="Search" clearable placeholder="搜索命名空间或集群" /></div>
         </SearchForm>
       </template>
       <template #cell-name="{ row }">
@@ -286,7 +288,6 @@ async function removeRegistration(id: number) {
       <template #cell-projects="{ row }">{{ assignedNames(row.id).join('、') || '尚未分配' }}</template>
       <template #operations>
         <el-button v-if="session.environment(props.environment.id, 'environment.config')" type="primary" :disabled="busy || allocationBusy" @click="openNs">登记或关联命名空间</el-button>
-        <RouterLink v-if="session.can('namespace.view', 'environment.config')" :to="{ query: { ...route.query, tab: 'infra', panel: 'preparations' } }">集群准备记录</RouterLink>
       </template>
       <template #actions="{ row }">
         <template v-if="registrationId === row.id">

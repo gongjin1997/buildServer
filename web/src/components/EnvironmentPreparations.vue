@@ -146,15 +146,15 @@ async function retry(row: LegacyFields) {
 </script>
 <template>
   <div class="stack">
-    <p class="field-help">为一个命名空间准备 Namespace 与镜像拉取 Secret。
-      <RouterLink v-if="!environment.namespaces?.length" :to="{ query: { ...route.query, tab: 'infra', panel: 'namespaces' } }">先关联命名空间</RouterLink>
-    </p>
+    <el-alert v-if="!environment.namespaces?.length" type="info" :closable="false" show-icon title="环境还没有关联命名空间，关联后才能准备 Namespace 与镜像拉取 Secret。">
+      <RouterLink :to="{ query: { ...route.query, tab: 'infra', panel: 'namespaces' } }">去关联命名空间</RouterLink>
+    </el-alert>
     <el-alert v-if="error && !open" :title="error" type="error" :closable="false" />
     <!-- @vue-generic {LegacyFields} -->
     <DataTable
       ref="table"
       :endpoint="path"
-      title="集群准备记录"
+      empty-title="还没有准备记录"
       :columns="[
         { field: 'namespace_name', title: '命名空间' },
         { field: 'secret_name', title: '拉取 Secret' },
@@ -165,8 +165,7 @@ async function retry(row: LegacyFields) {
       ]"
     >
       <template #operations
-        ><el-button @click="table?.reload()">刷新记录</el-button
-        ><el-button v-if="canPrepare" type="primary" :disabled="!environment.namespaces?.length" @click="edit">准备命名空间或拉取凭据</el-button></template
+        ><el-button v-if="canPrepare" type="primary" :disabled="!environment.namespaces?.length" @click="edit">准备 Namespace 与拉取凭据</el-button></template
       >
       <template #actions="{ row }"
         ><el-button v-if="canPrepare && row.status === 'failed'" link type="primary" @click="retry(row)"

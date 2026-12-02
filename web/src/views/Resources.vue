@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Search } from '@element-plus/icons-vue'
 import SearchForm from '@/components/SearchForm.vue'
 import { clone, validateFields } from "@/domain/forms";
 import { errorMessage } from "@/domain/format";
@@ -352,8 +353,9 @@ async function remove(row: LegacyFields) {
     :endpoint="environmentId ? '/api/environments/' + environmentId + '/resources' : '/api/resources'" :params="listParams"
     :editing-row-key="visible ? editing?.id : undefined" :columns="columns" :mobile-fields="environmentId ? ['type','name','scope_name','bound_services','link_status','version'] : undefined">
     <template #toolbar>
-      <SearchForm v-if="environmentId" label="资源查询条件" @submit="applyQuery()" @reset="applyQuery(true)">
-          <div class="search-keyword"><label for="ledger-name">关键词</label><el-input id="ledger-name" v-model="search" clearable placeholder="实例名称或资源项" /></div>
+      <SearchForm v-if="environmentId" label="资源查询条件" :values="[search.trim(), typeFilter, ledgerProject, ledgerApp]"
+        :active="[search.trim(), typeFilter, ledgerProject, ledgerApp].filter(Boolean).length" @submit="applyQuery()" @reset="applyQuery(true)">
+          <div class="search-keyword"><label for="ledger-name">关键词</label><el-input id="ledger-name" v-model="search" :prefix-icon="Search" clearable placeholder="搜索实例名称或资源项" /></div>
         <div><label for="ledger-type">资源类型</label><el-select id="ledger-type" v-model="typeFilter" placeholder="全部类型" clearable filterable>
           <el-option v-for="(item,key) in types" :key="key" :label="item.label" :value="key" />
           <el-option v-for="(label,key) in {cluster:'目标集群',namespace:'命名空间',image_secret:'镜像拉取 Secret'}" :key="key" :label="label" :value="key" />
