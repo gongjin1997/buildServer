@@ -53,7 +53,7 @@ ldflags="-s -w -X swr.local/swr-builder/internal/version.Release=$version -X swr
 for cmd in swr-builder swrctl; do
     GOOS=linux GOARCH=arm64 go build -buildvcs=false -mod=readonly -trimpath -ldflags="$ldflags" -o "$release/bin/$cmd" "./cmd/$cmd"
 done
-for s in common.sh update.sh rollback.sh; do
+for s in common.sh update.sh rollback.sh reset.sh; do
     install -m 755 "deploy/offline/$s" "$release/scripts/$s"
 done
 printf '%s\n' "$commit" > "$release/COMMIT"
@@ -99,7 +99,7 @@ with tarfile.open(root / 'images/platform-arm64.tar') as archive, (root / 'image
         image = subprocess.check_output(['docker','image','inspect','--format','{{.Id}}',tag],text=True).strip()
         print(kind, tag, image, 'sha256:'+hashlib.sha256(config).hexdigest(), file=output)
 PY
-    cp deploy/offline/{install,common,update,rollback}.sh "$dir/"
+    cp deploy/offline/{install,common,update,rollback,reset}.sh "$dir/"
     cp docs/ARM64离线部署.md "$dir/安装与更新.md"
     cp docs/ARM64现场制作差量包.md "$dir/"
     cp "$release/bin/swrctl" "$dir/tools/"

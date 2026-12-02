@@ -235,7 +235,7 @@ sync_host_tools() {
     if [[ -n $snap && -d $snap ]]; then
         mkdir -p "$snap/host-tools"
         [[ -f $ROOT/tools/swrctl ]] && cp -f "$ROOT/tools/swrctl" "$snap/host-tools/swrctl"
-        for f in common.sh update.sh rollback.sh; do
+        for f in common.sh update.sh rollback.sh reset.sh; do
             [[ -f $ROOT/$f ]] && cp -f "$ROOT/$f" "$snap/host-tools/$f"
         done
     fi
@@ -243,7 +243,7 @@ sync_host_tools() {
         install -m 700 "$ROOT/releases/$v/bin/swrctl" "$ROOT/tools/.swrctl.next"
         mv -Tf "$ROOT/tools/.swrctl.next" "$ROOT/tools/swrctl"
     fi
-    for f in common.sh update.sh rollback.sh; do
+    for f in common.sh update.sh rollback.sh reset.sh; do
         if [[ -f $ROOT/releases/$v/scripts/$f ]]; then
             install -m 700 "$ROOT/releases/$v/scripts/$f" "$ROOT/.$f.next"
             mv -Tf "$ROOT/.$f.next" "$ROOT/$f"
@@ -258,7 +258,7 @@ restore_host_tools() {
         install -m 700 "$snap/host-tools/swrctl" "$ROOT/tools/.swrctl.next"
         mv -Tf "$ROOT/tools/.swrctl.next" "$ROOT/tools/swrctl"
     fi
-    for f in common.sh update.sh rollback.sh; do
+    for f in common.sh update.sh rollback.sh reset.sh; do
         if [[ -f $snap/host-tools/$f ]]; then
             install -m 700 "$snap/host-tools/$f" "$ROOT/.$f.next"
             mv -Tf "$ROOT/.$f.next" "$ROOT/$f"
@@ -351,13 +351,26 @@ SQL
     rm -rf "$work"
 }
 
+# Whether the maintenance recorded in a journal finished. An update is done once current points at the new release.
+# A reset may keep the release, so it records done explicitly; a rollback to the same release records restored.
+journal_complete() {
+    local j=$1 mode old new
+    mode=$(<"$j/mode"); old=$(<"$j/from"); new=$(<"$j/to")
+    case $mode in
+        update) [[ $(current_id) == "$new" ]] ;;
+        rollback) [[ -f $j/restored ]] || [[ $old != "$new" && $(current_id) == "$old" ]] ;;
+        reset) [[ -f $j/done ]] ;;
+        *) return 1 ;;
+    esac
+}
+
 recover_pending() {
     local j="$ROOT/pending" mode old new snap
     [[ -d $j ]] || return 0
     cleanup_orphans
     mode=$(<"$j/mode"); old=$(<"$j/from"); new=$(<"$j/to")
     snap="$ROOT/backups/$(<"$j/backup")"
-    if [[ $mode == update && $(current_id) == "$new" ]] || [[ $mode == rollback && $(current_id) == "$old" ]]; then
+    if journal_complete "$j"; then
         probe "$(current_id)" >/dev/null 2>&1 || launch "$(current_id)"
     else
         note "正在恢复 $old"
@@ -366,6 +379,7 @@ recover_pending() {
         if [[ $mode == rollback || -f $j/changing ]]; then restore_snapshot "$snap"; fi
         launch "$old"
         switch_current "$old"
+        if [[ $mode == rollback ]]; then touch "$j/restored"; sync -f "$j"; fi
     fi
     if [[ $mode == rollback ]]; then archive_displaced "$new"; fi
     if [[ $mode == rollback || -f $j/changing ]]; then
@@ -398,6 +412,37 @@ archive_displaced() {
     for old in $(ls -1d "$ROOT"/backups/*-displaced-* 2>/dev/null | sort | head -n -3); do
         rm -rf -- "$old"
     done
+}
+
+# Copy a site seed bundle (site-seed.json and the cluster snapshots it names) into the data directory. The platform
+# applies it on its next start, once per environment. Only plain .json files are taken.
+place_seed() {
+    local src=$1 f name
+    [[ -f $src/site-seed.json && ! -L $src/site-seed.json ]] || fail "铺底包目录缺少 site-seed.json：$src"
+    install -d -m 700 "$ROOT/data/seed"
+    for f in "$src"/*.json; do
+        name=${f##*/}
+        [[ -f $f && ! -L $f && $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json$ ]] || fail "铺底包含不支持的文件：$name"
+        install -m 600 "$f" "$ROOT/data/seed/$name"
+    done
+}
+
+# Clear the instance's business data: the database is recreated empty for the same owner and the data directory
+# (uploads, build logs, master key, initial password) starts empty. Configuration stays. The caller has taken a
+# verified backup first; scratch databases of earlier maintenance go as well.
+reset_instance_data() {
+    local seed=${1:-} db
+    for db in swr_v4_check swr_v4_restore swr_v4_displaced; do
+        docker exec "$DB" dropdb -U postgres --if-exists --force "$db"
+    done
+    docker exec "$DB" dropdb -U postgres --if-exists --force swr_v4
+    docker exec "$DB" createdb -U postgres -O swr -T template0 swr_v4
+    rm -rf "$ROOT/.reset-data"
+    if [[ -e $ROOT/data ]]; then mv -T "$ROOT/data" "$ROOT/.reset-data"; fi
+    install -d -m 700 "$ROOT/data"
+    rm -rf "$ROOT/.reset-data"
+    if [[ -n $seed ]]; then place_seed "$seed"; fi
+    sync -f "$ROOT/data"
 }
 
 # Rehearse the migrations and SQL groups of a staged release on a scratch copy of the live database while the

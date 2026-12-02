@@ -84,7 +84,7 @@ if [[ -L $ROOT/current ]]; then
     exit 0
 fi
 install -d -m 700 "$ROOT"/{tools,releases,history,backups,data}
-for f in common.sh update.sh rollback.sh; do install -m 700 "$HERE/$f" "$ROOT/$f"; done
+for f in common.sh update.sh rollback.sh reset.sh; do install -m 700 "$HERE/$f" "$ROOT/$f"; done
 install -m 700 "$HERE/tools/swrctl" "$ROOT/tools/swrctl"
 
 note '正在导入 ARM64 应用和 PostgreSQL 镜像。'
@@ -142,6 +142,8 @@ stage_code "$HERE/code.tgz" ''
 [[ $VERSION == "$(<"$HERE/release-id")" ]] || fail '初始发布版本不匹配。'
 save_stage
 schema_upgrade "$VERSION"
+# A site seed bundle shipped with the installer is applied by the platform on its first start.
+if [[ -f $HERE/seed/site-seed.json ]]; then place_seed "$HERE/seed"; fi
 launch "$VERSION"
 switch_current "$VERSION"
 note "安装完成，发布号 $VERSION，访问 http://服务器地址:18180/ 。"

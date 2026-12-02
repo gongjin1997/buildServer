@@ -341,7 +341,7 @@ flowchart LR
 
   | 形态 | 适用 | 生命周期命令 | 配置位置 | 迁移与回退 |
   | --- | --- | --- | --- | --- |
-  | 离线 ARM64（Docker，生产） | 现场交付 | 只用实例根目录下的 `install.sh` / `update.sh [--check]` / `rollback.sh --recover\|--confirm`；`swrctl` 仅用 `pack`/`stage`/`verify`/`probe`/`doctor`，其 `install`/`upgrade`/`rollback` 在检测到 `.swr-v4` 时拒绝执行 | `<root>/config/config.yaml`、`runtime.env`、`host.env` | 更新前自动全量备份（库 + `config` + `data`）；`--check` 在当前库副本上演练迁移与 SQL，服务不停；回退恢复备份，并把回退前的库与文件归档到 `backups/*-displaced-*`（保留最近 3 份） |
+  | 离线 ARM64（Docker，生产） | 现场交付 | 只用实例根目录下的 `install.sh` / `update.sh [--check]` / `rollback.sh --recover\|--confirm`，以及清空数据重新初始化的 `reset.sh --confirm`（随重置包或 `.20261202.2` 起的实例根目录提供）；`swrctl` 仅用 `pack`/`stage`/`verify`/`probe`/`doctor`，其 `install`/`upgrade`/`rollback` 在检测到 `.swr-v4` 时拒绝执行 | `<root>/config/config.yaml`、`runtime.env`、`host.env` | 更新前自动全量备份（库 + `config` + `data`）；`--check` 在当前库副本上演练迁移与 SQL，服务不停；回退恢复备份，并把回退前的库与文件归档到 `backups/*-displaced-*`（保留最近 3 份）；重置同样先全量备份，失败自动恢复，完成后 `rollback.sh --confirm` 可撤销重置 |
   | systemd（单机） | 开发、测试机 | `swrctl install/upgrade/rollback [--restart] [--config]` | `/opt/swr-v4/config.yaml`、`runtime.env` | 单元设 `BUILDER_AUTO_MIGRATE=false`，启动只核对 schema；`swrctl upgrade --restart` 依次用旧程序 `db backup`、新程序 `db upgrade`、重启并按发布号探活 60 秒，失败回切程序指针并提示用备份恢复 |
 
   - 离线实例的发布端口默认绑定 `0.0.0.0:18180`；同机 HTTPS 反代时在 `config/host.env` 设 `SWR_BIND_ADDR=127.0.0.1`，并在 `runtime.env` 设 `BUILDER_SECURE_COOKIE=true`、`server.trusted_proxies`。Docker 发布的端口绕过主机防火墙的 INPUT 链，需限制来源时使用 `DOCKER-USER` 链。应用容器挂载了 `docker.sock`，等同宿主机 root 权限：能登录平台并提交构建的人员属于同一信任边界。
@@ -942,7 +942,7 @@ stateDiagram-v2
   5. 资源项名称：仍是平台初始名（`<环境编码>-<类型>`）的改为包内的实例名。
 - **审计与操作者**：写入以「现场铺底」名义审计（`environment.site_seed.apply`、`environment.create`、`environment.cce_baseline.apply`），需要归属账号的记录挂在第一个启用的平台管理员名下。多副本同时启动时以事务级咨询锁排队，后到的副本直接看到回执。
 - **失败不影响启动**：包格式错误、摘要不符、集群连接缺失或级别冲突只记日志与该环境的错误，平台照常启动；修正包或环境后重启即可补做。
-- **现场使用**：把包内文件复制到数据目录的 `seed/` 下后重启服务。离线部署的数据目录在应用容器的 `/var/lib/swr-v4`（数据卷），可用 `docker cp <包目录>/. <应用容器>:/var/lib/swr-v4/seed/` 后重启应用容器。
+- **现场使用**：离线部署的数据目录是宿主机的 `<安装根目录>/data`（默认 `/opt/swr-v4/data`，挂载到应用容器的 `/var/lib/swr-v4`）。首装包或重置包带有 `seed/` 时由 `install.sh` / `reset.sh` 放入 `data/seed/`；已运行的实例也可把包内文件复制到 `data/seed/` 后重启应用容器。重置包（`scripts/package-reset-arm64.sh` 组装：代码包、`reset.sh`、`common.sh`、`seed/`、手册与 `SHA256SUMS`）用于清空旧数据后重新初始化，见 `docs/ARM64离线部署.md`「清空数据重新初始化」。
 - **Schema 42**：Schema 35 公共库中的 89 个键（APIG、CRM、LiveEvent、LiveFlow、租户网络等产品键）没有任何现网工作负载、ERP 配置制品或 XAC CCE 模板使用，退役：各环境里仍只继承空公共值、未改过的行随之删除；有值、锁定、绑定、改过版本或有单元覆盖的行保留为环境自己的配置（不再继承）。
 
 ## 11. 前端信息架构、交互与视觉规范
@@ -1443,6 +1443,7 @@ Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验�
 | XAC-R24 | P1 | 平台新建的托管单元按平台自定的形态渲染（`-app` / `-service` 名称、ClusterIP 8080、HTTP 探针 8080、终止宽限 30 秒、三个卷挂同一共享 ConfigMap、默认无 Ingress 与日志目录），与 XAC 部署的标准 DU 和现网二开都不一致 | §8.2 | **已整改（`.13`）**：新建托管单元写入 `layout: xac`，按 XAC 1.6.4 k8s 包渲染；纳管与旧单元保持原形态；唯一有意差异是敏感值不走 XAC 私有 ConfigCenter 编码 |
 | SEED-R03 | P1 | 新装平台没有任何环境，SIT15 / UAT15 / PROD 的环境、命名空间、应用、待核验单元与全局配置要逐个环境手工导入快照、逐键填写；XAC 导出的全局配置中大量是其他产品的键 | §10.10 | **已整改（`.13`）**：现场铺底包在启动时一次铺好全部环境，只铺工作负载用到的键与 XAC CCE 模板的输入，敏感键只声明不带值，每个环境只铺一次 |
 | SEED-R04 | P2 | 公共库中 89 个键（APIG、CRM、LiveEvent、租户网络等）不被任何现网工作负载、配置制品或 XAC CCE 模板使用，却出现在每个环境的全局配置里 | §10.10 | **已整改（`.13`）**：Schema 42 退役这些键，未改过的环境行随之删除 |
+| SEED-R05 | P1 | 现场要清空旧数据、以新版本从空库开始并铺好环境，离线脚本只有安装、更新与回退；手工删库会丢掉回退点和主密钥的对应关系 | §6.1、§10.10 | **已整改（`.20261202.2`）**：`reset.sh --confirm` 按更新的流程先全量备份，再重建空库、清空数据目录、放入铺底包、迁移并启动；失败自动恢复，`rollback.sh --confirm` 可撤销；重置包由 `scripts/package-reset-arm64.sh` 组装 |
 | UI-1…10 | P3 | 空状态沉底、短表单保存按钮远离输入框、关键词与反查输入框过窄、原生文件控件、原始时间串、配置键字体不一致、DU 推导规则不可见、环境抬头重复显示切片号、窄屏子页签被截断 | §11.5 | **已整改**：在隔离候选实例上按 1440 / 390 两种宽度逐页走查 108 个视图，无失败请求、控制台错误或页面级横向溢出 |
 
 复核后保留的改动：发布提交与领取改用咨询锁和 `SKIP LOCKED`、环境准备租约（§6.4）；接管外部共享引用（§3.5）；存量台账转 CCE 待核验（§8.1）；中止滚动验证与滚动诊断（§8.3）；线上漂移（§8.4）；CCE 签名协商持久化与续签证书回写（§9）；20 类资源（§10.4）；环境交付身份字段（§10.2）；配置废弃与反查（§10.8）。

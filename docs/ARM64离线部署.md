@@ -14,6 +14,8 @@ cd "$pkg"
 sudo bash ./install.sh
 ```
 
+首装包带有 `seed/`（现场铺底包）时，安装器把它放入 `data/seed/`，平台首次启动即铺好其中的环境。
+
 浏览器打开 `http://服务器IP:18180/`。初始账号为 `admin`，通过下列命令在目标机读取随机密码。首次登录会要求修改密码。
 
 ```bash
@@ -29,7 +31,7 @@ sudo docker ps --filter name=swr-v4
 | 位置 | 内容 |
 | --- | --- |
 | `/opt/swr-v4/current`、`releases/` | 指向活动发布的链接，以及按发布号保存的完整代码目录 |
-| `/opt/swr-v4/config/`、`data/` | 数据库连接、只读配置、加密主密钥、上传与构建文件 |
+| `/opt/swr-v4/config/`、`data/` | 数据库连接、只读配置、加密主密钥、上传与构建文件；`data/seed/` 为现场铺底包（每个环境只铺一次） |
 | Docker 卷 `swr-v4-pgdata` | PostgreSQL 数据，数据库名为 `swr_v4`，应用角色为 `swr` |
 | `/opt/swr-v4/backups/`、`history/` | 每次更新前的数据库逻辑备份、配置和文件快照，以及新版本对应的回退点 |
 
@@ -54,6 +56,32 @@ curl -fsS http://127.0.0.1:18180/healthz
 4. 使用已有应用镜像挂载新版本，检查发布端口上的数据库健康和登录页原文。检查通过后切换 `current`。重新执行相同包会核对已安装版本，已执行的 SQL 有账可查。
 
 此次提供的基线代码包与首装包版本相同，可用于保存发布基线或核对部署。将来发布新内容时使用递增、唯一的发布号。
+
+## 清空数据重新初始化（重置）
+
+需要丢弃实例上的全部旧数据、以新版本从空库开始时，使用重置包 `*-reset.tgz`。包内有该版本的代码包 `code.tgz`、重置脚本 `reset.sh` 与 `common.sh`、本手册，以及（如有）现场铺底包 `seed/`。
+
+**会清空**：数据库 `swr_v4` 的全部业务数据（账号与授权、项目与应用、环境与配置、集群和镜像仓库连接、构建与发布记录、审计等），以及数据目录 `data/` 下的上传文件、构建日志、平台主密钥和初始密码。**会保留**：`config/`（数据库口令、`runtime.env`、`host.env`）、Docker 引擎与镜像、数据库容器和数据卷、`releases/`、`backups/`。
+
+```bash
+pkg=swr-v4-4.0.0-dev.1-20261202.2-linux-arm64-reset   # 换成本次收到的包名
+sha256sum -c "$pkg.tgz.sha256"
+tar -xzf "$pkg.tgz"
+cd "$pkg"
+sudo bash ./reset.sh --confirm
+```
+
+脚本在维护窗口内串行执行：
+
+1. 校验包内文件、已安装版本与目标代码包，确认没有在途的构建、发布、配置批次和环境准备。
+2. 停止应用，按更新相同的方式完整备份数据库、配置和数据目录到 `backups/<时间>-reset-<进程号>/`。
+3. 删除并重建空数据库 `swr_v4`（属主 `swr`），清空 `data/`；包内有 `seed/` 时把铺底包放入 `data/seed/`。
+4. 用目标程序执行内置迁移，启动新版本。平台首次启动时生成新的主密钥和管理员初始密码，创建开发、测试、生产三个待配置的集群连接与镜像仓库，再按铺底包逐个铺好环境。
+5. 切换 `current` 并记录回退点，输出已铺底的环境与管理员初始密码的位置（`sudo cat /opt/swr-v4/data/admin-initial-password.txt`；`config/runtime.env` 设置了 `BUILDER_ADMIN_PASSWORD` 时为该值）。
+
+任一步失败时脚本自动恢复原数据库、文件、配置和原版本。重置完成后若需撤销，在停写后执行 `sudo /opt/swr-v4/rollback.sh --confirm`，恢复到重置前的数据与版本。不带铺底包重置用 `--no-seed`；使用其他目录的铺底包用 `--seed 目录`；安装根目录不是 `/opt/swr-v4` 时在命令前加 `SWR_ROOT=/路径`。
+
+重置后需要在平台中重新维护：集群连接凭据、镜像仓库凭据、账号与授权、敏感配置。旧数据只在 `backups/` 的重置备份中，确认无需找回后可删除该备份目录。
 
 ## 回退和断电恢复
 
@@ -100,6 +128,12 @@ sudo docker logs --since 30m swr-v4-app 2>&1 | grep -F '请求编号的实际值
   --base-manifest artifacts/arm64/swr-v4-4.0.0-dev.1-20261123.1-linux-arm64-code.tgz.manifest.json
 ```
 
+重置包在代码包制好后组装，`--seed-dir` 指向 `scripts/site-seed.py` 生成的铺底包目录（只取 `site-seed.json` 与其引用的快照文件）。铺底包是现场数据，重置包权限为 0600，只在受控介质上流转。
+
+```bash
+./scripts/package-reset-arm64.sh 4.0.0-dev.1-20261202.2 --seed-dir artifacts/site-seed-20261202/bundle
+```
+
 应用内置 DDL 继续追加到 `internal/store/migrations.json` 并同步 `SchemaVersion`。另外随发布交付的 DDL、数据订正或字典 DML 放入 `deploy/offline/sql/`，也可通过 `--sql-dir` 指定包含全部历史组的目录。例如，一次变更可包含以下两个文件。
 
 ```text
@@ -107,7 +141,7 @@ deploy/offline/sql/20261201_001_dictionary/ddl/001_create_dictionary.sql
 deploy/offline/sql/20261201_001_dictionary/dml/001_seed_dictionary.sql
 ```
 
-组名为八位日期、三位顺序号和小写名称。新增组排在所有历史组之后。已经发布的目录、文件名及原文随每个代码包保留，修正另建新组。使用可在事务内执行的 PostgreSQL SQL，避免在文件里自行提交事务。业务 SQL 的执行记录在 `patch_scripts`，内置 schema 在 `schema_migrations`。当前版本通过内置迁移初始化至 schema 27（包含构建/发布/审计高频查询索引及 CCE/XAC 离线基线回执）。
+组名为八位日期、三位顺序号和小写名称。新增组排在所有历史组之后。已经发布的目录、文件名及原文随每个代码包保留，修正另建新组。使用可在事务内执行的 PostgreSQL SQL，避免在文件里自行提交事务。业务 SQL 的执行记录在 `patch_scripts`，内置 schema 在 `schema_migrations`。当前版本通过内置迁移初始化至 schema 43（含现场铺底回执 `site_seed_receipts`）。
 
 版本比较已切换为 SemVer 语义比较（`swrctl version-compare`），确保从预发布版本（如 `4.0.0-dev.1-*`）升级到正式版（`4.0.0`）顺畅通过。更新完成后会自动同步升级宿主机 `/opt/swr-v4/tools/swrctl` 及维护脚本；容器日志默认启用 `json-file` 轮转（`max-size=50m, max-file=5`），如需调整日志级别（如 `BUILDER_LOG_LEVEL=debug`），可写入 `/opt/swr-v4/config/runtime.env` 后重启容器。现场排查 Docker 与私有仓库证书问题可运行：
 

@@ -25,6 +25,7 @@ contract:
 verify:
 	bash -n deploy/offline/*.sh
 	bash deploy/offline/tests/recovery_test.sh >/dev/null
+	bash deploy/offline/tests/reset_flow_test.sh >/dev/null
 	sh -n scripts/package.sh
 	for f in scripts/*.sh; do bash -n "$$f"; done
 	go run ./cmd/swr-builder -openapi /tmp/swr-openapi-check.json
