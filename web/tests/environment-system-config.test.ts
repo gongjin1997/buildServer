@@ -376,7 +376,7 @@ it('先暂存普通配置修改，再提交带版本的批次', async () => {
     await flushPromises()
     expect(api.put).not.toHaveBeenCalled()
     expect(wrapper.get('[aria-label="待保存配置"]').text()).toContain('LIMIT')
-    await button('保存 1 项').trigger('click')
+    await button('保存 1 项修改').trigger('click')
     await flushPromises()
     expect(api.put).toHaveBeenCalledWith(environmentConfigPath + '/batch', {
       items: [{ id: 24, unit_id: undefined, base_version: 4, enabled: false, value: '2' }],
@@ -435,4 +435,53 @@ it('敏感配置明文 60 秒后自动隐藏，切到后台立即隐藏', async 
   delete (document as unknown as Record<string, unknown>).visibilityState
   wrapper.unmount()
   vi.useRealTimers()
+})
+
+it('行内编辑：开关写明启用与锁定，Ctrl+回车保存，Esc 取消', async () => {
+  const row = { id: 31, key: 'TIMEOUT', kind: 'env', has_value: true, value: '30', enabled: true, base_version: 4 }
+  vi.mocked(api.get).mockResolvedValue({ items: [row], total: 1 })
+  vi.mocked(api.put).mockResolvedValue({})
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'global' }) })
+  const wrapper = await render(component)
+  try {
+    const openEdit = async () => {
+      await wrapper.findAll('tbody button').find((button) => button.text() === '编辑')!.trigger('click')
+      await flushPromises()
+      return wrapper.get('tbody tr')
+    }
+    let editor = await openEdit()
+    expect(editor.get('[aria-label="启用"]').element.closest('.el-switch')?.textContent).toContain('启用')
+    expect(editor.get('[aria-label="锁定环境值"]').element.closest('.el-switch')?.textContent).toContain('未锁')
+    await editor.get('textarea[aria-label="配置值"]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(wrapper.findAll('tbody button').some((button) => button.text() === '保存')).toBe(false)
+
+    editor = await openEdit()
+    await editor.get('textarea[aria-label="配置值"]').setValue('60')
+    await editor.get('textarea[aria-label="配置值"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(api.put).not.toHaveBeenCalled()
+    await editor.get('textarea[aria-label="配置值"]').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith(environmentConfigPath + '/31', expect.objectContaining({ base_version: 4, value: '60' }))
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('没有值的敏感键打开编辑时直接显示新值输入框', async () => {
+  const row = { id: 32, key: 'JWT_SIGNKEY', kind: 'secret_env', secret: true, has_value: false, enabled: true, base_version: 1, has_common: true, inherits_common: true }
+  vi.mocked(api.get).mockResolvedValue({ items: [row], total: 1 })
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'sensitive' }) })
+  const wrapper = await render(component, {}, ['environment.config', 'secret.manage', 'secret.view'])
+  try {
+    await wrapper.findAll('tbody button').find((button) => button.text() === '编辑')!.trigger('click')
+    await flushPromises()
+    const editor = wrapper.get('tbody tr')
+    expect(editor.find('input[type="password"]').exists()).toBe(true)
+    expect(editor.find('[aria-label="值操作"]').exists()).toBe(false)
+    expect(editor.find('[aria-label="分组"]').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
 })

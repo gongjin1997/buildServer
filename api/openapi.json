@@ -2440,6 +2440,9 @@
             "nullable": true,
             "type": "string"
           },
+          "sensitive": {
+            "type": "boolean"
+          },
           "target_path": {
             "type": "string"
           },

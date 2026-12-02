@@ -295,6 +295,8 @@ type CommonRenderKey struct {
 	Version      int64   `json:"version"`
 	FieldID      *int64  `json:"field_id"`
 	Inherited    bool    `json:"inherited"`
+	// Sensitive keys are listed under 敏感配置 and never take a shared default.
+	Sensitive bool `json:"sensitive,omitempty"`
 }
 type CommonRenderKeyPage struct {
 	Items []CommonRenderKey `json:"items"`

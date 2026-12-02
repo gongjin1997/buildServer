@@ -260,7 +260,7 @@ func explicitArtifactLog(vals store.Row) bool {
 	return src["value"] != nil && !store.Bool(src["secret"])
 }
 
-var artifactRuntimeKeys = strings.Fields("APM2_BACKEND_SERVICE APM2_ENABLED APM2_KAFKA DU_NAME JAVA_OPTS ORIGIN_DU_NAME RASP_BACKEDN_URL RASP_ENABLED RASP_TENANT_ID SERVER_SCHEMA SLICE_ID SW_CONFIG XARMOR_RUNTIMEHOME X_ARMOR_LOG_PATH X_ARMOR_RUNTIME_HOME application.appId application.appName application.projectId blue.iam.master.beta.url blue.iam.master.pro.url blue.kms.service.beta.url blue.kms.service.pro.url configcenter_ssl_verify configcenter_url docker_env docker_region docker_version enterprise guomi.encrypt.sm4.enabled guomi.gmtls.enabled guomi.hmac.enabled hae.config.enabled his_app_id hwenvironment pcloud_app_name pcloud_subapp_name project rocketmq.client.logUseSlf4j slice_id spring.cloud.bootstrap.enabled spring.profiles.active starling.metadata.loader.init-async starling.service.mqs.start-before-ready.enabled")
+var artifactRuntimeKeys = strings.Fields("APM2_BACKEND_SERVICE APM2_ENABLED APM2_KAFKA DU_NAME EMPTY JAVA_OPTS ORIGIN_DU_NAME RASP_BACKEDN_URL RASP_ENABLED RASP_TENANT_ID SERVER_SCHEMA SLICE_ID SW_CONFIG XARMOR_RUNTIMEHOME X_ARMOR_LOG_PATH X_ARMOR_RUNTIME_HOME application.appId application.appName application.projectId blue.iam.master.beta.url blue.iam.master.pro.url blue.kms.service.beta.url blue.kms.service.pro.url configcenter_ssl_verify configcenter_url docker_env docker_region docker_version enterprise guomi.encrypt.sm4.enabled guomi.gmtls.enabled guomi.hmac.enabled hae.config.enabled his_app_id hwenvironment pcloud_app_name pcloud_subapp_name project rocketmq.client.logUseSlf4j slice_id spring.cloud.bootstrap.enabled spring.profiles.active starling.metadata.loader.init-async starling.service.mqs.start-before-ready.enabled")
 
 var cnncCustomRuntimeKeys = strings.Fields("ADS_GRAY SERVER_PORT SERVER_SSL_ENABLED IAM_HOST CONFIG_CENTER_URL EUREKA_URL NACOS_ADDR SPRING_PROFILES_ACTIVE TZ LANG")
 
@@ -274,6 +274,8 @@ func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals s
 	originDU, realDU := serviceDUIdentity(svc)
 	put("DU_NAME", name, "部署单元")
 	put("ORIGIN_DU_NAME", originDU, "部署单元")
+	// XAC EMPTY (空值引用): ${EMPTY} renders as an empty string, e.g. com.huawei.erp.lock.password.
+	put("EMPTY", "", "空值引用")
 	put("ADS_GRAY", "pro", "CCE 共享配置包")
 	put("hae.config.enabled", "false", "CCE 共享配置包")
 	put("spring.cloud.bootstrap.enabled", "false", "镜像运行模板")

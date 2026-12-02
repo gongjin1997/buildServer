@@ -63,7 +63,7 @@ func TestCatalogUpgradeRemovesUnusedSeedsFromEveryOldVersion(t *testing.T) {
 		for version, eid := range envs {
 			row, err := s.DB.One(ctx, `SELECT e.catalog_version,e.isolation_status,(SELECT COUNT(*) FROM environment_catalog c WHERE c.environment_id=e.id) AS total
 				FROM environments e WHERE e.id=$1`, eid)
-			if err != nil || store.Int(row["catalog_version"]) != delivery.CatalogVersion || store.Int(row["total"]) != 327 || row["isolation_status"] != "ready" {
+			if err != nil || store.Int(row["catalog_version"]) != delivery.CatalogVersion || store.Int(row["total"]) != 343 || row["isolation_status"] != "ready" {
 				t.Fatal(version, row, err)
 			}
 		}
@@ -97,6 +97,8 @@ func TestCatalogUpgradeKeepsLocalStateAndHistoricalReferences(t *testing.T) {
 		return id
 	}
 	exec("UPDATE namespaces SET environment_id=$1 WHERE id=$2", eid, nid)
+	// Schema 40 seeds some keys the old catalog had retired; an environment from before it had only the legacy rows.
+	exec("DELETE FROM environment_catalog WHERE environment_id=$1 AND key_name IN ('JWT_PRIVATEKEY','JWT_PUBLICKEY','JWT_SIGNKEY','APIGW_HOST')", eid)
 	ids := map[string]int64{}
 	for _, key := range []string{"DATASOURCE_URL", "SERVER_PORT", "OBS_SK", "OBS_BUCKETNAME", "TLS_VERIFY_CERT", "TLS_ENABLE", "IAM_HOST", "DOMAINNAME_IAM", "OBS_ENDPOINT", "IAM_LOGIN", "JWT_PRIVATEKEY", "STARLING_ENV", "IAM_ENDPOINT", "SA_GET_USER_URL", "OVERRIDE_SENSITIVE_FIELD_LIST_DEFAULT", "GAUSS_PASSWORD", "cae.apig.host", "SERVER_SSL_ENABLED", "EDM_SITE", "STARLING_REGION", "ACCESS_KEY", "HIS_APP_CREDENTIAL", "JWT_PUBLICKEY", "JWT_SIGNKEY"} {
 		ids[key] = insertCatalogSeed(t, s, eid, unusedSeedDefinitions[definitionKey("runtime", key, "global")])

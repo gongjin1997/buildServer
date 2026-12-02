@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const SchemaVersion = 39
+const SchemaVersion = 40
 
 type Row map[string]any
 type DB struct{ SQL *sql.DB }
@@ -41,6 +41,9 @@ var globalKeySeedSQL string
 
 //go:embed seeds/038_xac_presets.sql
 var xacPresetSeedSQL string
+
+//go:embed seeds/040_artifact_keys.sql
+var artifactKeySeedSQL string
 
 type Migration struct {
 	Version int      `json:"version"`
@@ -322,6 +325,8 @@ func Migrations() ([]Migration, error) {
 			switch statement {
 			case "@038_xac_presets.sql":
 				migrations[i].SQL[j] = xacPresetSeedSQL
+			case "@040_artifact_keys.sql":
+				migrations[i].SQL[j] = artifactKeySeedSQL
 			case "@035_global_keys.sql":
 				migrations[i].SQL[j] = globalKeySeedSQL
 			case "@034_infrastructure_keys.sql":

@@ -872,6 +872,14 @@ stateDiagram-v2
 - 单元的 `application-custom.properties` 来自配置制品及其所需的单元级普通值。单元敏感属性物化为 Secret 的 `application-secret.properties`，证书按固定版本及挂载点投递。log4j2 默认关闭，`image.log4j2.mount.enabled` 控制本单元是否生成与挂载 `log4j2-std.xml` 和是否生成对应 JVM 参数。启用可提供同名配置替换默认 XML。
 - Schema 33 的 [预置 SQL](internal/store/seeds/033_render_keys.sql) 保存 52 个公共键。新环境保留可覆盖的字段引用。迁移将旧环境中未经编辑且匹配原始默认值的普通字段改为继承，其余值及敏感密文保留。公共值变更通过全局 `config.manage`、版本比较及审计；环境或单元可覆盖，环境锁定后沿用既有优先级。配置页可检查输出文件、模板输入和配置来源。
 - Schema 38 的 [预置 SQL](internal/store/seeds/038_xac_presets.sql) 为已有公共键补上 XAC 全局预置（`xac_app_config_t` 的 `sys-global-config.csv` 与 `sys-extend-global-config.csv`）的中文说明 185 项和参考值 149 项。说明显示在配置列表的「描述」列，环境自己填写的描述优先；列表检索、Excel 导出与导入比对使用同一份描述（`fieldDescription`）。参考值保存在 `common_render_keys.preset_value`，在未填写的键下以「预置值」提示，编辑时可一键采用；它不是公共默认值，不参与渲染。
+- Schema 40 的 [预置 SQL](internal/store/seeds/040_artifact_keys.sql) 按 CNNC ERP 配置制品 `application-global` / `application-secret` 1.5.1.B327（`/data/swr/file`）补齐铺底。制品引用的 111 个变量逐一核对来源：11 个是同一制品内的 Spring 自引用，15 个由资源绑定（`DeriveXACConfig`、`infrastructure_config_keys`）、运行时输入与 K8s 下行 API 提供，6 个 `j2c.*` 被敏感文件中同名属性覆盖（`configartifact.Project` 以敏感文件覆盖全局文件），`application.subAppId` / `application.serviceCode` 在现网快照中逐单元取值，属于部署单元配置。其余缺口补入：
+  - 全局键 5 个：`SERVICE_AUTHORIZATION_URL`、`STARLING_PROCESS_ENGINE_AUTH_TOKENTYPE`（带 XAC 参考值）、`FDN_WRITE_RENTER_ID_LIST`、`META_ENCRYPTION_PROFILE`、`SENSITIVE_ENCRYPT`；
+  - 敏感键 9 个：`JWT_PRIVATEKEY` / `JWT_PUBLICKEY` / `JWT_SIGNKEY`、`META_ENCRYPTION_ACCESSKEY` / `SECRETKEY` / `KEYID`、`SERVER_SSL_KEYSTORE_PWD`、`TEMP_META_FDN_REDIS_PASSWD`、`GUOMI_HMAC_KEY`。`common_render_keys.sensitive` 标记的键在各环境物化为 `kind=secret_env` 的敏感变量，出现在「敏感配置」（状态待填写），不进入共享 ConfigMap，不能设置公共默认值，填写后只以密文保存；
+  - 资源申请参数 2 个：`APIGW_HOST`、`DOMAIN_BACKEND`（XAC `resource-application-config.csv`）。
+  - `EMPTY`（XAC「空值引用」）作为运行时输入渲染为空字符串，不需要填写。
+  - XAC `sys-secret-config.csv` 的其余 86 个敏感键属于 hops、hgc、ap 等其他产品，CNNC 制品不引用，不铺入，避免敏感配置出现大量无关的待填写项。
+  - 启动时 `seedWorkspaceSpecs` 把新增铺底补到所有已有环境，已存在的同名行保持不变。
+- 平台默认配置制品模板（`internal/configartifact/erp-*.properties`）仍是两行占位。1.5.1.B327 是 mit-base-mgmt 一个应用的制品，含应用专属的子应用编号、数据库 schema 与引擎名称，未直接作为平台模板（§14.2 SEED-R02）。
 - **配置状态**：已启用且有值显示「已启用」；已启用但没有值显示「待填写」（不会渲染）；来自集群快照、尚未确认的值显示「待确认」；其余为「未启用」。列表按有值在前排序（生效值、待确认、待填写、未启用），可按「未启用」筛选。
 - **部署单元标识**（定义见 §2.1）：`ResolveOriginDU` / `ResolveRealDU` 按服务、应用的设置与 XAC `SecretExportConstants` 映射表推导，渲染 `DU_NAME`（单元名）、`ORIGIN_DU_NAME` 与 `pcloud_subapp_name`（realDuName）。输入须符合 `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`；只保存显式填写的值，留空即按规则推导，应用详情直接展示推导规则。
 - **XAC 派生**（`delivery.DeriveXACConfig`）：与 XAC `ConfigHandlers` 一致，只为配置制品实际引用、且环境中没有显式值的键派生。键表依据 XAC `HistoryConfigAdapter`：
@@ -964,6 +972,7 @@ stateDiagram-v2
 - **导航层级**：一级用下划线标签（`family-links` 第一级、`SectionNav`）；二级用分段控件（`family-links` 第二级，目前用于访问控制下的账号 / 角色 / 授权；页内分类可用 `SectionNav class="is-pill"`）。系统设置的面包屑在首页「参数设置」上同样显示「系统设置」上级。
 - **状态计数筛选（`StatusFilter`）**：胶囊形单选标签，带色点与数量，键盘左右键切换。用于账号状态、授权状态、审计时间范围和回收站展示方式。
 - **列表筛选（`SearchForm`）**：环境工作区内（或传 `inline`）筛选条件排成一行，标签只保留给读屏，屏幕上由占位文字说明条件；页面传入条件草稿 `values` 时每次修改约 300 ms 后自动生效，不再显示「查询 / 重置」，有条件时才出现「清空筛选」。`ListSearch` 用 `instant` 开启同样的行为（环境目录）。没有传 `values` 的页面保持原来的查询 / 重置按钮。
+- **配置行内编辑（`.11`）**：状态列的两个开关上下排列并写明「启用 / 停用」「锁定 / 未锁」；单行输入框按回车保存，多行取值按 Ctrl / ⌘ + 回车保存，Esc 取消。没有值的敏感键直接显示新值输入框；有值时才提供「保留 / 填写新值」。铺底键的分组不能在行内改写，自定义键可以。批量修改模式只保留「保存 N 项修改」「退出批量」，新增、导入导出与配置生效暂时隐藏。基础设施配置项的取值方式（填写值 / 绑定资源 / 设为待填写）放在取值列内，分组列只读；固定分类的页面不把分类算作筛选条件。公共默认值页面对敏感键不提供「编辑默认」，改为「填写敏感值」直达敏感配置。
 - **滚动容器**：只有 `main.content` 滚动。它同时是绝对定位元素的包含块，读屏用的隐藏文字（`.visually-hidden`）等绝对定位内容不会撑高整个文档、带着侧栏和顶栏一起滚动（角色页曾因此出现双重滚动与底部空白）。
 - **系统设置各页编排**：
   - 参数设置采用交付包 `4.0.0-dev.1-20261127.5` 的三个直接编辑页签。通用设置包含平台名称和应用发布开关，构建配置包含最大并发、上传上限和构建超时，安全策略包含密码最少长度、会话有效期和默认初始密码。保存只提交当前分类改动的字段。切换分类或刷新前确认是否放弃草稿，`?tab=build` 与 `?tab=security` 支持直达。数值校验使用当前服务端范围，默认初始密码只显示配置状态。
@@ -1041,7 +1050,7 @@ stateDiagram-v2
 
 ## 12. 数据架构
 
-### 12.1 Schema 1–39 演进（`internal/store/migrations.json`）
+### 12.1 Schema 1–40 演进（`internal/store/migrations.json`）
 
 | Schema | 迁移标识 | 核心演进 |
 | --- | --- | --- |
@@ -1076,6 +1085,7 @@ stateDiagram-v2
 | 37 | `cce-unit-verification` | 历史台账单元与标记旧平台的单元转为待核验，运行平台统一为 CCE |
 | 38 | `xac-preset-descriptions` | `common_render_keys.preset_value`；为已有公共键补上 XAC 全局预置的说明与参考值（§10.8） |
 | 39 | `environment-role-bindings` | `role_bindings.scope_type` 增加 `environment`（检查约束改为 `ck_role_bindings_scope`），命名空间角色可按环境授予（§6.3） |
+| 40 | `artifact-reference-keys` | `common_render_keys.sensitive`；按 ERP 配置制品 1.5.1.B327 补 5 个全局键、9 个敏感键与 2 个资源申请参数（§10.8） |
 
 - **迁移防篡改**：`schema_migrations.checksum` 只对迁移名称做哈希（v2 导入要逐行比对第 1–9 版，算法保持不变）。另有 `content_checksum` 覆盖名称与全部 SQL：升级前执行过的版本首次按当前定义登记，之后严格比对，不一致时拒绝启动并提示“已发布的迁移不得修改，请新增迁移版本”。`internal/store/migrations.lock` 登记每个已发布版本的内容哈希，单测 `TestReleasedMigrationsImmutable` 在 CI 阶段拦截对已发布迁移的修改；新增版本时在末尾追加一行。加载清单时还校验版本从 1 连续递增、名称唯一、SQL 非空，且末版本等于 `SchemaVersion`，否则拒绝启动，避免跳号或忘改常量导致迁移被静默跳过。
 - **v2 导入**：源库按连接用户的 `current_schema()` 读取表结构（openGauss 业务用户的表通常在同名 schema 中），第 9 版的任一表缺失即拒绝导入；每张表复制后与源库只读快照的行数核对。数据目录在目标事务提交前切换（暂存目录与目标同级，目标不得是挂载点），切换失败则整体回滚，提交失败则把目录退回暂存位置，重试从干净状态开始。
@@ -1379,6 +1389,9 @@ Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验�
 | ACC-R05 | P3 | 委派授权（项目 / 命名空间成员管理员授权他人）的代码仍在，但相关接口只对平台管理员开放，逻辑无法到达 | §6.5 | **已整改**：授权判断收敛为平台管理员，去除不可达分支 |
 | UI-R11 | P2 | 角色页整页随文档滚动、底部露出空白：权限矩阵中读屏用的隐藏文字绝对定位且没有定位祖先，逃出内容区滚动容器撑高文档；权限分组按行排列，短分组被最高分组顶开留出空白 | §11.3 | **已整改（`.10`）**：内容区作为包含块；权限分组按列流式排布 |
 | UI-R12 | P3 | 环境管理各页的筛选区为两行高的表单（标签在上、查询 / 重置按钮）；部署单元配置进入后是空白页；集群准备记录标题与说明重复；环境卡片显示恒定的运行平台而缺少单元与发布信息；导入集群快照页把字段来源整段平铺（页面长达 2.6 万像素） | §11.3 | **已整改（`.10`）**：单行即时筛选、默认打开第一个部署单元、环境卡片与概览重排、来源折叠、新增环境分组 |
+| SEED-R01 | P1 | 新环境的敏感配置为空，ERP 配置制品 1.5.1.B327 引用的 JWT、KMS、SSL 等口令要逐个手工新增；制品引用的 5 个全局键与 2 个资源申请参数也没有铺底 | §10.8 | **已整改（`.11`）**：Schema 40 铺底，敏感键按敏感变量物化，EMPTY 作为运行时输入 |
+| SEED-R02 | P3 | **【建议，待确认】** 平台默认配置制品模板只有两行占位；可提供的真实制品 1.5.1.B327 属于 mit-base-mgmt 一个应用，含该应用的子应用编号、schema 与引擎名称，直接作为模板会带给所有应用 | §10.8 | 未处理：需确认以哪份制品作为平台模板，或去掉应用专属行后使用 |
+| UI-R13 | P3 | 配置行内编辑的两个开关没有文字；敏感键没有值时仍要先选「填写新值」；没有键盘保存 / 取消；批量模式工具栏拥挤；资源申请参数的取值方式显示在分组列 | §11.3 | **已整改（`.11`）** |
 | ENV-R08 | P1 | **【缺口，待决策】** 全局配置每个环境只有一份取值，而共享配置包按命名空间渲染。一个环境关联多个命名空间且它们的现网共享文件取值不同（示例环境的两个命名空间有 33 个共享文件键，命名空间内各单元一致、命名空间之间不同）时，这些值无法归入全局，只能作为每个单元的快照观测重复出现在部署单元配置里；按当前模型发布共享配置会让两个命名空间得到同一份全局文件 | §10.3、§10.8 | **未整改**：单元列表把这类行标为「共享文件值」。需要先确定模型：为全局配置增加命名空间级取值，或要求共享配置不同的命名空间分属不同环境 |
 | UI-1…10 | P3 | 空状态沉底、短表单保存按钮远离输入框、关键词与反查输入框过窄、原生文件控件、原始时间串、配置键字体不一致、DU 推导规则不可见、环境抬头重复显示切片号、窄屏子页签被截断 | §11.5 | **已整改**：在隔离候选实例上按 1440 / 390 两种宽度逐页走查 108 个视图，无失败请求、控制台错误或页面级横向溢出 |
 

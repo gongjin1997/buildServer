@@ -12,7 +12,7 @@ import (
 // versions, locks, unit overrides and old links. A user-edited value stays local.
 func seedCommonRenderReferences(ctx context.Context, tx *sql.Tx, env int64) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO environment_catalog(environment_id,category,key_name,level,definition,enabled,usage_scoped,inherit_common)
- SELECT $1,k.category,k.key_name,k.level,'{"category":"runtime","kind":"env","secret":false,"groups":["' || k.seed_group || '"],"key":"' || k.key_name || '","level":"' || k.level || '"}',TRUE,TRUE,TRUE
+ SELECT $1,k.category,k.key_name,k.level,'{"category":"runtime","kind":"' || CASE WHEN k.sensitive THEN 'secret_env' ELSE 'env' END || '","secret":' || CASE WHEN k.sensitive THEN 'true' ELSE 'false' END || ',"groups":["' || k.seed_group || '"],"key":"' || k.key_name || '","level":"' || k.level || '"}',TRUE,TRUE,TRUE
  FROM common_render_keys k WHERE k.category='runtime' AND NOT EXISTS (SELECT 1 FROM environment_catalog c WHERE c.environment_id=$1 AND c.category=k.category AND c.key_name=k.key_name AND c.project_id=0 AND c.app_id=0)`, env)
 	if err != nil {
 		return err
@@ -29,7 +29,7 @@ func (s *Server) environmentRenderKeys(q *Request) (any, error) {
 	if !s.envVisible(q.Context(), q.User, q.ID()) {
 		return nil, missing()
 	}
-	rows, err := s.DB.Query(q.Context(), `SELECT k.key_name,k.category,k.value_type,k.label,k.default_value,k.preset_value,k.output_file,k.target_path,k.version,c.id AS field_id,
+	rows, err := s.DB.Query(q.Context(), `SELECT k.key_name,k.category,k.value_type,k.label,k.default_value,k.preset_value,k.output_file,k.target_path,k.version,k.sensitive,c.id AS field_id,
  c.locked,c.enabled,c.inherit_common,c.value_text AS environment_value
  FROM common_render_keys k LEFT JOIN environment_catalog c ON c.environment_id=$1 AND c.app_id=0 AND c.project_id=0 AND c.level=k.level
  AND c.category=k.category AND c.key_name=k.key_name AND c.deleted_at IS NULL ORDER BY k.output_file,k.key_name`, q.ID())
@@ -57,9 +57,13 @@ func (s *Server) saveCommonRenderKey(q *Request) (any, error) {
 	}
 	key := q.R.PathValue("key")
 	err = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
-		r, err := store.One(q.Context(), tx, "SELECT key_name,category,value_type,version FROM common_render_keys WHERE key_name=$1 FOR UPDATE", key)
+		r, err := store.One(q.Context(), tx, "SELECT key_name,category,value_type,version,sensitive FROM common_render_keys WHERE key_name=$1 FOR UPDATE", key)
 		if err != nil {
 			return err
+		}
+		// A shared default would put a credential in plain text into every environment.
+		if store.Bool(r["sensitive"]) {
+			return invalid("敏感配置键不能设置公共默认值，请在各环境的敏感配置中填写")
 		}
 		if store.Int(r["version"]) != store.Int(m["base_version"]) {
 			return conflict("公共配置已变更，请刷新后重试")

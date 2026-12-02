@@ -177,6 +177,20 @@ function closeEditor() {
   error.value = ''
   clean()
 }
+function onEditorKey(event: KeyboardEvent) {
+  if (!selected.value || controlsDisabled.value || event.isComposing) return
+  const target = event.target as HTMLElement | null
+  if (!target?.closest('.editing-record')) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    void cancelEditor()
+  } else if (event.key === 'Enter' && !target.closest('.el-select') &&
+    (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' && (event.ctrlKey || event.metaKey))) {
+    // Enter saves from a one-line field; a multi-line value needs Ctrl/⌘ + Enter so Enter can add a line.
+    event.preventDefault()
+    void persist()
+  }
+}
 async function cancelEditor() {
   if (await confirmEditorChange()) closeEditor()
 }
@@ -223,6 +237,7 @@ async function open(row?: SystemConfigRow) {
   selected.value = row
   const artifactKey = route.query.artifact_key === list.value('key') ? String(route.query.artifact_key || '') : ''
   draft.value = row ? rowDraft(props.view, row) : blankDraft(kindChoices.value[0]?.value, props.view === 'control', artifactKey)
+  if (row && secretRow(row) && !row.has_value && !isReference.value) draft.value.valueMode = 'replace'
   const pending = batch.active.value && row ? batch.pendingBody(row) : undefined
   if (pending && !pending.inherit) {
     if ('value' in pending) Object.assign(draft.value, { valueMode: 'replace', value: String(pending.value ?? '') })
@@ -384,7 +399,7 @@ async function recycleField(row: SystemConfigRow) {
 </script>
 
 <template>
-  <div class="stack">
+  <div class="stack" @keydown="onEditorKey">
     <template v-if="view === 'certificates'">
       <Certificates
         :environment-id="environmentId"
@@ -470,14 +485,15 @@ async function recycleField(row: SystemConfigRow) {
       <template #operations>
         <RouterLink v-if="route.query.artifact_key && unitId" :to="{path:'/environments/'+environmentId+'/services/'+unitId,query:{tab:'workload',sub:'manifest'}}">返回对象预览</RouterLink>
         <div v-if="addable || canBatch" class="env-tool-group" role="group" aria-label="配置修改">
-          <el-button v-if="addable" type="primary" :disabled="batchBusy" @click="open()">新增配置项</el-button>
+          <el-button v-if="addable && !batchMode" type="primary" :disabled="batchBusy" @click="open()">新增配置项</el-button>
           <el-button v-if="canBatch && !batchMode" :disabled="!!selected" @click="batchMode = true">批量修改</el-button>
+          <!-- Batch mode keeps only its own actions, so the page shows what will be saved and how to leave. -->
           <template v-if="batchMode">
+            <el-button type="primary" :disabled="!batchChanges.length || visible || !!selected" :loading="batchBusy" @click="saveBatch">保存 {{ batchChanges.length }} 项修改</el-button>
             <el-button :disabled="batchBusy || !!selected" @click="batch.stop()">退出批量</el-button>
-            <el-button :disabled="!batchChanges.length || visible || !!selected" :loading="batchBusy" @click="saveBatch">保存 {{ batchChanges.length }} 项</el-button>
           </template>
         </div>
-        <div v-if="transferView" class="env-tool-group" role="group" aria-label="配置工具与生效">
+        <div v-if="transferView && !batchMode" class="env-tool-group" role="group" aria-label="配置工具与生效">
           <EnvironmentConfigTransfer :environment-id="environmentId" :view="transferView" compact
             :target="transferTarget" :unit-id="unitId" :category="list.value('category')" :query="list.value('q')"
             :flow="list.value('flow')" :group="list.value('group')" :config-key="list.value('key')"
@@ -522,7 +538,7 @@ async function recycleField(row: SystemConfigRow) {
         <span v-else>{{ row.description || (row.label !== row.key && row.label) || '—' }}</span>
       </template>
       <template #cell-groups="{ row }">
-        <el-input v-if="isEditing(row) && !unitId" v-model="draft.groupsText" aria-label="分组" placeholder="多个分组用逗号分隔" :disabled="controlsDisabled" />
+        <el-input v-if="isEditing(row) && !unitId && !row.has_common" v-model="draft.groupsText" aria-label="分组" placeholder="多个分组用逗号分隔" :disabled="controlsDisabled" />
         <span v-else :title="row.flows?.join('、')">{{ row.groups?.join('、') || '—' }}</span>
       </template>
       <template #cell-value="{ row }">
@@ -533,7 +549,7 @@ async function recycleField(row: SystemConfigRow) {
             <span v-else>{{ rowValueLabel(row) }}</span>
           </template>
           <template v-else-if="isSecret">
-            <el-select v-model="draft.valueMode" aria-label="值操作" :disabled="controlsDisabled">
+            <el-select v-if="row.has_value" v-model="draft.valueMode" aria-label="值操作" :disabled="controlsDisabled">
               <el-option :label="'保留 · ' + rowValueLabel(row)" value="keep" />
               <el-option :label="unitId && !row.overridden ? '填写覆盖值' : '填写新值'" value="replace" />
             </el-select>
@@ -562,7 +578,7 @@ async function recycleField(row: SystemConfigRow) {
           <el-switch v-if="isReference" v-model="draft.referenced" aria-label="引用环境敏感配置"
             :title="row.required ? '预置要求引用' : row.has_value ? '发布时读取敏感值' : '敏感值补齐后才能发布该部署单元'"
             :disabled="controlsDisabled || row.required" />
-          <el-switch v-else v-model="draft.enabled" aria-label="启用" :disabled="controlsDisabled || isInventory" />
+          <el-switch v-else v-model="draft.enabled" class="config-switch" aria-label="启用" inline-prompt active-text="启用" inactive-text="停用" :disabled="controlsDisabled || isInventory" />
         </template>
         <el-switch v-else-if="inlineEditable(row)" :model-value="pendingBody(row)?.enabled ?? !!row.enabled"
           :aria-label="row.key + ' 启用'" :disabled="batchBusy" @update:model-value="batch.setInline(row, 'enabled', !!$event)" />
@@ -572,7 +588,8 @@ async function recycleField(row: SystemConfigRow) {
         </el-tag>
         <el-tag v-else-if="row.source === '集群快照'" size="small" type="info">{{ !row.has_value ? '待核对' : sharedFileRow(row) ? '共享文件值' : '快照值' }}</el-tag>
         <el-tag v-else :type="rowState(row).tone" size="small">{{ rowState(row).label }}</el-tag>
-        <el-switch v-if="isEditing(row) && !unitId && !isInventory" v-model="draft.locked" aria-label="锁定环境值" active-text="锁定" :disabled="controlsDisabled" />
+        <el-switch v-if="isEditing(row) && !unitId && !isInventory" v-model="draft.locked" class="config-switch" aria-label="锁定环境值" inline-prompt active-text="锁定" inactive-text="未锁"
+          title="锁定后部署单元不能覆盖此值" :disabled="controlsDisabled" />
         <small v-else-if="row.locked || row.inherits_common || row.observed || unitId || row.read_only_source" class="config-group muted" :title="kindLabel(row)">{{ row.observed && !row.locked ? '集群快照值' : rowSourceLabel(row) }}</small>
       </template>
       <template #actions="{ row }">
@@ -616,6 +633,8 @@ async function recycleField(row: SystemConfigRow) {
 </template>
 
 <style scoped>
+/* The editing row stacks its switches so both labels stay readable in the narrow status column. */
+.config-switch { display: flex; width: fit-content; margin: 2px 0; }
 .key-line { display:flex; align-items:center; gap:8px; }
 .key-line .el-checkbox { margin:0; height:auto; }
 .batch-select { flex-wrap:wrap; }

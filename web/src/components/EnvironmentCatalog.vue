@@ -303,8 +303,8 @@ async function save(remove = false) {
         </div>
       </template>
       <template v-if="!fixedApp" #filters>
-        <SearchForm label="配置目录查询条件" :values="[queryDraft.trim(), categoryDraft, stateDraft]"
-          :active="[queryDraft.trim(), categoryDraft, stateDraft].filter(Boolean).length" @submit="search()" @reset="search(true)">
+        <SearchForm label="配置目录查询条件" :values="[queryDraft.trim(), fixedCategory ? '' : categoryDraft, stateDraft]"
+          :active="[queryDraft.trim(), fixedCategory ? '' : categoryDraft, stateDraft].filter(Boolean).length" @submit="search()" @reset="search(true)">
           <div class="search-keyword">
             <label for="catalog-query">关键词</label>
             <el-input id="catalog-query" v-model="queryDraft" :prefix-icon="Search" :placeholder="fixedCategory ? '搜索参数名或分组' : '搜索配置键或分组'" clearable />
@@ -340,15 +340,7 @@ async function save(remove = false) {
         <template v-else>{{ row.resource }}</template>
       </template>
       <template #cell-category="{ row }">{{ tables[row.category as keyof typeof tables] }}</template>
-      <template #cell-groups="{ row }">
-        <el-select v-if="isEditing(row)" v-model="source" aria-label="值来源" :disabled="controlsDisabled">
-          <el-option v-if="row.has_value && row.secret && secret" label="保留原值" value="keep" />
-          <el-option v-if="!row.resource" label="填写值" value="value" />
-          <el-option label="绑定资源版本" value="binding" />
-          <el-option label="设为待填写" value="unset" />
-        </el-select>
-        <span v-else>{{ row.groups.join('、') }}</span>
-      </template>
+      <template #cell-groups="{ row }"><span>{{ row.groups.join('、') || '—' }}</span></template>
       <template #cell-level="{ row }">
         <el-select v-if="isEditing(row) && row.category !== 'request'" v-model="appId" aria-label="适用应用"
           :disabled="controlsDisabled || !!row.app_id" filterable>
@@ -358,7 +350,14 @@ async function save(remove = false) {
         <span v-else>{{ row.app_name || levels[row.level] }}</span>
       </template>
       <template #cell-value="{ row }">
-        <template v-if="isEditing(row)">
+        <div v-if="isEditing(row)" class="request-value-editor">
+          <!-- How the value is supplied sits next to the value it decides. -->
+          <el-select v-model="source" aria-label="值来源" class="request-source" :disabled="controlsDisabled">
+            <el-option v-if="row.has_value && row.secret && secret" label="保留原值" value="keep" />
+            <el-option v-if="!row.resource" label="填写值" value="value" />
+            <el-option label="绑定资源" value="binding" />
+            <el-option label="设为待填写" value="unset" />
+          </el-select>
           <EnvironmentConfigValueField v-if="source === 'value'" inline :model-value="value" :secret="secret"
             :type="row.type" :choices="(row.choices || []).map((c: LegacyFields | string) => typeof c === 'string' ? { label: c, value: c } : c)"
             label="申请参数值" :disabled="controlsDisabled" @update:model-value="value = String($event ?? '')" />
@@ -379,7 +378,7 @@ async function save(remove = false) {
             </div>
           </div>
           <span v-else class="muted">{{ source === 'keep' ? '已设置' : '待填写' }}</span>
-        </template>
+        </div>
         <span v-else-if="fixedApp && !row.bindings.length && localNames(row).length">{{ localNames(row).join('、') }}</span>
         <span v-else-if="!row.bindings.length && (fixedApp || !row.has_value)" class="empty-dash">—</span>
         <template v-else>{{ row.bindings.length
@@ -421,6 +420,9 @@ async function save(remove = false) {
 </template>
 
 <style scoped>
+.request-value-editor { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.request-value-editor > .request-source { flex: none; width: 112px; }
+.request-value-editor > :not(.request-source) { flex: 1; min-width: 0; }
 .catalog-feedback { margin-bottom: 12px; }
 .type-key { display: block; color: var(--hi-text-3); font-size: var(--hi-type-caption); line-height: 18px; }
 .catalog-controls { display: flex; align-items: center; gap: 8px; }

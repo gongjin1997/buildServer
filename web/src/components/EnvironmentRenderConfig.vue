@@ -112,12 +112,12 @@ watch([search, file, list.page, list.size], () => {
           <td data-label="默认值"><template v-if="editing?.key_name === row.key_name">
             <el-switch v-if="row.value_type === 'boolean'" v-model="value" active-value="true" inactive-value="false" :aria-label="row.label" />
             <el-input v-else v-model="value" :type="row.key_name.endsWith('.xml')?'textarea':'text'" aria-label="公共默认值" /></template>
-            <template v-else><span v-if="row.default_value === null" class="empty-dash">—</span><span v-else>{{ row.default_value || '空字符串' }}</span>
+            <template v-else><span v-if="row.sensitive" class="muted">敏感值，在各环境的敏感配置中填写</span><span v-else-if="row.default_value === null" class="empty-dash">—</span><span v-else>{{ row.default_value || '空字符串' }}</span>
               <small v-if="row.default_value === null && row.preset_value">预置值 {{ row.preset_value }}</small></template></td>
           <td data-label="渲染到">{{ row.output_file }}</td><td class="common-key-actions" data-label="操作"><div class="render-actions">
             <template v-if="editing?.key_name === row.key_name"><el-button link :disabled="busy" @click="cancel">取消</el-button><el-button link type="primary" :loading="busy" @click="save">保存</el-button></template>
-            <template v-else><el-button v-if="session.global('config.manage')" link type="primary" @click="edit(row)">编辑默认</el-button>
-              <RouterLink v-if="row.field_id && session.environment(props.environmentId, 'environment.config')" :to="local(row.key_name)">环境覆盖</RouterLink></template>
+            <template v-else><el-button v-if="session.global('config.manage') && !row.sensitive" link type="primary" @click="edit(row)">编辑默认</el-button>
+              <RouterLink v-if="row.field_id && session.environment(props.environmentId, 'environment.config')" :to="local(row.key_name, row.sensitive)">{{ row.sensitive ? '填写敏感值' : '环境覆盖' }}</RouterLink></template>
           </div></td></tr></tbody></table></div>
       <EmptyState v-else-if="!loading && !error" :title="search || file ? '没有匹配的公共配置项' : '暂无公共配置项'">
         <el-button v-if="search || file" link type="primary" @click="list.filter({ q: undefined, file: undefined })">清除筛选</el-button>

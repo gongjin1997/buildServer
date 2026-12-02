@@ -629,5 +629,15 @@
       "ALTER TABLE role_bindings DROP CONSTRAINT role_bindings_scope_type_check",
       "ALTER TABLE role_bindings ADD CONSTRAINT ck_role_bindings_scope CHECK (scope_type IN ('global','project','environment','namespace'))"
     ]
+  },
+  {
+    "version": 40,
+    "name": "artifact-reference-keys",
+    "sql": [
+      "ALTER TABLE common_render_keys ADD COLUMN sensitive BOOLEAN NOT NULL DEFAULT FALSE",
+      "@040_artifact_keys.sql",
+      "INSERT INTO infrastructure_config_keys (resource_type,key_name,source_fields,output_file,description,sensitive) SELECT 'environment','APIGW_HOST','apig','资源申请参数','APIG 网关地址（apigw.host）',FALSE WHERE NOT EXISTS (SELECT 1 FROM infrastructure_config_keys WHERE resource_type='environment' AND key_name='APIGW_HOST')",
+      "INSERT INTO infrastructure_config_keys (resource_type,key_name,source_fields,output_file,description,sensitive) SELECT 'environment','DOMAIN_BACKEND','机机域名','资源申请参数','切片内部域名（管理面），服务间调用与 Excel 模板等地址的前缀',FALSE WHERE NOT EXISTS (SELECT 1 FROM infrastructure_config_keys WHERE resource_type='environment' AND key_name='DOMAIN_BACKEND')"
+    ]
   }
 ]
