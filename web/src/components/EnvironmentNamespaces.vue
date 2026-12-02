@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Search } from '@element-plus/icons-vue'
 import SearchForm from '@/components/SearchForm.vue'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, ApiError } from '@/api/http'
@@ -12,7 +12,8 @@ import { recycleObject } from '@/composables/useRecycle'
 import type { LegacyFields } from '@/api/legacy'
 import { useWorkspaceContext } from '@/composables/useWorkspace'
 import { useSession } from '@/stores/session'
-import type { TableHandle } from '@/components/dataTable'
+import type { TableColumn, TableHandle } from '@/components/dataTable'
+import { useRowEditor } from '@/composables/list/useRowEditor'
 import DataTable from './DataTable.vue'
 import { useListLocation } from '@/composables/useListLocation'
 import EditorDialog from './EditorDialog.vue'
@@ -24,15 +25,19 @@ const base = computed(() => '/api/environments/' + props.environment.id),
   route = useRoute(),
   router = useRouter(),
   workspace = useWorkspaceContext()
+/** A row of GET /api/namespaces. */
+type NamespaceRow = { id: number; name: string; cluster_name?: string; tier?: string }
+/** What the row editor changes: the registered name. */
+type RegistrationDraft = { name: string }
 const table = ref<TableHandle>()
 const location = useListLocation('namespace_')
 const search = ref('')
 const query = computed(() => location.value('q'))
 watch(query, (value) => { search.value = value }, { immediate: true })
-const allocation = ref<LegacyFields>(), selectedProject = ref<number>()
+const allocation = ref<NamespaceRow>(), selectedProject = ref<number>()
 const allocationError = ref(''), allocationBusy = ref(false)
-const snapshotNS = ref<LegacyFields>(), snapshotOpen = ref(false)
-function openSnapshot(row: LegacyFields) {
+const snapshotNS = ref<NamespaceRow>(), snapshotOpen = ref(false)
+function openSnapshot(row: NamespaceRow) {
   snapshotNS.value = row
   snapshotOpen.value = true
 }
@@ -44,9 +49,8 @@ const allocatedProjects = computed(() => workspace.data.value.projects.filter((p
 const unallocatedProjects = computed(() => workspace.data.value.projects.filter(
   (project) => !allocatedProjects.value.some((item) => item.id === project.id),
 ))
-async function openAllocation(row: LegacyFields) {
-  if (busy.value || allocationBusy.value || !await allowed()) return
-  closeNs()
+async function openAllocation(row: NamespaceRow) {
+  if (busy.value || allocationBusy.value || !await registration.leave()) return
   allocation.value = row
   const project = Number(route.query.project_id)
   selectedProject.value = unallocatedProjects.value.some((p) => p.id === project) ? project : undefined
@@ -82,7 +86,7 @@ const bindingLink = computed(() => ({
 interface NamespaceDraft {
   id?: number
   name?: string
-  mode?: 'select' | 'manual' | 'edit'
+  mode?: 'select' | 'manual'
   cluster_id?: number
   selection: string[]
 }
@@ -137,42 +141,47 @@ watch([base, () => nsOpen.value && ns.value.mode === 'select' ? ns.value.cluster
     }
   },
 )
-const input = useTemplateRef<{ focus: () => void }>('registrationInput')
-const { clean, allowed, dirty } = useDraft(ns, {
-  watchQuery: (key) => Boolean(ns.value.mode === 'edit' && key.startsWith('namespace_')),
-  canNavigate: () => !busy.value && !allocationBusy.value,
+const { clean, allowed } = useDraft(ns, { canNavigate: () => !busy.value && !allocationBusy.value })
+// The registered name is edited in its row; the dialog below registers or associates further namespaces.
+const registration = useRowEditor<NamespaceRow, RegistrationDraft>({
+  editable: () => session.environment(props.environment.id, 'cluster.manage') && !allocationBusy.value,
+  draft: row => ({ name: row.name || '' }),
+  guardQuery: key => key.startsWith('namespace_'),
+  save: ({ row, draft }) => api.put('/api/namespaces/' + row.id + '?environment_id=' + props.environment.id, {
+    name: draft.name.trim(),
+    tier: props.environment.tier,
+    environment_id: props.environment.id,
+  }),
+  saved: () => {
+    emit('updated')
+    ElMessage.success('命名空间登记已保存')
+  },
 })
-const registrationPath = computed(
-  () => '/api/namespaces/' + ns.value.id + '?environment_id=' + props.environment.id,
-)
-const registrationId = computed(() => ns.value.mode === 'edit' ? ns.value.id : undefined)
+const columns: TableColumn<NamespaceRow, RegistrationDraft>[] = [
+  { field: 'name', title: '命名空间', editor: {
+    type: 'text', label: '登记命名空间名称',
+    validate: value => String(value ?? '').trim() ? undefined : '请填写命名空间名称',
+  } },
+  { field: 'cluster_name', title: '集群' },
+  { field: 'tier', title: '级别' },
+  { field: 'projects', title: '已分配项目' },
+]
 const rowId = computed(() => allocation.value?.id)
 watch(base, closeNs, { flush: 'sync' })
-watch([base, query, location.page, location.size], () => {
-  if (registrationId.value) closeNs()
-  allocation.value = undefined
-})
+watch([base, query, location.page, location.size], () => { allocation.value = undefined })
 function closeNs() {
   nsOpen.value = false
   ns.value = { selection: [] }
   error.value = ''
   clean()
 }
-async function cancelNs() {
-  if (dirty.value && !(await allowed())) return
-  closeNs()
-}
-async function editRegistration(row: LegacyFields) {
-  if (busy.value || allocationBusy.value || !session.environment(props.environment.id, 'cluster.manage') || !await allowed()) return
+function editRegistration(row: NamespaceRow) {
+  if (busy.value || allocationBusy.value) return
   allocation.value = undefined
-  ns.value = { id: row.id, name: row.name, mode: 'edit', selection: [] }
-  error.value = ''
-  clean()
-  await nextTick()
-  input.value?.focus()
+  void registration.open(row)
 }
 async function openNs() {
-  if (busy.value || allocationBusy.value || !session.environment(props.environment.id, 'environment.config') || !await allowed()) return
+  if (busy.value || allocationBusy.value || !session.environment(props.environment.id, 'environment.config') || !await registration.leave()) return
   closeNs()
   allocation.value = undefined
   const path = base.value
@@ -201,26 +210,14 @@ async function openNs() {
   }
 }
 async function saveNs() {
-  if (busy.value || !ns.value.mode) return
-  if (ns.value.mode === 'edit' ? !session.environment(props.environment.id, 'cluster.manage') : !session.environment(props.environment.id, 'environment.config')) return
+  if (busy.value || !ns.value.mode || !session.environment(props.environment.id, 'environment.config') || !canSaveRegistration.value) return
   const name = ns.value.name?.trim()
-  if (ns.value.mode === 'edit' && !name) {
-    error.value = '请填写命名空间名称'
-    return
-  }
-  if (ns.value.mode !== 'edit' && !canSaveRegistration.value) return
   const path = base.value
   let notice = '命名空间登记已保存'
   busy.value = true
   error.value = ''
   try {
-    if (ns.value.mode === 'edit') {
-      await api.put(registrationPath.value, {
-        name,
-        tier: props.environment.tier,
-        environment_id: props.environment.id,
-      })
-    } else if (ns.value.mode === 'select') {
+    if (ns.value.mode === 'select') {
       if (!ns.value.cluster_id) return
       const body: EnvironmentNamespaceBatch = {
         cluster_id: ns.value.cluster_id,
@@ -245,8 +242,7 @@ async function saveNs() {
   }
 }
 async function removeRegistration(id: number) {
-  if (busy.value || allocationBusy.value || !session.environment(props.environment.id, 'cluster.manage') || !(await allowed()) || !(await recycleObject('namespace', id))) return
-  closeNs()
+  if (busy.value || allocationBusy.value || !session.environment(props.environment.id, 'cluster.manage') || !(await registration.leave()) || !(await recycleObject('namespace', id))) return
   allocation.value = undefined
   await table.value?.reload()
   emit('updated')
@@ -254,8 +250,8 @@ async function removeRegistration(id: number) {
 </script>
 <template>
   <div class="stack">
-    <el-alert v-if="error && !nsOpen && !registrationId" type="error" :title="error" :closable="false" />
-    <!-- @vue-generic {LegacyFields} -->
+    <el-alert v-if="error && !nsOpen" type="error" :title="error" :closable="false" />
+    <!-- @vue-generic {NamespaceRow, RegistrationDraft} -->
     <DataTable
       v-if="session.can('namespace.view', 'project.manage')"
       ref="table"
@@ -263,14 +259,9 @@ async function removeRegistration(id: number) {
       aria-label="环境命名空间" :action-width="176"
       empty-title="当前环境尚无命名空间"
       :params="{ environment_id: environment.id, q: query }"
-      :editing-row-key="rowId"
+      :editor="registration" :detail-key="rowId"
       :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate"
-      :columns="[
-        { field: 'name', title: '命名空间' },
-        { field: 'cluster_name', title: '集群' },
-        { field: 'tier', title: '级别' },
-        { field: 'projects', title: '已分配项目' },
-      ]"
+      :columns="columns"
     >
       <template #toolbar>
         <SearchForm label="命名空间查询条件" :values="search.trim()" :active="search.trim() ? 1 : 0"
@@ -278,38 +269,25 @@ async function removeRegistration(id: number) {
           <div class="search-keyword"><label for="namespace-search">命名空间或集群</label><el-input id="namespace-search" v-model="search" :prefix-icon="Search" clearable placeholder="搜索命名空间或集群" /></div>
         </SearchForm>
       </template>
-      <template #cell-name="{ row }">
-        <template v-if="registrationId === row.id">
-          <el-input ref="registrationInput" v-model="ns.name" aria-label="登记命名空间名称" :disabled="busy" @keydown.enter.prevent="saveNs" />
-          <p v-if="error" class="field-help registration-error" role="alert">{{ error }}</p>
-        </template>
-        <template v-else>{{ row.name }}</template>
-      </template>
       <template #cell-projects="{ row }">{{ assignedNames(row.id).join('、') || '尚未分配' }}</template>
       <template #operations>
         <el-button v-if="session.environment(props.environment.id, 'environment.config')" type="primary" :disabled="busy || allocationBusy" @click="openNs">登记或关联命名空间</el-button>
       </template>
       <template #actions="{ row }">
-        <template v-if="registrationId === row.id">
-          <el-button link type="primary" :loading="busy" :disabled="!dirty" @click="saveNs">保存</el-button>
-          <el-button link :disabled="busy" @click="cancelNs">取消</el-button>
-        </template>
-        <template v-else>
-          <el-button v-if="session.scoped('namespace', row.id, 'project.manage')" link type="primary" :aria-label="'分配项目 ' + row.name" :disabled="busy || allocationBusy || rowId === row.id" @click="openAllocation(row)">分配项目</el-button>
-          <el-button v-if="session.environment(props.environment.id, 'cluster.manage')" link type="primary" :aria-label="'编辑登记 ' + row.name" :disabled="busy || allocationBusy" @click="editRegistration(row)">编辑</el-button>
-          <el-dropdown v-if="session.scoped('namespace', row.id, 'namespace.view') || session.environment(props.environment.id, 'cluster.manage')" trigger="click">
-            <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
-            <template #dropdown><el-dropdown-menu>
-              <template v-if="session.scoped('namespace', row.id, 'namespace.view')">
-                <el-dropdown-item :disabled="busy || allocationBusy" @click="openSnapshot(row)">采集现状快照</el-dropdown-item>
-                <el-dropdown-item @click="router.push('/environments/' + environment.id + '/namespaces/' + row.id)">部署档案</el-dropdown-item>
-              </template>
-              <el-dropdown-item v-if="session.environment(props.environment.id, 'cluster.manage')" divided class="danger-item" @click="removeRegistration(row.id)">删除本地登记</el-dropdown-item>
-            </el-dropdown-menu></template>
-          </el-dropdown>
-        </template>
+        <el-button v-if="session.scoped('namespace', row.id, 'project.manage')" link type="primary" :aria-label="'分配项目 ' + row.name" :disabled="busy || allocationBusy || rowId === row.id" @click="openAllocation(row)">分配项目</el-button>
+        <el-button v-if="session.environment(props.environment.id, 'cluster.manage')" link type="primary" :aria-label="'编辑登记 ' + row.name" :disabled="busy || allocationBusy" @click="editRegistration(row)">编辑</el-button>
+        <el-dropdown v-if="session.scoped('namespace', row.id, 'namespace.view') || session.environment(props.environment.id, 'cluster.manage')" trigger="click">
+          <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
+          <template #dropdown><el-dropdown-menu>
+            <template v-if="session.scoped('namespace', row.id, 'namespace.view')">
+              <el-dropdown-item :disabled="busy || allocationBusy" @click="openSnapshot(row)">采集现状快照</el-dropdown-item>
+              <el-dropdown-item @click="router.push('/environments/' + environment.id + '/namespaces/' + row.id)">部署档案</el-dropdown-item>
+            </template>
+            <el-dropdown-item v-if="session.environment(props.environment.id, 'cluster.manage')" divided class="danger-item" @click="removeRegistration(row.id)">删除本地登记</el-dropdown-item>
+          </el-dropdown-menu></template>
+        </el-dropdown>
       </template>
-      <template #row-editor="{ row }">
+      <template #row-detail="{ row }">
         <section class="stack" :aria-label="'分配命名空间 ' + row.name">
           <el-alert v-if="allocationError" :title="allocationError" type="error" show-icon :closable="false" />
           <el-form label-position="top" @submit.prevent="updateAllocation(unallocatedProjects.find((p) => p.id === selectedProject))">
@@ -407,5 +385,4 @@ async function removeRegistration(id: number) {
 .allocation-return { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
 .namespace-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .namespace-editor-actions .el-button { margin: 0; }
-.registration-error { color: var(--el-color-danger); white-space: normal; }
 </style>

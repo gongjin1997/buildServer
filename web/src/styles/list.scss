@@ -1,0 +1,38 @@
+// Parts of the list component that render in both layouts (grid and cards) or inside what pages put in its slots.
+
+// A cell in edit state: the control takes the cell, its message sits under it.
+.list-edit { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; min-width: 0; }
+.list-edit > :is(.el-input, .el-select, .el-textarea, .el-input-number, div) { flex: 1 1 100%; width: 100%; min-width: 0; }
+.list-edit .el-input-number .el-input__inner { text-align: left; }
+.list-edit .el-switch { height: 24px; }
+.list-edit[data-edit-mode="row"] > .el-switch { margin-block: 4px; }
+.list-edit.is-invalid :is(.el-input__wrapper, .el-textarea__inner, .el-select__wrapper) { box-shadow: 0 0 0 1px var(--el-color-danger) inset; }
+.list-edit.is-changed :is(.el-input__wrapper, .el-textarea__inner, .el-select__wrapper) {
+  box-shadow: 0 0 0 1px var(--el-color-primary-light-3) inset; background-color: var(--el-color-primary-light-9);
+}
+.list-edit-error {
+  flex: 1 0 100%; margin: 0; color: var(--el-color-danger); font-size: var(--hi-type-caption); line-height: 18px;
+  white-space: normal; overflow-wrap: anywhere;
+}
+
+// What opens under a row: a save error, the page's form or its detail panel. It keeps to the visible width
+// while a wide table scrolls sideways.
+.table-record-editor {
+  position: sticky; left: 0; box-sizing: border-box; width: min(100%, var(--editor-surface-width, 100%));
+  padding: 14px 16px; border-inline-start: 3px solid var(--el-color-primary); color: var(--hi-text-1);
+  font-size: var(--hi-type-body); text-align: left; white-space: normal;
+}
+.table-record-editor.is-error-only { padding-block: 8px; border-inline-start-color: var(--el-color-danger); background: var(--el-color-danger-light-9); }
+.record-editor-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid var(--hi-border-light);
+}
+.record-editor-actions .el-button + .el-button { margin-left: 0; }
+.record-editor-actions .muted { margin-left: 4px; font-size: var(--hi-type-caption); }
+.list-row-error { margin: 0; color: var(--el-color-danger); font-size: var(--hi-type-label); line-height: 20px; overflow-wrap: anywhere; }
+.list-row-error:not(:last-child) { margin-bottom: 12px; }
+@supports (width: 1cqi) {
+  .table-results .table-record-editor { --editor-surface-width: 100cqi; }
+}
+
+.list-cell-tip { max-width: min(560px, 80vw); overflow-wrap: anywhere; white-space: pre-wrap; }

@@ -79,7 +79,17 @@ func (s *Server) Bootstrap(ctx context.Context) error {
 	if err := s.completeRequestDirectory(ctx); err != nil {
 		return err
 	}
-	return s.ensureResourceSlots(ctx)
+	if err := s.ensureResourceSlots(ctx); err != nil {
+		return err
+	}
+	// A broken seed bundle must not keep the platform from starting; unfinished environments are retried next time.
+	if _, err := s.applySiteSeed(ctx); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		slog.Error("现场铺底未完成，下次启动时重试", "dir", s.Config.SeedDir, "error", err)
+	}
+	return nil
 }
 func (s *Server) authenticate(r *http.Request) (*access.Principal, string, error) {
 	var user store.Row

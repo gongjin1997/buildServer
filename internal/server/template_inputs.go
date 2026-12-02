@@ -36,15 +36,16 @@ func (s *Server) environmentTemplateInputs(q *Request) (any, error) {
 		i := byName[file]
 		files[i].Inputs = append(files[i].Inputs, input)
 	}
-	for _, file := range []string{"application.properties", "application-iac.properties", "application-global.properties"} {
-		register(file, "ConfigMap/"+sharedCCEPackageName)
+	// XAC's config packages per unit: <unit>-production-config, <unit>-properties and <unit>-certs-secret.
+	for _, file := range []string{"application.properties", "application-global.properties", "log4j2-std.xml"} {
+		register(file, "部署单元 ConfigMap · production-config")
 	}
-	register("application-custom.properties", "部署单元 ConfigMap")
+	register("application-iac.properties", "被制品引用时写入 application-global.properties")
+	register("application-custom.properties", "部署单元 ConfigMap · properties")
 	register("application-secret.properties", "部署单元 Secret")
-	register("log4j2-std.xml", "部署单元 ConfigMap")
 	register("运行变量 ConfigMap", "容器 envFrom")
-	register("证书挂载", "Secret")
-	add("application.properties", contracts.TemplateInput{Key: "spring.profiles.include", Source: "CCE 共享包生成", Path: "iac,global,custom,secret"})
+	register("证书挂载", "部署单元 Secret · certs-secret")
+	add("application.properties", contracts.TemplateInput{Key: "spring.profiles.include", Source: "XAC 配置包生成", Path: "iac,global,custom"})
 	rows, e := s.DB.Query(ctx, "SELECT key_name,output_file,target_path FROM common_render_keys ORDER BY output_file,key_name")
 	if e != nil {
 		return nil, e

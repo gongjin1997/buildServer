@@ -169,6 +169,10 @@ func backfillSnapshotGlobals(ctx context.Context, tx *sql.Tx, env int64) error {
 		if f.Scope != ccebaseline.ScopeEnvironment || private[f.Key] || ccebaseline.WorkloadConfigKey(f.Key) || sensitiveCatalogKeys[f.Key] || !requestKey.MatchString(f.Key) {
 			continue
 		}
+		// application.properties only lists the Spring profiles; the platform writes that file itself.
+		if snapshotOutput(f.Source) == "application.properties" {
+			continue
+		}
 		if r := existing[f.Key]; r != nil {
 			if r["deleted_at"] == nil && f.Value != nil && !f.Pending && emptySharedSeed(r) {
 				if err = setObservedDefault(ctx, tx, r, f); err != nil {

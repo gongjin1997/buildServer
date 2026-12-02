@@ -114,6 +114,8 @@ type Config struct {
 	} `yaml:"general"`
 	DataDir string `yaml:"data_dir"`
 	WebDir  string `yaml:"web_dir"`
+	// SeedDir holds the site seed bundle applied to a new database; empty means <data_dir>/seed.
+	SeedDir string `yaml:"seed_dir"`
 }
 
 func Load(path string) (Config, error) {
@@ -161,7 +163,7 @@ func Load(path string) (Config, error) {
 	if legacyAddress {
 		c.Registry.Server = inputs.Registry.Address
 	}
-	for key, dst := range map[string]*string{"SWR_ADDRESS": &c.Registry.Server, "SWR_ORGANIZATION": &c.Registry.Organization, "SWR_AK": &inputs.Registry.AK, "SWR_SK": &inputs.Registry.SK, "SWR_PROJECT": &inputs.Registry.Project, "BUILDER_DATABASE_URL": &c.Database.URL, "BUILDER_DATABASE_DRIVER": &c.Database.Driver, "BUILDER_DATA_DIR": &c.DataDir, "BUILDER_WEB_DIR": &c.WebDir, "BUILDER_HOST": &c.Server.Host, "BUILDER_ADMIN_PASSWORD": &c.Server.AdminPassword, "SWR_USERNAME": &c.Registry.Username, "SWR_PASSWORD": &c.Registry.Password} {
+	for key, dst := range map[string]*string{"SWR_ADDRESS": &c.Registry.Server, "SWR_ORGANIZATION": &c.Registry.Organization, "SWR_AK": &inputs.Registry.AK, "SWR_SK": &inputs.Registry.SK, "SWR_PROJECT": &inputs.Registry.Project, "BUILDER_DATABASE_URL": &c.Database.URL, "BUILDER_DATABASE_DRIVER": &c.Database.Driver, "BUILDER_DATA_DIR": &c.DataDir, "BUILDER_WEB_DIR": &c.WebDir, "BUILDER_SEED_DIR": &c.SeedDir, "BUILDER_HOST": &c.Server.Host, "BUILDER_ADMIN_PASSWORD": &c.Server.AdminPassword, "SWR_USERNAME": &c.Registry.Username, "SWR_PASSWORD": &c.Registry.Password} {
 		if v, ok := os.LookupEnv(key); ok {
 			*dst = v
 		}
@@ -225,6 +227,11 @@ func Load(path string) (Config, error) {
 		return c, e
 	}
 	c.DataDir = abs
+	if strings.TrimSpace(c.SeedDir) == "" {
+		c.SeedDir = filepath.Join(c.DataDir, "seed")
+	} else if c.SeedDir, e = filepath.Abs(c.SeedDir); e != nil {
+		return c, e
+	}
 	return c, nil
 }
 

@@ -158,14 +158,16 @@ type Server struct {
 	webRoot         string
 	Mux             *http.ServeMux
 	Routes          []Route
-	mu              sync.Mutex
-	failed          map[string][]time.Time
-	loginSlots      chan struct{}
-	cancelBuild     map[int64]context.CancelFunc
-	cancelDeploy    map[int64]context.CancelFunc
-	WorkerID        string
-	endpointChecks  endpointCheckLimiter
-	trustedProxies  []*net.IPNet
+	// handlers indexes route handlers by "METHOD pattern" for in-process calls (see internalCall).
+	handlers       map[string]Handler
+	mu             sync.Mutex
+	failed         map[string][]time.Time
+	loginSlots     chan struct{}
+	cancelBuild    map[int64]context.CancelFunc
+	cancelDeploy   map[int64]context.CancelFunc
+	WorkerID       string
+	endpointChecks endpointCheckLimiter
+	trustedProxies []*net.IPNet
 }
 
 func New(db *store.DB, box *security.Box, c config.Config) *Server {
@@ -226,6 +228,10 @@ func (s *Server) Handle(method, path, permission string, public, deploy bool, h 
 		}
 	}
 	s.Routes = append(s.Routes, Route{method, path, permission, public, deploy})
+	if s.handlers == nil {
+		s.handlers = map[string]Handler{}
+	}
+	s.handlers[method+" "+path] = h
 	s.Mux.HandleFunc(method+" "+path, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")

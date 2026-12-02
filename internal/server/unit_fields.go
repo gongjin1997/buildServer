@@ -52,6 +52,9 @@ func (s *Server) fieldTarget(ctx context.Context, env, sid int64) (unitTarget, e
 			t.ArtifactRefs["image.additional.java.opts"] = true
 		}
 	}
+	if delivery.IsXAC(store.Object(r["spec_json"])) {
+		t.ArtifactRefs = xacUnitRefs(t.ArtifactRefs)
+	}
 	t.Bound = store.Bool(r["environment_bound"])
 	t.Native = store.Bool(store.Object(r["spec_json"])["native_origin"])
 	t.Name = store.String(r["name"])
@@ -64,6 +67,7 @@ func (s *Server) fieldTarget(ctx context.Context, env, sid int64) (unitTarget, e
 		if e != nil {
 			return t, e
 		}
+		t.Profile = delivery.ProfileFor(store.Object(r["spec_json"]), t.Profile)
 	}
 	return t, nil
 }

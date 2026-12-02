@@ -116,7 +116,7 @@ const otherRoles = (row: AccountListItem) => row.roles.filter(name => !(row.plat
     <PageHeader title="账号" :refresh="() => table?.reload()" />
     <!-- @vue-generic {AccountListItem} -->
     <DataTable ref="table" v-model:selected="selected" endpoint="/api/users" aria-label="平台账号" empty-title="暂无账号" :params="params" :columns="columns"
-      :action-width="196" :current-page="list.page.value" :page-size="list.size.value" :selectable="canManage ? grantable : undefined"
+      :action-width="196" :current-page="list.page.value" :page-size="list.size.value" :selectable="canManage ? grantable : undefined" selection-noun="个账号"
       :mobile-fields="['username', 'roles', 'enabled', 'last_login_at']" @paginate="list.paginate" @loaded="loaded">
       <template #filters>
         <div class="accounts-filters">
@@ -131,14 +131,8 @@ const otherRoles = (row: AccountListItem) => row.roles.filter(name => !(row.plat
           <el-button type="primary" :icon="Plus" @click="openEditor()">新增账号</el-button>
         </template>
       </template>
-      <template #feedback>
-        <Transition name="batch-bar">
-          <div v-if="selected.length" class="accounts-batch" role="toolbar" aria-label="批量操作">
-            <span>已选择 <strong>{{ selected.length }}</strong> 个账号</span>
-            <el-button type="primary" @click="granting = selected.map(row => row.id)">为所选账号授权</el-button>
-            <el-button link @click="table?.clearSelection()">取消选择</el-button>
-          </div>
-        </Transition>
+      <template #selection="{ rows }">
+        <el-button type="primary" @click="granting = rows.map(row => row.id)">为所选账号授权</el-button>
       </template>
       <template #cell-username="{ row }">
         <button type="button" class="account-cell" :title="'查看 ' + row.username" @click="view(row)">
@@ -198,16 +192,6 @@ const otherRoles = (row: AccountListItem) => row.roles.filter(name => !(row.plat
 
 <style scoped>
 .accounts-filters { display: grid; gap: 12px; width: 100%; min-width: 0; }
-.accounts-batch {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; padding: 8px 12px;
-  border: 1px solid var(--el-color-primary-light-7); border-radius: var(--hi-radius-sm); background: var(--el-color-primary-light-9);
-  color: var(--hi-text-2); font-size: var(--hi-type-label);
-}
-.accounts-batch > span { margin-right: auto; }
-.accounts-batch strong { color: var(--el-color-primary); font-variant-numeric: tabular-nums; }
-.accounts-batch .el-button + .el-button { margin-left: 0; }
-.batch-bar-enter-active, .batch-bar-leave-active { transition: opacity .18s ease, transform .18s ease; }
-.batch-bar-enter-from, .batch-bar-leave-to { opacity: 0; transform: translateY(-4px); }
 .account-cell {
   display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 0; border: 0; background: none;
   color: inherit; font: inherit; text-align: left; cursor: pointer;

@@ -438,6 +438,10 @@ func (t *WorkloadTemplate) Apply(i RenderInput, generated []store.Row, overrides
 			seen[key] = true
 			if part.Base == "configmap" {
 				for k, entry := range env {
+					// A key the template writes on the container itself is not part of the ConfigMap.
+					if _, present := store.Object(o["data"])[k]; !present {
+						continue
+					}
 					if _, changed := store.Object(part.fields["data"])[k]; !changed {
 						f := entrySource(entry)
 						f["path"] = "data." + k

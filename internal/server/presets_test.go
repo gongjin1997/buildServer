@@ -33,7 +33,8 @@ func TestNamespaceUsesPinnedPresetProfile(t *testing.T) {
 	if e != nil || store.Int(store.Object(profile["defaults"])["replicas"]) != 2 {
 		t.Fatal("不能随新版预置漂移", profile, e)
 	}
-	if store.Object(profile["naming"])["deployment"] != "{base}-app" {
+	// An environment namespace starts from XAC's profile (delivery.XACProfile).
+	if store.Object(profile["naming"])["deployment"] != "{base}" || store.Object(profile["log"])["mount_path"] != "/applog" {
 		t.Fatal("基础档案字段丢失")
 	}
 }

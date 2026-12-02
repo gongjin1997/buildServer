@@ -736,7 +736,8 @@ func (s *Server) managedBindingSpec(ctx context.Context, eid, aid int64, prof st
 	if kind == "DaemonSet" {
 		specInput["hpa"] = store.Row{"enabled": false}
 	}
-	spec, e := delivery.NormalizeSpec(specInput)
+	// A unit created from now on follows XAC 1.6.4's k8s packages (delivery.LayoutXAC).
+	spec, e := delivery.NormalizeSpec(delivery.XACSpec(specInput))
 	if e != nil {
 		return nil, invalid(e.Error())
 	}

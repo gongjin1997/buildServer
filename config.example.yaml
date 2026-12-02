@@ -52,3 +52,5 @@ security:
   lock_minutes: 15
 data_dir: data
 web_dir: web/dist
+# 现场铺底包目录（site-seed.json 与集群快照）；留空为 <data_dir>/seed。只在环境尚未铺底时应用一次。
+# seed_dir: data/seed

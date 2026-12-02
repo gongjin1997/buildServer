@@ -1,0 +1,328 @@
+apiVersion: v1
+data:
+    DU_NAME: orders
+    SERVER_SCHEMA: https
+    docker_env: default
+    his_app_id: app-id-1
+    pcloud_subapp_name: orders
+kind: ConfigMap
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "7"
+    name: orders-configmap
+    namespace: erp-test
+---
+apiVersion: v1
+data:
+    RASP_SECRET: <secret>
+kind: Secret
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "7"
+    name: orders-secrets
+    namespace: erp-test
+type: Opaque
+---
+apiVersion: v1
+data:
+    cacerts: <secret>
+    te.pfx: <secret>
+kind: Secret
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "7"
+    name: orders-certs-secret
+    namespace: erp-test
+type: Opaque
+---
+apiVersion: v1
+data:
+    application-custom.properties: <application-custom.properties>
+kind: ConfigMap
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "7"
+    name: orders-properties
+    namespace: erp-test
+---
+apiVersion: v1
+data:
+    application-global.properties: <application-global.properties>
+    application.properties: <application.properties>
+    log4j2-std.xml: <log4j2-std.xml>
+kind: ConfigMap
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "7"
+    name: orders-production-config
+    namespace: erp-test
+---
+apiVersion: v1
+kind: Service
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "7"
+    name: orders
+    namespace: erp-test
+spec:
+    ports:
+        - name: http
+          port: 8003
+          protocol: TCP
+          targetPort: 8003
+        - name: https
+          port: 8443
+          protocol: TCP
+          targetPort: 8443
+    selector:
+        app: orders
+    type: NodePort
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    labels:
+        app: orders
+        app.kubernetes.io/managed-by: swr-builder
+        hisappid: app-id-1
+        swr-builder/service: "7"
+    name: orders
+    namespace: erp-test
+spec:
+    selector:
+        matchLabels:
+            app: orders
+    strategy:
+        rollingUpdate:
+            maxSurge: 25%
+            maxUnavailable: 25%
+        type: RollingUpdate
+    template:
+        metadata:
+            annotations:
+                prometheus.io/path: /actuator/prometheus
+                prometheus.io/port: "9080"
+                prometheus.io/scrape: "true"
+                swr-builder/config-hash: <config hash>
+                swr-builder/revision: "3"
+            labels:
+                app: orders
+                app.kubernetes.io/managed-by: swr-builder
+                swr-builder/service: "7"
+        spec:
+            affinity:
+                podAntiAffinity:
+                    requiredDuringSchedulingIgnoredDuringExecution:
+                        - labelSelector:
+                            matchExpressions:
+                                - key: app
+                                  operator: In
+                                  values:
+                                    - orders
+                          topologyKey: kubernetes.io/hostname
+            automountServiceAccountToken: false
+            containers:
+                - env:
+                    - name: ADS_GRAY
+                      value: pro
+                    - name: HOST_IP
+                      valueFrom:
+                        fieldRef:
+                            apiVersion: v1
+                            fieldPath: status.hostIP
+                    - name: POD_NAME
+                      valueFrom:
+                        fieldRef:
+                            apiVersion: v1
+                            fieldPath: metadata.name
+                    - name: POD_NAMESPACE
+                      valueFrom:
+                        fieldRef:
+                            apiVersion: v1
+                            fieldPath: metadata.namespace
+                    - name: POD_IP
+                      valueFrom:
+                        fieldRef:
+                            apiVersion: v1
+                            fieldPath: status.podIP
+                  envFrom:
+                    - configMapRef:
+                        name: orders-configmap
+                    - secretRef:
+                        name: orders-secrets
+                  image: registry.example/team/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+                  imagePullPolicy: Always
+                  lifecycle:
+                    preStop:
+                        exec:
+                            command:
+                                - /bin/bash
+                                - -c
+                                - sleep 30
+                  livenessProbe:
+                    failureThreshold: 3
+                    httpGet:
+                        path: /actuator/health
+                        port: 9080
+                        scheme: HTTPS
+                    periodSeconds: 30
+                    successThreshold: 1
+                    timeoutSeconds: 5
+                  name: orders
+                  readinessProbe:
+                    failureThreshold: 3
+                    httpGet:
+                        path: /actuator/health
+                        port: 9080
+                        scheme: HTTPS
+                    periodSeconds: 15
+                    successThreshold: 1
+                    timeoutSeconds: 5
+                  resources:
+                    limits:
+                        cpu: 2000m
+                        memory: 4Gi
+                    requests:
+                        cpu: 1000m
+                        memory: 2Gi
+                  securityContext:
+                    allowPrivilegeEscalation: false
+                    runAsGroup: 65532
+                    runAsNonRoot: true
+                    runAsUser: 65532
+                  startupProbe:
+                    failureThreshold: 15
+                    httpGet:
+                        path: /actuator/health
+                        port: 9080
+                        scheme: HTTPS
+                    periodSeconds: 6
+                    successThreshold: 1
+                    timeoutSeconds: 5
+                  stdin: true
+                  tty: true
+                  volumeMounts:
+                    - mountPath: /opt/security/rootkeys/cacerts
+                      name: certs-secret
+                      subPath: cacerts
+                    - mountPath: /opt/security/rootkeys/te.pfx
+                      name: certs-secret
+                      subPath: te.pfx
+                    - mountPath: /app/config/application.properties
+                      name: production-deploy-v
+                      subPath: application.properties
+                    - mountPath: /app/config/application-global.properties
+                      name: production-deploy-v
+                      subPath: application-global.properties
+                    - mountPath: /app/config/application-custom.properties
+                      name: app-configmap
+                      subPath: application-custom.properties
+                    - mountPath: /app/config/log4j2-std.xml
+                      name: production-deploy-v
+                      subPath: log4j2-std.xml
+                    - mountPath: /applog
+                      name: ekslog
+                      subPathExpr: $(his_app_id)/$(docker_env)/erp/$(POD_NAMESPACE)/$(pcloud_subapp_name)/$(POD_NAME)
+            imagePullSecrets:
+                - name: default-secret
+            nodeSelector:
+                cce.cloud.com/cce-nodepool: pool-a
+            terminationGracePeriodSeconds: 180
+            topologySpreadConstraints:
+                - labelSelector:
+                    matchLabels:
+                        app: orders
+                  maxSkew: 1
+                  topologyKey: topology.kubernetes.io/zone
+                  whenUnsatisfiable: DoNotSchedule
+            volumes:
+                - name: certs-secret
+                  secret:
+                    defaultMode: 420
+                    secretName: orders-certs-secret
+                - configMap:
+                    name: orders-production-config
+                  name: production-deploy-v
+                - configMap:
+                    name: orders-properties
+                  name: app-configmap
+                - hostPath:
+                    path: /data01/log/ekslog
+                  name: ekslog
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+    annotations:
+        kubernetes.io/elb.class: performance
+        kubernetes.io/elb.id: elb-id-1
+        kubernetes.io/elb.port: "443"
+        kubernetes.io/elb.tls-certificate-ids: cert-id-1
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "7"
+    name: orders-ingress
+    namespace: erp-test
+spec:
+    ingressClassName: cce
+    rules:
+        - host: orders.erp-test
+          http:
+            paths:
+                - backend:
+                    service:
+                        name: orders
+                        port:
+                            number: 8003
+                  path: /
+                  pathType: Prefix
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+    labels:
+        app.kubernetes.io/managed-by: swr-builder
+        swr-builder/service: "7"
+    name: orders-hpa
+    namespace: erp-test
+spec:
+    behavior:
+        scaleDown:
+            policies:
+                - periodSeconds: 100
+                  type: Pods
+                  value: 2
+                - periodSeconds: 100
+                  type: Percent
+                  value: 10
+            selectPolicy: Min
+            stabilizationWindowSeconds: 300
+        scaleUp:
+            policies:
+                - periodSeconds: 15
+                  type: Pods
+                  value: 2
+                - periodSeconds: 15
+                  type: Percent
+                  value: 20
+            selectPolicy: Max
+            stabilizationWindowSeconds: 0
+    maxReplicas: 4
+    metrics:
+        - resource:
+            name: cpu
+            target:
+                averageUtilization: 55
+                type: Utilization
+          type: Resource
+    minReplicas: 2
+    scaleTargetRef:
+        apiVersion: apps/v1
+        kind: Deployment
+        name: orders

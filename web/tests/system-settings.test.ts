@@ -232,7 +232,7 @@ it('账号列表用状态计数筛选，并合并显示姓名、授权与登录�
   try {
     const chips = view.findAll('.status-filter button')
     expect(chips.map(chip => chip.text())).toEqual(['全部2', '已启用2', '已停用0', '待修改密码1', '平台管理员1'])
-    const rows = view.findAll('.el-table__body-wrapper tbody tr')
+    const rows = view.findAll('tbody tr')
     expect(rows[1]!.text()).toContain('开发甲')
     expect(rows[1]!.text()).toContain('+1')
     expect(rows[1]!.text()).toContain('待改密')
@@ -306,10 +306,11 @@ it('账号列表可勾选多个账号后一次授权', async () => {
   serveAccounts()
   const { view } = await mountPage('/users', Accounts)
   try {
-    for (const box of view.findAll('.el-table__body-wrapper tbody tr .el-checkbox input')) await box.setValue(true)
+    for (const box of view.findAll('tbody tr .el-checkbox input')) await box.setValue(true)
     await flushPromises()
-    expect(view.get('.accounts-batch').text()).toContain('已选择 2 个账号')
-    await view.get('.accounts-batch').findAll('button').find(b => b.text().trim() === '为所选账号授权')!.trigger('click')
+    const bar = view.get('[role="toolbar"][aria-label="批量操作"]')
+    expect(bar.text()).toContain('已选择 2 个账号')
+    await bar.findAll('button').find(b => b.text().trim() === '为所选账号授权')!.trigger('click')
     await flushPromises()
     const dialog = document.body.querySelector('.el-dialog')!
     expect(dialog.textContent).toContain('开发甲 / qa-dev')

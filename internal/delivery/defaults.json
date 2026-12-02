@@ -1,6 +1,7 @@
 {
   "spec": {
     "mode": "managed",
+    "layout": "",
     "template": "web",
     "base": "",
     "names": {},
@@ -89,5 +90,119 @@
     },
     "required_params": [],
     "required_resources": []
+  },
+  "xac": {
+    "spec": {
+      "layout": "xac",
+      "container": {
+        "env": [
+          {
+            "name": "ADS_GRAY",
+            "value": "pro"
+          }
+        ],
+        "image_pull_policy": "Always",
+        "stdin": true,
+        "tty": true
+      },
+      "probe": {
+        "scheme": "",
+        "port": 9080
+      },
+      "workload": {
+        "termination_grace_period_seconds": 180
+      },
+      "service": {
+        "type": "NodePort",
+        "tls_port": 8443,
+        "ports": [
+          {
+            "name": "http",
+            "port": 8003,
+            "target_port": 8003
+          }
+        ]
+      },
+      "ingress": {
+        "enabled": true
+      },
+      "hpa": {
+        "min_replicas": 2,
+        "cpu_utilization": 55,
+        "behavior": {
+          "scaleDown": {
+            "policies": [
+              {
+                "type": "Pods",
+                "value": 2,
+                "periodSeconds": 100
+              },
+              {
+                "type": "Percent",
+                "value": 10,
+                "periodSeconds": 100
+              }
+            ],
+            "selectPolicy": "Min",
+            "stabilizationWindowSeconds": 300
+          },
+          "scaleUp": {
+            "policies": [
+              {
+                "type": "Pods",
+                "value": 2,
+                "periodSeconds": 15
+              },
+              {
+                "type": "Percent",
+                "value": 20,
+                "periodSeconds": 15
+              }
+            ],
+            "selectPolicy": "Max",
+            "stabilizationWindowSeconds": 0
+          }
+        }
+      },
+      "log": {
+        "enabled": true
+      }
+    },
+    "profile": {
+      "naming": {
+        "deployment": "{base}",
+        "service": "{base}",
+        "ingress": "{base}-ingress",
+        "hpa": "{base}-hpa",
+        "configmap": "{base}-configmap",
+        "secret": "{base}-secrets",
+        "properties": "{base}-properties",
+        "production": "{base}-production-config",
+        "certs": "{base}-certs-secret"
+      },
+      "host": "{base}.{namespace}",
+      "scheduling": {
+        "anti_affinity_mode": "required",
+        "zone_spread_mode": "required"
+      },
+      "monitoring": {
+        "prometheus_scrape": true,
+        "prometheus_port": "9080",
+        "prometheus_path": "/actuator/prometheus"
+      },
+      "log": {
+        "enabled": true,
+        "host_path": "/data01/log/ekslog",
+        "mount_path": "/applog",
+        "sub_path_expr": "$(his_app_id)/$(docker_env)/erp/$(POD_NAMESPACE)/$(pcloud_subapp_name)/$(POD_NAME)"
+      },
+      "defaults": {
+        "replicas": 1,
+        "cpu_request": "1000m",
+        "memory_request": "2Gi",
+        "cpu_limit": "2000m",
+        "memory_limit": "4Gi"
+      }
+    }
   }
 }

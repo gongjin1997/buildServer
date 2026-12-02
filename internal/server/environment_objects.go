@@ -219,7 +219,7 @@ func validateTemplateOutput(i delivery.RenderInput, generated, objects []store.R
 		seen[objectKey(o)] = true
 		hasHPA = hasHPA || o["kind"] == "HorizontalPodAutoscaler"
 	}
-	p := delivery.Merge(store.Row{"service_types": []any{"ClusterIP"}, "max_replicas": 10, "require_readiness_probe": true, "resources": store.Row{"require_limits": true}}, policy)
+	p := delivery.Merge(store.Row{"service_types": []any{"ClusterIP"}, "max_replicas": 10, "require_readiness_probe": true, "resources": store.Row{"require_limits": true}}, xacPolicy(i.Spec, policy))
 	for _, o := range objects {
 		sp := store.Object(o["spec"])
 		key := objectKey(o)

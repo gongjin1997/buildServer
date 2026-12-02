@@ -9,7 +9,7 @@ import type { LegacyFields } from "@/api/legacy"
 import { useSession } from "@/stores/session";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useWorkspaceContext } from "@/composables/useWorkspace";
-import { confirmAction } from "@/composables/workflow";
+import { confirmAction, useDraft } from "@/composables/workflow";
 import { errorMessage, formatValue } from "@/domain/format";
 import AppConfigArtifacts from "@/components/AppConfigArtifacts.vue";
 import AppBuildMigration from "@/components/AppBuildMigration.vue";
@@ -52,6 +52,7 @@ async function startEditOrgs() {
       namespace: row.namespace || "",
       base_prefixes: [...(row.base_prefixes || [])],
     }));
+    orgsGuard.clean();
     editingOrgs.value = true;
   } catch (e) {
     orgsError.value = errorMessage(e, "加载可用镜像仓库失败");
@@ -72,6 +73,7 @@ async function saveOrgs() {
     const res = await api.put<LegacyFields>(`/api/projects/${id.value}/registry-orgs`, { registry_orgs: payload });
     if (record.value) record.value.registry_orgs = res.registry_orgs || [];
     editingOrgs.value = false;
+    orgsGuard.clean();
     useWorkspaceStore().invalidate();
     ElMessage.success("项目镜像组织授权已保存");
   } catch (e) {
@@ -79,6 +81,13 @@ async function saveOrgs() {
   } finally {
     orgsBusy.value = false;
   }
+}
+// The grant list is edited as a whole and saved in one request; leaving with unsaved grants asks first.
+const orgsGuard = useDraft(orgDraft, { canNavigate: () => !orgsBusy.value });
+async function cancelOrgs() {
+  if (orgsBusy.value || (editingOrgs.value && !await orgsGuard.allowed())) return;
+  editingOrgs.value = false;
+  orgsError.value = "";
 }
 watch(
   [() => record.value?.id, () => route.query.edit_orgs],
@@ -314,7 +323,7 @@ const tierOrgEntries = computed(() => {
               <div v-if="session.global('project.manage')" class="table-actions">
                 <el-button v-if="!editingOrgs" type="primary" plain :loading="orgsBusy" @click="startEditOrgs">配置仓库与组织</el-button>
                 <template v-else>
-                  <el-button :disabled="orgsBusy" @click="editingOrgs = false; orgsError = ''">取消</el-button>
+                  <el-button :disabled="orgsBusy" @click="cancelOrgs">取消</el-button>
                   <el-button type="primary" :loading="orgsBusy" @click="saveOrgs">保存授权</el-button>
                 </template>
               </div>

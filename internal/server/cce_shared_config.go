@@ -39,6 +39,8 @@ func (c sharedCCEConfig) entries() []any {
 
 // Scope the shared package strictly to the environment and namespace. DU bindings,
 // sensitive attributes and per-unit values are projected into separate objects.
+// A unit created with XAC's layout does not mount this package; it reads these values as a source for the
+// references of its own application-global.properties (projectXACArtifact).
 func (s *Server) sharedCCEFiles(ctx context.Context, env, ns int64) (sharedCCEConfig, error) {
 	result := sharedCCEConfig{map[string]string{}, map[string]string{}}
 	if env == 0 {

@@ -127,3 +127,16 @@ func TestResolvePrivateExpandsNestedSecretReferences(t *testing.T) {
 		t.Fatalf("Project should detect missing nested secret key INNER_PASS: plan=%+v err=%v", plan, err)
 	}
 }
+
+func TestKeyAcceptsSpringListIndexes(t *testing.T) {
+	for _, key := range []string{"meta.comp.message.mqs.sendTopicConfigs[0].topic", "list[12]", "a.b-c_d"} {
+		if !Key.MatchString(key) {
+			t.Fatalf("%s must be accepted", key)
+		}
+	}
+	for _, key := range []string{"[0]", "a[x]", "a[12345]", "a b", "a]", "a[0"} {
+		if Key.MatchString(key) {
+			t.Fatalf("%s must be rejected", key)
+		}
+	}
+}

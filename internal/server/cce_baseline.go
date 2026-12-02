@@ -197,7 +197,7 @@ func loadCCEBaselineState(ctx context.Context, db store.Queryer, env int64) (sto
 		{"clusters", "SELECT id,name,tiers,version,deleted_at FROM clusters ORDER BY id", nil},
 		{"namespaces", "SELECT id,name,cluster_id,environment_id,tier,deleted_at FROM namespaces ORDER BY id", nil},
 		{"resources", "SELECT r.id,r.name,r.type,r.scope_type,r.scope_id,r.deleted_at,v.number,v.attributes FROM resources r LEFT JOIN resource_versions v ON v.id=r.current_version_id ORDER BY r.id", nil},
-		{"fields", "SELECT id,category,key_name,level,app_id,definition,value_text,ciphertext,enabled,locked,version,inherit_common,deleted_at,EXISTS(SELECT 1 FROM common_render_keys k WHERE k.key_name=c.key_name AND k.default_value IS NOT NULL) AS common_has_default FROM environment_catalog c WHERE environment_id=$1 ORDER BY id", []any{env}},
+		{"fields", "SELECT id,category,key_name,level,app_id,project_id,definition,value_text,ciphertext,enabled,locked,version,inherit_common,deleted_at,EXISTS(SELECT 1 FROM common_render_keys k WHERE k.key_name=c.key_name AND k.default_value IS NOT NULL) AS common_has_default FROM environment_catalog c WHERE environment_id=$1 ORDER BY id", []any{env}},
 		{"selections", "SELECT requirement,target_type,target_id,target_organization FROM environment_selections WHERE environment_id=$1 ORDER BY requirement", []any{env}},
 		{"templates", "SELECT app_id,version,spec FROM environment_app_templates WHERE environment_id=$1 ORDER BY app_id", []any{env}},
 		{"project_namespaces", "SELECT project_id,namespace_id FROM project_namespaces ORDER BY project_id,namespace_id", nil},
@@ -593,6 +593,11 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			add("field", f.Scope+"/"+f.Key, f.Key, "pending", "配置键包含未展开的模板或不支持的字符，保留来源待确认")
 			continue
 		}
+		// application.properties only lists the Spring profiles; the platform writes that file itself.
+		if f.Category == ccebaseline.CategoryRuntime && snapshotOutput(f.Source) == "application.properties" {
+			add("field", f.Scope+"/"+f.Key, f.Key, "keep", "Spring 配置文件清单由平台生成，不登记为配置项")
+			continue
+		}
 		appID := int64(0)
 		level := "default"
 		if f.Scope == "application" {
@@ -609,6 +614,13 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 		old := find(baselineRows(state, "fields"), func(r store.Row) bool {
 			return r["key_name"] == key && r["category"] == category && store.Int(r["app_id"]) == appID && r["level"] == level
 		})
+		if old == nil && appID == 0 && category != "runtime" {
+			// Platform parameters are seeded at the global level. The snapshot's environment value belongs to that
+			// row; a second row of the same key would list the parameter twice and compete with it.
+			old = find(baselineRows(state, "fields"), func(r store.Row) bool {
+				return r["key_name"] == key && r["category"] == category && store.Int(r["app_id"]) == 0 && store.Int(r["project_id"]) == 0 && (r["level"] == "global" || r["level"] == "default")
+			})
+		}
 		if old != nil && !active(old) {
 			add("field", f.Scope+"/"+key, key, "keep", "保留已回收配置状态")
 			continue
@@ -675,16 +687,7 @@ func baselineUntouchedDefault(r store.Row) bool {
 	if store.Int(r["app_id"]) != 0 || store.Int(r["version"]) != 1 || store.Bool(r["enabled"]) || store.Bool(r["locked"]) || store.String(r["ciphertext"]) != "" || store.Object(r["definition"])["baseline_source"] != nil {
 		return false
 	}
-	key := store.String(r["key_name"])
-	for _, p := range delivery.Parameters {
-		if p["key"] == key {
-			return store.String(r["value_text"]) == store.String(p["default"])
-		}
-	}
-	if field, ok := delivery.StructuralFields[key]; ok {
-		return store.String(r["value_text"]) == field.Default
-	}
-	return false
+	return delivery.UntouchedDefault(store.String(r["key_name"]), store.String(r["value_text"]))
 }
 
 func baselineFieldDefinition(f ccebaseline.Field) (string, string, store.Row, error) {

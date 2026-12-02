@@ -24,7 +24,9 @@ const MaxArchive = 4 << 20
 const MaxFile = 512 << 10
 
 var versionName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,99}$`)
-var Key = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,199}$`)
+
+// Key also accepts Spring list indexes such as sendTopicConfigs[0].topic, which ERP artifacts use.
+var Key = regexp.MustCompile(`^[a-zA-Z0-9_](?:[a-zA-Z0-9_.-]|\[[0-9]{1,4}\]){0,199}$`)
 
 type Package struct {
 	PrivateGlobal                                 []string `json:",omitempty"`

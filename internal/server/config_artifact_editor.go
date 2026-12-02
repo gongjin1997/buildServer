@@ -30,6 +30,13 @@ type artifactDraft struct {
 }
 
 // Persist the initial revision once so that a restart never reinterprets its source files.
+// Earlier releases shipped a two-line placeholder as the platform template. A stored template that still
+// holds exactly that placeholder has never been edited and is replaced by the current one.
+var placeholderArtifactTemplate = map[string][]byte{
+	"config_global": []byte("server.port=${SERVER_PORT:8080}\nlogging.level.root=${LOGGING_LEVEL_ROOT:info}\n"),
+	"config_secret": []byte("# server.ssl.key-store-password=${SERVER_SSL_KEYSTORE_PWD}\n"),
+}
+
 func (s *Server) seedArtifactTemplate(ctx context.Context) error {
 	pack, err := configartifact.ERPTemplate()
 	if err != nil {
@@ -39,8 +46,33 @@ func (s *Server) seedArtifactTemplate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(ctx, "UPDATE config_artifact_template SET content_encrypted=$1 WHERE id=1 AND content_encrypted=''", cipher)
-	return err
+	if _, err = s.DB.Exec(ctx, "UPDATE config_artifact_template SET content_encrypted=$1 WHERE id=1 AND content_encrypted=''", cipher); err != nil {
+		return err
+	}
+	return s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		row, err := store.One(ctx, tx, "SELECT content_encrypted FROM config_artifact_template WHERE id=1 FOR UPDATE")
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return err
+		}
+		current, err := s.decodeDraftPack(row["content_encrypted"])
+		if err != nil {
+			return nil // An unreadable template is left for an administrator to replace.
+		}
+		placeholder, err := configartifact.FromFiles(placeholderArtifactTemplate, "template")
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(current.Global, placeholder.Global) || !maps.Equal(current.Secret, placeholder.Secret) || maps.Equal(current.Global, pack.Global) {
+			return nil
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE config_artifact_template SET version=version+1,content_encrypted=$1 WHERE id=1", cipher); err != nil {
+			return err
+		}
+		return insertAudit(ctx, tx, nil, "artifact_template.upgrade", "1", "", store.Row{"from": "placeholder", "keys": len(pack.Global) + len(pack.Secret)})
+	})
 }
 
 func (s *Server) artifactEditorRoutes() {

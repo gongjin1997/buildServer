@@ -84,13 +84,23 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 			t.Fatal(r["missing"])
 		}
 	}
+	// A unit follows XAC's image package, whose Ingress needs the environment's ELB: until one is selected the unit
+	// reports the entry as missing.
+	unit := hit("GET", url(primary), nil, 200)
+	gap := hit("PUT", url(primary), store.Row{"base_version": unit["version"], "bindings": []any{store.Row{"resource_id": resource["id"], "alias": "MAIN"}}}, 200)
+	if store.Bool(gap["ready"]) || !strings.Contains(store.JSON(gap["missing"]), "ELB") {
+		t.Fatal("an XAC unit without an ELB must report its missing ingress entry", gap["missing"])
+	}
+	elb := hit("POST", "/api/resources", store.Row{"type": "elb", "scope_type": "environment", "scope_id": env, "name": "entry", "attributes": store.Row{"instance_id": "elb-id-1", "elb_class": "performance", "ingress_class": "cce", "port": 443}}, 200)
+	request := hit("GET", base+"/resource-request", nil, 200)
+	hit("PUT", base+"/resource-request", store.Row{"base_version": request["version"], "entries": []any{}, "selections": store.Row{"elb": elb["id"]}}, 200)
 	editResource(primary)
 	editResource(worker)
 	// An environment can need a cache without every DU consuming it. A DU-specific
 	// declaration participates in the same readiness check as a named application requirement.
 	cache := hit("POST", "/api/resources", store.Row{"type": "redis", "scope_type": "environment", "scope_id": env, "name": "cache29", "attributes": store.Row{"host": "cache.example.test", "port": 6379}}, 200)
 	req := hit("GET", base+"/resource-request", nil, 200)
-	hit("PUT", base+"/resource-request", store.Row{"base_version": req["version"], "entries": []any{}, "selections": store.Row{"redis": cache["id"]}}, 200)
+	hit("PUT", base+"/resource-request", store.Row{"base_version": req["version"], "entries": []any{}, "selections": store.Row{"redis": cache["id"], "elb": elb["id"]}}, 200)
 	isolated := hit("GET", url(primary), nil, 200)
 	need := hit("PUT", url(primary), store.Row{"base_version": isolated["version"], "unit_resource_requirements": []string{"redis/CACHE"}}, 200)
 	if store.Bool(need["ready"]) || !strings.Contains(store.JSON(need["missing"]), "redis/CACHE") || !store.Bool(hit("GET", url(worker), nil, 200)["ready"]) {
@@ -147,6 +157,10 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 		return store.JSON(redactObjects(os))
 	}
 	hit("POST", fields, store.Row{"key": "TEAM_FLAG", "kind": "env", "value": "env-only", "enabled": true}, 200)
+	// Following XAC, a configuration key reaches the container when the unit's artifact references it or, as here,
+	// when the application template declares it as a runtime parameter.
+	appTemplate := hit("GET", base+"/app-bindings/"+store.String(aid)+"/template", nil, 200)
+	hit("PUT", base+"/app-bindings/"+store.String(aid)+"/template", store.Row{"base_version": appTemplate["version"], "workload_kind": "Deployment", "required_resources": []string{"endpoint"}, "required_params": []string{"TEAM_FLAG"}, "secret_refs": []string{}, "certificate_refs": []any{}}, 200)
 	// The unit editor starts with local records. Adding an inherited key by name makes the override.
 	hit("POST", fields, store.Row{"key": "TEAM_FLAG", "unit_id": primary, "kind": "env", "description": "", "value": "", "enabled": true}, 200)
 	if strings.Contains(objects(primary), "env-only") || !strings.Contains(objects(worker), "env-only") {
@@ -165,7 +179,9 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 	}
 	hit("POST", fields, store.Row{"key": "image.deploy.replicas", "unit_id": primary, "kind": "env", "value": "0", "enabled": true}, 200)
 	hit("POST", fields, store.Row{"key": "service.enabled", "unit_id": primary, "kind": "env", "value": "false", "enabled": true}, 200)
-	if !strings.Contains(objects(primary), `"replicas":0`) || strings.Contains(objects(primary), `"kind":"Service"`) {
+	// XAC's Ingress routes to the unit's Service, so a unit without a Service also switches its Ingress off.
+	hit("POST", fields, store.Row{"key": "ingress.enabled", "unit_id": primary, "kind": "env", "value": "false", "enabled": true}, 200)
+	if !strings.Contains(objects(primary), `"replicas":0`) || strings.Contains(objects(primary), `"kind":"Service"`) || strings.Contains(objects(primary), `"kind":"Ingress"`) {
 		t.Fatal("零副本与禁用 Service 应进入渲染")
 	}
 	key := "GAUSS_PASSWORD"
@@ -193,7 +209,7 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 		t.Fatal("证书意外向前移动")
 	}
 	template := base + "/app-bindings/" + store.String(aid) + "/template"
-	dto := store.Row{"base_version": 1, "workload_kind": "DaemonSet", "required_params": []string{"TEAM_FLAG"}, "secret_refs": []string{key}, "required_resources": []string{"endpoint/db"}, "certificate_refs": []any{store.Row{"certificate_id": cert["id"], "version": 2, "mount_path": "/etc/unit/trust.crt"}}}
+	dto := store.Row{"base_version": hit("GET", template, nil, 200)["version"], "workload_kind": "DaemonSet", "required_params": []string{"TEAM_FLAG"}, "secret_refs": []string{key}, "required_resources": []string{"endpoint/db"}, "certificate_refs": []any{store.Row{"certificate_id": cert["id"], "version": 2, "mount_path": "/etc/unit/trust.crt"}}}
 	hit("PUT", template, dto, 200)
 	hit("PUT", template, dto, 409)
 	foreign := store.Clone(dto)

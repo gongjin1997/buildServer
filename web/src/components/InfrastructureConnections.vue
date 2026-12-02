@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Connection } from '@/api/generated'
-import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, request } from '@/api/http'
@@ -8,12 +8,13 @@ import type { LegacyFields } from '@/api/legacy'
 import { useListLocation } from '@/composables/useListLocation'
 import { useDraft } from '@/composables/workflow'
 import { recycleObject } from "@/composables/useRecycle"
-import { cceCloudFields } from '@/domain/cluster-connections'
+import { cceCloudFields, type ConnectionDraft } from '@/domain/cluster-connections'
 import { tiers } from '@/domain/environment'
 import { registryEndpoint, registryUsesHTTP } from '@/domain/registry-connection'
 import { useSession } from '@/stores/session'
 import { useWorkspaceStore } from '@/stores/workspace'
-import type { TableHandle } from '@/components/dataTable'
+import type { TableColumn, TableHandle } from '@/components/dataTable'
+import { useRowEditor } from '@/composables/list/useRowEditor'
 import DataTable from './DataTable.vue'
 import InfrastructureConnectionForm from './InfrastructureConnectionForm.vue'
 import ClusterConnectionTest from './ClusterConnectionTest.vue'
@@ -58,17 +59,17 @@ const writableTiers = computed(() => tiers.filter(tier => tier.value !== 'prod' 
 const tierOptions = tiers
 const statusFilter = computed(() => location.value('status'))
 const tierFilter = computed(() => location.value('tier'))
-const columns = computed(() => [
-  { field: 'name', title: '名称', minWidth: 150 },
-  { field: 'server', title: '地址', minWidth: 168 },
-  { field: 'tiers', title: '适用环境级别', minWidth: 115 },
+const columns = computed<TableColumn<Connection, ConnectionDraft>[]>(() => [
+  { field: 'name', title: '名称', minWidth: 150, editor: { type: 'text', label: '连接名称', validate: value => String(value ?? '').trim() ? undefined : '请填写名称' } },
+  { field: 'server', title: '地址', minWidth: 168, editor: { type: 'text', label: '仓库主机', when: () => registry.value } },
+  { field: 'tiers', title: '适用环境级别', minWidth: 115, editor: { type: 'select', multiple: true, options: tiers, required: true } },
   ...(!registry.value ? [{ field: 'auth_type', title: '接入方式', minWidth: 120 }] : []),
   { field: 'status', title: '验证状态', minWidth: 105 },
   { field: 'last_test_at', title: '最近检测', minWidth: 150 },
 ])
-const editing = ref<Connection>()
-const draft = ref<LegacyFields>({})
-const editorOpen = ref(false)
+// A new connection is filled in a dialog; an existing one is edited in its row.
+const draft = ref<ConnectionDraft>({})
+const createOpen = ref(false)
 const error = ref('')
 const saving = ref(false)
 const testing = ref<number>()
@@ -87,115 +88,113 @@ const usageItems = ref<LegacyFields[]>([])
 const usageTotal = ref(0)
 let usageRequest: AbortController | undefined
 onScopeDispose(() => usageRequest?.abort())
-const { clean, allowed } = useDraft(draft, {
-  canNavigate: () => !saving.value,
-  watchQuery: key => ['tab', 'q', 'status', 'tier', 'page', 'size'].includes(key),
-})
-const changing = ref(false)
+const listKeys = ['tab', 'q', 'status', 'tier', 'page', 'size']
+const { clean, allowed } = useDraft(draft, { canNavigate: () => !saving.value, watchQuery: key => listKeys.includes(key) })
 const reload = () => table.value?.reload()
 defineExpose({ reload })
 
-async function edit(row?: Connection) {
-  if (row?.can_manage === false) return
-  if (saving.value || testingDraft.value || changing.value || (editorOpen.value && editing.value?.id === row?.id)) return
-  changing.value = true
-  try {
-    if (editorOpen.value && !await allowed()) return
-    initialize(row)
-  } finally { changing.value = false }
-}
-function initialize(row?: Connection) {
-  editing.value = row
-  draft.value = row ? { name: row.name, tiers: [...(row.tiers || [])], enabled: row.enabled !== false,
+function draftFor(row?: Connection): ConnectionDraft {
+  const data: ConnectionDraft = row ? { name: row.name, tiers: [...(row.tiers || [])], enabled: row.enabled !== false,
     ...(registry.value && { server: row.server || '', timeout: row.timeout || 30, organization: row.organization || '', auth_server: row.auth_server || '',
       ...(row.username_masked ? {} : { username: row.username || '' }),
       ...(row.pull_username_masked ? {} : { pull_username: row.pull_username || '' }),
       insecure: !!row.insecure, insecure_skip_tls_verify: !!row.insecure_skip_tls_verify }) }
     : { name: '', ...(registry.value ? { timeout: 30 } : {}), tiers: writableTiers.value.map(tier => tier.value), enabled: true }
   if (!registry.value) {
-    Object.assign(draft.value, {
+    Object.assign(data, {
       provider: row?.provider || 'generic',
       access_mode: row?.access_mode || 'kubeconfig',
-      insecure_skip_tls_verify: row?.insecure_skip_tls_verify,
+      insecure_skip_tls_verify: row?.insecure_skip_tls_verify ?? undefined,
       cert_duration_days: row?.cert_duration_days || 30,
       ...(row?.provider === 'cce' ? {
-        cce_endpoint: row.cce_endpoint,
+        cce_endpoint: row.cce_endpoint ?? undefined,
         cce_region: row.cce_region || '',
-        cce_project_id: row.cce_project_id,
+        cce_project_id: row.cce_project_id ?? undefined,
         cce_domain_id: row.cce_domain_id || '',
         cce_auth_algorithm: row.cce_auth_algorithm || 'auto',
-        cce_cluster_id: row.cce_cluster_id,
+        cce_cluster_id: row.cce_cluster_id ?? undefined,
       } : {}),
-    })
+    } satisfies ConnectionDraft)
   }
+  return data
+}
+/** What is sent for a connection: the draft without the form-only switches, plus the derived HTTP flag. */
+type ConnectionPayload = Partial<ConnectionDraft>
+/** The request body of a draft, or what is wrong with it. */
+function payloadOf(data: ConnectionDraft, row?: Connection): { body?: ConnectionPayload; problem?: string } {
+  if (!String(data.name || '').trim()) return { problem: '请填写名称' }
+  if (!data.tiers?.length) return { problem: '请选择适用环境级别' }
+  const result = registry.value ? registryPayload(data, row) : clusterPayload(data, row)
+  // An empty secret field keeps the saved one.
+  if (result.body) for (const key of ['password', 'pull_password', 'kubeconfig'] as const) if (!result.body[key]) delete result.body[key]
+  return result
+}
+const editor = useRowEditor<Connection, ConnectionDraft>({
+  editable: row => row.can_manage !== false && !testingDraft.value,
+  draft: draftFor,
+  guardQuery: key => listKeys.includes(key),
+  validate: ({ row, draft: data }) => payloadOf(data, row).problem,
+  save: ({ row, draft: data }) => api.put(endpoint.value + '/' + row.id, { ...payloadOf(data, row).body, base_version: row.version }),
+  saved: () => {
+    useWorkspaceStore().invalidate()
+    ElMessage.success('连接已保存')
+  },
+})
+async function openCreate() {
+  if (saving.value || testingDraft.value || createOpen.value || !await editor.leave()) return
+  draft.value = draftFor()
   error.value = ''
   clean()
-  editorOpen.value = true
-  if (row) void nextTick(() => document.getElementById('connection-name-' + row.id)?.focus())
+  createOpen.value = true
 }
-function dismissed(value: boolean) {
-  editorOpen.value = value
-  if (!value) {
-    const previous = editing.value
-    editing.value = undefined
-    draft.value = {}
-    if (previous) void nextTick(() => document.getElementById('connection-edit-' + previous.id)?.focus({ preventScroll: true }))
-    clean()
-  }
+function closeCreate() {
+  createOpen.value = false
+  draft.value = {}
+  error.value = ''
+  clean()
 }
-async function cancelInlineEdit() {
-  if (saving.value || testingDraft.value) return
-  if (await allowed()) dismissed(false)
-}
-function registryPayload(): LegacyFields | undefined {
-  const row = editing.value
-  const data = { ...draft.value }
+function registryPayload(source: ConnectionDraft, row?: Connection): { body?: ConnectionPayload; problem?: string } {
+  const data: ConnectionPayload = { ...source }
   data.insecure = registryUsesHTTP(data)
-  for (const prefix of ['', 'pull_']) {
-    if (!data[prefix + 'password'] && !!data[prefix + 'ak'] !== !!data[prefix + 'sk']) {
-      error.value = '请同时填写 SWR AK 和 SK'
-      return
-    }
-  }
+  if (!data.password && !!data.ak !== !!data.sk || !data.pull_password && !!data.pull_ak !== !!data.pull_sk)
+    return { problem: '请同时填写 SWR AK 和 SK' }
   if (data.clear_ca_pem) data.ca_pem = ''
   else if (!data.ca_pem?.trim()) delete data.ca_pem
   delete data.clear_ca_pem
   if (row?.username_masked && !data.username?.trim()) delete data.username
   if (row?.pull_username_masked && !data.pull_username?.trim()) delete data.pull_username
-  return data
+  return { body: data }
 }
 const testingDraft = ref(false)
-async function testDraft() {
-  if (testingDraft.value || saving.value) return
-  error.value = ''
-  const data = registryPayload()
+/** Tests the registry settings being edited: of the open row, or of the new connection in the dialog. */
+async function testDraft(row?: Connection) {
+  if (testingDraft.value || saving.value || editor.busy.value) return
+  const data = row ? editor.draft.value : draft.value
   if (!data) return
-  const row = editing.value
+  const report = (message: string) => { if (row) editor.error.value = message; else error.value = message }
+  report('')
+  const { body, problem } = registryPayload(data, row)
+  if (!body) return report(problem || '')
   testingDraft.value = true
   try {
     const result = await request<LegacyFields>(row ? endpoint.value + '/' + row.id + '/test-draft' : endpoint.value + '/test-draft', {
-      method: 'POST', data: { ...data, ...(row ? { base_version: row.version } : {}) },
-      timeoutMs: (Number(data.timeout) || 30) * 1000 + 5000,
+      method: 'POST', data: { ...body, ...(row ? { base_version: row.version } : {}) },
+      timeoutMs: (Number(body.timeout) || 30) * 1000 + 5000,
     })
     ElMessage.success(result.message)
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : '仓库连接测试失败'
+    report(reason instanceof Error ? reason.message : '仓库连接测试失败')
   } finally { testingDraft.value = false }
 }
-async function save() {
+async function saveNew() {
   if (saving.value || testingDraft.value) return
-  error.value = !draft.value.name?.trim() ? '请填写名称' : !draft.value.tiers?.length ? '请选择适用环境级别' : ''
-  if (error.value) return
-  const row = editing.value
-  const data = registry.value ? registryPayload() : clusterPayload()
-  if (!data) return
-
-  for (const key of ['password', 'pull_password', 'kubeconfig']) if (!data[key]) delete data[key]
+  const { body, problem } = payloadOf(draft.value)
+  error.value = problem || ''
+  if (!body) return
   saving.value = true
   try {
-    if (row) await api.put(endpoint.value + '/' + row.id, { ...data, base_version: row.version })
-    else await api.post(endpoint.value, data)
-    dismissed(false)
+    await api.post(endpoint.value, body)
+    closeCreate()
     useWorkspaceStore().invalidate()
     await reload()
     ElMessage.success('连接已保存')
@@ -205,29 +204,19 @@ async function save() {
     saving.value = false
   }
 }
-function clusterPayload(): LegacyFields | undefined {
-  const { name, tiers, enabled, provider, access_mode, kubeconfig, insecure_skip_tls_verify, cce_cluster_id, cert_duration_days } = draft.value
+function clusterPayload(source: ConnectionDraft, row?: Connection): { body?: ConnectionPayload; problem?: string } {
+  const { name, tiers, enabled, provider, access_mode, kubeconfig, insecure_skip_tls_verify, cce_cluster_id, cert_duration_days } = source
   const data = { name, tiers, enabled, provider, access_mode }
-  if (provider === 'generic') return { ...data, kubeconfig, insecure_skip_tls_verify }
-  if (provider !== 'cce' || !['gateway', 'direct'].includes(access_mode)) {
-    error.value = '请选择集群提供方和接入方式'
-    return
-  }
-  const cloud = cceCloudFields(draft.value)
-  if (!cloud.cce_endpoint || !cloud.cce_project_id || !cce_cluster_id) {
-    error.value = '请填写 CCE Endpoint 和项目 ID，并选择该项目中的集群'
-    return
-  }
-  const reuseKeys = editing.value?.cce_credentials_set && normalizeEndpoint(cloud.cce_endpoint) === normalizeEndpoint(editing.value?.cce_endpoint)
-  if (Boolean(cloud.cce_ak) !== Boolean(cloud.cce_sk) || (!reuseKeys && !cloud.cce_ak)) {
-    error.value = '请填写一对 AK 和 SK'
-    return
-  }
-  if (access_mode === 'direct' && (!Number.isInteger(cert_duration_days) || (cert_duration_days !== -1 && (cert_duration_days < 1 || cert_duration_days > 1827)))) {
-    error.value = '证书有效期须为 1–1827 天，或 -1（最长 5 年）'
-    return
-  }
-  return { ...data, ...cloud, cce_cluster_id, ...(access_mode === 'direct' ? { cert_duration_days } : {}) }
+  if (provider === 'generic') return { body: { ...data, kubeconfig, insecure_skip_tls_verify } }
+  if (provider !== 'cce' || !['gateway', 'direct'].includes(access_mode || '')) return { problem: '请选择集群提供方和接入方式' }
+  const cloud = cceCloudFields(source)
+  if (!cloud.cce_endpoint || !cloud.cce_project_id || !cce_cluster_id) return { problem: '请填写 CCE Endpoint 和项目 ID，并选择该项目中的集群' }
+  const reuseKeys = row?.cce_credentials_set && normalizeEndpoint(cloud.cce_endpoint) === normalizeEndpoint(row?.cce_endpoint)
+  if (Boolean(cloud.cce_ak) !== Boolean(cloud.cce_sk) || (!reuseKeys && !cloud.cce_ak)) return { problem: '请填写一对 AK 和 SK' }
+  if (access_mode === 'direct' && (typeof cert_duration_days !== 'number' || !Number.isInteger(cert_duration_days)
+    || (cert_duration_days !== -1 && (cert_duration_days < 1 || cert_duration_days > 1827))))
+    return { problem: '证书有效期须为 1–1827 天，或 -1（最长 5 年）' }
+  return { body: { ...data, ...cloud, cce_cluster_id, ...(access_mode === 'direct' ? { cert_duration_days } : {}) } }
 }
 async function test(row: Connection) {
   if (row.provider === 'cce') {
@@ -276,19 +265,19 @@ async function inspect(row: Connection) {
   }
 }
 watch([() => route.query.tab, () => location.value('q'), statusFilter, tierFilter, location.page, location.size], () => {
-  if (editorOpen.value) dismissed(false)
+  if (createOpen.value) closeCreate()
 })
 watch([() => route.query.create, () => route.query.edit], async ([create, editId]) => {
   const id = typeof editId === 'string' && /^[1-9]\d*$/.test(editId) ? editId : undefined
   if (!create && !id) return
   await router.replace({ query: { ...route.query, create: undefined, edit: undefined } })
   try {
-    if (!id) { await edit(); return }
+    if (!id) { await openCreate(); return }
     const row = await api.get<Connection>(endpoint.value + '/' + id)
     const targetPage = await table.value?.findRowPage(row.id)
     if (targetPage == null) { ElMessage.info('当前筛选范围内没有这条连接'); return }
     if (targetPage !== location.page.value) await location.paginate(targetPage, location.size.value)
-    await edit(row)
+    await editor.open(row)
   } catch (reason) {
     ElMessage.error(reason instanceof Error ? reason.message : '连接加载失败')
   }
@@ -307,9 +296,9 @@ function usageLink(row: { id?: number; type?: string }) {
 </script>
 
 <template>
-  <!-- @vue-generic {Connection} -->
+  <!-- @vue-generic {Connection, ConnectionDraft} -->
   <DataTable ref="table" :aria-label="noun" :endpoint="endpoint" :params="{ q: location.value('q'), status: statusFilter, tier: tierFilter }"
-    :columns="columns" :editing-row-key="editorOpen ? editing?.id : undefined" :mobile-fields="['name', 'server', 'tiers', ...(registry ? [] : ['auth_type']), 'status', 'last_test_at']" :action-width="235"
+    :columns="columns" :editor="editor" :mobile-fields="['name', 'server', 'tiers', ...(registry ? [] : ['auth_type']), 'status', 'last_test_at']" :action-width="235"
     :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate">
     <template #toolbar>
       <ListSearch v-model="search" :label="'搜索' + noun" placeholder="按名称或地址搜索" @submit="queryConnections()" @reset="queryConnections(true)">
@@ -321,22 +310,17 @@ function usageLink(row: { id?: number; type?: string }) {
         </el-select></label>
       </ListSearch>
     </template>
-    <template #operations><el-button type="primary" :disabled="saving || changing" @click="edit()">新增{{ noun }}</el-button></template>
+    <template #operations><el-button type="primary" :disabled="saving || editor.busy.value" @click="openCreate()">新增{{ noun }}</el-button></template>
     <template #cell-name="{ row }">
-      <el-input v-if="editing?.id === row.id" :id="'connection-name-' + row.id" v-model="draft.name" aria-label="连接名称" :disabled="saving" @keydown.enter.prevent="save" />
-      <strong v-else>{{ row.name }}</strong>
-      <small v-if="editing?.id !== row.id && row.enabled === false" class="muted connection-marker">已停用</small>
-      <small v-else-if="editing?.id !== row.id && row.preset_key" class="muted connection-marker">预置</small>
+      <strong>{{ row.name }}</strong>
+      <small v-if="row.enabled === false" class="muted connection-marker">已停用</small>
+      <small v-else-if="row.preset_key" class="muted connection-marker">预置</small>
     </template>
     <template #cell-server="{ row }">
-      <el-input v-if="registry && editing?.id === row.id" v-model="draft.server" aria-label="仓库主机" :disabled="saving" @keydown.enter.prevent="save" />
-      <span v-else>{{ registry ? (row.endpoint || registryEndpoint(row) || '—') : row.server || '—' }}</span>
+      <span>{{ registry ? (row.endpoint || registryEndpoint(row) || '—') : row.server || '—' }}</span>
     </template>
     <template #cell-tiers="{ row }">
-      <el-select v-if="editing?.id === row.id" v-model="draft.tiers" multiple collapse-tags aria-label="适用环境级别" :disabled="saving">
-        <el-option v-for="tier in tiers" :key="tier.value" :label="tier.label" :value="tier.value" />
-      </el-select>
-      <span v-else>{{ row.tiers?.map((tier: string) => tiers.find((item) => item.value === tier)?.label || tier).join('、') || '—' }}</span>
+      <span>{{ row.tiers?.map((tier: string) => tiers.find((item) => item.value === tier)?.label || tier).join('、') || '—' }}</span>
     </template>
     <template #cell-status="{ row }">
       <el-tag size="small" :type="row.status === 'connected' ? 'success' : row.status === 'error' ? 'danger' : 'info'">
@@ -352,12 +336,7 @@ function usageLink(row: { id?: number; type?: string }) {
       </el-tag>
     </template>
     <template #actions="{ row }">
-      <template v-if="editing?.id === row.id">
-        <el-button type="primary" size="small" :loading="saving" @click="save">保存</el-button>
-        <el-button size="small" :disabled="saving || testingDraft" @click="cancelInlineEdit">取消</el-button>
-      </template>
-      <template v-else>
-      <el-button v-if="row.can_manage !== false" :id="'connection-edit-' + row.id" link type="primary" :disabled="saving || changing" @click="edit(row)">编辑</el-button>
+      <el-button v-if="row.can_manage !== false" link type="primary" :disabled="saving || editor.busy.value" :loading="editor.isOpening(row)" @click="editor.open(row)">编辑</el-button>
       <el-button link type="primary" :disabled="row.can_manage === false || row.status === 'draft' || testing != null" :loading="testing === row.id" @click="test(row)">测试</el-button>
       <el-button v-if="!registry" link type="primary" :disabled="row.status === 'draft'" @click="openSnapshot(row)">现状采集</el-button>
       <el-button link type="primary" @click="inspect(row)">使用情况</el-button>
@@ -368,20 +347,19 @@ function usageLink(row: { id?: number; type?: string }) {
           <el-dropdown-item v-if="(row.can_manage !== false && row.preset_key !== 'legacy')" class="danger-item" @click="remove(row)">删除连接</el-dropdown-item>
         </el-dropdown-menu></template>
       </el-dropdown>
-      </template>
     </template>
-    <template #row-editor="{ row }">
-      <section class="connection-inline" :aria-label="'编辑' + noun + ' ' + row.name" :aria-busy="saving">
-        <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
-        <InfrastructureConnectionForm v-model="draft" :registry="registry" :writable-tiers="writableTiers" :previous="editing" :disabled="saving || testingDraft" />
-        <el-button v-if="registry" :loading="testingDraft" :disabled="saving" @click="testDraft">测试当前配置</el-button>
+    <template #row-editor="{ row, draft: rowDraft, busy }">
+      <section class="connection-inline" :aria-label="'编辑' + noun + ' ' + row.name" :aria-busy="busy">
+        <InfrastructureConnectionForm :model-value="rowDraft" :registry="registry" :writable-tiers="writableTiers" :previous="row"
+          :disabled="busy || testingDraft" @update:model-value="editor.update" />
+        <el-button v-if="registry" :loading="testingDraft" :disabled="busy" @click="testDraft(row)">测试当前配置</el-button>
       </section>
     </template>
   </DataTable>
-  <EditorDialog presentation="page" :model-value="editorOpen && !editing" :title="'新增' + noun" :busy="saving || testingDraft" :error="error"
-    :before-close="allowed" @update:model-value="dismissed" @save="save">
-    <InfrastructureConnectionForm v-if="editorOpen && !editing" v-model="draft" :registry="registry" :writable-tiers="writableTiers" :disabled="saving || testingDraft" />
-    <el-button v-if="registry" :loading="testingDraft" :disabled="saving" @click="testDraft">测试当前配置</el-button>
+  <EditorDialog presentation="page" :model-value="createOpen" :title="'新增' + noun" :busy="saving || testingDraft" :error="error"
+    :before-close="allowed" @update:model-value="closeCreate" @save="saveNew">
+    <InfrastructureConnectionForm v-if="createOpen" v-model="draft" :registry="registry" :writable-tiers="writableTiers" :disabled="saving || testingDraft" />
+    <el-button v-if="registry" :loading="testingDraft" :disabled="saving" @click="testDraft()">测试当前配置</el-button>
   </EditorDialog>
   <EditorDialog v-model="usageOpen" :title="(usage?.name || noun) + ' · 使用情况'" :error="usageError" :can-save="false">
     <div v-loading="usageLoading" class="stack" :aria-busy="usageLoading">
@@ -414,6 +392,7 @@ function usageLink(row: { id?: number; type?: string }) {
 
 <style scoped>
 .connection-inline { display: grid; min-width: 0; gap: 10px; }
+.connection-inline > .el-button { justify-self: start; }
 .connection-marker { display: block; margin-top: 3px; }
 .expiry-badge { display: inline-block; margin-inline-start: 6px; }
 </style>

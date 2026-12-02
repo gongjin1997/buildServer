@@ -35,7 +35,7 @@
     "targets": [
       "spec:resources.cpu_request"
     ],
-    "default": "500m",
+    "default": "1000m",
     "fallback": "defaults.cpu_request",
     "constraints": {
       "min": null,
@@ -62,7 +62,7 @@
     "targets": [
       "spec:resources.cpu_limit"
     ],
-    "default": "2",
+    "default": "2000m",
     "fallback": "defaults.cpu_limit",
     "constraints": {
       "min": null,
@@ -89,7 +89,7 @@
     "targets": [
       "spec:resources.memory_request"
     ],
-    "default": "4Gi",
+    "default": "2Gi",
     "fallback": "defaults.memory_request",
     "constraints": {
       "min": null,
@@ -170,7 +170,7 @@
     "targets": [
       "spec:hpa.min_replicas"
     ],
-    "default": 1,
+    "default": 2,
     "fallback": null,
     "constraints": {
       "min": 1,
@@ -224,7 +224,7 @@
     "targets": [
       "spec:hpa.cpu_utilization"
     ],
-    "default": 70,
+    "default": 55,
     "fallback": null,
     "constraints": {
       "min": 1,
@@ -282,12 +282,13 @@
     "targets": [
       "spec:probe.scheme"
     ],
-    "default": "HTTP",
+    "default": "",
     "fallback": null,
     "constraints": {
       "min": null,
       "max": null,
       "choices": [
+        "",
         "HTTP",
         "HTTPS"
       ],
@@ -301,7 +302,7 @@
       "namespace",
       "service"
     ],
-    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+    "description": "留空时随 TLS_ENABLE：启用为 HTTPS，否则为 HTTP。删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
   },
   {
     "key": "probe.path",
@@ -339,7 +340,7 @@
     "targets": [
       "spec:probe.port"
     ],
-    "default": 8080,
+    "default": 9080,
     "fallback": null,
     "constraints": {
       "min": 1,
@@ -393,7 +394,7 @@
     "targets": [
       "spec:service.type"
     ],
-    "default": "ClusterIP",
+    "default": "NodePort",
     "fallback": null,
     "constraints": {
       "min": null,
@@ -424,7 +425,7 @@
     "targets": [
       "spec:service.ports.0.port"
     ],
-    "default": 8080,
+    "default": 8003,
     "fallback": null,
     "constraints": {
       "min": 1,
@@ -451,7 +452,7 @@
     "targets": [
       "spec:service.ports.0.target_port"
     ],
-    "default": 8080,
+    "default": 8003,
     "fallback": null,
     "constraints": {
       "min": 1,
@@ -478,7 +479,7 @@
     "targets": [
       "spec:ingress.enabled"
     ],
-    "default": false,
+    "default": true,
     "fallback": null,
     "constraints": {
       "min": null,
@@ -505,7 +506,7 @@
     "targets": [
       "profile:host"
     ],
-    "default": "{base}-app.{namespace}",
+    "default": "{base}.{namespace}",
     "fallback": null,
     "constraints": {
       "min": null,
@@ -562,7 +563,7 @@
     "targets": [
       "spec:container.image_pull_policy"
     ],
-    "default": "IfNotPresent",
+    "default": "Always",
     "fallback": null,
     "constraints": {
       "min": null,
@@ -620,7 +621,7 @@
     "targets": [
       "spec:workload.termination_grace_period_seconds"
     ],
-    "default": 30,
+    "default": 180,
     "fallback": null,
     "constraints": {
       "min": 0,
@@ -755,7 +756,7 @@
     "targets": [
       "profile:naming.deployment"
     ],
-    "default": "{base}-app",
+    "default": "{base}",
     "fallback": null,
     "constraints": {
       "min": null,
@@ -782,7 +783,7 @@
     "targets": [
       "profile:naming.service"
     ],
-    "default": "{base}-service",
+    "default": "{base}",
     "fallback": null,
     "constraints": {
       "min": null,
@@ -909,6 +910,87 @@
     "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
   },
   {
+    "key": "naming.hpa",
+    "label": "hpa 命名规则",
+    "group": "对象命名",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:naming.hpa"
+    ],
+    "default": "{base}-hpa",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "naming.production",
+    "label": "production 命名规则",
+    "group": "对象命名",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:naming.production"
+    ],
+    "default": "{base}-production-config",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
+    "key": "naming.certs",
+    "label": "certs 命名规则",
+    "group": "对象命名",
+    "type": "string",
+    "unit": "",
+    "targets": [
+      "profile:naming.certs"
+    ],
+    "default": "{base}-certs-secret",
+    "fallback": null,
+    "constraints": {
+      "min": null,
+      "max": null,
+      "choices": [],
+      "max_length": 1024
+    },
+    "missing_behavior": "default",
+    "allowed_scopes": [
+      "platform",
+      "project",
+      "environment",
+      "namespace",
+      "service"
+    ],
+    "description": "删除本层覆盖后，继承最近的有效上层值；无覆盖时沿用原规格或命名空间档案。"
+  },
+  {
     "key": "log.enabled",
     "label": "启用日志目录",
     "group": "日志",
@@ -918,7 +1000,7 @@
       "spec:log.enabled",
       "profile:log.enabled"
     ],
-    "default": false,
+    "default": true,
     "fallback": null,
     "constraints": {
       "min": null,
@@ -945,7 +1027,7 @@
     "targets": [
       "profile:log.host_path"
     ],
-    "default": "",
+    "default": "/data01/log/ekslog",
     "fallback": null,
     "constraints": {
       "min": null,
@@ -972,7 +1054,7 @@
     "targets": [
       "profile:log.mount_path"
     ],
-    "default": "/var/log/app",
+    "default": "/applog",
     "fallback": null,
     "constraints": {
       "min": null,
@@ -999,7 +1081,7 @@
     "targets": [
       "profile:log.sub_path_expr"
     ],
-    "default": "",
+    "default": "$(his_app_id)/$(docker_env)/erp/$(POD_NAMESPACE)/$(pcloud_subapp_name)/$(POD_NAME)",
     "fallback": null,
     "constraints": {
       "min": null,

@@ -604,6 +604,14 @@ stateDiagram-v2
   - **调度规则**：实例反亲和默认是“尽量分散”（`preferredDuringScheduling`，权重 100），可用区分散默认 `whenUnsatisfiable: ScheduleAnyway`。“必须分散”需在命名空间档案中显式选择（`anti_affinity_mode` / `zone_spread_mode` 为 `required`）；选择必须反亲和时滚动策略改为 `maxSurge: 0`、`maxUnavailable: 1`，先停一个旧实例再起新实例，避免节点数等于副本数时滚动死锁（单副本会短暂中断）。集群现状快照同时记录现网规则是必须还是尽量（`anti_affinity_mode`、`topology_spread_mode`），铺底按此填入。
   - Service 端口保留协议（`TCP` / `UDP` / `SCTP`）与 `node_port`；整套接管时原样带入，平台修改 `target_port` 不会让 NodePort 重新随机分配。
   - Ingress 域名模板支持展开 `{base}` 与 `{namespace}`，并在规格校验前执行 `host_suffixes` 白名单校验（按域名标签边界匹配，忽略大小写与末尾的点：`example.com` 允许 `api.example.com`，不允许 `evilexample.com`）；空白 `host` 与空值注解省略。
+- **两种布局（`spec.layout`，`.13` 起）**：
+  - 纳管（`image_only`）与待核验单元沿用现网二开形态，平台只更新镜像，不渲染其他对象。
+  - 在环境中新建的托管单元写入 `layout: xac`，按 XAC 1.6.4 的 k8s 包（`pkg/image|global|secret/k8s` 的 `values.mustache` 与模板）渲染。未带标记的托管单元（此前创建的单元、命名空间档案服务、整套接管单元）沿用原渲染，输出不变。布局创建后不可更换：`PUT /api/services/{id}` 未提交时沿用原布局，显式更换返回 400。
+  - **XAC 布局的对象**（单元名 D、命名空间 N）：`D-configmap`（XAC 运行变量，来源与默认值同 `values.mustache`；`JAVA_OPTS` 由默认、APM、cacerts、国密、MQ 与附加参数组成；`hae.config.enabled=false`）；`D-production-config`（`application.properties` 为 `spring.profiles.include=iac,global,custom`，单元有私有属性时追加 `secret`；`application-global.properties` 仅含制品引用的配置参数，不含镜像包计算的运行值；始终附带 `log4j2-std.xml`，内容取 `log4j2.content` 或平台默认，`image.log4j2.mount.enabled` 只作用于旧布局单元）；`D-properties`（制品原文）；`D-certs-secret`（证书逐个以 subPath 挂载到 `/opt/security/rootkeys`）；Deployment `D`、Service `D`、Ingress `D-ingress`、HPA `D-hpa`。各名称可由 `naming.*` 调整（新增 `naming.hpa`、`naming.production`、`naming.certs`）。
+  - **工作负载**：标签 `app`、`hisappid`；滚动更新 25% / 25%；Prometheus 注解；终止宽限 180 秒；容器名为 D，`Always`，`stdin` / `tty`；`ADS_GRAY=pro` 写在容器环境变量上；探针端口 9080（启动 6s×`image.deploy.startupProbe.failureThreshold`、就绪 15s×3、存活 30s×3，超时 5s、成功 1 次）；资源取 `image.deploy.*`（默认请求 1000m / 2Gi、上限 2000m / 4Gi）；preStop 为 `/bin/bash -c sleep N`（`image.deploy.lifecycle.sleep`，默认 30）；必须的节点反亲和（`matchExpressions`）与可用区分散 `DoNotSchedule`，档案可改为“尽量”或关闭；配置了节点池时附加 `nodeSelector`（平台补充，XAC 无）；每个配置对象一个卷（`production-deploy-v`、`app-configmap`、`certs-secret`），按文件 subPath 挂载，不设 `readOnly`；日志卷 `ekslog`（`/data01/log/ekslog`）挂载 `/applog`，子目录 `$(his_app_id)/$(docker_env)/erp/$(POD_NAMESPACE)/$(pcloud_subapp_name)/$(POD_NAME)`。HPA 启用时省略 `spec.replicas`。
+  - **TLS_ENABLE**：决定探针协议（显式 `probe.scheme` 优先，空值即跟随）、Service 是否追加 https 8443（http 8003 始终存在，类型 NodePort）、ELB 监听端口（ELB 未指定端口时有 TLS 为 443、无 TLS 为 80）、证书注解与 `SERVER_SCHEMA`。Ingress 类为 `cce`，域名 `D.N`，需要 ELB，缺少时单元就绪检查提示绑定；`listener-master-ingress` 与 `url-match-mode` 只在 ELB 上设置了才渲染。
+  - **与 XAC 的有意差异**：XAC 把敏感值经华为 ACC 编码放进 `D-configcenter`，并挂载 `1.key` / `2.key` 根密钥；平台不实现该私有编码，单元使用的敏感变量进入 `D-secrets`（envFrom），制品私有属性进入 `D-secret-properties`。拉取凭据沿用平台的 `default-secret`（XAC 为 `pull-image-secret`）。
+  - **档案与策略**：环境命名空间的初始档案取 XAC 档案；旧档案中仍为旧默认值的项，在 XAC 单元渲染时按 XAC 取值。命名空间策略未作规定时，XAC 单元允许 NodePort、Ingress 与 HPA。Schema 43 把公共库中未改过的部署参数默认值改为 XAC 取值（`probe.port` 9080、`service.type` NodePort、端口 8003、`ingress.enabled`、`image.pull_policy` Always、终止宽限 180、日志目录等）；部署参数的公共值只在被改过（版本大于 1）后才作用于单元，已有单元不受影响。
 - **SSA 与 HPA 副本权移交**：
   - 托管对象使用 `PATCH ?fieldManager=swr-builder&force=true`（`application/apply-patch+yaml`），并带上线上 `resourceVersion` 作为前置条件。返回 `409` 时重读线上对象、重新执行 `ValidateApplyTarget` 后重试，最多 3 次；重试时对象 `UID` 变化（期间被删除重建）即停止并报错；Dry-run 不重试。
   - 启用 HPA 时，期望的 Deployment 省略 `spec.replicas`。若线上 `managedFields` 显示 `swr-builder` 持有 `f:spec.f:replicas`，先以 `fieldManager=swr-builder-handover` 保持当前副本数完成移交，重读 `resourceVersion` 后再执行主 SSA，避免意外缩容。
@@ -864,7 +872,8 @@ stateDiagram-v2
 - 中文名称对照与应用编辑、批量导入共用 `internal/appnames` 的解析规则：每行“应用名 [（别名）] 中文名称”，括号别名映射回应用名，不会混入显示名。
 - 原有名称、归属、配置值、空串、锁定、密文与资源属性均保留；只补缺或替换未编辑、未启用的系统初始结构值。跨项目、跨 namespace 或资源绑定歧义明确拒绝/保留待处理。
 - `environment_baselines` 保存来源摘要、计划及回执；写入与审计同事务，相同输入可重试。应用模板保存 `snapshot_observations`（含镜像），普通编辑保留此来源。快照中的工作负载登记为待核验部署单元（§3.5）：占用工作负载、不创建发布、不标记纳管成功；已登记（同名单元或同一工作负载目标）的保留，类型不是 `Deployment` / `DaemonSet`、应用未登记或项目未分配命名空间的列为待确认。
-- 现场数据包由 `scripts/cce-xac-baseline.py` 生成并通过正常 API 导入，不随通用安装包自动写入客户数据。当前真实快照映射、操作和验收见 `docs/CCE-XAC铺底与验收-20261127.md`。
+- 单个环境的快照包由 `scripts/cce-xac-baseline.py` 生成并通过正常 API 导入。新装平台一次铺好全部环境改用现场铺底包（§10.10），它在启动时走同一套预览与确认。两种包都只在现场保存，不进入 Git 与通用安装包。真实快照的映射与验收见 `docs/CCE-XAC铺底与验收-20261127.md`。
+- 应用自己的 custom 文件是该应用的配置制品：即使多个应用取值相同，也不提升为环境配置，只在各单元保留观测值（`.13` 起与本节规则一致，此前跨应用同值的 custom 属性会被提升）。
 
 ### 10.8 配置交付模式、部署单元标识与 XAC 派生（Schema 28）
 - 配置交付固定为 `cce-cnnc-shared`。升级会归一旧记录，兼容旧客户端写入，环境或单元无需选择模式。镜像纳管沿用已有对象；渲染单元的配置包，或整套接管后的变更，通过显式预览、发布生效。
@@ -879,7 +888,7 @@ stateDiagram-v2
   - `EMPTY`（XAC「空值引用」）作为运行时输入渲染为空字符串，不需要填写。
   - XAC `sys-secret-config.csv` 的其余 86 个敏感键属于 hops、hgc、ap 等其他产品，CNNC 制品不引用，不铺入，避免敏感配置出现大量无关的待填写项。
   - 启动时 `seedWorkspaceSpecs` 把新增铺底补到所有已有环境，已存在的同名行保持不变。
-- 平台默认配置制品模板（`internal/configartifact/erp-*.properties`）仍是两行占位。1.5.1.B327 是 mit-base-mgmt 一个应用的制品，含应用专属的子应用编号、数据库 schema 与引擎名称，未直接作为平台模板（§14.2 SEED-R02）。
+- 平台默认配置制品模板（`internal/configartifact/erp-*.properties`，`.13` 起）取自现网：30 个 ERP 二开单元的 `application-custom.properties` 共有 246 个属性，其中 233 个在所有单元取值相同（框架常量与 `${KEY}` 引用），作为模板的 `config_global`。按单元或环境不同的属性只保留能写成引用的：`application.appName`、`appfile_path` 由 `application.subAppId` 派生（现网 30/30 单元如此），`domainName.ccs` 等取多数单元的写法；`application.subAppId`（部署单元配置中填写）、`server.servlet.context-path`、`redis.host` / `redis.password` 由各应用自己的制品补充。口令、令牌与密钥类属性不再经 `j2c.*` 环境变量中转，而是按 XAC 制品 1.5.1.B327 的写法放进 `config_secret`，引用 `IAM_OP_SECRET`、`JWT_*`、`SERVER_SSL_KEYSTORE_PWD`。已有平台仍保存原两行占位且未改过的，启动时替换为新模板并升版本（审计 `artifact_template.upgrade`）；改过的模板保留。制品属性名接受 Spring 列表下标（如 `meta.comp.message.mqs.sendTopicConfigs[0].topic`）。
 - **配置状态**：已启用且有值显示「已启用」；已启用但没有值显示「待填写」（不会渲染）；来自集群快照、尚未确认的值显示「待确认」；其余为「未启用」。列表按有值在前排序（生效值、待确认、待填写、未启用），可按「未启用」筛选。
 - **部署单元标识**（定义见 §2.1）：`ResolveOriginDU` / `ResolveRealDU` 按服务、应用的设置与 XAC `SecretExportConstants` 映射表推导，渲染 `DU_NAME`（单元名）、`ORIGIN_DU_NAME` 与 `pcloud_subapp_name`（realDuName）。输入须符合 `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`；只保存显式填写的值，留空即按规则推导，应用详情直接展示推导规则。
 - **XAC 派生**（`delivery.DeriveXACConfig`）：与 XAC `ConfigHandlers` 一致，只为配置制品实际引用、且环境中没有显式值的键派生。键表依据 XAC `HistoryConfigAdapter`：
@@ -915,6 +924,26 @@ stateDiagram-v2
   - 页头可切换同一环境的其他单元，并保持当前页签；有未保存修改时先确认。旧书签（`?tab=spec`、`manifest`、`bindings`、`effective`、`live-drift` 等）自动落到对应页签与视图。
 - **环境的「部署单元」页**：按「项目 → 应用 → 实例」分组列出全部单元，显示命名空间、生命周期、发布条件（就绪 / 待补 N 项 / 核验后可发布）、镜像与最近发布，可按生命周期筛选、为应用新增实例（托管或纳管）、登记快照工作负载、对待核验单元在线核验，点击单元进入单元页。原「对象预览」页并入单元页，旧链接带 `unit_id` 时直接打开该单元的对象清单。
 - **后续收敛（规划）**：环境级默认值取代按命名空间保存的部署档案（`environment_profiles`）；旧配置集、结构参数集、环境预置停止读写并迁入环境目录；铺底同时把环境配置交付模式与配置层对齐现网（§10.7）。
+
+### 10.10 现场铺底包（Schema 41–42，`.13` 起）
+- **用途**：新装平台默认带上现场的环境。现场铺底包（`swr-site-seed-v1`）放在 `<data_dir>/seed/`（配置项 `seed_dir` 或环境变量 `BUILDER_SEED_DIR` 可改），由 `site-seed.json` 与各环境的集群快照文件组成。平台每次启动、完成其余引导后检查该目录，按环境逐个铺底；`site_seed_receipts`（包名 + 环境编码唯一）记录已完成的环境，之后不再重复，管理员删除或修改环境后也不会被重新铺回。
+- **生成**：`scripts/site-seed.py` 只用 Python 标准库，输入站点定义（环境编码、名称、级别、对应快照与 XAC 导出前缀、集群连接名）、CCE 快照目录与 XAC 导出目录（`<前缀>-global-config-*.xlsx`、`<前缀>-deploy-arch-*.xlsx`），输出目录权限 0700、文件 0600，另附 `report.json` 说明取舍。包与输入都是现场数据，只在现场与 `artifacts/` 保存。
+- **只铺真正用到的键**：
+  - 现网工作负载挂载的共享配置包（`production-deploy-config` 的 `application-global.properties` / `application-iac.properties`）中的属性。所有被挂载的包取值相同的记为环境值；取值不同的按挂载该包的工作负载所属项目记为项目覆盖（`level='project'`）；同一项目的工作负载挂载了取值不同的包时不铺，写入报告。
+  - XAC CCE 模板（`pkg/image|global|secret/k8s`）读取的输入：`image.deploy.*`、`image.hpa.*`、`TLS_ENABLE`、`config.tenantid`、`configcenter.url` / `region`、`docker.env` / `version`、`guomi.*`、`APM2_*`、`SW_CONFIG`、`KMS_SERVICEBASE_URL`、`RASP_*`、`schema.suffix`、`hwenvironment`、`slice_id`、`log4j2.content`（平台键名 `log4j2-std.xml`）等。取值来自该环境的 XAC 导出；导出没有而该环境全部工作负载取值一致的，用工作负载的值。
+  - XAC 导出中其他产品（AP、MRS、DGC 等）的键不铺。示例站点三个环境的导出分别有 266 / 265 / 250 个键，铺入 45–47 个工作负载用到的键与 37–38 个模板输入。
+  - 部署架构导出（DeployArch）只用来给环境的资源项取现场的实例名（如 Redis 集群在 XAC 中的实例名）。
+- **敏感值**：包内不出现敏感值。快照已隐藏的值与键名像口令、密钥、令牌且不是引用的值，只声明为敏感键（无值）；加载时敏感键一律不写值，由管理员在敏感配置中填写。
+- **加载顺序**（单个环境一个事务链，任一步失败不写回执，下次启动重试，每一步都可重复执行）：
+  1. 环境：编码不存在时经 `POST /api/environments` 同一处理函数创建；已存在时沿用。沿用的环境还没有命名空间、资源选择与部署单元时把级别改为包内级别并审计，否则级别不一致视为失败。
+  2. 集群快照：按包内集群连接名找到唯一的集群，经 `cce-baseline` 的预览与确认导入（§10.7）。
+  3. 快照中的工作负载登记为待核验部署单元（§3.5）。
+  4. 配置值：只写没人定过的行，即没有值、继承公共库或由快照提议而未确认的行；已锁定、管理员填过值或敏感的行保留。同一个键在多个类别都有环境级行时（如结构参数）全部写入，避免旧的快照提议压过包内取值。项目覆盖写入前，快照为整个环境提议的同键取值会被清空。
+  5. 资源项名称：仍是平台初始名（`<环境编码>-<类型>`）的改为包内的实例名。
+- **审计与操作者**：写入以「现场铺底」名义审计（`environment.site_seed.apply`、`environment.create`、`environment.cce_baseline.apply`），需要归属账号的记录挂在第一个启用的平台管理员名下。多副本同时启动时以事务级咨询锁排队，后到的副本直接看到回执。
+- **失败不影响启动**：包格式错误、摘要不符、集群连接缺失或级别冲突只记日志与该环境的错误，平台照常启动；修正包或环境后重启即可补做。
+- **现场使用**：把包内文件复制到数据目录的 `seed/` 下后重启服务。离线部署的数据目录在应用容器的 `/var/lib/swr-v4`（数据卷），可用 `docker cp <包目录>/. <应用容器>:/var/lib/swr-v4/seed/` 后重启应用容器。
+- **Schema 42**：Schema 35 公共库中的 89 个键（APIG、CRM、LiveEvent、LiveFlow、租户网络等产品键）没有任何现网工作负载、ERP 配置制品或 XAC CCE 模板使用，退役：各环境里仍只继承空公共值、未改过的行随之删除；有值、锁定、绑定、改过版本或有单元覆盖的行保留为环境自己的配置（不再继承）。
 
 ## 11. 前端信息架构、交互与视觉规范
 
@@ -972,7 +1001,7 @@ stateDiagram-v2
 - **导航层级**：一级用下划线标签（`family-links` 第一级、`SectionNav`）；二级用分段控件（`family-links` 第二级，目前用于访问控制下的账号 / 角色 / 授权；页内分类可用 `SectionNav class="is-pill"`）。系统设置的面包屑在首页「参数设置」上同样显示「系统设置」上级。
 - **状态计数筛选（`StatusFilter`）**：胶囊形单选标签，带色点与数量，键盘左右键切换。用于账号状态、授权状态、审计时间范围和回收站展示方式。
 - **列表筛选（`SearchForm`）**：环境工作区内（或传 `inline`）筛选条件排成一行，标签只保留给读屏，屏幕上由占位文字说明条件；页面传入条件草稿 `values` 时每次修改约 300 ms 后自动生效，不再显示「查询 / 重置」，有条件时才出现「清空筛选」。`ListSearch` 用 `instant` 开启同样的行为（环境目录）。没有传 `values` 的页面保持原来的查询 / 重置按钮。
-- **配置行内编辑（`.11`）**：状态列的两个开关上下排列并写明「启用 / 停用」「锁定 / 未锁」；单行输入框按回车保存，多行取值按 Ctrl / ⌘ + 回车保存，Esc 取消。没有值的敏感键直接显示新值输入框；有值时才提供「保留 / 填写新值」。铺底键的分组不能在行内改写，自定义键可以。批量修改模式只保留「保存 N 项修改」「退出批量」，新增、导入导出与配置生效暂时隐藏。基础设施配置项的取值方式（填写值 / 绑定资源 / 设为待填写）放在取值列内，分组列只读；固定分类的页面不把分类算作筛选条件。公共默认值页面对敏感键不提供「编辑默认」，改为「填写敏感值」直达敏感配置。
+- **配置行内编辑（`.11`）**：状态列的两个开关上下排列并写明「启用 / 停用」「锁定 / 未锁」；按键与确认规则见 §11.5「列表编辑」。没有值的敏感键直接显示新值输入框；有值时才提供「保留 / 填写新值」。铺底键的分组不能在行内改写，自定义键可以。批量修改模式下新增、导入导出与配置生效暂时隐藏，底部为「已修改 N 项 · 放弃 · 保存」（`.13` 起，原「保存 N 项修改」按钮取消）；批量启用 / 停用放在选择栏。基础设施配置项的取值方式（填写值 / 绑定资源 / 设为待填写）放在取值列内，分组列只读；固定分类的页面不把分类算作筛选条件。公共默认值页面对敏感键不提供「编辑默认」，改为「填写敏感值」直达敏感配置。
 - **其余环境页（`.12`）**：部署单元的「应用关联资源」在表格上方汇总「N 项已关联 · M 项待关联」；渲染模板左侧的输出文件列表显示每个文件的输入项数，有待填写项时标出「缺 N」，输入行的待填写与敏感用色标；资源台账的行内编辑在表单末尾也提供「保存 / 取消」，Ctrl / ⌘ + 回车保存、Esc 取消；旧配置集的搜索即时生效并去掉与页签重复的标题；配置迁移检查的变化明细折叠显示。
 - **滚动容器**：只有 `main.content` 滚动。它同时是绝对定位元素的包含块，读屏用的隐藏文字（`.visually-hidden`）等绝对定位内容不会撑高整个文档、带着侧栏和顶栏一起滚动（角色页曾因此出现双重滚动与底部空白）。
 - **系统设置各页编排**：
@@ -984,7 +1013,7 @@ stateDiagram-v2
   - 审计：时间快捷范围（今天 / 近 7 天 / 近 30 天 / 自定义）与「隐藏登录与退出记录」；详情改为右侧抽屉，展示变更前后对照、权限增减与关联对象；按当前筛选导出。
   - 回收站：默认按删除批次展示（起始对象及连带对象统计），可整批恢复；「按对象」视图保留逐个勾选与批次筛选。
 - **其他控件**：分页当前页用 `light-9` 浅底；下拉菜单与下拉选项为内缩圆角项；空状态沿用 Element Plus 插画，填充改为蓝灰；带右侧按钮的数字输入框左对齐；保留原生下拉的位置（分页条数、渲染模板的单元与文件选择）使用 `.native-select`，外观与 Element Plus 输入框一致。
-- **操作列**：所有表格的操作列居中并在两侧留白。`DataTable` 的操作列、手写的 `el-table-column`（`class-name="operation-column"`）与 `.env-sheet` 表格的操作单元格共用一组规则；行内操作一律使用文字按钮，次要操作收进「更多」。状态一律用色标标签，不用纯文本。
+- **操作列**：所有表格的操作列居中并在两侧留白。`DataTable` 的操作列（`.13` 起为 CSS Grid 固定列）、仍手写的 `el-table-column`（`class-name="operation-column"`）与 `.env-sheet` 表格的操作单元格共用一组规则；行内操作一律使用文字按钮，次要操作收进「更多」。状态一律用色标标签，不用纯文本。
 - **工作台指标卡**：图标按对象区分色调（项目蓝、应用靛、服务青、待审批橙），悬停时卡片上浮。
 - **登录页**（`Login.vue`）：
   - 宽度 `≥ 860px` 时左右分栏：左侧为品牌渐变区（平台名称、一句定位、三项能力；高度不足 `660px` 时隐藏能力说明），右侧为登录表单。更窄时改为单列，品牌区收成顶部条。
@@ -1016,20 +1045,32 @@ stateDiagram-v2
 | `<= 1100px` | 构建页改为上下布局 |
 | `768–1050px` | 顶栏隐藏次级面包屑与用户名，搜索框收缩到 `140–225px` |
 | `768–1023px` | 平板默认收起侧栏，状态记在 `localStorage['swr-v4:tablet-collapsed']` |
-| `<= 767px` | 移动端抽屉导航、`44×44` 搜索按钮；表格转为卡片记录；环境配置可在卡片中编辑和保存，表单单列 |
+| `<= 767px` | 移动端抽屉导航、`44×44` 搜索按钮；列表转为卡片记录，卡片内可直接编辑和保存；表单单列 |
 
-  容器查询：`search`（`780/470/455/280px`）、`environment`（`870/650px`）、`.table-results`（`100cqi`）。
-- **列表与轮询**：
-  - 列表使用 `DataTable`、`SearchForm` / `ListSearch` 和 `ListPager`。长列表的分页栏停靠在可视区域底部，显示总数和桌面记录区间，窄栏可输入页码或选择每页条数。筛选和更改每页条数回到第 1 页。
+  容器查询：`search`（`780/470/455/280px`）、`environment`（`870/650px`）。
+- **列表（`DataTable`，`web/src/components/list/`、`web/src/composables/list/`，`.13` 重写）**：
+  - 服务端分页列表统一使用 `DataTable`，筛选用 `SearchForm` / `ListSearch`，分页用 `ListPager`。宽屏为表格：每行是同一列模板的 CSS Grid，弹性列按最小宽度比例分配剩余宽度；选择、序号、操作列固定，只在有内容滚到其下方时显示阴影；表头吸顶，截断的单元格共用一个悬停提示。窄屏（`<= 767px`）为卡片。环境工作区内的列表在自身框内滚动，表头、分页栏、批量修改条与步骤导航保持可见。
+  - 长列表的分页栏停靠在可视区域底部，显示总数和桌面记录区间，窄栏可输入页码或选择每页条数。筛选和更改每页条数回到第 1 页。
+  - 首次加载显示占位行，不显示遮罩；重新加载保留现有记录并显示轻量加载态。保存成功的行闪烁一次（减少动态效果时为静态底色）。
+  - 选择：`selectable` 打开选择列，`v-model:selected` 为本页所选行；有选择时在表头位置显示统一选择栏（本页全选、「已选择 N + 计量词」、页面经 `#selection` 提供的操作、取消选择）。重新加载、翻页或筛选清空选择。
+  - 键盘：带编辑或选择的列表中，同一时间只有一行在 Tab 顺序里；↑ / ↓ / Home / End 移动，Enter 或 F2 打开编辑，空格勾选。
+- **列表编辑（`useRowEditor`）**：
+  - 页面声明行如何生成草稿（`draft`）与如何保存（`save`），可选 `prepare`（打开前加载详情）、`validate`、`canSave`、`writable`（只读打开时显示「关闭」）、`guardQuery`（需要确认的 URL 键），交给 `DataTable` 的 `editor`。
+  - 列以 `editor` 声明单元格编辑器（`text`、`textarea`、`number`、`select`、`switch`、`password`），支持 `required`、`validate`、`disabled`、`when`、`placeholder`、`options`；复杂单元格用 `edit-<字段>` 插槽；放不下的字段用 `#row-editor` 在行下展开表单（底部同样为「取消 / 保存」与快捷键提示）；`#editing-actions` 在操作列追加按钮；`#row-detail` 按 `detail-key` 在行下展开详情。
+  - 单行编辑：「编辑」、双击行或在聚焦行上按 Enter / F2 打开，焦点落到第一个文本输入，操作列变为「取消 / 保存」。单行输入中 Enter 保存，多行输入与行下表单用 Ctrl / ⌘ + Enter，Esc 取消（下拉展开时先收起下拉）。保存中锁定输入；未修改直接收起。校验信息显示在单元格下（`role="alert"`、`aria-invalid`、`aria-describedby`），焦点移到第一个出错的输入；整行问题与保存失败显示在行下并保留草稿。保存后静默刷新、该行闪烁，焦点回到打开编辑的按钮或行。
+  - 有修改时，取消、打开其他行、翻页、筛选、切换页签或离开页面都先确认「放弃未保存的修改？」。
+  - 批量修改（页面提供 `saveBatch` 时，目前为环境配置）：本页可编辑单元格直接成为输入框，改动的单元格带底色与角标，行操作出现「还原」，列表底部吸附「已修改 N 项 · 放弃 · 保存」（N 按行计）；失败的行保留修改并在行下说明原因（批量接口目前整体成功或整体失败，失败时在底栏给出一条说明）。批量模式中打开单行编辑，「确定」把修改并入批量。
+  - 窄屏卡片使用同一套编辑：编辑器在卡片内，编辑中的卡片显示全部可编辑字段。新建记录仍使用弹窗。
+- **轮询与缓存**：
   - 环境公共配置、模板输入、发布中心及待办中心将页码保存在 URL。公共配置和模板输入还分别保留搜索条件与输出文件，刷新或返回可恢复查看位置。部署单元导航树独立滚动，窄屏上方选择单元、下方查看详情。
   - 后台定时轮询的页面（`Inbox` 15s、`Delivery`、`EnvironmentPreparations`、`EnvironmentReleases`）静默刷新，不闪烁遮罩；网络瞬断时只显示告警条。
   - 对象增删改与恢复后调用 `invalidateWorkspace()`，刷新 `30s` TTL 的 `/api/workspace/context` 缓存。
 - **请求超时（`web/src/api/http.ts` 的 `timeouts`）**：读取默认 `20s`；写操作默认 `90s`（集群预检、纳管分析与登记、接管预览等需要逐个访问集群）；集群类读取（发布预检 `release-target?validate=true`、集群命名空间发现）显式使用 `90s`；表单上传 `120s`，构建上传 `30m`。写操作超时提示“请求等待超时，结果未知，请刷新核对后再操作”，避免盲目重复提交。
   - 构建记录（`/api/jobs`）、发布记录（`/api/deployments`）和发布候选（`/api/services/{id}/builds`）均使用数据库 `COUNT` 与 `LIMIT/OFFSET`；权限、关联对象、关键字、状态和审批条件先于分页。工作台汇总及其余低频列表仍保留既有读取方式，后续按数据量优化。
-- **表单与脏状态（`useDraft`）**：
+- **表单与脏状态（`useLeaveGuard` / `useDraft`）**：
   - 业务表单使用顶置标签。个人账号和参数设置使用 `Fields` 行式表单，桌面标签宽 `148px`，手机标签位于控件上方。
   - 下拉框在 `change` 时校验，文本校验 `whitespace: true`。
-  - 路由切换、标签切换、弹窗关闭、配置行切换前调用 `allowed()`，用户确认放弃后立即 `clean()`；行内编辑的显式「取消」直接丢弃草稿。
+  - `useLeaveGuard` 统一离开确认：路由离开、页面声明的查询键变化和关闭标签页时，有未保存修改先确认，确认后丢弃；`useDraft` 在其上按草稿快照判断修改，弹窗关闭与列表编辑的取消同样先确认。
 - **弹窗宽度阶梯**：
 
 | 层级 | 组件 | 宽度 | 场景 |
@@ -1051,7 +1092,7 @@ stateDiagram-v2
 
 ## 12. 数据架构
 
-### 12.1 Schema 1–40 演进（`internal/store/migrations.json`）
+### 12.1 Schema 1–43 演进（`internal/store/migrations.json`）
 
 | Schema | 迁移标识 | 核心演进 |
 | --- | --- | --- |
@@ -1087,6 +1128,9 @@ stateDiagram-v2
 | 38 | `xac-preset-descriptions` | `common_render_keys.preset_value`；为已有公共键补上 XAC 全局预置的说明与参考值（§10.8） |
 | 39 | `environment-role-bindings` | `role_bindings.scope_type` 增加 `environment`（检查约束改为 `ck_role_bindings_scope`），命名空间角色可按环境授予（§6.3） |
 | 40 | `artifact-reference-keys` | `common_render_keys.sensitive`；按 ERP 配置制品 1.5.1.B327 补 5 个全局键、9 个敏感键与 2 个资源申请参数（§10.8） |
+| 41 | `site-seed-receipts` | `site_seed_receipts`（包名 + 环境编码唯一）记录现场铺底包已完成的环境（§10.10） |
+| 42 | `retire-unused-render-keys` | 退役 Schema 35 公共库中无人使用的 89 个键，删除各环境中仍只继承空值、未改过的对应行（§10.10） |
+| 43 | `xac-deployment-defaults` | 公共库中未改过的部署参数默认值改为 XAC 取值（§8.2） |
 
 - **迁移防篡改**：`schema_migrations.checksum` 只对迁移名称做哈希（v2 导入要逐行比对第 1–9 版，算法保持不变）。另有 `content_checksum` 覆盖名称与全部 SQL：升级前执行过的版本首次按当前定义登记，之后严格比对，不一致时拒绝启动并提示“已发布的迁移不得修改，请新增迁移版本”。`internal/store/migrations.lock` 登记每个已发布版本的内容哈希，单测 `TestReleasedMigrationsImmutable` 在 CI 阶段拦截对已发布迁移的修改；新增版本时在末尾追加一行。加载清单时还校验版本从 1 连续递增、名称唯一、SQL 非空，且末版本等于 `SchemaVersion`，否则拒绝启动，避免跳号或忘改常量导致迁移被静默跳过。
 - **v2 导入**：源库按连接用户的 `current_schema()` 读取表结构（openGauss 业务用户的表通常在同名 schema 中），第 9 版的任一表缺失即拒绝导入；每张表复制后与源库只读快照的行数核对。数据目录在目标事务提交前切换（暂存目录与目标同级，目标不得是挂载点），切换失败则整体回滚，提交失败则把目录退回暂存位置，重试从干净状态开始。
@@ -1095,14 +1139,14 @@ stateDiagram-v2
 
 Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验。构建和发布的业务数据、已有环境的调度档案保留。新环境的运行平台为 CCE，集群凭据与 CCE 云服务接口是两种连接方式。
 
-### 12.2 表分类（业务表共 75 张，另有 schema_migrations 元表；按 2026-11-28 源码与隔离库核对）
+### 12.2 表分类（业务表共 80 张，另有 schema_migrations 元表；按 Schema 42 隔离库核对）
 
 | 分类 | 表 | 规则 |
 | --- | --- | --- |
 | 核心 · 身份与治理 | `users`、`sessions`、`api_tokens`、`custom_roles`、`role_bindings`、`user_imports`、`audit_logs`、`settings`、`settings_revision`、`recycle_batches`、`recycle_items`、`recycle_restorations` | 正常演进 |
 | 核心 · 项目 / 应用 / 构建 | `projects`、`project_namespaces`、`project_registry_orgs`、`apps`、`jobs`、`app_config_artifacts`、`app_config_artifact_drafts`、`config_artifact_template` | 正常演进。`apps.data` 承载组织等治理字段，规划改为独立表（§4.6） |
 | 核心 · 连接与资源 | `resources`、`resource_versions`、`resource_dependencies`、`registry_connections`、`registry_push_versions`、`clusters`、`certificates`、`certificate_versions` | 版本列语义见 D-03 |
-| 核心 · 环境与配置 | `environments`、`environment_selections`、`environment_resource_slots`、`environment_requests`、`environment_checks`、`environment_preparations`、`environment_catalog`、`environment_app_templates`、`environment_baselines`、`environment_cluster_connections`、`environment_inherited`、`unit_config_values`、`unit_certificates`、`config_releases`、`config_release_items`、`config_certificate_refs`、`config_deprecations` | 正常演进 |
+| 核心 · 环境与配置 | `environments`、`environment_selections`、`environment_resource_slots`、`environment_requests`、`environment_checks`、`environment_preparations`、`environment_catalog`、`environment_app_templates`、`environment_baselines`、`environment_cluster_connections`、`environment_inherited`、`unit_config_values`、`unit_certificates`、`config_releases`、`config_release_items`、`config_certificate_refs`、`config_deprecations`、`common_render_keys`、`common_certificate_keys`、`infrastructure_config_keys`、`site_seed_receipts`、`operation_receipts` | 正常演进 |
 | 核心 · 服务与发布 | `namespaces`、`services`、`service_revisions`、`service_resource_bindings`、`service_takeovers`、`workload_targets`、`workload_templates`、`workload_template_versions`、`application_binding_requests`、`app_template_certificates`、`deployments`、`approvals`、`deployment_manifests`、`deployment_cluster_snapshots`、`deployment_active_targets`、`deployment_execution_steps`、`deployment_object_receipts` | 正常演进 |
 | 兼容（v2/v3 路径仍在引用） | `config_sets`、`config_set_versions`、`environment_profiles`、`ingress_profiles`、`environment_presets`、`preset_versions`、`parameter_sets`、`parameter_versions`、`registry_history`、`patch_scripts`、`service_secrets`、`migration_reviews` | 冻结新增功能，去留见 D-07 |
 | 废弃候选 | `deploy_targets` | 业务代码已无引用，只保留在 v2 导入表序（`internal/migration/copy.go`）中。删除前须再次核对，并通过 Schema 迁移处理 |
@@ -1391,10 +1435,14 @@ Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验�
 | UI-R11 | P2 | 角色页整页随文档滚动、底部露出空白：权限矩阵中读屏用的隐藏文字绝对定位且没有定位祖先，逃出内容区滚动容器撑高文档；权限分组按行排列，短分组被最高分组顶开留出空白 | §11.3 | **已整改（`.10`）**：内容区作为包含块；权限分组按列流式排布 |
 | UI-R12 | P3 | 环境管理各页的筛选区为两行高的表单（标签在上、查询 / 重置按钮）；部署单元配置进入后是空白页；集群准备记录标题与说明重复；环境卡片显示恒定的运行平台而缺少单元与发布信息；导入集群快照页把字段来源整段平铺（页面长达 2.6 万像素） | §11.3 | **已整改（`.10`）**：单行即时筛选、默认打开第一个部署单元、环境卡片与概览重排、来源折叠、新增环境分组 |
 | SEED-R01 | P1 | 新环境的敏感配置为空，ERP 配置制品 1.5.1.B327 引用的 JWT、KMS、SSL 等口令要逐个手工新增；制品引用的 5 个全局键与 2 个资源申请参数也没有铺底 | §10.8 | **已整改（`.11`）**：Schema 40 铺底，敏感键按敏感变量物化，EMPTY 作为运行时输入 |
-| SEED-R02 | P3 | **【建议，待确认】** 平台默认配置制品模板只有两行占位；可提供的真实制品 1.5.1.B327 属于 mit-base-mgmt 一个应用，含该应用的子应用编号、schema 与引擎名称，直接作为模板会带给所有应用 | §10.8 | 未处理：需确认以哪份制品作为平台模板，或去掉应用专属行后使用 |
+| SEED-R02 | P3 | 平台默认配置制品模板只有两行占位；可提供的真实制品 1.5.1.B327 属于 mit-base-mgmt 一个应用，含该应用的子应用编号、schema 与引擎名称，直接作为模板会带给所有应用 | §10.8 | **已整改（`.13`）**：模板改取现网全部二开单元共有的 233 个属性，单元专属的属性留给各应用制品，敏感属性按 XAC 敏感键放入 `config_secret`；未改过的旧占位模板在启动时替换 |
 | UI-R13 | P3 | 配置行内编辑的两个开关没有文字；敏感键没有值时仍要先选「填写新值」；没有键盘保存 / 取消；批量模式工具栏拥挤；资源申请参数的取值方式显示在分组列 | §11.3 | **已整改（`.11`）** |
 | UI-R14 | P3 | 渲染模板的文件列表看不出各文件的输入数量与缺值；资源台账行内编辑的保存按钮远离表单且没有键盘操作；应用关联资源没有关联进度汇总；旧配置集仍是两行筛选 | §11.3 | **已整改（`.12`）** |
-| ENV-R08 | P1 | **【缺口，待决策】** 全局配置每个环境只有一份取值，而共享配置包按命名空间渲染。一个环境关联多个命名空间且它们的现网共享文件取值不同（示例环境的两个命名空间有 33 个共享文件键，命名空间内各单元一致、命名空间之间不同）时，这些值无法归入全局，只能作为每个单元的快照观测重复出现在部署单元配置里；按当前模型发布共享配置会让两个命名空间得到同一份全局文件 | §10.3、§10.8 | **未整改**：单元列表把这类行标为「共享文件值」。需要先确定模型：为全局配置增加命名空间级取值，或要求共享配置不同的命名空间分属不同环境 |
+| ENV-R08 | P1 | **【缺口，待决策】** 全局配置每个环境只有一份取值，而共享配置包按命名空间渲染。一个环境关联多个命名空间且它们的现网共享文件取值不同（示例环境的两个命名空间有 33 个共享文件键，命名空间内各单元一致、命名空间之间不同）时，这些值无法归入全局，只能作为每个单元的快照观测重复出现在部署单元配置里；按当前模型发布共享配置会让两个命名空间得到同一份全局文件 | §10.3、§10.8 | **部分整改（`.13`）**：现场铺底包把命名空间之间不同的共享文件值记为项目覆盖（示例站点各项目只在一个命名空间），按 XAC 方式渲染的新部署单元按单元的有效配置生成自己的全局文件。一个项目跨两个取值不同的命名空间时仍无法表达，铺底包把这类键列入报告而不铺 |
+| UI-R15 | P2 | 列表编辑在各页各写一套：编辑行状态、草稿、按键、脏检查与批量条各不相同，有的页面取消直接丢弃修改，选择栏在授权页与配置页样式不一致；`el-table` 的展开行承载编辑器，窄屏卡片不能编辑 | §11.5 | **已整改（`.13`）**：`DataTable` 拆为 `list/` 部件与 `useRowEditor` 等组合函数，七个可编辑页面改用同一套单行编辑、批量修改、校验、键盘与离开确认；选择栏统一；首次加载为占位行 |
+| XAC-R24 | P1 | 平台新建的托管单元按平台自定的形态渲染（`-app` / `-service` 名称、ClusterIP 8080、HTTP 探针 8080、终止宽限 30 秒、三个卷挂同一共享 ConfigMap、默认无 Ingress 与日志目录），与 XAC 部署的标准 DU 和现网二开都不一致 | §8.2 | **已整改（`.13`）**：新建托管单元写入 `layout: xac`，按 XAC 1.6.4 k8s 包渲染；纳管与旧单元保持原形态；唯一有意差异是敏感值不走 XAC 私有 ConfigCenter 编码 |
+| SEED-R03 | P1 | 新装平台没有任何环境，SIT15 / UAT15 / PROD 的环境、命名空间、应用、待核验单元与全局配置要逐个环境手工导入快照、逐键填写；XAC 导出的全局配置中大量是其他产品的键 | §10.10 | **已整改（`.13`）**：现场铺底包在启动时一次铺好全部环境，只铺工作负载用到的键与 XAC CCE 模板的输入，敏感键只声明不带值，每个环境只铺一次 |
+| SEED-R04 | P2 | 公共库中 89 个键（APIG、CRM、LiveEvent、租户网络等）不被任何现网工作负载、配置制品或 XAC CCE 模板使用，却出现在每个环境的全局配置里 | §10.10 | **已整改（`.13`）**：Schema 42 退役这些键，未改过的环境行随之删除 |
 | UI-1…10 | P3 | 空状态沉底、短表单保存按钮远离输入框、关键词与反查输入框过窄、原生文件控件、原始时间串、配置键字体不一致、DU 推导规则不可见、环境抬头重复显示切片号、窄屏子页签被截断 | §11.5 | **已整改**：在隔离候选实例上按 1440 / 390 两种宽度逐页走查 108 个视图，无失败请求、控制台错误或页面级横向溢出 |
 
 复核后保留的改动：发布提交与领取改用咨询锁和 `SKIP LOCKED`、环境准备租约（§6.4）；接管外部共享引用（§3.5）；存量台账转 CCE 待核验（§8.1）；中止滚动验证与滚动诊断（§8.3）；线上漂移（§8.4）；CCE 签名协商持久化与续签证书回写（§9）；20 类资源（§10.4）；环境交付身份字段（§10.2）；配置废弃与反查（§10.8）。

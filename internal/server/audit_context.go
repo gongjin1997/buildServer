@@ -56,6 +56,7 @@ var auditActions = map[string]string{
 	"account_import.apply":     "导入账号",
 	"app.display_names.import": "批量设置应用中文名称", "project.registry_orgs.grant": "授权项目仓库组织", "build.reconcile": "核对构建结果",
 	"cluster.snapshot": "采集集群现状快照", "namespace.snapshot": "采集命名空间现状快照", "environment.cce_baseline.apply": "铺底 CCE 环境基线",
+	"environment.site_seed.apply": "现场铺底包铺底环境", "artifact_template.upgrade": "升级平台配置制品模板", "environment.site_seed.tier": "现场铺底包调整环境级别",
 	"environment.config.copy": "跨环境复制配置", "environment.config.import": "导入环境配置", "environment.system_config.reveal": "读取敏感环境配置",
 	"role.save": "保存角色", "role.create": "新增角色", "role.update": "更新角色", "role.delete": "删除角色",
 	"binding.create": "授予角色", "binding.update": "修改授权", "binding.revoke": "撤销授权", "audit.export": "导出操作审计",

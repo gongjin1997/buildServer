@@ -321,12 +321,12 @@ func enforceRuntimeConfiguration(i delivery.RenderInput, objects []store.Row, tr
 func reconcileLogEntry(current, generated any) []any {
 	result := []any{}
 	for _, raw := range store.Array(current) {
-		if store.Object(raw)["name"] != "logs" {
+		if !platformLogVolume(store.Object(raw)["name"]) {
 			result = append(result, raw)
 		}
 	}
 	for _, raw := range store.Array(generated) {
-		if store.Object(raw)["name"] == "logs" {
+		if platformLogVolume(store.Object(raw)["name"]) {
 			result = append(result, raw)
 		}
 	}
@@ -412,3 +412,6 @@ func baseObjectSwitches(i delivery.RenderInput, out []store.Row) map[string]bool
 	}
 	return active
 }
+
+// platformLogVolume names the log directory volume: ekslog for an XAC unit, logs for a unit created earlier.
+func platformLogVolume(name any) bool { return name == delivery.LogVolume || name == "logs" }

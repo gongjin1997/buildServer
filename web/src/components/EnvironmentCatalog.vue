@@ -6,13 +6,15 @@ import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { useListLocation } from '@/composables/useListLocation'
 import { api } from '@/api/http'
 import type { UnitBinding } from '@/api/services'
+import type { CatalogWrite } from '@/api/generated'
 import type { LegacyFields } from '@/api/legacy'
-import { confirmAction, useDraft } from '@/composables/workflow'
+import { confirmAction } from '@/composables/workflow'
+import { useRowEditor } from '@/composables/list/useRowEditor'
 import { errorMessage } from '@/domain/format'
 import { recycleObject } from '@/composables/useRecycle'
 import { useSession } from '@/stores/session'
 import { useResourceTypes } from '@/composables/useResourceTypes'
-import type { TableHandle } from '@/components/dataTable'
+import type { TableColumn, TableHandle } from '@/components/dataTable'
 import DataTable from './DataTable.vue'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
 import EnvironmentConfigValueField from './EnvironmentConfigValueField.vue'
@@ -52,77 +54,95 @@ async function search(reset = false) {
     stateDraft.value = ''
   }
 }
-async function leaveEdit() {
-  if (selected.value) {
-    if (!await confirmEditorChange()) return false
-    closeEdit()
-  }
-  return true
-}
+const leaveEdit = () => editor.leave()
 async function reload() {
   if (await leaveEdit()) await table.value?.reload()
 }
 defineExpose({ reload, leaveEdit })
 const base = computed(() => '/api/environments/' + props.environmentId + '/catalog')
-const selected = ref<LegacyFields>(),
-  busy = ref(false),
-  changingEditor = ref(false),
-  loadingOptions = ref(false),
-  error = ref(''),
-  optionsError = ref(''),
-  options = ref<LegacyFields>({ targets: [], apps: [], types: {} })
-const source = ref('value'),
-  field = ref(''),
-  value = ref(''),
-  parameterKey = ref(''),
-  description = ref(''),
-  secret = ref(false),
-  enabled = ref(false),
-  appId = ref(0),
-  targetKeys = ref<string[]>([]),
-  refreshKeys = ref<string[]>([])
-const { clean, allowed, dirty } = useDraft(computed(() => ({
-  source: source.value, field: field.value, value: value.value, enabled: enabled.value,
-  key: parameterKey.value, description: description.value, secret: secret.value,
-  appId: appId.value, targets: targetKeys.value, refresh: refreshKeys.value,
-})), {
-  watchQuery: (key) => !!selected.value && key.startsWith('catalog_'),
-  canNavigate: () => !busy.value && !changingEditor.value,
-})
-const customRequest = computed(() => selected.value?.category === 'request' && selected.value.groups?.includes('自定义'))
-const managesSecrets = computed(() => session.environment(props.environmentId, 'secret.manage'))
-const controlsDisabled = computed(() => busy.value || changingEditor.value)
-const isEditing = (row: LegacyFields) => selected.value?.id === row.id
-function changeSecret() {
-  value.value = ''
-  field.value = ''
-  targetKeys.value = []
-  refreshKeys.value = []
-  source.value = selected.value?.resource ? 'binding' : 'value'
+// How one catalog entry gets its value: typed in, bound to resource versions, kept or left unset.
+interface CatalogDraft {
+  source: string
+  field: string
+  value: string
+  key: string
+  description: string
+  secret: boolean
+  enabled: boolean
+  appId: number
+  targets: string[]
+  refresh: string[]
 }
-watch(source, (mode) => { if (mode === 'unset') enabled.value = false })
-const targetKey = (r: LegacyFields) => r.type + '/' + r.id
+/** A resource version an entry can be bound to; an entry's existing bindings (pins) have the same shape. */
+type CatalogTarget = { type: string; id: number; name?: string; version?: number | string; field?: string; keep?: boolean }
+/** GET .../catalog/options: bindable resource versions, applications and the attributes of each resource type. */
+type CatalogOptions = {
+  targets: CatalogTarget[]
+  apps: { id: number; name: string }[]
+  types: Record<string, { attributes?: Record<string, { secret?: boolean }> }>
+}
+const removing = ref(false),
+  loadingOptions = ref(false),
+  optionsError = ref(''),
+  options = ref<CatalogOptions>({ targets: [], apps: [], types: {} })
+const isCustomRequest = (row: LegacyFields) => row.category === 'request' && !!row.groups?.includes('自定义')
+const managesSecrets = computed(() => session.environment(props.environmentId, 'secret.manage'))
+const targetKey = (r: CatalogTarget) => r.type + '/' + r.id
+const editor = useRowEditor<LegacyFields, CatalogDraft>({
+  editable: row => !props.editingRequest && writable(row) && !removing.value,
+  draft: row => ({
+    source: row.bindings.length || row.resource ? 'binding' : row.secret && row.has_value ? 'keep' : 'value',
+    field: row.bindings[0]?.field || '',
+    value: row.secret ? '' : String(row.value ?? ''),
+    key: row.key,
+    description: row.description || '',
+    secret: !!row.secret,
+    enabled: !!(row.enabled || props.fixedCategory === 'request' && !row.has_value),
+    appId: props.fixedApp || row.app_id,
+    targets: row.bindings.map(targetKey),
+    refresh: [],
+  }),
+  guardQuery: key => key.startsWith(props.fixedApp ? 'app_bindings_' : 'catalog_'),
+  opened: () => {
+    options.value = { targets: [], apps: [], types: {} }
+    void loadOptions()
+  },
+  closed: () => {
+    optionsRequest?.abort()
+    loadingOptions.value = false
+    optionsError.value = ''
+  },
+  canSave: () => !loadingOptions.value && !optionsError.value && !removing.value,
+  validate: ({ row, draft }) => bodyOf(row, draft).problem,
+  save: ({ row, draft }) => api.put(base.value + '/' + row.id, bodyOf(row, draft).body),
+  saved: () => emit('saved'),
+})
+const selected = editor.row
+const controlsDisabled = computed(() => editor.busy.value || removing.value)
+function changeSecret(draft: CatalogDraft) {
+  Object.assign(draft, { value: '', field: '', targets: [], refresh: [], source: selected.value?.resource ? 'binding' : 'value' })
+}
 const possible = computed(() =>
-  options.value.targets.filter((r: LegacyFields) => {
+  options.value.targets.filter((r) => {
     const want = selected.value?.resource
-    return want ? r.type === (aliases[want] || want) : r.type !== 'certificate' || secret.value
+    return want ? r.type === (aliases[want] || want) : r.type !== 'certificate' || editor.draft.value?.secret
   }),
 )
-function originalPin(target: LegacyFields): LegacyFields | undefined {
-  return selected.value?.bindings.find((pin: LegacyFields) => targetKey(pin) === targetKey(target))
+function originalPin(target: CatalogTarget): CatalogTarget | undefined {
+  return selected.value?.bindings.find((pin: CatalogTarget) => targetKey(pin) === targetKey(target))
 }
-function retainedPin(target: LegacyFields) {
+function retainedPin(target: CatalogTarget, draft: CatalogDraft) {
   const pin = originalPin(target)
-  return pin && appId.value === selected.value?.app_id && (pin.field || '') === field.value
-    && !refreshKeys.value.includes(targetKey(target)) ? pin : undefined
+  return pin && draft.appId === selected.value?.app_id && (pin.field || '') === draft.field
+    && !draft.refresh.includes(targetKey(target)) ? pin : undefined
 }
-const updatedTargets = computed(() => possible.value.filter((target: LegacyFields) => {
+const updatedTargets = computed(() => possible.value.filter((target) => {
   const pin = originalPin(target)
-  return pin && targetKeys.value.includes(targetKey(target)) && String(pin.version) !== String(target.version)
+  return pin && editor.draft.value?.targets.includes(targetKey(target)) && String(pin.version) !== String(target.version)
 }))
-function toggleVersion(target: LegacyFields) {
+function toggleVersion(target: CatalogTarget, draft: CatalogDraft) {
   const key = targetKey(target)
-  refreshKeys.value = refreshKeys.value.includes(key) ? refreshKeys.value.filter(k => k !== key) : [...refreshKeys.value, key]
+  draft.refresh = draft.refresh.includes(key) ? draft.refresh.filter(k => k !== key) : [...draft.refresh, key]
 }
 const emit = defineEmits<{ saved: [] }>()
 const writable = (row: LegacyFields) => session.environment(props.environmentId, 'environment.config') && (!row.secret || managesSecrets.value)
@@ -130,14 +150,25 @@ async function onTransferred() {
   await table.value?.reload()
   emit('saved')
 }
-const columns = [
-  { field: 'key', title: '配置键', minWidth: 210 },
+type CatalogColumn = TableColumn<LegacyFields, CatalogDraft>
+const columns: CatalogColumn[] = [
+  { field: 'key', title: '配置键', minWidth: 210, editor: {
+    type: 'text', label: '申请参数名称', when: isCustomRequest,
+    validate: value => String(value ?? '').trim() ? undefined : '请填写申请参数名称。',
+  } },
   { field: 'groups', title: '分组 / 值来源', minWidth: 130 },
-  { field: 'value', title: '当前值', minWidth: 220 },
-  { field: 'description', title: '描述', minWidth: 200 },
+  { field: 'value', title: '当前值', minWidth: 220, editor: { type: 'custom' } },
+  { field: 'description', title: '描述', minWidth: 200, editor: { type: 'custom', when: isCustomRequest } },
   { field: 'category', title: '分类', minWidth: 110 },
-  { field: 'level', title: '归属', minWidth: 120 },
-  { field: 'enabled', title: '状态', minWidth: 96 },
+  { field: 'level', title: '归属', minWidth: 120, editor: {
+    type: 'select', prop: 'appId', label: '适用应用', filterable: true, when: row => row.category !== 'request',
+    disabled: row => !!row.app_id,
+    options: row => [
+      { label: row.level === 'application' ? '待映射应用' : '整个环境', value: 0 },
+      ...options.value.apps.map(app => ({ label: app.name, value: app.id })),
+    ],
+  } },
+  { field: 'enabled', title: '状态', minWidth: 96, editor: { type: 'switch', label: '启用', when: () => !props.fixedApp } },
 ]
 const instanceNames = computed(() => {
   const out = new Map<string,string[]>()
@@ -161,57 +192,21 @@ const bindingSummary = computed(() => {
   const linked = pageRows.value.filter(row => row.enabled && row.bindings?.length || localNames(row).length).length
   return { linked, pending: pageRows.value.length - linked, total: pageRows.value.length }
 })
-const activeColumns = computed(() => props.fixedApp ? [
+const activeColumns = computed<CatalogColumn[]>(() => props.fixedApp ? [
   {field:'binding_category',title:'类别',minWidth:88}, {field:'resource',title:'资源类型',minWidth:170},
-  {field:'value',title:'资源名称',minWidth:200}, {field:'enabled',title:'状态',minWidth:96},
+  {field:'value',title:'资源名称',minWidth:200,editor:{type:'custom'}}, {field:'enabled',title:'状态',minWidth:96},
 ] : props.fixedCategory
   ? ['key','value','enabled','description','groups'].map(field => { const column = columns.find(c => c.field === field)!; return { ...column, title: field === 'groups' ? '分组' : field === 'value' ? '值' : column.title } })
   : category.value ? columns.filter((column) => column.field !== 'category') : columns)
 const availableFields = computed(() => {
-  const r = possible.value.find((r: LegacyFields) => targetKeys.value.includes(targetKey(r)))
-  return Object.entries(options.value.types[r?.type]?.attributes || {})
-    .filter(([, f]) => !(f as LegacyFields).secret || secret.value)
+  const draft = editor.draft.value
+  const r = possible.value.find(r => draft?.targets.includes(targetKey(r)))
+  return Object.entries(options.value.types[r?.type ?? '']?.attributes || {})
+    .filter(([, f]) => !f.secret || draft?.secret)
     .map(([n]) => n)
 })
 let optionsRequest: AbortController | undefined
 onScopeDispose(() => optionsRequest?.abort())
-watch([base, q, category, state, location.page, location.size], () => {
-  if (selected.value) closeEdit()
-})
-function closeEdit() {
-  optionsRequest?.abort()
-  selected.value = undefined
-  loadingOptions.value = false
-  value.value = ''
-  error.value = ''
-  optionsError.value = ''
-  clean()
-}
-async function confirmEditorChange() {
-  if (busy.value || changingEditor.value) return false
-  changingEditor.value = true
-  try { return await allowed() }
-  finally { changingEditor.value = false }
-}
-async function edit(row: LegacyFields) {
-  if (props.editingRequest || selected.value?.id === row.id || !writable(row) || !await confirmEditorChange()) return
-  selected.value = row
-  error.value = ''
-  value.value = row.secret ? '' : row.value ?? ''
-  parameterKey.value = row.key
-  description.value = row.description || ''
-  secret.value = !!row.secret
-  enabled.value = row.enabled || props.fixedCategory === 'request' && !row.has_value
-  appId.value = props.fixedApp || row.app_id
-  source.value =
-    row.bindings.length || row.resource ? 'binding' : row.secret && row.has_value ? 'keep' : 'value'
-  field.value = row.bindings[0]?.field || ''
-  targetKeys.value = row.bindings.map(targetKey)
-  refreshKeys.value = []
-  clean()
-  options.value = {targets:[], apps:[], types:{}}
-  await loadOptions()
-}
 async function loadOptions() {
   optionsRequest?.abort()
   const request = new AbortController()
@@ -219,7 +214,7 @@ async function loadOptions() {
   loadingOptions.value = true
   optionsError.value = ''
   try {
-    const res = await api.get<LegacyFields>(base.value + '/options', {}, request.signal)
+    const res = await api.get<CatalogOptions>(base.value + '/options', {}, request.signal)
     if (!request.signal.aborted) options.value = res
   } catch (e) {
     if (!request.signal.aborted) optionsError.value = e instanceof Error ? e.message : '资源选项加载失败'
@@ -228,71 +223,66 @@ async function loadOptions() {
   }
 }
 async function removeParameter() {
-  if (!customRequest.value || !selected.value || busy.value || changingEditor.value) return
-  changingEditor.value = true
+  const row = selected.value, draft = editor.draft.value
+  if (!row || !draft || !isCustomRequest(row) || controlsDisabled.value) return
+  if (!await confirmAction('移除申请参数？', '该参数将从当前环境的申请中停用。')) return
+  const path = base.value
+  removing.value = true
+  editor.error.value = ''
   try {
-    if (!await confirmAction('移除申请参数？', '该参数将从当前环境的申请中停用。')) return
+    await api.put(path + '/' + row.id, {
+      enabled: false, app_id: draft.appId, project_id: props.fixedProject,
+      base_version: draft.appId && draft.appId !== row.app_id ? 0 : row.version,
+    })
+    if (path !== base.value || selected.value?.id !== row.id) return
+    editor.close()
+    await table.value?.reload()
+    emit('saved')
+  } catch (e) {
+    if (path === base.value && selected.value?.id === row.id) editor.error.value = errorMessage(e, '参数保存失败')
   } finally {
-    changingEditor.value = false
+    removing.value = false
   }
-  await save(true)
 }
 async function recycleField(row: LegacyFields) {
-  if (props.editingRequest || !writable(row) || !row.can_recycle || !await confirmEditorChange()) return
+  if (props.editingRequest || !writable(row) || !row.can_recycle || !await editor.leave()) return
   if (await recycleObject('config_field', row.id)) {
     await table.value?.reload()
     emit('saved')
   }
 }
-async function save(remove = false) {
-  const r = selected.value
-  if (!r || !writable(r) || controlsDisabled.value || loadingOptions.value || !remove && optionsError.value) return
-  const path = base.value
-  busy.value = true
-  error.value = ''
-  try {
-    const body: LegacyFields = {
-      enabled: props.fixedApp ? targetKeys.value.length > 0 : !remove && enabled.value,
-      app_id: appId.value, project_id: props.fixedProject,
-      base_version: appId.value && appId.value !== r.app_id ? 0 : r.version,
-    }
-    if (!remove) {
-      if (customRequest.value) {
-        if (!parameterKey.value.trim()) throw new Error('请填写申请参数名称。')
-        if (parameterKey.value.trim() !== r.key) body.key = parameterKey.value.trim()
-        if (description.value !== (r.description || '')) body.description = description.value
-        if (secret.value !== !!r.secret) body.secret = secret.value
-      }
-      if (source.value === 'binding') {
-        const preserveBinding = refreshKeys.value.length === 0 && appId.value === r.app_id && targetKeys.value.length === r.bindings.length
-          && r.bindings.every((binding: LegacyFields) => targetKeys.value.includes(targetKey(binding)) && (binding.field || '') === field.value)
-        if (!preserveBinding) {
-          const byKey = new Map(possible.value.map((target: LegacyFields) => [targetKey(target),target]))
-          const targets = targetKeys.value.map(key => byKey.get(key) as LegacyFields).filter(Boolean)
-          if ((!props.fixedApp && !targets.length) || targets.length !== targetKeys.value.length)
-            throw new Error('请选择当前可用的资源版本。')
-          body.bindings = targets.map((target: LegacyFields) => {
-            const pin = retainedPin(target)
-            return { type: target.type, id: target.id, version: pin?.version ?? target.version, field: field.value, ...(pin ? { keep: true } : {}) }
-          })
-        }
-      } else if (source.value !== 'keep') body.value = source.value === 'unset' ? null : value.value
-    }
-    await api.put(path + '/' + r.id, body)
-    if (path !== base.value || selected.value?.id !== r.id) return
-    closeEdit()
-    await table.value?.reload()
-    emit('saved')
-  } catch (e) {
-    if (path === base.value && selected.value?.id === r.id) error.value = errorMessage(e, '参数保存失败')
-  } finally {
-    busy.value = false
+/** The request body of a draft, or what is wrong with it. */
+function bodyOf(r: LegacyFields, draft: CatalogDraft): { body?: CatalogWrite & { project_id?: number }; problem?: string } {
+  const body: CatalogWrite & { project_id?: number } = {
+    enabled: props.fixedApp ? draft.targets.length > 0 : draft.enabled,
+    app_id: draft.appId, project_id: props.fixedProject,
+    base_version: draft.appId && draft.appId !== r.app_id ? 0 : r.version,
   }
+  if (isCustomRequest(r)) {
+    if (!draft.key.trim()) return { problem: '请填写申请参数名称。' }
+    if (draft.key.trim() !== r.key) body.key = draft.key.trim()
+    if (draft.description !== (r.description || '')) body.description = draft.description
+    if (draft.secret !== !!r.secret) body.secret = draft.secret
+  }
+  if (draft.source === 'binding') {
+    const preserveBinding = draft.refresh.length === 0 && draft.appId === r.app_id && draft.targets.length === r.bindings.length
+      && r.bindings.every((binding: CatalogTarget) => draft.targets.includes(targetKey(binding)) && (binding.field || '') === draft.field)
+    if (!preserveBinding) {
+      const byKey = new Map(possible.value.map(target => [targetKey(target), target]))
+      const targets = draft.targets.map(key => byKey.get(key)).filter((target): target is CatalogTarget => !!target)
+      if ((!props.fixedApp && !targets.length) || targets.length !== draft.targets.length) return { problem: '请选择当前可用的资源版本。' }
+      body.bindings = targets.map(target => {
+        const pin = retainedPin(target, draft)
+        return { type: target.type, id: target.id, version: pin?.version ?? target.version, field: draft.field, ...(pin ? { keep: true } : {}) }
+      })
+    }
+  } else if (draft.source !== 'keep') body.value = draft.source === 'unset' ? null : draft.value
+  return { body }
 }
 </script>
 <template>
   <div class="stack">
-    <!-- @vue-generic {LegacyFields} -->
+    <!-- @vue-generic {LegacyFields, CatalogDraft} -->
     <DataTable
       ref="table"
       :endpoint="base"
@@ -303,8 +293,7 @@ async function save(remove = false) {
       @paginate="location.paginate"
       :actions="session.environment(props.environmentId, 'environment.config')"
       :action-width="fixedCategory === 'request' ? 180 : 124"
-      inline-edit
-      :editing-row-key="selected?.id"
+      :editor="editor"
       @loaded="pageLoaded"
     >
       <template v-if="fixedCategory === 'request'" #operations>
@@ -343,14 +332,11 @@ async function save(remove = false) {
           <span v-if="bindingSummary.pending" class="is-pending"><strong>{{ bindingSummary.pending }}</strong> 项待关联</span>
           <span class="muted">共 {{ bindingSummary.total }} 项</span>
         </p>
-        <el-alert v-if="error || optionsError" class="catalog-feedback" :title="error || optionsError" type="error" show-icon :closable="false">
-          <el-button v-if="optionsError" link type="primary" :disabled="controlsDisabled" @click="loadOptions">重新加载资源选项</el-button>
+        <el-alert v-if="optionsError" class="catalog-feedback" :title="optionsError" type="error" show-icon :closable="false">
+          <el-button link type="primary" :disabled="controlsDisabled" @click="loadOptions">重新加载资源选项</el-button>
         </el-alert>
       </template>
-      <template #cell-key="{ row }">
-        <el-input v-if="isEditing(row) && customRequest" v-model="parameterKey" aria-label="申请参数名称" :disabled="controlsDisabled" />
-        <span v-else class="config-key">{{ row.key }}</span>
-      </template>
+      <template #cell-key="{ row }"><span class="config-key">{{ row.key }}</span></template>
       <template #cell-binding_category="{row}">{{ row.key.startsWith('application::') ? '应用资源' : '基础设施' }}</template>
       <template #cell-resource="{row}">
         <template v-if="resourceLabel(row.resource)">{{ resourceLabel(row.resource) }}<small class="type-key">{{ row.resource }}</small></template>
@@ -358,75 +344,68 @@ async function save(remove = false) {
       </template>
       <template #cell-category="{ row }">{{ tables[row.category as keyof typeof tables] }}</template>
       <template #cell-groups="{ row }"><span>{{ row.groups.join('、') || '—' }}</span></template>
-      <template #cell-level="{ row }">
-        <el-select v-if="isEditing(row) && row.category !== 'request'" v-model="appId" aria-label="适用应用"
-          :disabled="controlsDisabled || !!row.app_id" filterable>
-          <el-option :label="row.level === 'application' ? '待映射应用' : '整个环境'" :value="0" />
-          <el-option v-for="app in options.apps" :key="app.id" :label="app.name" :value="app.id" />
-        </el-select>
-        <span v-else>{{ row.app_name || levels[row.level] }}</span>
-      </template>
-      <template #cell-value="{ row }">
-        <div v-if="isEditing(row)" class="request-value-editor">
+      <template #cell-level="{ row }"><span>{{ row.app_name || levels[row.level] }}</span></template>
+      <template #edit-value="{ row, draft, disabled }">
+        <div class="request-value-editor">
           <!-- How the value is supplied sits next to the value it decides. -->
-          <el-select v-model="source" aria-label="值来源" class="request-source" :disabled="controlsDisabled">
-            <el-option v-if="row.has_value && row.secret && secret" label="保留原值" value="keep" />
+          <el-select v-model="draft.source" aria-label="值来源" class="request-source" :disabled="disabled || removing"
+            @change="(mode: string) => { if (mode === 'unset') draft.enabled = false }">
+            <el-option v-if="row.has_value && row.secret && draft.secret" label="保留原值" value="keep" />
             <el-option v-if="!row.resource" label="填写值" value="value" />
             <el-option label="绑定资源" value="binding" />
             <el-option label="设为待填写" value="unset" />
           </el-select>
-          <EnvironmentConfigValueField v-if="source === 'value'" inline :model-value="value" :secret="secret"
+          <EnvironmentConfigValueField v-if="draft.source === 'value'" inline :model-value="draft.value" :secret="draft.secret"
             :type="row.type" :choices="(row.choices || []).map((c: LegacyFields | string) => typeof c === 'string' ? { label: c, value: c } : c)"
-            label="申请参数值" :disabled="controlsDisabled" @update:model-value="value = String($event ?? '')" />
-          <div v-else-if="source === 'binding'" class="catalog-controls">
-            <el-select v-model="targetKeys" aria-label="资源版本" multiple filterable collapse-tags
-              :disabled="controlsDisabled" :loading="loadingOptions" :multiple-limit="row.category === 'architecture' ? 0 : 1">
+            label="申请参数值" :disabled="disabled || removing" @update:model-value="draft.value = String($event ?? '')" />
+          <div v-else-if="draft.source === 'binding'" class="catalog-controls">
+            <el-select v-model="draft.targets" aria-label="资源版本" multiple filterable collapse-tags
+              :disabled="disabled || removing" :loading="loadingOptions" :multiple-limit="row.category === 'architecture' ? 0 : 1">
               <el-option v-for="item in possible" :key="targetKey(item)" :value="targetKey(item)"
-                :label="item.name + ' · ' + item.type + ' · ' + (retainedPin(item)?.version ?? item.version)" />
+                :label="item.name + ' · ' + item.type + ' · ' + (retainedPin(item, draft)?.version ?? item.version)" />
             </el-select>
-            <el-select v-if="availableFields.length && row.category !== 'architecture'" v-model="field" aria-label="资源属性"
-              :disabled="controlsDisabled" clearable placeholder="资源名称">
+            <el-select v-if="availableFields.length && row.category !== 'architecture'" v-model="draft.field" aria-label="资源属性"
+              :disabled="disabled || removing" clearable placeholder="资源名称">
               <el-option v-for="item in availableFields" :key="item" :value="item" />
             </el-select>
             <div v-if="updatedTargets.length" class="catalog-versions">
               <el-button v-for="target in updatedTargets" :key="targetKey(target)" link type="primary"
-                :disabled="controlsDisabled" :title="target.name + ' · 已固定 ' + originalPin(target)?.version + '，可用 ' + target.version"
-                @click="toggleVersion(target)">{{ refreshKeys.includes(targetKey(target)) ? '保留固定版本' : '使用当前版本' }}</el-button>
+                :disabled="disabled || removing" :title="target.name + ' · 已固定 ' + originalPin(target)?.version + '，可用 ' + target.version"
+                @click="toggleVersion(target, draft)">{{ draft.refresh.includes(targetKey(target)) ? '保留固定版本' : '使用当前版本' }}</el-button>
             </div>
           </div>
-          <span v-else class="muted">{{ source === 'keep' ? '已设置' : '待填写' }}</span>
+          <span v-else class="muted">{{ draft.source === 'keep' ? '已设置' : '待填写' }}</span>
         </div>
-        <span v-else-if="fixedApp && !row.bindings.length && localNames(row).length">{{ localNames(row).join('、') }}</span>
+      </template>
+      <template #cell-value="{ row }">
+        <span v-if="fixedApp && !row.bindings.length && localNames(row).length">{{ localNames(row).join('、') }}</span>
         <span v-else-if="!row.bindings.length && (fixedApp || !row.has_value)" class="empty-dash">—</span>
         <template v-else>{{ row.bindings.length
           ? row.bindings.map((b: LegacyFields) => b.name + ' · ' + b.version).join('、')
           : row.secret ? '已设置' : row.value === '' ? '空字符串' : row.value }}</template>
       </template>
-      <template #cell-description="{ row }">
-        <div v-if="isEditing(row) && customRequest" class="catalog-controls">
-          <EnvironmentConfigValueField inline :model-value="description" label="申请参数说明" placeholder="说明"
-            :disabled="controlsDisabled" @update:model-value="description = String($event ?? '')" />
-          <el-switch v-model="secret" aria-label="敏感参数" active-text="敏感"
-            :disabled="controlsDisabled || !managesSecrets" @change="changeSecret" />
+      <template #edit-description="{ draft, disabled }">
+        <div class="catalog-controls">
+          <EnvironmentConfigValueField inline :model-value="draft.description" label="申请参数说明" placeholder="说明"
+            :disabled="disabled || removing" @update:model-value="draft.description = String($event ?? '')" />
+          <el-switch v-model="draft.secret" aria-label="敏感参数" active-text="敏感"
+            :disabled="disabled || removing || !managesSecrets" @change="changeSecret(draft)" />
         </div>
-        <span v-else>{{ row.description || '—' }}</span>
       </template>
+      <template #cell-description="{ row }"><span>{{ row.description || '—' }}</span></template>
       <template #cell-enabled="{ row }">
         <el-tag v-if="fixedApp" size="small" effect="light" disable-transitions
           :type="row.enabled && row.bindings.length ? 'success' : localNames(row).length ? 'primary' : 'info'">{{ row.enabled && row.bindings.length ? '应用已关联' : localNames(row).length ? '实例已关联' : '待关联' }}</el-tag>
-        <el-switch v-else-if="isEditing(row)" v-model="enabled" aria-label="启用" :disabled="controlsDisabled" />
         <el-tag v-else size="small" effect="light" disable-transitions
           :type="row.support === 'inventory' ? 'info' : !row.enabled ? 'info' : row.has_value || row.bindings.length ? 'success' : 'warning'">{{ row.support === 'inventory' ? '登记项' : !row.enabled ? '未启用' : row.has_value || row.bindings.length ? '已启用' : '待填写' }}</el-tag>
       </template>
+      <template #editing-actions="{ row }">
+        <el-button v-if="isCustomRequest(row) && row.enabled" link type="danger" aria-label="移除申请参数" title="移除申请参数"
+          :disabled="controlsDisabled || loadingOptions" @click="removeParameter">移除</el-button>
+      </template>
       <template #actions="{ row }">
-        <template v-if="isEditing(row)">
-          <el-button v-if="customRequest && row.enabled" link type="danger" aria-label="移除申请参数" title="移除申请参数"
-            :disabled="controlsDisabled || loadingOptions" @click="removeParameter">移除</el-button>
-          <el-button size="small" :disabled="controlsDisabled" @click="closeEdit">取消</el-button>
-          <el-button size="small" type="primary" :loading="busy" :disabled="!dirty || loadingOptions || !!optionsError || changingEditor" @click="save()">保存</el-button>
-        </template>
-        <template v-else-if="writable(row)">
-          <el-button link type="primary" :disabled="controlsDisabled || editingRequest" @click="edit(row)">
+        <template v-if="writable(row)">
+          <el-button link type="primary" :disabled="controlsDisabled || editingRequest" @click="editor.open(row)">
             {{ fixedApp ? '编辑关联' : fixedCategory === 'request' ? '编辑' : '配置' }}
           </el-button>
           <el-button v-if="row.can_recycle && !fixedApp" link class="quiet-danger" :disabled="controlsDisabled || editingRequest" @click="recycleField(row)">删除</el-button>

@@ -83,9 +83,9 @@ func TestRenderSixKindsAndHPAScaling(t *testing.T) {
 func TestRenderIngressJoinsSharedELBListener(t *testing.T) {
 	spec := Merge(Defaults.Spec, store.Row{"ingress": store.Row{"enabled": true}})
 	profile := store.Clone(Defaults.Profile)
-	profile["ingress_entry"] = store.Row{"elb_id": "86ff37cb-072f-4f9f-a864-092287473980", "elb_class": "performance", "port": 443,
-		"listener_master_ingress": "ccs-op-uat15/ops-common-service-ingress", "certificate_ids": []any{"7a7aa950f7564bfca257caa41b26075e"}}
-	objects, err := Render(RenderInput{ServiceID: 5, RevisionID: 1, Name: "cnnc-sip-ioa-uat01", Namespace: "cnnc-sip-uat15", Image: "swr.example/metaerp_sdk/cnnc-coding-sip-ioa@sha256:" + strings.Repeat("a", 64), Spec: spec, Profile: profile, Config: store.Row{}})
+	profile["ingress_entry"] = store.Row{"elb_id": "elb-id-1", "elb_class": "performance", "port": 443,
+		"listener_master_ingress": "shared-ns/shared-ingress", "certificate_ids": []any{"cert-id-1"}}
+	objects, err := Render(RenderInput{ServiceID: 5, RevisionID: 1, Name: "orders", Namespace: "orders-test", Image: "registry.example/team/orders@sha256:" + strings.Repeat("a", 64), Spec: spec, Profile: profile, Config: store.Row{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestRenderIngressJoinsSharedELBListener(t *testing.T) {
 			continue
 		}
 		annotations := store.Object(store.Object(o["metadata"])["annotations"])
-		if annotations["kubernetes.io/elb.listener-master-ingress"] != "ccs-op-uat15/ops-common-service-ingress" || annotations["kubernetes.io/elb.id"] != "86ff37cb-072f-4f9f-a864-092287473980" {
+		if annotations["kubernetes.io/elb.listener-master-ingress"] != "shared-ns/shared-ingress" || annotations["kubernetes.io/elb.id"] != "elb-id-1" {
 			t.Fatalf("ingress annotations = %v", annotations)
 		}
 		return

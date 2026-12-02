@@ -8,8 +8,8 @@ func TestSharedRuntimeOwnershipAcrossApplications(t *testing.T) {
 		u := units[n]
 		return Field{Key: key, Category: CategoryRuntime, Scope: ScopeUnit, Unit: u.Key, AppKey: u.AppKey, Value: &value, Source: u.Key + " <- ns/ConfigMap/props#" + file}
 	}
-	const custom = "application-custom.properties"
-	left, right := observed("feature.enabled", "true", 0, custom), observed("feature.enabled", "true", 1, custom)
+	const shared, custom = "application-global.properties", "application-custom.properties"
+	left, right := observed("feature.enabled", "true", 0, shared), observed("feature.enabled", "true", 1, shared)
 	tests := []struct {
 		name   string
 		change func(*Field, *Field)
@@ -21,6 +21,9 @@ func TestSharedRuntimeOwnershipAcrossApplications(t *testing.T) {
 		{"secret", func(a, b *Field) { b.Secret = true; b.Value = nil }, false},
 		{"different source channels", func(a, b *Field) { b.Source = units[1].Key + " <- ns/ConfigMap/vars#feature.enabled" }, false},
 		{"application identity", func(a, b *Field) { a.Key = "IAM_ACCOUNT"; b.Key = a.Key }, false},
+		{"application custom files", func(a, b *Field) {
+			a.Source, b.Source = units[0].Key+" <- ns/ConfigMap/props#"+custom, units[1].Key+" <- ns/ConfigMap/props#"+custom
+		}, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

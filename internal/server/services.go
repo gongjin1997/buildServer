@@ -260,7 +260,12 @@ func (s *Server) serviceRoutes() {
 		if e != nil {
 			return nil, e
 		}
-		spec, e := delivery.NormalizeSpec(store.Object(m["spec"]))
+		raw := store.Object(m["spec"])
+		if _, given := raw["layout"]; !given && raw["mode"] != "image_only" {
+			// A client that does not know the layout keeps the unit's.
+			raw["layout"] = store.Object(r["spec"])["layout"]
+		}
+		spec, e := delivery.NormalizeSpec(raw)
 		if e != nil {
 			return nil, invalid(e.Error())
 		}
@@ -285,6 +290,9 @@ func (s *Server) serviceRoutes() {
 		}
 		if old["mode"] == "managed" && (store.Digest(old["names"]) != store.Digest(spec["names"]) || old["base"] != spec["base"] || store.Object(old["container"])["name"] != store.Object(spec["container"])["name"]) {
 			return nil, invalid("已有服务不能更换对象命名或目标容器")
+		}
+		if old["mode"] == "managed" && store.String(old["layout"]) != store.String(spec["layout"]) {
+			return nil, invalid("已有部署单元不能更换配置布局")
 		}
 		e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
 			current, e := store.One(q.Context(), tx, "SELECT current_revision_id FROM services WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", q.ID())
@@ -525,6 +533,7 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 	if e != nil {
 		return nil, nil, e
 	}
+	profile = delivery.ProfileFor(store.Object(svc["spec"]), profile)
 	t, _ := ctx.Value(unitTargetKey{}).(unitTarget)
 	t.Environment = store.Int(ns["environment_id"])
 	t.Service = store.Int(svc["id"])
@@ -549,6 +558,9 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		t.ArtifactRefs["JAVA_OPTS"] = true
 		t.ArtifactRefs["image.additional.java.opts"] = true
 	}
+	if delivery.IsXAC(store.Object(svc["spec"])) {
+		t.ArtifactRefs = xacUnitRefs(t.ArtifactRefs)
+	}
 	ctx = context.WithValue(ctx, unitTargetKey{}, t)
 	config, e := s.effective(ctx, store.Int(ns["id"]), store.Int(svc["project_id"]), store.Int(svc["id"]), false)
 	if e != nil {
@@ -564,10 +576,27 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		return nil, nil, err
 	}
 	specInput := store.Object(svc["spec"])
+	// A unit created with XAC's layout renders XAC's config packages, with or without an artifact (an empty one).
+	// A unit created earlier keeps its projection: the artifact with the namespace-shared package, or the shared
+	// package alone. XAC's switches are read before the projection narrows the configuration.
+	xacUnit := delivery.IsXAC(specInput) && specInput["mode"] != "image_only" && !t.Native
+	var tlsEnabled bool
+	var appID string
+	if xacUnit {
+		tlsEnabled, appID = unitTLS(config), unitAppID(svc, config)
+	}
 	var artifactTrace delivery.WorkloadSources
 	var artifactMissing []store.Row
-	if configPack != nil {
-		config, specInput, artifactTrace, artifactMissing, e = s.projectArtifact(ctx, svc, ns, profile, specInput, config, version, configPack)
+	if xacUnit || configPack != nil {
+		project := s.projectArtifact
+		pack := configPack
+		if xacUnit {
+			project = s.projectXACArtifact
+			if pack == nil {
+				pack = &configartifact.Package{Global: map[string]string{}, Secret: map[string]string{}}
+			}
+		}
+		config, specInput, artifactTrace, artifactMissing, e = project(ctx, svc, ns, profile, specInput, config, version, pack)
 		if e != nil {
 			return nil, nil, e
 		}
@@ -625,7 +654,7 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 			return nil, nil, err
 		}
 	}
-	renderInput := delivery.RenderInput{ServiceID: store.Int(svc["id"]), RevisionID: store.Int(svc["current_revision_id"]), DeploymentID: deploymentID, Name: store.String(svc["name"]), Namespace: store.String(ns["name"]), Image: image, Spec: spec, Profile: profile, Config: config}
+	renderInput := delivery.RenderInput{ServiceID: store.Int(svc["id"]), RevisionID: store.Int(svc["current_revision_id"]), DeploymentID: deploymentID, Name: store.String(svc["name"]), Namespace: store.String(ns["name"]), Image: image, AppID: appID, TLS: tlsEnabled, Spec: spec, Profile: profile, Config: config}
 	if workTemplate != nil {
 		renderInput.PreStopAction = workTemplate.PreStopAction
 	}

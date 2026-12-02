@@ -199,7 +199,7 @@ func (s *Server) restoreLegacySnapshot(ctx context.Context, objects []store.Row,
 }
 func checkNamespaceSpec(spec, profile, policy store.Row, nsNames ...string) error {
 	defaults := store.Row{"service_types": []any{"ClusterIP"}, "max_replicas": 10, "hpa_enabled": false, "require_readiness_probe": true, "resources": store.Row{"require_limits": true}, "ingress": store.Row{"enabled": false, "host_suffixes": []any{}}}
-	policy = delivery.Merge(defaults, policy)
+	policy = delivery.Merge(defaults, xacPolicy(spec, policy))
 	service := store.Object(spec["service"])
 	if store.Bool(service["enabled"]) {
 		found := false
@@ -280,3 +280,12 @@ func templateValue(attrs store.Row, pattern string) string {
 }
 
 var _ = fmt.Sprint
+
+// xacPolicy admits what XAC's image package renders for an XAC unit, a NodePort Service, an ELB Ingress and an
+// HPA, in a namespace whose policy says nothing about them. Settings the namespace policy states still decide.
+func xacPolicy(spec, policy store.Row) store.Row {
+	if !delivery.IsXAC(spec) {
+		return policy
+	}
+	return delivery.Merge(store.Row{"service_types": []any{"ClusterIP", "NodePort"}, "hpa_enabled": true, "ingress": store.Row{"enabled": true}}, policy)
+}

@@ -16,31 +16,33 @@ func (t *WorkloadTemplate) Structure() (map[string]string, error) {
 	const container = "swr-template-container"
 	mounts := []any{}
 	files := []any{}
+	// The file groups of XAC's k8s packages: <unit>-properties and <unit>-production-config (pkg/global/k8s),
+	// <unit>-certs-secret (pkg/secret/k8s), and the platform's Secret for an artifact's private properties.
 	for _, group := range []struct {
-		suffix string
-		kind   string
-		keys   []string
+		name string
+		kind string
+		keys []string
 	}{
 		{"properties", "files", []string{"application-custom.properties"}},
-		{"production-config", "files", []string{"application.properties", "application-global.properties", "log4j2-std.xml"}},
-		{"secret-properties", "secret_files", []string{"application-secret.properties"}},
-		{"env-secret", "secret_files", []string{"__SWR_CERT_FILENAME__"}},
+		{"production", "files", []string{"application.properties", "application-global.properties", "log4j2-std.xml"}},
+		{name + "-secret-properties", "secret_files", []string{"application-secret.properties"}},
+		{"certs", "secret_files", []string{"__SWR_CERT_FILENAME__"}},
 	} {
-		n := name + "-" + group.suffix
 		entries := []any{}
 		for _, key := range group.keys {
 			entries = append(entries, store.Row{"key": key, "value": "__SWR_FILE__"})
 			path := "/app/config/" + key
-			if group.suffix == "env-secret" {
+			if group.name == "certs" {
 				path = "/__SWR_CERT_MOUNT__"
 			}
-			mounts = append(mounts, store.Row{"config": n, "file_key": key, "path": path})
+			mounts = append(mounts, store.Row{"config": group.name, "file_key": key, "path": path})
 		}
-		files = append(files, store.Row{"name": n, "kind": group.kind, "entries": entries})
+		files = append(files, store.Row{"name": group.name, "kind": group.kind, "entries": entries})
 	}
+	// The structure shows what a unit created now renders: XAC's layout.
 	input := RenderInput{Name: name, Namespace: namespace, Image: "__SWR_IMAGE__", PreStopAction: t.PreStopAction, Config: store.Row{
 		"env": []any{store.Row{"key": "RUNTIME_KEY", "value": "__SWR_EFFECTIVE__"}}, "secret_env": []any{store.Row{"key": "SECRET_KEY"}}, "files": files,
-	}, Spec: store.Row{"mounts": mounts, "ingress": store.Row{"enabled": true}, "container": store.Row{"name": container}}, Profile: Defaults.Profile}
+	}, Spec: XACSpec(store.Row{"mounts": mounts, "ingress": store.Row{"enabled": true}, "container": store.Row{"name": container}}), Profile: XACProfile()}
 	if t.PreStopAction == "exec" {
 		input.Spec["workload"] = store.Row{"pre_stop_seconds": 1}
 	}

@@ -785,6 +785,8 @@ func initialProfileFrom(ctx context.Context, db store.Queryer, nid int64) (store
 	if store.Int(ns["environment_id"]) == 0 {
 		return profile, nil
 	}
+	// An environment namespace hosts units with XAC's layout.
+	profile = delivery.XACProfile()
 	env, e := store.One(ctx, db, "SELECT preset_id,preset_version,platform FROM environments WHERE id=$1 AND deleted_at IS NULL", ns["environment_id"])
 	if e != nil {
 		return nil, e

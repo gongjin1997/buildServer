@@ -7,7 +7,6 @@ import EnvironmentConfigValueField from './EnvironmentConfigValueField.vue'
 defineProps<{
   open: boolean
   copying: boolean
-  batch: boolean
   busy: boolean
   error: string
   kinds: { value: string; label: string }[]
@@ -25,7 +24,7 @@ const emit = defineEmits<{ close: []; save: [] }>()
     :model-value="open"
     :title="copying ? '复制配置项' : '新增配置项'"
     :size="file ? 'large' : 'medium'"
-    :confirm-text="batch ? '加入待保存' : '保存'"
+    confirm-text="保存"
     :busy="busy"
     :error="error"
     :before-close="beforeClose"

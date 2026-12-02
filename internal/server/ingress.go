@@ -92,7 +92,8 @@ func (s *Server) ingressEntry(ctx context.Context, svc, ns, profile store.Row) (
 		entry["ingress_class"] = "cce"
 	}
 	if store.Int(entry["port"]) == 0 {
-		entry["port"] = 443
+		// Without a port on the ELB an earlier unit listens on 443; an XAC unit follows TLS_ENABLE (delivery.Render).
+		entry["port"], entry["default_port"] = 443, true
 	}
 	ids := []any{}
 	for _, c := range attrs[1:] {

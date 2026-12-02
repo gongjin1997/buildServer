@@ -3,6 +3,7 @@ package delivery
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"swr.local/swr-builder/internal/store"
@@ -40,6 +41,9 @@ func NormalizeSpec(raw store.Row) (store.Row, error) {
 	}
 	spec := Merge(Defaults.Spec, raw)
 	spec["mode"] = "managed"
+	if layout := store.String(spec["layout"]); layout != "" && layout != LayoutXAC {
+		return nil, fmt.Errorf("配置布局无效")
+	}
 	work := store.Object(spec["workload"])
 	if kind := work["kind"]; kind != nil && !IsWorkload(kind) {
 		return nil, fmt.Errorf("工作负载类型无效")
@@ -114,7 +118,60 @@ type RenderInput struct {
 	ServiceID, RevisionID, DeploymentID int64
 	Name, Namespace, Image              string
 	PreStopAction                       string
-	Spec, Profile, Config               store.Row
+	// AppID is the unit's XAC appId; an XAC unit's workload carries it as the hisappid label.
+	AppID string
+	// TLS mirrors XAC's TLS_ENABLE switch for an XAC unit: HTTPS probes, the https Service port and the ELB
+	// listener on 443.
+	TLS                   bool
+	Spec, Profile, Config store.Row
+}
+
+// LayoutXAC marks a unit created with XAC 1.6.4's k8s packages (pkg/image/k8s, pkg/global/k8s, pkg/secret/k8s).
+// A specification without the marker, such as that of a unit created before the layout existed, a service of a
+// namespace profile or a taken-over workload, renders the earlier layout unchanged.
+const LayoutXAC = "xac"
+
+// Volume names of XAC's deployment template.
+const (
+	ProductionVolume = "production-deploy-v"
+	PropertiesVolume = "app-configmap"
+	CertsVolume      = "certs-secret"
+	LogVolume        = "ekslog"
+	legacyLogVolume  = "logs"
+)
+
+// IsXAC reports whether a unit renders XAC's layout.
+func IsXAC(spec store.Row) bool { return store.String(spec["layout"]) == LayoutXAC }
+
+// XACSpec is the specification of a new unit: the platform defaults with XAC's deployment settings on top.
+func XACSpec(raw store.Row) store.Row { return Merge(Defaults.XAC.Spec, raw) }
+
+// XACProfile is the deployment profile of a namespace that hosts XAC units.
+func XACProfile() store.Row { return Merge(Defaults.Profile, Defaults.XAC.Profile) }
+
+// ProfileFor returns the profile an XAC unit renders with. A profile saved before XAC units existed holds the earlier
+// platform defaults (naming {base}-app, a preferred spread, no log directory …); every value that still equals such a
+// default takes XAC's value, while a value an administrator changed is kept. Other units use the profile as it is.
+func ProfileFor(spec, profile store.Row) store.Row {
+	if !IsXAC(spec) {
+		return profile
+	}
+	return upgradeProfile(Merge(Defaults.Profile, profile), Defaults.XAC.Profile, Defaults.Profile)
+}
+
+func upgradeProfile(profile, xac, legacy store.Row) store.Row {
+	out := store.Clone(profile)
+	for k, v := range xac {
+		current, present := out[k]
+		if m, ok := v.(map[string]any); ok {
+			out[k] = upgradeProfile(store.Object(current), store.Row(m), store.Object(legacy[k]))
+			continue
+		}
+		if !present || current == nil || store.JSON(current) == store.JSON(legacy[k]) {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func ObjectNames(i RenderInput) store.Row {
@@ -123,7 +180,11 @@ func ObjectNames(i RenderInput) store.Row {
 		base = i.Name
 	}
 	names := store.Row{}
-	rules := store.Object(i.Profile["naming"])
+	profile := i.Profile
+	if IsXAC(i.Spec) {
+		profile = ProfileFor(i.Spec, profile)
+	}
+	rules := store.Object(profile["naming"])
 	for role, v := range rules {
 		names[role] = strings.NewReplacer("{base}", base, "{namespace}", i.Namespace).Replace(store.String(v))
 	}
@@ -180,7 +241,11 @@ func Render(i RenderInput) ([]store.Row, error) {
 		return nil, e
 	}
 	i.Spec = spec
+	xac := IsXAC(spec)
 	i.Profile = Merge(Defaults.Profile, i.Profile)
+	if xac {
+		i.Profile = ProfileFor(spec, i.Profile)
+	}
 	names := ObjectNames(i)
 	for _, v := range names {
 		if !objectName.MatchString(store.String(v)) {
@@ -207,6 +272,24 @@ func Render(i RenderInput) ([]store.Row, error) {
 		}
 		secret[store.String(entry["key"])] = entry
 	}
+	containerSpec := store.Object(spec["container"])
+	vars := store.Array(containerSpec["env"])
+	if xac {
+		// A variable XAC writes on the container itself (ADS_GRAY) takes its value from the effective configuration
+		// and is not repeated in the ConfigMap.
+		literal := make([]any, 0, len(vars))
+		for _, raw := range vars {
+			entry := store.Clone(store.Object(raw))
+			if _, ok := entry["value"]; ok {
+				if v, found := env[store.String(entry["name"])]; found {
+					entry["value"] = v
+					delete(env, store.String(entry["name"]))
+				}
+			}
+			literal = append(literal, entry)
+		}
+		vars = literal
+	}
 	cm := object("v1", "ConfigMap", store.String(names["configmap"]))
 	cm["data"] = env
 	cm["x-swr-role"] = "configmap"
@@ -216,11 +299,24 @@ func Render(i RenderInput) ([]store.Row, error) {
 	sec["x-swr-role"] = "secret"
 	objects := []store.Row{cm, sec}
 	fileObjects := map[string]store.Row{}
+	// XAC's config packages are the unit's own objects: <unit>-properties, <unit>-production-config and
+	// <unit>-certs-secret, named by the profile's rules. A file refers to one by its role or by its name; each is
+	// mounted through XAC's volume for that role.
+	unitFiles, unitVolumes := map[string]string{}, map[string]string{}
+	if xac {
+		for role, volume := range map[string]string{"properties": PropertiesVolume, "production": ProductionVolume, "certs": CertsVolume} {
+			resolved := store.String(names[role])
+			unitFiles[role], unitFiles[resolved] = resolved, resolved
+			unitVolumes[role], unitVolumes[resolved] = volume, volume
+		}
+	}
 	for _, raw := range store.Array(i.Config["files"]) {
 		file := store.Object(raw)
 		rawName := store.String(file["name"])
 		name := rawName
-		if name == "properties" {
+		if xac && unitFiles[rawName] != "" {
+			name = unitFiles[rawName]
+		} else if name == "properties" {
 			name = store.String(names["properties"])
 		}
 		kind := "ConfigMap"
@@ -229,7 +325,7 @@ func Render(i RenderInput) ([]store.Row, error) {
 		}
 		obj := object("v1", kind, name)
 		originScope := store.String(store.Object(file["origin"])["scope_type"])
-		if originScope != "" && originScope != "service" && rawName != "properties" {
+		if originScope != "" && originScope != "service" && rawName != "properties" && unitFiles[rawName] == "" {
 			objLabels := store.Object(store.Object(obj["metadata"])["labels"])
 			delete(objLabels, "swr-builder/service")
 			objLabels["swr-builder/shared"] = "true"
@@ -277,6 +373,17 @@ func Render(i RenderInput) ([]store.Row, error) {
 		}
 		ports = append(ports, port)
 	}
+	// XAC adds an https port when TLS_ENABLE is on.
+	if tlsPort := store.Int(service["tls_port"]); xac && i.TLS && tlsPort > 0 && len(ports) > 0 {
+		taken := false
+		for _, raw := range ports {
+			p := store.Object(raw)
+			taken = taken || store.Int(p["port"]) == tlsPort || p["name"] == "https"
+		}
+		if !taken {
+			ports = append(ports, store.Row{"name": "https", "port": tlsPort, "targetPort": tlsPort, "protocol": "TCP"})
+		}
+	}
 	if store.Bool(service["enabled"]) {
 		svc := object("v1", "Service", store.String(names["service"]))
 		if store.String(service["type"]) == "LoadBalancer" {
@@ -308,9 +415,14 @@ func Render(i RenderInput) ([]store.Row, error) {
 			limits[k] = res[k+"_limit"]
 		}
 	}
-	containerSpec := store.Object(spec["container"])
 	container := store.Row{"name": names["container"], "image": i.Image, "imagePullPolicy": containerSpec["image_pull_policy"], "resources": store.Row{"requests": requests, "limits": limits}, "securityContext": store.Row{"runAsUser": 65532, "runAsGroup": 65532, "runAsNonRoot": true, "allowPrivilegeEscalation": false}, "envFrom": []any{store.Row{"configMapRef": store.Row{"name": names["configmap"]}}, store.Row{"secretRef": store.Row{"name": names["secret"]}}}}
-	vars := store.Array(containerSpec["env"])
+	if xac {
+		for _, flag := range []string{"stdin", "tty"} {
+			if store.Bool(containerSpec[flag]) {
+				container[flag] = true
+			}
+		}
+	}
 	if store.Bool(containerSpec["downward_api"]) {
 		for _, field := range downwardFields {
 			k, path := field.name, field.path
@@ -318,46 +430,57 @@ func Render(i RenderInput) ([]store.Row, error) {
 		}
 	}
 	container["env"] = vars
-	if e := renderProbes(spec, container); e != nil {
+	if e := renderProbes(spec, container, i.TLS, xac); e != nil {
 		return nil, e
 	}
 	if seconds := store.Int(store.Object(spec["workload"])["pre_stop_seconds"]); seconds > 0 {
 		hook := store.Row{"sleep": store.Row{"seconds": seconds}}
 		if i.PreStopAction == "exec" {
-			hook = store.Row{"exec": store.Row{"command": []any{"/bin/sh", "-c", "sleep " + strconv.FormatInt(seconds, 10)}}}
+			shell := "/bin/sh"
+			if xac {
+				shell = "/bin/bash"
+			}
+			hook = store.Row{"exec": store.Row{"command": []any{shell, "-c", "sleep " + strconv.FormatInt(seconds, 10)}}}
 		}
 		container["lifecycle"] = store.Row{"preStop": hook}
 	}
 	volumes, mounts := []any{}, []any{}
-	for _, v := range store.Array(spec["mounts"]) {
-		m := store.Object(v)
-		obj := fileObjects[store.String(m["config"])]
-		if obj == nil {
-			return nil, fmt.Errorf("挂载配置 %s 不存在", m["config"])
+	if xac {
+		var err error
+		if volumes, mounts, err = xacVolumes(spec, fileObjects, unitVolumes); err != nil {
+			return nil, err
 		}
-		name := store.String(m["volume"])
-		if name == "" {
-			name = "config-" + strconv.Itoa(len(volumes))
-		}
-		source := store.Row{"name": name}
-		objName := store.Object(obj["metadata"])["name"]
-		if obj["kind"] == "Secret" {
-			source["secret"] = store.Row{"secretName": objName}
-		} else {
-			source["configMap"] = store.Row{"name": objName}
-		}
-		volumes = append(volumes, source)
-		items := store.Strings(m["items"])
-		if key := store.String(m["file_key"]); key != "" {
-			mounts = append(mounts, store.Row{"name": name, "mountPath": m["path"], "subPath": key, "readOnly": true})
-		} else if len(items) == 0 {
-			mounts = append(mounts, store.Row{"name": name, "mountPath": m["path"], "readOnly": true})
-		} else {
-			for _, item := range items {
-				if strings.ContainsAny(item, "/\\") || item == ".." {
-					return nil, fmt.Errorf("挂载文件名无效")
+	} else {
+		for _, v := range store.Array(spec["mounts"]) {
+			m := store.Object(v)
+			obj := fileObjects[store.String(m["config"])]
+			if obj == nil {
+				return nil, fmt.Errorf("挂载配置 %s 不存在", m["config"])
+			}
+			name := store.String(m["volume"])
+			if name == "" {
+				name = "config-" + strconv.Itoa(len(volumes))
+			}
+			source := store.Row{"name": name}
+			objName := store.Object(obj["metadata"])["name"]
+			if obj["kind"] == "Secret" {
+				source["secret"] = store.Row{"secretName": objName}
+			} else {
+				source["configMap"] = store.Row{"name": objName}
+			}
+			volumes = append(volumes, source)
+			items := store.Strings(m["items"])
+			if key := store.String(m["file_key"]); key != "" {
+				mounts = append(mounts, store.Row{"name": name, "mountPath": m["path"], "subPath": key, "readOnly": true})
+			} else if len(items) == 0 {
+				mounts = append(mounts, store.Row{"name": name, "mountPath": m["path"], "readOnly": true})
+			} else {
+				for _, item := range items {
+					if strings.ContainsAny(item, "/\\") || item == ".." {
+						return nil, fmt.Errorf("挂载文件名无效")
+					}
+					mounts = append(mounts, store.Row{"name": name, "mountPath": strings.TrimRight(store.String(m["path"]), "/") + "/" + item, "subPath": item, "readOnly": true})
 				}
-				mounts = append(mounts, store.Row{"name": name, "mountPath": strings.TrimRight(store.String(m["path"]), "/") + "/" + item, "subPath": item, "readOnly": true})
 			}
 		}
 	}
@@ -367,8 +490,12 @@ func Render(i RenderInput) ([]store.Row, error) {
 		if !strings.HasPrefix(hostPath, "/") || strings.Contains(hostPath, "..") {
 			return nil, fmt.Errorf("日志主机路径无效")
 		}
-		volumes = append(volumes, store.Row{"name": "logs", "hostPath": store.Row{"path": hostPath, "type": "DirectoryOrCreate"}})
-		m := store.Row{"name": "logs", "mountPath": logConfig["mount_path"]}
+		volume, hostSource := legacyLogVolume, store.Row{"path": hostPath, "type": "DirectoryOrCreate"}
+		if xac {
+			volume, hostSource = LogVolume, store.Row{"path": hostPath}
+		}
+		volumes = append(volumes, store.Row{"name": volume, "hostPath": hostSource})
+		m := store.Row{"name": volume, "mountPath": logConfig["mount_path"]}
 		if logConfig["sub_path_expr"] != "" {
 			m["subPathExpr"] = logConfig["sub_path_expr"]
 		}
@@ -393,7 +520,10 @@ func Render(i RenderInput) ([]store.Row, error) {
 	// anti-affinity on a pool that has no spare node, a surge Pod has nowhere to go and the rollout never ends,
 	// so a required rule replaces one instance at a time instead.
 	requiredAntiAffinity := false
-	if kind != "DaemonSet" {
+	if xac && kind != "DaemonSet" {
+		xacScheduling(pod, schedule, selector)
+	}
+	if !xac && kind != "DaemonSet" {
 		if store.Bool(schedule["anti_affinity"]) {
 			term := store.Row{"labelSelector": store.Row{"matchLabels": selector}, "topologyKey": "kubernetes.io/hostname"}
 			if store.String(schedule["anti_affinity_mode"]) == "required" {
@@ -436,6 +566,17 @@ func Render(i RenderInput) ([]store.Row, error) {
 	strategy := store.Row{"type": "RollingUpdate"}
 	if requiredAntiAffinity {
 		strategy["rollingUpdate"] = store.Row{"maxSurge": 0, "maxUnavailable": 1}
+	}
+	if xac {
+		// deployment.mustache: the workload carries app and hisappid labels and surges by a quarter.
+		strategy["rollingUpdate"] = store.Row{"maxSurge": "25%", "maxUnavailable": "25%"}
+		workloadLabels := store.Object(store.Object(dep["metadata"])["labels"])
+		for k, v := range selector {
+			workloadLabels[k] = v
+		}
+		if i.AppID != "" {
+			workloadLabels["hisappid"] = i.AppID
+		}
 	}
 	depSpec := store.Row{"selector": store.Row{"matchLabels": selector}, "strategy": strategy, "template": store.Row{"metadata": store.Row{"labels": Merge(labels, selector), "annotations": annotations}, "spec": pod}}
 	hpa := store.Object(spec["hpa"])
@@ -481,10 +622,18 @@ func Render(i RenderInput) ([]store.Row, error) {
 			if eid := store.String(entry["elb_id"]); eid != "" {
 				annotations["kubernetes.io/elb.id"] = eid
 			}
-			if ep := store.String(entry["port"]); ep != "" {
+			ep := store.String(entry["port"])
+			if xac && (store.Bool(entry["default_port"]) || ep == "") {
+				// ingress.mustache: the listener is 443 with TLS_ENABLE and 80 without.
+				ep = "80"
+				if i.TLS {
+					ep = "443"
+				}
+			}
+			if ep != "" {
 				annotations["kubernetes.io/elb.port"] = ep
 			}
-			if certs := store.Strings(entry["certificate_ids"]); len(certs) > 0 {
+			if certs := store.Strings(entry["certificate_ids"]); len(certs) > 0 && (!xac || i.TLS || ep != "80") {
 				annotations["kubernetes.io/elb.tls-certificate-ids"] = strings.Join(certs, ",")
 			}
 			// 与 XAC 管理的主 Ingress 共用同一 ELB 监听（CCE 现状快照中三套环境均如此）。
@@ -535,4 +684,81 @@ func Render(i RenderInput) ([]store.Row, error) {
 		objects = append(objects, obj)
 	}
 	return objects, nil
+}
+
+// xacVolumes mounts each configuration object through one volume, its files one by one with subPath and without
+// readOnly, as XAC's deployment template does: production-deploy-v, app-configmap and certs-secret.
+func xacVolumes(spec store.Row, fileObjects map[string]store.Row, roles map[string]string) ([]any, []any, error) {
+	volumes, mounts := []any{}, []any{}
+	volumeOf := map[string]string{}
+	used := map[string]bool{LogVolume: true}
+	for _, v := range store.Array(spec["mounts"]) {
+		m := store.Object(v)
+		config := store.String(m["config"])
+		obj := fileObjects[config]
+		if obj == nil {
+			return nil, nil, fmt.Errorf("挂载配置 %s 不存在", m["config"])
+		}
+		name := volumeOf[config]
+		if name == "" {
+			if name = store.String(m["volume"]); name == "" {
+				name = roles[config]
+			}
+			for n := len(volumes); name == "" || used[name]; n++ {
+				name = "config-" + strconv.Itoa(n)
+			}
+			used[name], volumeOf[config] = true, name
+			source := store.Row{"name": name}
+			objName := store.Object(obj["metadata"])["name"]
+			if obj["kind"] == "Secret" {
+				source["secret"] = store.Row{"secretName": objName, "defaultMode": 420}
+			} else {
+				source["configMap"] = store.Row{"name": objName}
+			}
+			volumes = append(volumes, source)
+		}
+		items := store.Strings(m["items"])
+		if key := store.String(m["file_key"]); key != "" {
+			mounts = append(mounts, store.Row{"name": name, "mountPath": m["path"], "subPath": key})
+		} else if len(items) == 0 {
+			mounts = append(mounts, store.Row{"name": name, "mountPath": m["path"]})
+		} else {
+			for _, item := range items {
+				if strings.ContainsAny(item, "/\\") || item == ".." {
+					return nil, nil, fmt.Errorf("挂载文件名无效")
+				}
+				mounts = append(mounts, store.Row{"name": name, "mountPath": strings.TrimRight(store.String(m["path"]), "/") + "/" + item, "subPath": item})
+			}
+		}
+	}
+	return volumes, mounts, nil
+}
+
+// xacScheduling writes XAC's rules: instances on different nodes and an even spread over zones. A profile can turn
+// either rule off or make it a preference for a cluster that cannot satisfy it (a single node or zone).
+func xacScheduling(pod, schedule, selector store.Row) {
+	if store.Bool(schedule["anti_affinity"]) {
+		expressions := []any{}
+		keys := make([]string, 0, len(selector))
+		for k := range selector {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			expressions = append(expressions, store.Row{"key": k, "operator": "In", "values": []any{selector[k]}})
+		}
+		term := store.Row{"labelSelector": store.Row{"matchExpressions": expressions}, "topologyKey": "kubernetes.io/hostname"}
+		if store.String(schedule["anti_affinity_mode"]) == "preferred" {
+			pod["affinity"] = store.Row{"podAntiAffinity": store.Row{"preferredDuringSchedulingIgnoredDuringExecution": []any{store.Row{"weight": 100, "podAffinityTerm": term}}}}
+		} else {
+			pod["affinity"] = store.Row{"podAntiAffinity": store.Row{"requiredDuringSchedulingIgnoredDuringExecution": []any{term}}}
+		}
+	}
+	if store.Bool(schedule["zone_spread"]) {
+		when := "DoNotSchedule"
+		if store.String(schedule["zone_spread_mode"]) == "preferred" {
+			when = "ScheduleAnyway"
+		}
+		pod["topologySpreadConstraints"] = []any{store.Row{"maxSkew": 1, "topologyKey": "topology.kubernetes.io/zone", "whenUnsatisfiable": when, "labelSelector": store.Row{"matchLabels": selector}}}
+	}
 }

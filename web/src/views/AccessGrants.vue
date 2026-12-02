@@ -205,7 +205,7 @@ onMounted(async () => {
     <!-- @vue-generic {Grant} -->
     <DataTable ref="table" v-model:selected="selected" endpoint="/api/bindings" aria-label="角色授权" empty-title="暂无授权"
       :params="params" :columns="columns" :action-width="196" :current-page="list.page.value" :page-size="list.size.value"
-      :selectable="selectable" :highlight-keys="fresh"
+      :selectable="selectable" selection-noun="条授权" :highlight-keys="fresh"
       :mobile-fields="['username', 'role_name', 'scope_name', 'status', 'expires_at']" @paginate="list.paginate" @loaded="loaded">
       <template #filters>
         <div class="grant-filters">
@@ -232,25 +232,19 @@ onMounted(async () => {
       <template #operations>
         <el-button type="primary" :icon="Plus" @click="granting = {}">新增授权</el-button>
       </template>
-      <template #feedback>
-        <Transition name="batch-bar">
-          <div v-if="selected.length" class="grant-batch" role="toolbar" aria-label="批量操作">
-            <span class="grant-batch-count">已选择 <strong>{{ selected.length }}</strong> 条授权</span>
-            <el-dropdown trigger="click" :disabled="busy" @command="(command: number | 'forever') => renew(selected, command === 'forever' ? null : command)">
-              <el-button :loading="busy">续期<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item v-for="days in renewDays" :key="days" :command="days" :disabled="!renewable.length">
-                    各自延长 {{ days }} 天<template v-if="renewable.length < selected.length">（{{ renewable.length }} 条有到期时间）</template>
-                  </el-dropdown-item>
-                  <el-dropdown-item divided command="forever">改为长期有效</el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-            <el-button type="danger" plain :disabled="busy" @click="revoke(selected)">撤销</el-button>
-            <el-button link :disabled="busy" @click="table?.clearSelection()">取消选择</el-button>
-          </div>
-        </Transition>
+      <template #selection="{ rows }">
+        <el-dropdown trigger="click" :disabled="busy" @command="(command: number | 'forever') => renew(rows, command === 'forever' ? null : command)">
+          <el-button :loading="busy">续期<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="days in renewDays" :key="days" :command="days" :disabled="!renewable.length">
+                各自延长 {{ days }} 天<template v-if="renewable.length < rows.length">（{{ renewable.length }} 条有到期时间）</template>
+              </el-dropdown-item>
+              <el-dropdown-item divided command="forever">改为长期有效</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button type="danger" plain :disabled="busy" @click="revoke(rows)">撤销</el-button>
       </template>
       <template #cell-username="{ row }">
         <span class="grant-account"><strong>{{ row.display_name || row.username }}</strong><small>{{ row.username }}</small></span>
@@ -324,15 +318,6 @@ onMounted(async () => {
 .grant-filter-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .grant-filter-side { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 .grant-context { display: flex; flex-wrap: wrap; gap: 8px; }
-.grant-batch {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; padding: 8px 12px;
-  border: 1px solid var(--el-color-primary-light-7); border-radius: var(--hi-radius-sm); background: var(--el-color-primary-light-9);
-}
-.grant-batch .el-button + .el-button { margin-left: 0; }
-.grant-batch-count { margin-right: auto; color: var(--hi-text-2); font-size: var(--hi-type-label); }
-.grant-batch-count strong { color: var(--el-color-primary); font-variant-numeric: tabular-nums; }
-.batch-bar-enter-active, .batch-bar-leave-active { transition: opacity .18s ease, transform .18s ease; }
-.batch-bar-enter-from, .batch-bar-leave-to { opacity: 0; transform: translateY(-4px); }
 .grant-account { display: grid; min-width: 0; }
 .grant-account strong { font-weight: 500; }
 .grant-account small { color: var(--hi-text-3); font-size: var(--hi-type-caption); }

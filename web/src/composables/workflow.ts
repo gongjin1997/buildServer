@@ -17,23 +17,28 @@ export async function confirmAction(title: string, message = '此操作需要确
     return true
   } catch { return false }
 }
-export function useDraft(value: Ref<unknown>, options?: {
+/** The one question asked before unsaved input is dropped. */
+export const confirmDiscard = () => confirmAction('放弃未保存的修改？', '当前输入尚未保存，离开后将丢失。')
+/**
+ * Asks before the user leaves unsaved work: route leave, the query changes the page declares, and tab close.
+ * `discard` runs once the user agreed (or nothing was dirty).
+ */
+export function useLeaveGuard(options: {
+  dirty: () => boolean
+  discard?: () => void
   canNavigate?: () => boolean
   watchQuery?: (key: string) => boolean
 }) {
-  const initial = ref(JSON.stringify(value.value))
-  const dirty = computed(() => JSON.stringify(value.value) !== initial.value)
-  function clean() { initial.value = JSON.stringify(value.value) }
-  const canDiscard = () => !dirty.value || confirmAction('放弃未保存的修改？', '当前输入尚未保存，离开后将丢失。')
+  const canDiscard = () => !options.dirty() || confirmDiscard()
   const allowed = async () => {
     if (!await canDiscard()) return false
-    clean()
+    options.discard?.()
     return true
   }
-  const canLeave = () => options?.canNavigate?.() !== false && allowed()
+  const canLeave = () => options.canNavigate?.() !== false && allowed()
   onBeforeRouteLeave(canLeave)
   onBeforeRouteUpdate((to, from) => {
-    if (options?.watchQuery && Object.keys({ ...to.query, ...from.query }).some(
+    if (options.watchQuery && Object.keys({ ...to.query, ...from.query }).some(
       (key) => options.watchQuery?.(key) && to.query[key] !== from.query[key],
     )) return canLeave()
     if (from.name === "environments-detail" &&
@@ -45,9 +50,19 @@ export function useDraft(value: Ref<unknown>, options?: {
       && (to.query.tab !== from.query.tab || to.params.id !== from.params.id))
       return canLeave()
   })
-  const unload = (e: BeforeUnloadEvent) => { if (dirty.value) { e.preventDefault(); e.returnValue = '' } }
+  const unload = (e: BeforeUnloadEvent) => { if (options.dirty()) { e.preventDefault(); e.returnValue = '' } }
   onMounted(() => window.addEventListener('beforeunload', unload))
   onBeforeUnmount(() => window.removeEventListener('beforeunload', unload))
+  return { allowed }
+}
+export function useDraft(value: Ref<unknown>, options?: {
+  canNavigate?: () => boolean
+  watchQuery?: (key: string) => boolean
+}) {
+  const initial = ref(JSON.stringify(value.value))
+  const dirty = computed(() => JSON.stringify(value.value) !== initial.value)
+  function clean() { initial.value = JSON.stringify(value.value) }
+  const { allowed } = useLeaveGuard({ dirty: () => dirty.value, discard: clean, canNavigate: options?.canNavigate, watchQuery: options?.watchQuery })
   return { dirty, clean, allowed }
 }
 export interface PollerOptions {

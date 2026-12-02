@@ -371,16 +371,23 @@ it('先暂存普通配置修改，再提交带版本的批次', async () => {
     await flushPromises()
     expect(api.get).toHaveBeenCalledWith(environmentConfigPath, expect.objectContaining({ state: 'locked' }), expect.any(AbortSignal))
     await button('批量修改').trigger('click')
+    await flushPromises()
+    const bar = wrapper.get('[role="region"][aria-label="批量修改"]')
+    expect(bar.text()).toContain('尚无修改')
     await wrapper.get('[aria-label="LIMIT 启用"]').trigger('click')
     await wrapper.get('textarea[aria-label="LIMIT 配置值"]').setValue('2')
     await flushPromises()
     expect(api.put).not.toHaveBeenCalled()
-    expect(wrapper.get('[aria-label="待保存配置"]').text()).toContain('LIMIT')
-    await button('保存 1 项修改').trigger('click')
+    // Both changes belong to one row: the bar counts rows, the cells carry the changed mark.
+    expect(bar.text()).toContain('已修改 1 项')
+    expect(wrapper.findAll('.list-edit.is-changed')).toHaveLength(2)
+    expect(wrapper.get('tbody tr').findAll('button').map(item => item.text())).toContain('还原')
+    await bar.findAll('button').find(item => item.text() === '保存')!.trigger('click')
     await flushPromises()
     expect(api.put).toHaveBeenCalledWith(environmentConfigPath + '/batch', {
       items: [{ id: 24, unit_id: undefined, base_version: 4, enabled: false, value: '2' }],
     })
+    expect(wrapper.find('[role="region"][aria-label="批量修改"]').exists()).toBe(false)
   } finally {
     wrapper.unmount()
   }

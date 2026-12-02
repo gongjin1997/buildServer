@@ -41,6 +41,11 @@ func sharedObservation(fields []Field, indexes []int, appOf map[string]string) (
 				return Field{}, nil
 			}
 			src := propertyChannel(origin)
+			// An application's custom file is its own configuration artifact. Only values delivered through
+			// the shared files or the runtime variables can become environment configuration.
+			if strings.Contains(src, "custom") {
+				return Field{}, nil
+			}
 			if first != nil && (channel != src || *first.Value != *f.Value) {
 				return Field{}, nil
 			}

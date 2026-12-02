@@ -6,6 +6,7 @@ import 'element-plus/es/components/message-box/style/css'
 import 'element-plus/es/components/loading/style/css'
 import './styles/index.scss'
 import './styles/environment.scss'
+import './styles/list.scss'
 import App from './App.vue'
 import { router } from './router'
 createApp(App).use(createPinia()).use(router).mount('#app')

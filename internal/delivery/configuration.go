@@ -22,6 +22,11 @@ var ResourceTypes map[string]store.Row
 var Defaults struct {
 	Spec    store.Row `json:"spec"`
 	Profile store.Row `json:"profile"`
+	// XAC holds what a unit created with XAC's layout adds to the specification and to its namespace's profile.
+	XAC struct {
+		Spec    store.Row `json:"spec"`
+		Profile store.Row `json:"profile"`
+	} `json:"xac"`
 }
 
 func init() {
