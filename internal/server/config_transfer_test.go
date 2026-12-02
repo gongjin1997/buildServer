@@ -360,7 +360,7 @@ func TestExcelScopeAndLegacyRequestDirectory(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if code, v, _ := call(t, s, "POST", "/api/bindings", store.Row{"subject_id": u["id"], "role": "config_admin", "scope_type": "global", "scope_id": 0}, admin, true); code != 200 {
+	if code, v, _ := call(t, s, "POST", "/api/bindings", store.Row{"subject_id": u["id"], "role": "auditor", "scope_type": "global", "scope_id": 0}, admin, true); code != 200 {
 		t.Fatal(code, v)
 	}
 	sec, e := configxlsx.Write("sensitive", false, []map[string]string{{"配置键": "EXCEL_PRIVATE", "配置值": "test-secret"}})

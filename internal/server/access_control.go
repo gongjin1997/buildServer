@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"swr.local/swr-builder/internal/access"
+	"swr.local/swr-builder/internal/contracts"
 	"swr.local/swr-builder/internal/store"
 )
 
@@ -34,6 +36,7 @@ func (s *Server) roleRoutes() {
 	})
 	s.Handle("GET", "/api/bindings", "authenticated", false, false, s.listBindings)
 	s.Handle("POST", "/api/bindings", "authenticated", false, false, s.createBindings)
+	s.Handle("POST", "/api/bindings/batch", "authenticated", false, false, s.batchBindings)
 	s.Handle("PUT", "/api/bindings/{id}", "authenticated", false, false, s.updateBinding)
 	s.Handle("DELETE", "/api/bindings/{id}", "authenticated", false, false, s.revokeBinding)
 }
@@ -69,7 +72,12 @@ func (s *Server) listRoles(q *Request) (any, error) {
 	for _, r := range roles {
 		effective := access.Sorted(r.EffectivePermissions())
 		row := store.Row{"code": r.Code, "name": r.Name, "scope_type": r.Scope, "permissions": r.Permissions, "effective_permissions": effective,
-			"permission_count": len(effective), "description": r.Description, "builtin": r.Builtin, "enabled": r.Enabled}
+			"permission_count": len(effective), "description": r.Description, "builtin": r.Builtin, "enabled": r.Enabled,
+			"production_only": r.ProductionNamespaceOnly(), "retired": r.Retired, "capabilities": permissionLabels(r.EffectivePermissions())}
+		// Older custom roles may still list operations that only the platform administrator performs.
+		if ignored := ignoredPermissions(r); len(ignored) > 0 {
+			row["ignored_permissions"] = ignored
+		}
 		if r.ID > 0 {
 			row["id"] = r.ID
 		}
@@ -80,7 +88,7 @@ func (s *Server) listRoles(q *Request) (any, error) {
 			items = append(items, row)
 		}
 	}
-	scopeOrder := map[string]int{"global": 0, "project": 1, "namespace": 2}
+	scopeOrder := map[string]int{"global": 0, "project": 1, "environment": 2, "namespace": 3}
 	sort.Slice(items, func(i, j int) bool {
 		left, right := scopeOrder[store.String(items[i]["scope_type"])], scopeOrder[store.String(items[j]["scope_type"])]
 		if left != right {
@@ -237,7 +245,7 @@ func (s *Server) listBindings(q *Request) (any, error) {
 		return nil, forbidden()
 	}
 	params := q.R.URL.Query()
-	where := []string{"b.revoked_at IS NULL", "b.subject_type='user'", "(b.scope_type='global' OR p.id IS NOT NULL OR n.id IS NOT NULL)"}
+	where := []string{"b.revoked_at IS NULL", "b.subject_type='user'", "(b.scope_type='global' OR p.id IS NOT NULL OR e.id IS NOT NULL OR n.id IS NOT NULL)"}
 	args := []any{time.Now().Add(grantExpiryNotice)}
 	arg := func(value any) string {
 		args = append(args, value)
@@ -250,7 +258,7 @@ func (s *Server) listBindings(q *Request) (any, error) {
 		where = append(where, "b.role="+arg(role))
 	}
 	if scope := params.Get("scope_type"); scope != "" {
-		if scope != "global" && scope != "project" && scope != "namespace" {
+		if !slices.Contains(grantScopes, scope) {
 			return nil, invalid("授权作用域无效")
 		}
 		where = append(where, "b.scope_type="+arg(scope))
@@ -265,14 +273,18 @@ func (s *Server) listBindings(q *Request) (any, error) {
 	if status != "" && !slices.Contains([]string{"active", "expiring", "expired", "disabled"}, status) {
 		return nil, invalid("授权状态无效")
 	}
+	productionOnly := params.Get("production") == "1" || params.Get("production") == "true"
 	rows, e := s.DB.Query(q.Context(), `SELECT b.id,b.subject_id,b.role,b.custom_role_id,b.scope_type,b.scope_id,b.expires_at,b.created_at,b.note,
 		u.username,u.display_name,u.enabled AS account_enabled,c.username AS created_by_name,
-		COALESCE(p.name,n.name,'') AS scope_name,COALESCE(cl.name,'') AS cluster_name,
+		COALESCE(p.name,e.name,n.name,'') AS scope_name,COALESCE(cl.name,'') AS cluster_name,
+		CASE WHEN b.scope_type='environment' THEN (SELECT COUNT(*) FROM namespaces en JOIN clusters ec ON ec.id=en.cluster_id AND ec.deleted_at IS NULL
+			WHERE en.environment_id=b.scope_id AND en.deleted_at IS NULL) ELSE 0 END AS namespace_count,
 		(b.expires_at IS NOT NULL AND b.expires_at<=CURRENT_TIMESTAMP) AS expired,
 		(b.expires_at IS NOT NULL AND b.expires_at>CURRENT_TIMESTAMP AND b.expires_at<=$1) AS expiring
 		FROM role_bindings b JOIN users u ON u.id=b.subject_id AND u.deleted_at IS NULL
 		LEFT JOIN users c ON c.id=b.created_by
 		LEFT JOIN projects p ON b.scope_type='project' AND p.id=b.scope_id AND p.deleted_at IS NULL
+		LEFT JOIN environments e ON b.scope_type='environment' AND e.id=b.scope_id AND e.deleted_at IS NULL
 		LEFT JOIN namespaces n ON b.scope_type='namespace' AND n.id=b.scope_id AND n.deleted_at IS NULL
 		LEFT JOIN clusters cl ON cl.id=n.cluster_id
 		WHERE `+strings.Join(where, " AND ")+" ORDER BY b.id DESC", args...)
@@ -283,21 +295,21 @@ func (s *Server) listBindings(q *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	summary := store.Row{"total": 0, "active": 0, "expiring": 0, "expired": 0, "disabled": 0}
+	summary := store.Row{"total": 0, "active": 0, "expiring": 0, "expired": 0, "disabled": 0, "production": 0}
 	out := []store.Row{}
 	for _, r := range rows {
 		scope, id := store.String(r["scope_type"]), store.Int(r["scope_id"])
-		if !q.User.Can("user.manage") && !q.User.Can("role.manage") && !q.User.In(scope, id, scope+".member.manage") {
-			continue
-		}
 		role := bindingRole(roles, r)
 		r["role_name"] = role.Name
+		r["production_only"] = role.ProductionNamespaceOnly()
+		r["capabilities"] = permissionLabels(role.EffectivePermissions())
 		soon := store.Bool(r["expiring"])
-		r["production_scope"] = scope == "namespace" && q.User.ProductionNamespaces[id]
+		production := productionTarget(q.User, scope, id)
+		r["production_scope"] = production
 		r["status"], r["expiring"] = "active", false
 		if store.Bool(r["expired"]) {
 			r["status"] = "expired"
-		} else if !store.Bool(r["account_enabled"]) || !role.Enabled || role.ProductionNamespaceOnly() && !q.User.ProductionNamespaces[id] {
+		} else if !store.Bool(r["account_enabled"]) || !role.Enabled || !role.GrantableOn(scope) || role.ProductionNamespaceOnly() && !production {
 			r["status"] = "disabled"
 		} else {
 			r["expiring"] = soon
@@ -306,6 +318,15 @@ func (s *Server) listBindings(q *Request) (any, error) {
 		r["can_update"] = r["can_revoke"] == true && store.String(r["role"]) != "platform_admin"
 		delete(r, "expired")
 		if !matchSearch(q, r, "username", "display_name", "role", "role_name", "scope_name", "cluster_name", "note") {
+			continue
+		}
+		// Production grants: production-only roles and any grant whose target is production.
+		production = production || role.ProductionNamespaceOnly() || slices.ContainsFunc(role.Permissions, func(code string) bool { return strings.HasPrefix(code, "production.") })
+		r["production"] = production
+		if production {
+			summary["production"] = store.Int(summary["production"]) + 1
+		}
+		if productionOnly && !production {
 			continue
 		}
 		summary["total"] = store.Int(summary["total"]) + 1
@@ -320,6 +341,20 @@ func (s *Server) listBindings(q *Request) (any, error) {
 	result := page(q, out)
 	result["summary"] = summary
 	return result, nil
+}
+
+// ignoredPermissions lists permissions a custom role names that only the platform administrator holds.
+func ignoredPermissions(role access.Role) []string {
+	if role.Builtin {
+		return nil
+	}
+	out := []string{}
+	for _, code := range role.Permissions {
+		if p, ok := access.Catalog.Permissions[code]; ok && p.AdminOnly {
+			out = append(out, p.Label)
+		}
+	}
+	return out
 }
 
 func grantExpiry(raw any) (any, error) {
@@ -342,8 +377,12 @@ func grantNote(raw any) (string, error) {
 	return note, nil
 }
 
-// createBindings grants one role on one scope to one or more accounts. Accounts that already hold the
-// grant are reported as skipped; reactivating a revoked or expired grant keeps its audit identity.
+// errGrantPreview rolls back a grant preview after it has run the same checks and duplicate detection as a grant.
+var errGrantPreview = errors.New("grant preview")
+
+// createBindings grants one role to one or more accounts on one or more targets of the same scope type. Accounts that
+// already hold a grant are reported as skipped; reactivating a revoked or expired grant keeps its audit identity.
+// With preview set, it runs the whole grant and rolls it back, so the form shows exactly what would be created.
 func (s *Server) createBindings(q *Request) (any, error) {
 	m, e := q.Body()
 	if e != nil {
@@ -353,6 +392,7 @@ func (s *Server) createBindings(q *Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	preview := store.Bool(m["preview"])
 	var subjects []int64
 	if raw, batch := m["subject_ids"]; batch {
 		for _, value := range store.Array(raw) {
@@ -378,23 +418,52 @@ func (s *Server) createBindings(q *Request) (any, error) {
 		return nil, e
 	}
 	role, ok := roles[store.String(m["role"])]
-	scope, sid := store.String(m["scope_type"]), store.Int(m["scope_id"])
-	if !ok || !role.Enabled || role.Scope != scope {
+	scope := store.String(m["scope_type"])
+	if !ok || !role.Enabled || !role.GrantableOn(scope) {
 		return nil, invalid("角色与授权作用域不匹配")
 	}
-	if role.ProductionNamespaceOnly() && !q.User.ProductionNamespaces[sid] {
-		return nil, invalid("该角色只可授予生产命名空间")
+	if role.Retired {
+		return nil, invalid("「" + role.Name + "」已停用，不能再授予")
 	}
-	if !canGrantRole(q.User, role, scope, sid) {
-		return nil, forbidden()
-	}
-	var target store.Row
-	if scope != "global" {
-		if target, e = s.get(q.Context(), scope+"s", sid); e != nil {
-			return nil, e
+	var targets []int64
+	if raw, batch := m["scope_ids"]; batch && scope != "global" {
+		for _, value := range store.Array(raw) {
+			id := store.Int(value)
+			if id <= 0 {
+				return nil, invalid("授权对象编号无效")
+			}
+			if !slices.Contains(targets, id) {
+				targets = append(targets, id)
+			}
 		}
+	} else {
+		targets = []int64{store.Int(m["scope_id"])}
 	}
-	scopeName := grantScopeName(target, scope)
+	if len(targets) == 0 {
+		return nil, invalid("请选择授权对象")
+	}
+	if len(targets) > 50 {
+		return nil, invalid("一次最多选择 50 个授权对象")
+	}
+	if len(subjects)*len(targets) > 500 {
+		return nil, invalid("一次最多创建 500 条授权，请分批授权")
+	}
+	names := map[int64]string{}
+	for _, sid := range targets {
+		if !canGrantRole(q.User, role, scope, sid) {
+			return nil, forbidden()
+		}
+		var target store.Row
+		if scope != "global" {
+			if target, e = s.get(q.Context(), scope+"s", sid); e != nil {
+				return nil, e
+			}
+		}
+		if role.ProductionNamespaceOnly() && !productionTarget(q.User, scope, sid) {
+			return nil, invalid("「" + role.Name + "」只能授予生产环境或生产命名空间：" + grantScopeName(target, scope) + " 不是生产")
+		}
+		names[sid] = grantScopeName(target, scope)
+	}
 	expires, e := grantExpiry(m["expires_at"])
 	if e != nil {
 		return nil, e
@@ -407,14 +476,17 @@ func (s *Server) createBindings(q *Request) (any, error) {
 	type created struct {
 		id      int64
 		account store.Row
+		scopeID int64
 	}
 	var granted []created
-	var skipped []store.Row
+	skipped := []contracts.BindingSkipped{}
 	e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
 		ctx := q.Context()
 		if scope != "global" {
-			if _, err := store.One(ctx, tx, "SELECT id FROM "+scope+"s WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", sid); err != nil {
-				return err
+			for _, sid := range targets {
+				if _, err := store.One(ctx, tx, "SELECT id FROM "+scope+"s WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", sid); err != nil {
+					return err
+				}
 			}
 		}
 		accounts, err := store.Query(ctx, tx, accountQuery+" FOR UPDATE", ids...)
@@ -443,58 +515,198 @@ func (s *Server) createBindings(q *Request) (any, error) {
 		if _, err := tx.ExecContext(ctx, "LOCK TABLE role_bindings IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 			return err
 		}
-		for _, account := range accounts {
-			uid := store.Int(account["id"])
-			rows, err := store.Query(ctx, tx, "SELECT id,(revoked_at IS NULL AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)) AS active FROM role_bindings WHERE subject_type='user' AND subject_id=$1 AND role=$2 AND scope_type=$3 AND scope_id=$4 AND (custom_role_id=$5 OR (custom_role_id IS NULL AND $5 IS NULL))", uid, role.Code, scope, sid, customID)
-			if err != nil {
-				return err
-			}
-			values := store.Row{"expires_at": expires, "created_by": q.User.ID(), "created_at": now(), "note": note}
-			if len(rows) != 0 {
-				id := store.Int(rows[0]["id"])
-				if store.Bool(rows[0]["active"]) {
-					skipped = append(skipped, store.Row{"subject_id": uid, "username": account["username"]})
-					continue
-				}
-				values["revoked_at"] = nil
-				if err = store.Update(ctx, tx, "role_bindings", id, values); err != nil {
+		for _, sid := range targets {
+			for _, account := range accounts {
+				uid := store.Int(account["id"])
+				rows, err := store.Query(ctx, tx, "SELECT id,(revoked_at IS NULL AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)) AS active FROM role_bindings WHERE subject_type='user' AND subject_id=$1 AND role=$2 AND scope_type=$3 AND scope_id=$4 AND (custom_role_id=$5 OR (custom_role_id IS NULL AND $5 IS NULL))", uid, role.Code, scope, sid, customID)
+				if err != nil {
 					return err
 				}
-				granted = append(granted, created{id, account})
-				continue
+				values := store.Row{"expires_at": expires, "created_by": q.User.ID(), "created_at": now(), "note": note}
+				if len(rows) != 0 {
+					id := store.Int(rows[0]["id"])
+					if store.Bool(rows[0]["active"]) {
+						skipped = append(skipped, contracts.BindingSkipped{SubjectID: uid, Username: store.String(account["username"]), ScopeID: sid, ScopeName: names[sid]})
+						continue
+					}
+					values["revoked_at"] = nil
+					if err = store.Update(ctx, tx, "role_bindings", id, values); err != nil {
+						return err
+					}
+					granted = append(granted, created{id, account, sid})
+					continue
+				}
+				values["subject_type"], values["subject_id"], values["role"] = "user", uid, role.Code
+				values["custom_role_id"] = customID
+				values["scope_type"], values["scope_id"] = scope, sid
+				id, err := store.Insert(ctx, tx, "role_bindings", values)
+				if err != nil {
+					return err
+				}
+				granted = append(granted, created{id, account, sid})
 			}
-			values["subject_type"], values["subject_id"], values["role"] = "user", uid, role.Code
-			values["custom_role_id"] = customID
-			values["scope_type"], values["scope_id"] = scope, sid
-			id, err := store.Insert(ctx, tx, "role_bindings", values)
-			if err != nil {
-				return err
-			}
-			granted = append(granted, created{id, account})
+		}
+		if preview {
+			return errGrantPreview
 		}
 		if len(granted) == 0 {
-			if len(subjects) == 1 {
+			if len(subjects) == 1 && len(targets) == 1 {
 				return conflict("此账号已有同一范围的角色授权")
 			}
 			return conflict("所选账号均已有此范围的角色授权")
 		}
 		for _, grant := range granted {
 			if err := q.AuditTx(tx, "binding.create", grant.id, store.Row{"object_name": store.String(grant.account["username"]) + " · " + role.Name,
-				"user_id": grant.account["id"], "role": role.Code, "scope_type": scope, "scope_id": sid, "scope_name": scopeName}); err != nil {
+				"user_id": grant.account["id"], "role": role.Code, "scope_type": scope, "scope_id": grant.scopeID, "scope_name": names[grant.scopeID]}); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	if e != nil && !errors.Is(e, errGrantPreview) {
+		return nil, e
+	}
+	result := contracts.BindingCreated{IDs: []int64{}, Created: len(granted), Skipped: skipped, Preview: preview}
+	if !preview {
+		for _, grant := range granted {
+			result.IDs = append(result.IDs, grant.id)
+		}
+		result.ID = result.IDs[0]
+	}
+	return result, nil
+}
+
+// batchBindings renews or revokes up to 100 grants in one transaction, auditing each one. Renewal either extends each
+// grant by a number of days from its current expiry (or from now, once expired) or sets one expiry for all of them.
+func (s *Server) batchBindings(q *Request) (any, error) {
+	m, e := q.Body()
 	if e != nil {
 		return nil, e
 	}
-	result := store.Row{"id": granted[0].id, "ids": []int64{}, "created": len(granted), "skipped": skipped}
-	for _, grant := range granted {
-		result["ids"] = append(result["ids"].([]int64), grant.id)
+	if e = only(m, "action", "ids", "days", "expires_at"); e != nil {
+		return nil, e
 	}
-	if skipped == nil {
-		result["skipped"] = []store.Row{}
+	action := store.String(m["action"])
+	if action != "renew" && action != "revoke" {
+		return nil, invalid("批量操作无效")
+	}
+	var ids []int64
+	for _, value := range store.Array(m["ids"]) {
+		if id := store.Int(value); id > 0 && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 || len(ids) > 100 {
+		return nil, invalid("请选择 1–100 条授权")
+	}
+	days := store.Int(m["days"])
+	_, setExpiry := m["expires_at"]
+	var expiry any
+	if action == "renew" {
+		if (days > 0) == setExpiry || days < 0 || days > 3650 {
+			return nil, invalid("续期请选择延长天数（1–3650）或指定到期时间")
+		}
+		if setExpiry {
+			if expiry, e = grantExpiry(m["expires_at"]); e != nil {
+				return nil, e
+			}
+		}
+	}
+	roles, e := s.roles(q.Context())
+	if e != nil {
+		return nil, e
+	}
+	result := contracts.BindingBatchResult{Skipped: []contracts.BindingBatchSkipped{}}
+	e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
+		ctx := q.Context()
+		marks, args := make([]string, len(ids)), make([]any, len(ids))
+		for i, id := range ids {
+			marks[i], args[i] = fmt.Sprintf("$%d", i+1), id
+		}
+		rows, err := store.Query(ctx, tx, `SELECT b.*,u.username FROM role_bindings b JOIN users u ON u.id=b.subject_id
+			WHERE b.id IN (`+strings.Join(marks, ",")+`) AND b.subject_type='user' AND b.revoked_at IS NULL ORDER BY b.id FOR UPDATE OF b`, args...)
+		if err != nil {
+			return err
+		}
+		found := map[int64]store.Row{}
+		for _, row := range rows {
+			found[store.Int(row["id"])] = row
+		}
+		for _, id := range ids {
+			binding := found[id]
+			if binding == nil {
+				result.Skipped = append(result.Skipped, contracts.BindingBatchSkipped{ID: id, Reason: "授权不存在或已撤销"})
+				continue
+			}
+			if store.String(binding["role"]) == "platform_admin" {
+				result.Skipped = append(result.Skipped, contracts.BindingBatchSkipped{ID: id, Reason: "平台管理员身份请在账号中维护"})
+				continue
+			}
+			scope, sid := store.String(binding["scope_type"]), store.Int(binding["scope_id"])
+			role := bindingRole(roles, binding)
+			if !canRevokeBinding(q.User, role, scope, sid) {
+				return forbidden()
+			}
+			var target store.Row
+			if scope != "global" {
+				target, _ = store.One(ctx, tx, "SELECT * FROM "+scope+"s WHERE id=$1", sid)
+			}
+			roleName := role.Name
+			if roleName == "" {
+				roleName = store.String(binding["role"])
+			}
+			detail := store.Row{"object_name": store.String(binding["username"]) + " · " + roleName, "user_id": binding["subject_id"], "role": store.String(binding["role"]),
+				"scope_type": scope, "scope_id": sid, "scope_name": grantScopeName(target, scope), "batch": true}
+			if action == "revoke" {
+				if _, err := tx.ExecContext(ctx, "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE id=$1 AND revoked_at IS NULL", id); err != nil {
+					return err
+				}
+				if err := q.AuditTx(tx, "binding.revoke", id, detail); err != nil {
+					return err
+				}
+				result.Updated++
+				continue
+			}
+			// Queries return timestamps as RFC 3339 text.
+			var old any
+			current, parseErr := time.Parse(time.RFC3339, store.String(binding["expires_at"]))
+			hasExpiry := parseErr == nil
+			if hasExpiry {
+				old = current.UTC().Format(time.RFC3339)
+			}
+			next := expiry
+			if days > 0 {
+				if !hasExpiry {
+					result.Skipped = append(result.Skipped, contracts.BindingBatchSkipped{ID: id, Reason: "长期有效，无需续期"})
+					continue
+				}
+				base := time.Now()
+				if current.After(base) {
+					base = current
+				}
+				next = base.Add(time.Duration(days) * 24 * time.Hour)
+			}
+			var nextText any
+			if next != nil {
+				nextText = next.(time.Time).UTC().Format(time.RFC3339)
+			}
+			if nextText == old {
+				result.Skipped = append(result.Skipped, contracts.BindingBatchSkipped{ID: id, Reason: "有效期未变化"})
+				continue
+			}
+			if err := store.Update(ctx, tx, "role_bindings", id, store.Row{"expires_at": next}); err != nil {
+				return err
+			}
+			detail["changed_fields"], detail["changes"] = []string{"expires_at"}, []settingChange{{"expires_at", old, nextText}}
+			if err := q.AuditTx(tx, "binding.update", id, detail); err != nil {
+				return err
+			}
+			result.Updated++
+		}
+		return nil
+	})
+	if e != nil {
+		return nil, e
 	}
 	return result, nil
 }

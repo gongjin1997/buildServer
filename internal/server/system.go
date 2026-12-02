@@ -95,10 +95,14 @@ func (s *Server) OpenAPI() store.Row {
 			}
 		case "/api/users/{id}/reset-password":
 			responseType = "AccountPasswordResetResult"
+		case "/api/account/access", "/api/users/{id}/access":
+			responseType = "AccessSummary"
 		case "/api/bindings":
 			if r.Method == "POST" {
 				responseType = "BindingCreated"
 			}
+		case "/api/bindings/batch":
+			responseType = "BindingBatchResult"
 		case "/api/users/initial-password":
 			responseType = "AccountPasswordStatus"
 		case accountImportBase + "template", "/api/audit/export":

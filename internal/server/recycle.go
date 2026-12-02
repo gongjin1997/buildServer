@@ -347,7 +347,7 @@ func recycleMark(ctx context.Context, tx *sql.Tx, actor int64, object recycleObj
 		_, err = tx.ExecContext(ctx, "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE subject_type='user' AND subject_id=$1 AND revoked_at IS NULL", object.ID)
 	case "role":
 		_, err = tx.ExecContext(ctx, "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE custom_role_id=$1 AND revoked_at IS NULL", object.ID)
-	case "project", "namespace":
+	case "project", "environment", "namespace":
 		_, err = tx.ExecContext(ctx, "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE scope_type=$1 AND scope_id=$2 AND revoked_at IS NULL", object.Type, object.ID)
 	case "config_field":
 		if object.row["category"] == "request" && store.Int(object.row["app_id"]) == 0 {

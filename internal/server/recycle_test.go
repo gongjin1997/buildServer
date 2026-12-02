@@ -303,7 +303,7 @@ func TestAccountManagerCannotTakeOverWiderAccounts(t *testing.T) {
 	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": managerID, "role": "auditor", "scope_type": "global"})
 	hit(admin, "POST", "/api/roles", 400, store.Row{"code": "scoped-settings", "name": "设置管理", "scope_type": "global", "permissions": []string{"settings.manage"}})
 	wider := hit(admin, "POST", "/api/users", 200, store.Row{"username": "scoped-settings-owner", "password": "SyntheticAccountPassword9"})
-	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": wider["id"], "role": "config_admin", "scope_type": "global"})
+	hit(admin, "POST", "/api/bindings", 200, store.Row{"subject_id": wider["id"], "role": "deployment_approver", "scope_type": "global"})
 	plain := hit(admin, "POST", "/api/users", 200, store.Row{"username": "scoped-plain", "password": "SyntheticAccountPassword9"})
 	widerPath := "/api/users/" + store.String(wider["id"])
 	hit(manager, "POST", widerPath+"/reset-password", 403, store.Row{"mode": "manual", "password": "UnauthorizedReplacement12"})

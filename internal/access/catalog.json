@@ -18,11 +18,11 @@
     },
     {
       "code": "namespace",
-      "label": "集群与命名空间"
+      "label": "环境、集群与命名空间"
     },
     {
       "code": "service",
-      "label": "服务与发布"
+      "label": "部署单元与发布"
     },
     {
       "code": "config",
@@ -114,7 +114,8 @@
       "implies": [
         "project.view"
       ],
-      "grantable": true
+      "grantable": false,
+      "admin_only": true
     },
     "project.member.manage": {
       "code": "project.member.manage",
@@ -242,7 +243,7 @@
     },
     "namespace.view": {
       "code": "namespace.view",
-      "label": "查看命名空间与服务",
+      "label": "查看环境、命名空间与部署单元",
       "group": "namespace",
       "scopes": [
         "global",
@@ -268,22 +269,21 @@
     },
     "service.create": {
       "code": "service.create",
-      "label": "新建托管服务、导入已有服务",
+      "label": "登记部署单元（新建、纳管、导入与核验）",
       "group": "service",
       "scopes": [
         "global",
         "namespace"
       ],
       "implies": [
-        "namespace.view",
-        "service.config"
+        "namespace.view"
       ],
       "grantable": true,
       "production_guard": "production.config"
     },
     "service.config": {
       "code": "service.config",
-      "label": "配置服务",
+      "label": "配置部署单元",
       "group": "service",
       "scopes": [
         "global",
@@ -298,49 +298,52 @@
     },
     "service.deploy": {
       "code": "service.deploy",
-      "label": "发布服务",
+      "label": "发布部署单元",
       "group": "service",
       "scopes": [
         "global",
         "namespace"
       ],
       "implies": [
-        "namespace.view"
+        "namespace.view",
+        "deploy.view"
       ],
       "grantable": true,
       "production_guard": "production.deploy"
     },
     "service.operate": {
       "code": "service.operate",
-      "label": "运维服务（重新发布）",
+      "label": "运维部署单元（重启、中止滚动）",
       "group": "service",
       "scopes": [
         "global",
         "namespace"
       ],
       "implies": [
-        "namespace.view"
+        "namespace.view",
+        "deploy.view"
       ],
       "grantable": true,
       "production_guard": "production.operate"
     },
     "service.rollback": {
       "code": "service.rollback",
-      "label": "回滚服务",
+      "label": "回滚部署单元",
       "group": "service",
       "scopes": [
         "global",
         "namespace"
       ],
       "implies": [
-        "namespace.view"
+        "namespace.view",
+        "deploy.view"
       ],
       "grantable": true,
       "production_guard": "production.rollback"
     },
     "service.delete": {
       "code": "service.delete",
-      "label": "删除服务",
+      "label": "删除部署单元",
       "group": "service",
       "scopes": [
         "global",
@@ -561,7 +564,7 @@
     },
     "production.deploy": {
       "code": "production.deploy",
-      "label": "提交生产发布及配置生效",
+      "label": "提交生产发布",
       "group": "production",
       "scopes": [
         "global",
@@ -572,7 +575,7 @@
     },
     "production.operate": {
       "code": "production.operate",
-      "label": "生产运维及中止滚动",
+      "label": "生产运维（重启、中止滚动）",
       "group": "production",
       "scopes": [
         "global",
@@ -612,42 +615,22 @@
       "permissions": [
         "*"
       ],
-      "description": "拥有全部权限：管理账号与平台设置，确认生产发布",
+      "description": "拥有全部权限。环境管理、配置模板、基础设施、应用配置、账号与系统设置只由平台管理员维护",
       "builtin": true,
       "enabled": true
     },
     "auditor": {
       "code": "auditor",
-      "name": "审计员",
+      "name": "全局只读",
       "scope": "global",
       "permissions": [
         "app.view",
-        "audit.view",
-        "certificate.view",
         "deploy.view",
         "job.view",
         "namespace.view",
-        "project.view",
-        "resource.view"
+        "project.view"
       ],
-      "description": "只读查看项目、部署单元、构建与发布记录",
-      "builtin": true,
-      "enabled": true
-    },
-    "config_admin": {
-      "code": "config_admin",
-      "name": "配置管理员",
-      "scope": "global",
-      "permissions": [
-        "certificate.manage",
-        "config.manage",
-        "environment.config",
-        "namespace.view",
-        "project.view",
-        "resource.manage",
-        "secret.view"
-      ],
-      "description": "可查看授权业务目录，平台配置由平台管理员维护",
+      "description": "只读查看全部项目的应用与构建记录，以及全部环境的部署单元与发布记录；不含配置、审计与系统设置",
       "builtin": true,
       "enabled": true
     },
@@ -660,27 +643,34 @@
         "deploy.view",
         "namespace.view"
       ],
-      "description": "审批非生产环境的发布。",
+      "description": "审批全部环境的非生产发布。生产发布审批需另授「生产发布审批员」",
       "builtin": true,
       "enabled": true
     },
-    "project_admin": {
-      "code": "project_admin",
-      "name": "项目管理员",
+    "config_admin": {
+      "code": "config_admin",
+      "name": "配置管理员（已停用）",
+      "scope": "global",
+      "permissions": [
+        "namespace.view",
+        "project.view"
+      ],
+      "description": "旧版本角色。配置管理已收归平台管理员，此角色只保留已有授权的查看权限，不能再授予；请改授「全局只读」",
+      "builtin": true,
+      "enabled": true,
+      "retired": true
+    },
+    "project_viewer": {
+      "code": "project_viewer",
+      "name": "项目只读",
       "scope": "project",
       "permissions": [
-        "app.manage",
         "app.view",
-        "build.run",
-        "config.manage",
-        "job.cancel",
-        "job.cancel.own",
+        "deploy.view",
         "job.view",
-        "project.member.manage",
-        "project.view",
-        "secret.view"
+        "project.view"
       ],
-      "description": "管理项目内构建任务，查看应用和版本",
+      "description": "只读查看项目内的应用、版本、构建记录与发布记录",
       "builtin": true,
       "enabled": true
     },
@@ -689,50 +679,85 @@
       "name": "开发者",
       "scope": "project",
       "permissions": [
-        "app.manage",
         "app.view",
         "build.run",
+        "deploy.view",
         "job.cancel.own",
         "job.view",
         "project.view"
       ],
-      "description": "查看项目应用、上传制品、构建镜像和取消自己的构建",
+      "description": "上传制品并构建非生产镜像，取消自己提交的构建，查看项目的发布记录",
       "builtin": true,
       "enabled": true
     },
-    "project_viewer": {
-      "code": "project_viewer",
-      "name": "项目只读",
+    "project_admin": {
+      "code": "project_admin",
+      "name": "构建负责人",
       "scope": "project",
       "permissions": [
         "app.view",
+        "build.run",
+        "deploy.view",
+        "job.cancel",
         "job.view",
         "project.view"
       ],
-      "description": "只读查看项目内应用、版本与构建记录",
+      "description": "构建非生产镜像，可取消项目内任何人的构建，查看项目的发布记录",
+      "builtin": true,
+      "enabled": true
+    },
+    "production_builder": {
+      "code": "production_builder",
+      "name": "生产构建员",
+      "scope": "project",
+      "permissions": [
+        "build.run",
+        "job.cancel.own",
+        "production.build"
+      ],
+      "description": "构建生产环境镜像（同时可构建非生产镜像），取消自己提交的构建",
+      "builtin": true,
+      "enabled": true
+    },
+    "namespace_viewer": {
+      "code": "namespace_viewer",
+      "name": "环境只读",
+      "scope": "namespace",
+      "permissions": [
+        "deploy.view",
+        "namespace.view",
+        "pod.log.view"
+      ],
+      "description": "只读查看环境内的部署单元、运行状态、Pod 日志与发布记录",
+      "builtin": true,
+      "enabled": true
+    },
+    "deployer": {
+      "code": "deployer",
+      "name": "部署员",
+      "scope": "namespace",
+      "permissions": [
+        "pod.log.view",
+        "service.deploy",
+        "service.operate"
+      ],
+      "description": "发布非生产部署单元，重启与中止滚动，查看运行状态、Pod 日志与发布记录",
       "builtin": true,
       "enabled": true
     },
     "namespace_owner": {
       "code": "namespace_owner",
-      "name": "命名空间管理员",
+      "name": "环境负责人",
       "scope": "namespace",
       "permissions": [
-        "environment.config",
-        "namespace.member.manage",
-        "namespace.view",
         "pod.log.view",
-        "resource.manage",
-        "secret.manage",
-        "secret.view",
-        "service.config",
         "service.create",
         "service.delete",
         "service.deploy",
         "service.operate",
         "service.rollback"
       ],
-      "description": "管理命名空间内的部署单元登记、发布、回滚与运维",
+      "description": "登记、核验与删除部署单元，发布、回滚、重启非生产部署单元",
       "builtin": true,
       "enabled": true
     },
@@ -745,36 +770,7 @@
         "deploy.view",
         "namespace.view"
       ],
-      "description": "审批此命名空间的非生产发布。",
-      "builtin": true,
-      "enabled": true
-    },
-    "deployer": {
-      "code": "deployer",
-      "name": "部署员",
-      "scope": "namespace",
-      "permissions": [
-        "namespace.view",
-        "pod.log.view",
-        "resource.view",
-        "service.config",
-        "service.deploy",
-        "service.operate"
-      ],
-      "description": "发布与运维获授权的服务，查看运行状态",
-      "builtin": true,
-      "enabled": true
-    },
-    "namespace_viewer": {
-      "code": "namespace_viewer",
-      "name": "命名空间只读",
-      "scope": "namespace",
-      "permissions": [
-        "namespace.view",
-        "pod.log.view",
-        "resource.view"
-      ],
-      "description": "只读查看命名空间、服务与资源",
+      "description": "审批此环境的非生产发布",
       "builtin": true,
       "enabled": true
     },
@@ -783,13 +779,31 @@
       "name": "生产部署员",
       "scope": "namespace",
       "permissions": [
-        "service.deploy",
+        "deploy.view",
         "production.deploy",
-        "deploy.view"
+        "service.deploy"
       ],
-      "description": "可在获授权的生产命名空间发布镜像和配置。运维和回滚可单独授权。",
+      "description": "在获授权的生产环境提交发布",
       "builtin": true,
-      "enabled": true
+      "enabled": true,
+      "production_only": true
+    },
+    "production_operator": {
+      "code": "production_operator",
+      "name": "生产运维员",
+      "scope": "namespace",
+      "permissions": [
+        "deploy.view",
+        "pod.log.view",
+        "production.operate",
+        "production.rollback",
+        "service.operate",
+        "service.rollback"
+      ],
+      "description": "在获授权的生产环境重启、中止滚动和回滚，查看运行状态与 Pod 日志",
+      "builtin": true,
+      "enabled": true,
+      "production_only": true
     },
     "production_approver": {
       "code": "production_approver",
@@ -799,22 +813,10 @@
         "deploy.approve",
         "production.approve"
       ],
-      "description": "可审批此生产命名空间内他人提交的发布。显式要求平台管理员确认的策略继续生效。",
+      "description": "审批获授权生产环境中他人提交的发布；策略要求平台管理员确认的环节仍由平台管理员确认",
       "builtin": true,
-      "enabled": true
-    },
-    "production_builder": {
-      "code": "production_builder",
-      "name": "生产构建员",
-      "scope": "project",
-      "permissions": [
-        "build.run",
-        "production.build",
-        "job.cancel.own"
-      ],
-      "description": "可为此项目构建生产环境镜像，并取消本人提交的构建。",
-      "builtin": true,
-      "enabled": true
+      "enabled": true,
+      "production_only": true
     }
   }
 }

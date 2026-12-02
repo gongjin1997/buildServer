@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
-import { expandPermissions, scopeLabels, scopeOrder, type GrantScope, type RoleCatalog, type RoleRecord } from '@/domain/access'
+import { expandPermissions, roleScopeLabels, scopeOrder, type RoleCatalog, type RoleRecord, type RoleScope } from '@/domain/access'
 import { useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
@@ -19,7 +19,7 @@ const canGrant = (code: string) => session.global('platform.admin') || session.c
 const draft = ref({
   code: props.mode === 'edit' ? source!.code : '',
   name: props.mode === 'copy' ? `${source!.name}（副本）` : source?.name ?? '',
-  scope_type: (source?.scope_type ?? 'project') as GrantScope,
+  scope_type: (source?.scope_type ?? 'project') as RoleScope,
   description: source?.description ?? '',
   enabled: props.mode === 'edit' ? source!.enabled : true,
   // "*" and retired permissions cannot be granted to custom roles; a copy also drops what the editor cannot grant.
@@ -87,9 +87,9 @@ async function save() {
         </el-form-item>
         <el-form-item label="作用域" required>
           <el-radio-group v-model="draft.scope_type" :disabled="mode === 'edit'">
-            <el-radio-button v-for="scope in scopeOrder" :key="scope" :value="scope">{{ scopeLabels[scope] }}</el-radio-button>
+            <el-radio-button v-for="scope in scopeOrder" :key="scope" :value="scope">{{ roleScopeLabels[scope] }}</el-radio-button>
           </el-radio-group>
-          <p class="field-help">{{ draft.scope_type === 'global' ? '全平台角色由平台管理员授予，在所有项目与命名空间生效。' : `授权时需选择具体${scopeLabels[draft.scope_type]}，只在该范围内生效。` }}</p>
+          <p class="field-help">{{ draft.scope_type === 'global' ? '全平台角色在所有项目与环境生效。' : draft.scope_type === 'project' ? '授权时选择具体项目，只在该项目内生效。' : '授权时选择环境或命名空间；按环境授予覆盖环境内全部命名空间。' }}</p>
         </el-form-item>
         <el-form-item label="状态">
           <el-switch v-model="draft.enabled" inline-prompt active-text="启用" inactive-text="停用" />

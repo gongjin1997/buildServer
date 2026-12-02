@@ -124,19 +124,52 @@ type AccountPasswordResetResult struct {
 	Password string `json:"password,omitempty"`
 }
 
+// AccessGrant explains one active grant to the account that holds it: the role, where it applies and what it allows.
+type AccessGrant struct {
+	ID              int64    `json:"id"`
+	Role            string   `json:"role"`
+	RoleName        string   `json:"role_name"`
+	ScopeType       string   `json:"scope_type"`
+	ScopeID         int64    `json:"scope_id"`
+	ScopeName       string   `json:"scope_name"`
+	ClusterName     string   `json:"cluster_name,omitempty"`
+	EnvironmentName string   `json:"environment_name,omitempty"`
+	NamespaceCount  int      `json:"namespace_count"`
+	Production      bool     `json:"production"`
+	ProductionOnly  bool     `json:"production_only"`
+	ExpiresAt       *string  `json:"expires_at"`
+	Expiring        bool     `json:"expiring"`
+	Effective       bool     `json:"effective"`
+	Reason          string   `json:"reason,omitempty"`
+	Capabilities    []string `json:"capabilities"`
+	// ProductionBlocked lists capabilities that a production target also requires a production grant for.
+	ProductionBlocked []string `json:"production_blocked"`
+}
+
+// AccessSummary lists an account's active grants. A platform administrator holds every permission.
+type AccessSummary struct {
+	Enabled       bool          `json:"enabled"`
+	PlatformAdmin bool          `json:"platform_admin"`
+	Grants        []AccessGrant `json:"grants"`
+}
+
 type BindingWrite struct {
 	SubjectID  int64   `json:"subject_id,omitempty"`
 	SubjectIDs []int64 `json:"subject_ids,omitempty"`
 	Role       string  `json:"role"`
 	ScopeType  string  `json:"scope_type"`
 	ScopeID    int64   `json:"scope_id"`
+	ScopeIDs   []int64 `json:"scope_ids,omitempty"`
 	ExpiresAt  string  `json:"expires_at,omitempty"`
 	Note       string  `json:"note,omitempty"`
+	Preview    bool    `json:"preview,omitempty"`
 }
 
 type BindingSkipped struct {
 	SubjectID int64  `json:"subject_id"`
 	Username  string `json:"username"`
+	ScopeID   int64  `json:"scope_id"`
+	ScopeName string `json:"scope_name"`
 }
 
 type BindingCreated struct {
@@ -144,6 +177,25 @@ type BindingCreated struct {
 	IDs     []int64          `json:"ids"`
 	Created int              `json:"created"`
 	Skipped []BindingSkipped `json:"skipped"`
+	Preview bool             `json:"preview,omitempty"`
+}
+
+// BindingBatch renews or revokes grants. Renewal takes either days or expires_at.
+type BindingBatch struct {
+	Action    string  `json:"action"`
+	IDs       []int64 `json:"ids"`
+	Days      int     `json:"days,omitempty"`
+	ExpiresAt *string `json:"expires_at,omitempty"`
+}
+
+type BindingBatchSkipped struct {
+	ID     int64  `json:"id"`
+	Reason string `json:"reason"`
+}
+
+type BindingBatchResult struct {
+	Updated int                   `json:"updated"`
+	Skipped []BindingBatchSkipped `json:"skipped"`
 }
 
 type BindingUpdate struct {

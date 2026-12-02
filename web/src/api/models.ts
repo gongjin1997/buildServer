@@ -143,6 +143,13 @@ export interface Grant {
   created_by_name?: string
   can_revoke?: boolean
   can_update?: boolean
+  /** What the role allows, in plain words. */
+  capabilities?: string[]
+  /** A production-only role, or a grant on a production target or with production permissions. */
+  production?: boolean
+  production_only?: boolean
+  /** Namespaces an environment grant currently covers. */
+  namespace_count?: number
 }
 
 // ---- GET /api/audit ----

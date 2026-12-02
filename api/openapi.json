@@ -1,6 +1,110 @@
 {
   "components": {
     "schemas": {
+      "AccessGrant": {
+        "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cluster_name": {
+            "type": "string"
+          },
+          "effective": {
+            "type": "boolean"
+          },
+          "environment_name": {
+            "type": "string"
+          },
+          "expires_at": {
+            "nullable": true,
+            "type": "string"
+          },
+          "expiring": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "namespace_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "production": {
+            "type": "boolean"
+          },
+          "production_blocked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "production_only": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "role_name": {
+            "type": "string"
+          },
+          "scope_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope_name": {
+            "type": "string"
+          },
+          "scope_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "role_name",
+          "scope_type",
+          "scope_id",
+          "scope_name",
+          "namespace_count",
+          "production",
+          "production_only",
+          "expires_at",
+          "expiring",
+          "effective",
+          "capabilities",
+          "production_blocked"
+        ],
+        "type": "object"
+      },
+      "AccessSummary": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/AccessGrant"
+            },
+            "type": "array"
+          },
+          "platform_admin": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "platform_admin",
+          "grants"
+        ],
+        "type": "object"
+      },
       "AccountCreate": {
         "properties": {
           "display_name": {
@@ -734,6 +838,68 @@
         ],
         "type": "object"
       },
+      "BindingBatch": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "days": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expires_at": {
+            "nullable": true,
+            "type": "string"
+          },
+          "ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "ids"
+        ],
+        "type": "object"
+      },
+      "BindingBatchResult": {
+        "properties": {
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/BindingBatchSkipped"
+            },
+            "type": "array"
+          },
+          "updated": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "BindingBatchSkipped": {
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ],
+        "type": "object"
+      },
       "BindingCheckWrite": {
         "properties": {
           "version": {
@@ -763,6 +929,9 @@
             },
             "type": "array"
           },
+          "preview": {
+            "type": "boolean"
+          },
           "skipped": {
             "items": {
               "$ref": "#/components/schemas/BindingSkipped"
@@ -780,6 +949,13 @@
       },
       "BindingSkipped": {
         "properties": {
+          "scope_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope_name": {
+            "type": "string"
+          },
           "subject_id": {
             "format": "int64",
             "type": "integer"
@@ -790,7 +966,9 @@
         },
         "required": [
           "subject_id",
-          "username"
+          "username",
+          "scope_id",
+          "scope_name"
         ],
         "type": "object"
       },
@@ -818,12 +996,22 @@
           "note": {
             "type": "string"
           },
+          "preview": {
+            "type": "boolean"
+          },
           "role": {
             "type": "string"
           },
           "scope_id": {
             "format": "int64",
             "type": "integer"
+          },
+          "scope_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
           },
           "scope_type": {
             "type": "string"
@@ -5955,6 +6143,42 @@
   },
   "openapi": "3.0.3",
   "paths": {
+    "/api/account/access": {
+      "get": {
+        "operationId": "GET_api_account_access",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessSummary"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/account/access",
+        "x-permission": "authenticated"
+      }
+    },
     "/api/account/password": {
       "put": {
         "operationId": "PUT_api_account_password",
@@ -7638,6 +7862,42 @@
           }
         ],
         "summary": "/api/bindings",
+        "x-permission": "platform.admin"
+      }
+    },
+    "/api/bindings/batch": {
+      "post": {
+        "operationId": "POST_api_bindings_batch",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingBatchResult"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/bindings/batch",
         "x-permission": "platform.admin"
       }
     },
@@ -18350,6 +18610,52 @@
           }
         ],
         "summary": "/api/users/{id}",
+        "x-permission": "platform.admin"
+      }
+    },
+    "/api/users/{id}/access": {
+      "get": {
+        "operationId": "GET_api_users_id_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessSummary"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/users/{id}/access",
         "x-permission": "platform.admin"
       }
     },

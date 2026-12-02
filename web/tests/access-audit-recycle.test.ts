@@ -69,15 +69,15 @@ const catalog = {
   total: 2,
 }
 
-it('角色页左侧按作用域列出角色，右侧展示分组权限；内置角色只能复制', async () => {
+it('角色页按构建、发布、生产分组列出角色，右侧展示分组权限；内置角色可授予和复制', async () => {
   vi.mocked(api.get).mockResolvedValue(structuredClone(catalog))
   const { view, router } = await mountPage('/roles', Roles)
   try {
-    expect(view.find('.roles-group h3').text()).toBe('项目2')
+    expect(view.find('.roles-group h3').text()).toBe('构建按项目授权2')
     expect(view.get('.role-detail h2').text()).toBe('项目只读')
     expect(view.get('.role-facts').text()).toContain('3 个账号 · 4 项授权')
     expect(view.findAll('.permission-group li.granted')).toHaveLength(3)
-    expect(view.findAll('.role-detail-actions button').map(b => b.text().trim())).toEqual(['复制为新角色'])
+    expect(view.findAll('.role-detail-actions button').map(b => b.text().trim())).toEqual(['授予此角色', '复制为新角色'])
     await view.findAll('.role-item')[1]!.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query.role).toBe('finance-viewer')
@@ -112,51 +112,136 @@ it('新增角色时隐含权限自动勾选且只提交显式选择', async () =
 
 const candidates = {
   accounts: [{ id: 5, username: 'qa-a', display_name: '甲' }, { id: 6, username: 'qa-b' }, { id: 8, username: 'qa-c' }],
-  objects: [{ scope_type: 'project', scope_id: 3, scope_name: '结算项目', roles: [{ code: 'project_viewer', name: '项目只读', description: '只读查看项目' }] }],
+  roles: [
+    { code: 'project_viewer', name: '项目只读', description: '只读查看项目', scope_type: 'project', scopes: ['project'], builtin: true,
+      production_only: false, permissions: ['app.view', 'project.view'], capabilities: ['查看项目', '查看应用和版本'] },
+    { code: 'deployer', name: '部署员', description: '发布非生产部署单元', scope_type: 'namespace', scopes: ['environment', 'namespace'], builtin: true,
+      production_only: false, permissions: ['deploy.view', 'service.deploy'], capabilities: ['发布部署单元', '查看发布记录'] },
+    { code: 'production_deployer', name: '生产部署员', description: '在获授权的生产环境提交发布', scope_type: 'namespace', scopes: ['environment', 'namespace'],
+      builtin: true, production_only: true, permissions: ['production.deploy', 'service.deploy'], capabilities: ['发布部署单元', '提交生产发布'] },
+  ],
+  targets: {
+    project: [{ id: 3, name: '结算项目' }],
+    environment: [{ id: 11, name: 'SIT15', tier: 'test', production: false, namespace_count: 2 }, { id: 12, name: 'PROD', tier: 'prod', production: true, namespace_count: 1 }],
+    namespace: [{ id: 21, name: 'apps', cluster_name: 'cce-a', environment_name: 'SIT15', production: false }],
+  },
 }
 const grants = {
-  items: [{ id: 9, username: 'qa-a', display_name: '甲', role: 'project_viewer', role_name: '项目只读', scope_type: 'project', scope_id: 3,
-    scope_name: '结算项目', status: 'active', expiring: true, expires_at: new Date(Date.now() + 2 * 86400000).toISOString(),
-    created_at: '2026-11-20T00:00:00Z', created_by_name: 'admin', note: '临时', can_revoke: true, can_update: true }],
-  total: 1,
-  summary: { total: 1, active: 1, expiring: 1, expired: 0, disabled: 0 },
+  items: [
+    { id: 9, username: 'qa-a', display_name: '甲', role: 'project_viewer', role_name: '项目只读', scope_type: 'project', scope_id: 3,
+      scope_name: '结算项目', status: 'active', expiring: true, expires_at: new Date(Date.now() + 2 * 86400000).toISOString(), capabilities: ['查看项目'],
+      created_at: '2026-11-20T00:00:00Z', created_by_name: 'admin', note: '临时', can_revoke: true, can_update: true },
+    { id: 10, username: 'qa-b', role: 'deployer', role_name: '部署员', scope_type: 'environment', scope_id: 11, scope_name: 'SIT15', namespace_count: 2,
+      status: 'active', expiring: false, expires_at: null, capabilities: ['发布部署单元'], created_at: '2026-11-21T00:00:00Z', created_by_name: 'admin',
+      note: '', can_revoke: true, can_update: true },
+  ],
+  total: 2,
+  summary: { total: 2, active: 2, expiring: 1, expired: 0, disabled: 0, production: 0 },
 }
 function serveGrants() {
   vi.mocked(api.get).mockImplementation(async (path) => {
     if (path === '/api/bindings/candidates') return structuredClone(candidates) as never
     if (path === '/api/bindings') return structuredClone(grants) as never
+    if (path === '/api/roles') return structuredClone(catalog) as never
     throw new Error('unexpected ' + path)
   })
 }
+// The wizard previews after a short pause; wait it out with real timers.
+const settle = async () => {
+  await new Promise(resolve => setTimeout(resolve, 320))
+  await flushPromises()
+}
+async function pickOption(select: Element, text: string) {
+  select.querySelector<HTMLElement>('.el-select__wrapper')!.click()
+  await flushPromises()
+  const option = [...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].reverse().find(item => item.textContent?.includes(text))!
+  option.click()
+  await flushPromises()
+}
 
-it('从账号页带入多个账号批量授权，已有授权的账号提示跳过', async () => {
+it('授权向导：从账号页带入账号，按角色卡片选择后预检，确认按钮给出将新增的条数', async () => {
   serveGrants()
-  vi.mocked(api.post).mockResolvedValue({ id: 11, ids: [11], created: 1, skipped: [{ subject_id: 5, username: 'qa-a' }] })
+  vi.mocked(api.post).mockImplementation(async (_path, body) => {
+    const skipped = [{ subject_id: 5, username: 'qa-a', scope_id: 3, scope_name: '结算项目' }]
+    return ((body as { preview?: boolean }).preview ? { id: 0, ids: [], created: 1, skipped, preview: true } : { id: 11, ids: [11], created: 1, skipped }) as never
+  })
   const { view, router } = await mountPage('/bindings?grant=5,6,99', AccessGrants)
   try {
     expect(router.currentRoute.value.query.grant).toBeUndefined()
     expect(view.text()).toContain('2 天后到期')
-    expect(view.findAll('.status-filter button').map(b => b.text())).toEqual(['全部1', '有效1', '7 天内到期1', '已过期0', '已停用0'])
-    expect(dialogButton('为 2 个账号授权')).toBeTruthy()
-    const selects = document.body.querySelectorAll<HTMLElement>('.el-dialog .el-select')
-    expect(selects).toHaveLength(4)
-    // Choose the project scope, the project and the role through the select components.
-    const pick = async (index: number, text: string) => {
-      selects[index]!.querySelector<HTMLElement>('.el-select__wrapper')!.click()
-      await flushPromises()
-      // Each opened select appends its own dropdown; the newest one is last in the document.
-      const option = [...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].reverse().find(item => item.textContent?.trim() === text)!
-      option.click()
-      await flushPromises()
-    }
-    await pick(1, '项目')
-    await pick(2, '结算项目')
-    await pick(3, '项目只读')
-    expect(document.body.textContent).toContain('只读查看项目')
-    dialogButton('为 2 个账号授权')!.click()
+    expect(view.findAll('.status-filter button').map(b => b.text())).toEqual(['全部2', '有效2', '7 天内到期1', '已过期0', '已停用0'])
+    const dialog = document.body.querySelector('.el-dialog')!
+    expect(dialog.textContent).toContain('甲 / qa-a')
+    expect(dialog.querySelector('.grant-checklist li.done')?.textContent).toContain('选择账号')
+    // Roles are grouped by line; the production-only role sits in its own group.
+    expect([...dialog.querySelectorAll('.role-line h4')].map(item => item.textContent)).toEqual(['构建按项目授权', '发布按环境授权', '生产单独授权，只在生产环境生效'])
+    dialog.querySelector<HTMLButtonElement>('[data-role="project_viewer"]')!.click()
     await flushPromises()
-    expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/bindings', { subject_ids: [5, 6], scope_type: 'project', scope_id: 3, role: 'project_viewer', note: '' })
-    expect(document.body.textContent).toContain('qa-a 已有此授权，已跳过')
+    // The chosen role folds the list; 更换角色 opens it again with the choice marked.
+    expect(dialog.querySelector('.role-chosen')?.textContent).toContain('项目只读')
+    expect(dialog.querySelector('[data-role="project_viewer"]')).toBeNull()
+    ;[...dialog.querySelectorAll<HTMLButtonElement>('.role-chosen button')].find(b => b.textContent?.trim() === '更换角色')!.click()
+    await flushPromises()
+    expect(dialog.querySelector('[data-role="project_viewer"]')!.getAttribute('aria-pressed')).toBe('true')
+    dialog.querySelector<HTMLButtonElement>('[data-role="project_viewer"]')!.click()
+    await flushPromises()
+    await pickOption(dialog.querySelector('[aria-label="授权项目"]')!.closest('.el-select')!, '结算项目')
+    await settle()
+    expect(api.post).toHaveBeenLastCalledWith('/api/bindings', { subject_ids: [5, 6], role: 'project_viewer', scope_type: 'project', scope_ids: [3], note: '', preview: true },
+      undefined, expect.anything())
+    expect(dialog.querySelector('.grant-count')?.textContent).toContain('1条新授权')
+    expect(dialog.querySelector('.grant-skipped')?.textContent).toContain('甲 · 结算项目')
+    dialogButton('授予 1 条授权')!.click()
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith('/api/bindings', { subject_ids: [5, 6], role: 'project_viewer', scope_type: 'project', scope_ids: [3], note: '' })
+    expect(document.body.textContent).toContain('已新增 1 条授权；1 条已存在，已跳过')
+  } finally { view.unmount() }
+})
+
+it('授权向导：生产限定角色只列生产环境，非生产角色选到生产环境时提示还需生产授权', async () => {
+  serveGrants()
+  vi.mocked(api.post).mockResolvedValue({ id: 0, ids: [], created: 1, skipped: [], preview: true })
+  const { view } = await mountPage('/bindings?grant=5&grant_role=production_deployer', AccessGrants)
+  try {
+    const dialog = document.body.querySelector('.el-dialog')!
+    expect(dialog.querySelector('.role-chosen')?.textContent).toContain('生产部署员')
+    expect(dialog.textContent).toContain('此角色只能授予生产环境')
+    const select = dialog.querySelector('[aria-label="授权环境"]')!.closest('.el-select')!
+    select.querySelector<HTMLElement>('.el-select__wrapper')!.click()
+    await flushPromises()
+    const options = () => [...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].map(item => item.textContent ?? '')
+    expect(options().some(text => text.includes('PROD'))).toBe(true)
+    expect(options().some(text => text.includes('SIT15'))).toBe(false)
+    ;[...dialog.querySelectorAll<HTMLButtonElement>('.role-chosen button')].find(b => b.textContent?.trim() === '更换角色')!.click()
+    await flushPromises()
+    dialog.querySelector<HTMLButtonElement>('[data-role="deployer"]')!.click()
+    await flushPromises()
+    await pickOption(dialog.querySelector('[aria-label="授权环境"]')!.closest('.el-select')!, 'PROD')
+    expect(dialog.textContent).toContain('所选包含生产环境')
+    expect(dialog.textContent).toContain('按环境授权覆盖环境内全部命名空间')
+  } finally { view.unmount() }
+})
+
+it('授权列表：单条快速续期，勾选多条批量撤销', async () => {
+  serveGrants()
+  vi.mocked(api.post).mockResolvedValue({ updated: 2, skipped: [] })
+  const { view } = await mountPage('/bindings', AccessGrants)
+  try {
+    expect(view.text()).toContain('2 个命名空间')
+    await view.findAll('button').find(b => b.text().trim() === '续期')!.trigger('click')
+    await flushPromises()
+    const renew = [...document.body.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')].find(item => item.textContent?.startsWith('延长 30 天'))!
+    expect(renew.textContent).toMatch(/延长 30 天（至 .+）/)
+    renew.click()
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith('/api/bindings/batch', { ids: [9], action: 'renew', days: 30 })
+    for (const box of view.findAll('.el-table__body-wrapper tbody tr .el-checkbox input')) await box.setValue(true)
+    await flushPromises()
+    expect(view.get('.grant-batch').text()).toContain('已选择 2 条授权')
+    await view.get('.grant-batch').findAll('button').find(b => b.text().trim() === '撤销')!.trigger('click')
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith('/api/bindings/batch', { ids: [9, 10], action: 'revoke' })
+    expect(document.body.textContent).toContain('已撤销 2 条')
   } finally { view.unmount() }
 })
 
@@ -165,7 +250,9 @@ it('修改授权有效期时提交到期时间与说明', async () => {
   vi.mocked(api.put).mockResolvedValue({ id: 9 })
   const { view } = await mountPage('/bindings', AccessGrants)
   try {
-    await view.findAll('button').find(b => b.text().trim() === '修改')!.trigger('click')
+    await view.findAll('button').find(b => b.text().trim() === '续期')!.trigger('click')
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')].find(item => item.textContent?.includes('修改有效期与说明'))!.click()
     await flushPromises()
     ;([...document.body.querySelectorAll<HTMLElement>('.el-dialog .el-radio-button')].find(b => b.textContent?.trim() === '30 天')!.querySelector('input') as HTMLInputElement).click()
     await flushPromises()

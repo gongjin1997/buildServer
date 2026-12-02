@@ -128,7 +128,7 @@ func TestEnvironmentNamespaceCandidatesAndRegistration(t *testing.T) {
 
 	environmentOperator := hit(admin, "POST", "/api/users", store.Row{"username": "local-namespace-operator", "password": "FixtureOperator1234"}, 200)
 	hit(admin, "POST", "/api/roles", store.Row{"code": "local-namespace-operator", "name": "环境配置", "scope_type": "global", "permissions": []string{"environment.config"}}, 400)
-	hit(admin, "POST", "/api/bindings", store.Row{"subject_id": environmentOperator["id"], "role": "config_admin", "scope_type": "global"}, 200)
+	hit(admin, "POST", "/api/bindings", store.Row{"subject_id": environmentOperator["id"], "role": "auditor", "scope_type": "global"}, 200)
 	status, login, operator := call(t, s, "POST", "/api/auth/login", store.Row{"username": "local-namespace-operator", "password": "FixtureOperator1234"}, nil, true)
 	if status != 200 || operator == nil {
 		t.Fatal(status, login)

@@ -6,6 +6,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"sort"
+	"strconv"
+	"strings"
+
 	"swr.local/swr-builder/internal/store"
 )
 
@@ -28,10 +31,21 @@ type Role struct {
 	Description string   `json:"description"`
 	Builtin     bool     `json:"builtin"`
 	Enabled     bool     `json:"enabled"`
+	// ProductionOnly roles can be granted only on production environments and namespaces.
+	ProductionOnly bool `json:"production_only,omitempty"`
+	// Retired built-in roles keep their existing grants but can no longer be granted.
+	Retired bool `json:"retired,omitempty"`
 }
 
+// ProductionNamespaceOnly reports whether a built-in role applies only to production environments and namespaces.
 func (r Role) ProductionNamespaceOnly() bool {
-	return r.Builtin && (r.Code == "production_deployer" || r.Code == "production_approver")
+	return r.Builtin && r.ProductionOnly
+}
+
+// GrantableOn reports whether a role can be bound on a scope type. Namespace roles can also be bound on an
+// environment, which covers every namespace associated with it, including namespaces associated later.
+func (r Role) GrantableOn(scope string) bool {
+	return r.Scope == scope || scope == "environment" && r.Scope == "namespace"
 }
 
 //go:embed catalog.json
@@ -115,9 +129,11 @@ func (r Role) EffectivePermissions() map[string]bool {
 }
 
 type Principal struct {
-	User                   store.Row
-	Global                 map[string]bool
-	Projects               map[int64]map[string]bool
+	User     store.Row
+	Global   map[string]bool
+	Projects map[int64]map[string]bool
+	// Environments holds environment-level grants. They are also expanded into Namespaces.
+	Environments           map[int64]map[string]bool
 	Namespaces             map[int64]map[string]bool
 	ProductionNamespaces   map[int64]bool
 	ProductionEnvironments map[int64]bool
@@ -150,10 +166,12 @@ func (p *Principal) Has(scope string, id int64, code string) bool {
 	if p.Can(code) {
 		return true
 	}
-	if scope == "project" {
+	switch scope {
+	case "project":
 		return p.Projects[id][code]
-	}
-	if scope == "namespace" {
+	case "environment":
+		return p.Environments[id][code]
+	case "namespace":
 		return p.Namespaces[id][code]
 	}
 	return false
@@ -167,9 +185,11 @@ func (p *Principal) Any(code string) bool {
 			return true
 		}
 	}
-	for _, set := range p.Namespaces {
-		if set[code] {
-			return true
+	for _, scoped := range []map[int64]map[string]bool{p.Environments, p.Namespaces} {
+		for _, set := range scoped {
+			if set[code] {
+				return true
+			}
 		}
 	}
 	return false
@@ -179,7 +199,7 @@ func (p *Principal) All() []string {
 	for k := range p.Global {
 		set[k] = true
 	}
-	for _, m := range []map[int64]map[string]bool{p.Projects, p.Namespaces} {
+	for _, m := range []map[int64]map[string]bool{p.Projects, p.Environments, p.Namespaces} {
 		for _, s := range m {
 			for k := range s {
 				set[k] = true
@@ -200,7 +220,7 @@ func Load(ctx context.Context, db *store.DB, user store.Row) (*Principal, error)
 	return LoadFrom(ctx, db.SQL, user)
 }
 func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal, error) {
-	p := &Principal{User: user, Global: map[string]bool{}, Projects: map[int64]map[string]bool{}, Namespaces: map[int64]map[string]bool{}, ProductionNamespaces: map[int64]bool{}, ProductionEnvironments: map[int64]bool{}, ProductionRegistries: map[int64]bool{}, productionConnections: map[string]map[int64]bool{"cluster": {}, "registry": {}}}
+	p := &Principal{User: user, Global: map[string]bool{}, Projects: map[int64]map[string]bool{}, Environments: map[int64]map[string]bool{}, Namespaces: map[int64]map[string]bool{}, ProductionNamespaces: map[int64]bool{}, ProductionEnvironments: map[int64]bool{}, ProductionRegistries: map[int64]bool{}, productionConnections: map[string]map[int64]bool{"cluster": {}, "registry": {}}}
 	if !store.Bool(user["enabled"]) || user["deleted_at"] != nil {
 		return p, nil
 	}
@@ -211,6 +231,7 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 		WHERE b.subject_type='user' AND b.subject_id=$1 AND b.revoked_at IS NULL AND (b.expires_at IS NULL OR b.expires_at>CURRENT_TIMESTAMP)
 		AND ((b.scope_type='global' AND b.scope_id=0)
 			OR (b.scope_type='project' AND EXISTS(SELECT 1 FROM projects p WHERE p.id=b.scope_id AND p.deleted_at IS NULL))
+			OR (b.scope_type='environment' AND EXISTS(SELECT 1 FROM environments e WHERE e.id=b.scope_id AND e.deleted_at IS NULL))
 			OR (b.scope_type='namespace' AND EXISTS(SELECT 1 FROM namespaces n JOIN clusters c ON c.id=n.cluster_id AND c.deleted_at IS NULL
 				LEFT JOIN environments e ON e.id=n.environment_id AND e.deleted_at IS NULL
 				WHERE n.id=b.scope_id AND n.deleted_at IS NULL AND (n.environment_id IS NULL OR e.id IS NOT NULL))))`, p.ID())
@@ -261,31 +282,68 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 			}
 		}
 		scope := store.String(b["scope_type"])
-		if !ok || !role.Enabled || role.Scope != scope {
+		if !ok || !role.Enabled || !role.GrantableOn(scope) {
 			continue
 		}
 		id := store.Int(b["scope_id"])
-		if role.ProductionNamespaceOnly() && !p.ProductionNamespaces[id] {
+		production := p.ProductionNamespaces[id]
+		if scope == "environment" {
+			production = p.ProductionEnvironments[id]
+		}
+		if role.ProductionNamespaceOnly() && !production {
 			continue
 		}
-		set := role.EffectivePermissions()
-		target := p.Global
-		if scope == "project" {
-			if p.Projects[id] == nil {
-				p.Projects[id] = map[string]bool{}
-			}
-			target = p.Projects[id]
-		} else if scope == "namespace" {
-			if p.Namespaces[id] == nil {
-				p.Namespaces[id] = map[string]bool{}
-			}
-			target = p.Namespaces[id]
-		} else if scope != "global" {
+		var target map[string]bool
+		switch scope {
+		case "global":
+			target = p.Global
+		case "project":
+			target = scopedSet(p.Projects, id)
+		case "environment":
+			target = scopedSet(p.Environments, id)
+		case "namespace":
+			target = scopedSet(p.Namespaces, id)
+		default:
 			continue
 		}
-		for k := range set {
+		for k := range role.EffectivePermissions() {
 			target[k] = true
 		}
 	}
+	if err := p.expandEnvironments(ctx, db); err != nil {
+		return nil, err
+	}
 	return p, nil
+}
+
+func scopedSet(sets map[int64]map[string]bool, id int64) map[string]bool {
+	if sets[id] == nil {
+		sets[id] = map[string]bool{}
+	}
+	return sets[id]
+}
+
+// expandEnvironments applies environment grants to the namespaces currently associated with each environment.
+func (p *Principal) expandEnvironments(ctx context.Context, db store.Queryer) error {
+	if len(p.Environments) == 0 {
+		return nil
+	}
+	ids := make([]any, 0, len(p.Environments))
+	marks := make([]string, 0, len(p.Environments))
+	for id := range p.Environments {
+		ids = append(ids, id)
+		marks = append(marks, "$"+strconv.Itoa(len(ids)))
+	}
+	rows, err := store.Query(ctx, db, `SELECT n.id,n.environment_id FROM namespaces n JOIN clusters c ON c.id=n.cluster_id AND c.deleted_at IS NULL
+		WHERE n.deleted_at IS NULL AND n.environment_id IN (`+strings.Join(marks, ",")+`)`, ids...)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		target := scopedSet(p.Namespaces, store.Int(row["id"]))
+		for code := range p.Environments[store.Int(row["environment_id"])] {
+			target[code] = true
+		}
+	}
+	return nil
 }

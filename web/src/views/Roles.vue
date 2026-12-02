@@ -4,12 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowDown, CopyDocument, Plus, Search } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
+import GrantEditor from '@/components/GrantEditor.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PermissionMatrix from '@/components/PermissionMatrix.vue'
 import RoleEditorDialog from '@/components/RoleEditorDialog.vue'
 import { recycleObject } from '@/composables/useRecycle'
 import { confirmAction } from '@/composables/workflow'
-import { scopeLabels, scopeOrder, type RoleCatalog, type RoleRecord } from '@/domain/access'
+import { grantableRole, roleLine, roleLines, roleScopeLabels, type RoleCatalog, type RoleRecord } from '@/domain/access'
 import { errorMessage } from '@/domain/format'
 import { useSession } from '@/stores/session'
 
@@ -27,9 +28,13 @@ const filtered = computed(() => {
   const needle = search.value.trim().toLowerCase()
   return needle ? roles.value.filter(role => [role.name, role.code, role.description].some(text => text?.toLowerCase().includes(needle))) : roles.value
 })
-const grouped = computed(() => scopeOrder
-  .map(scope => ({ scope, title: scopeLabels[scope], roles: filtered.value.filter(role => role.scope_type === scope) }))
-  .filter(group => group.roles.length))
+// Roles are grouped by what they are for; stopped and retired roles are listed last.
+const active = (role: RoleRecord) => role.enabled && !role.retired
+const grouped = computed(() => [
+  ...roleLines.map(line => ({ key: line.key, title: line.title, hint: line.hint, roles: filtered.value.filter(role => active(role) && roleLine(role) === line.key) })),
+  { key: 'stopped', title: '已停用', hint: '不能再授予', roles: filtered.value.filter(role => !active(role)) },
+].filter(group => group.roles.length))
+const granting = ref<string>()
 const current = computed(() => roles.value.find(role => role.code === route.query.role) ?? filtered.value[0])
 const grantLink = computed(() => current.value && { path: '/bindings', query: { role: current.value.code, role_name: current.value.name } })
 
@@ -108,8 +113,8 @@ watch(search, () => {
           <el-button v-if="canManage" type="primary" :icon="Plus" aria-label="新增角色" @click="editor = { mode: 'create' }">新增</el-button>
         </div>
         <nav class="roles-groups">
-          <section v-for="group in grouped" :key="group.scope" class="roles-group">
-            <h3>{{ group.title }}<span>{{ group.roles.length }}</span></h3>
+          <section v-for="group in grouped" :key="group.key" class="roles-group">
+            <h3>{{ group.title }}<small>{{ group.hint }}</small><span>{{ group.roles.length }}</span></h3>
             <ul>
               <li v-for="role in group.roles" :key="role.code">
                 <button type="button" class="role-item" :aria-current="current?.code === role.code ? 'true' : undefined" @click="select(role.code)">
@@ -118,7 +123,8 @@ watch(search, () => {
                     <small>{{ role.code }}</small>
                   </span>
                   <span class="role-item-side">
-                    <span v-if="!role.enabled" class="role-badge is-off">停用</span>
+                    <span v-if="role.retired" class="role-badge is-off">旧角色</span>
+                    <span v-else-if="!role.enabled" class="role-badge is-off">停用</span>
                     <span v-else-if="!role.builtin" class="role-badge">自定义</span>
                     <span v-if="role.account_count != null" class="role-count" :title="`${role.account_count} 个账号`">{{ role.account_count }}</span>
                   </span>
@@ -134,15 +140,18 @@ watch(search, () => {
           <div class="role-detail-title">
             <h2>{{ current.name }}</h2>
             <div class="role-detail-tags">
-              <el-tag size="small">{{ scopeLabels[current.scope_type] }}</el-tag>
+              <el-tag size="small">{{ roleScopeLabels[current.scope_type] }}授予</el-tag>
+              <el-tag v-if="current.production_only" size="small" type="danger" effect="plain">仅生产</el-tag>
               <el-tag size="small" type="info">{{ current.builtin ? '内置角色' : '自定义角色' }}</el-tag>
-              <el-tag v-if="!current.enabled" size="small" type="warning">已停用</el-tag>
+              <el-tag v-if="current.retired" size="small" type="warning">已停用的旧角色</el-tag>
+              <el-tag v-else-if="!current.enabled" size="small" type="warning">已停用</el-tag>
             </div>
           </div>
           <div v-if="canManage" class="role-detail-actions">
+            <el-button v-if="grantableRole(current)" type="primary" :icon="Plus" @click="granting = current.code">授予此角色</el-button>
             <el-button :icon="CopyDocument" @click="editor = { mode: 'copy', role: current }">复制为新角色</el-button>
             <template v-if="!current.builtin">
-              <el-button type="primary" @click="editor = { mode: 'edit', role: current }">编辑</el-button>
+              <el-button @click="editor = { mode: 'edit', role: current }">编辑</el-button>
               <el-dropdown trigger="click">
                 <el-button :aria-label="'更多 ' + current.name + ' 操作'">更多<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
                 <template #dropdown>
@@ -169,6 +178,8 @@ watch(search, () => {
           <div><dt>权限</dt><dd>{{ current.permission_count }} 项（含隐含权限）</dd></div>
         </dl>
         <p class="role-description">{{ current.description || '暂无说明' }}</p>
+        <el-alert v-if="current.ignored_permissions?.length" type="warning" :closable="false" show-icon
+          :title="`此角色包含 ${current.ignored_permissions.length} 项只由平台管理员执行的操作，授予后不会生效：${current.ignored_permissions.join('、')}`" />
         <div class="role-permissions-bar">
           <h3>权限明细</h3>
           <el-switch v-model="grantedOnly" active-text="只看已授予" />
@@ -179,6 +190,7 @@ watch(search, () => {
     </div>
     <RoleEditorDialog v-if="editor && catalog" :model-value="!!editor" :mode="editor.mode" :role="editor.role" :catalog="catalog"
       @update:model-value="editor = undefined" @saved="saved" />
+    <GrantEditor v-if="granting" :model-value="!!granting" :preset-role="granting" @update:model-value="granting = undefined" @saved="load" />
   </div>
 </template>
 
@@ -193,9 +205,11 @@ watch(search, () => {
 .roles-list-tools .el-button { margin: 0; }
 .roles-groups { overflow: auto; padding: 6px 8px 10px; }
 .roles-group h3 {
-  display: flex; align-items: center; justify-content: space-between; margin: 10px 8px 4px;
-  color: var(--hi-text-3); font-size: var(--hi-type-caption); font-weight: 500; letter-spacing: .5px;
+  display: flex; align-items: baseline; gap: 6px; margin: 10px 8px 4px;
+  color: var(--hi-text-2); font-size: var(--hi-type-caption); font-weight: 600; letter-spacing: .5px;
 }
+.roles-group h3 small { color: var(--hi-text-3); font-weight: 400; letter-spacing: 0; }
+.roles-group h3 > span { margin-left: auto; color: var(--hi-text-3); font-weight: 500; }
 .roles-group ul { margin: 0; padding: 0; list-style: none; }
 .role-item {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--hi-radius-sm);

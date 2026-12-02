@@ -621,5 +621,13 @@
       "ALTER TABLE common_render_keys ADD COLUMN preset_value TEXT",
       "@038_xac_presets.sql"
     ]
+  },
+  {
+    "version": 39,
+    "name": "environment-role-bindings",
+    "sql": [
+      "ALTER TABLE role_bindings DROP CONSTRAINT role_bindings_scope_type_check",
+      "ALTER TABLE role_bindings ADD CONSTRAINT ck_role_bindings_scope CHECK (scope_type IN ('global','project','environment','namespace'))"
+    ]
   }
 ]

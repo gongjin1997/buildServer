@@ -1,4 +1,6 @@
 // 此文件由 scripts/generate-contracts.mjs 生成，请修改 Go contracts 后重建。
+export type AccessGrant = { "capabilities": Array<string>; "cluster_name"?: string; "effective": boolean; "environment_name"?: string; "expires_at": string | null; "expiring": boolean; "id": number; "namespace_count": number; "production": boolean; "production_blocked": Array<string>; "production_only": boolean; "reason"?: string; "role": string; "role_name": string; "scope_id": number; "scope_name": string; "scope_type": string };
+export type AccessSummary = { "enabled": boolean; "grants": Array<AccessGrant>; "platform_admin": boolean };
 export type AccountCreate = { "display_name"?: string; "email"?: string; "enabled"?: boolean; "password"?: string; "platform_admin"?: boolean; "username": string };
 export type AccountImportPreview = { "can_apply": boolean; "default_password": AccountPasswordStatus; "rows": Array<AccountImportRow>; "token": string };
 export type AccountImportResult = { "accounts": Array<ImportedAccount>; "created": number; "import_id": number };
@@ -23,11 +25,14 @@ export type ArtifactEditorWrite = { "base_version": number; "files": Record<stri
 export type ArtifactManifest = { "files": Record<string, string>; "global_count": number; "global_version": string; "ordinary_refs": Array<string>; "secret_count": number; "secret_version": string; "sensitive_refs": Array<string> };
 export type ArtifactSelection = { "app_id": number; "base_version": number; "can_edit": boolean; "config_artifact_version_id": number | null; "runtime_sources": Record<string, string>; "versions": Array<ConfigArtifactInfo> };
 export type ArtifactSelectionWrite = { "base_version": number; "config_artifact_version_id": number; "runtime_sources": Record<string, string> };
+export type BindingBatch = { "action": string; "days"?: number; "expires_at"?: string | null; "ids": Array<number> };
+export type BindingBatchResult = { "skipped": Array<BindingBatchSkipped>; "updated": number };
+export type BindingBatchSkipped = { "id": number; "reason": string };
 export type BindingCheckWrite = { "version": number };
-export type BindingCreated = { "created": number; "id": number; "ids": Array<number>; "skipped": Array<BindingSkipped> };
-export type BindingSkipped = { "subject_id": number; "username": string };
+export type BindingCreated = { "created": number; "id": number; "ids": Array<number>; "preview"?: boolean; "skipped": Array<BindingSkipped> };
+export type BindingSkipped = { "scope_id": number; "scope_name": string; "subject_id": number; "username": string };
 export type BindingUpdate = { "expires_at"?: string | null; "note"?: string | null };
-export type BindingWrite = { "expires_at"?: string; "note"?: string; "role": string; "scope_id": number; "scope_type": string; "subject_id"?: number; "subject_ids"?: Array<number> };
+export type BindingWrite = { "expires_at"?: string; "note"?: string; "preview"?: boolean; "role": string; "scope_id": number; "scope_ids"?: Array<number>; "scope_type": string; "subject_id"?: number; "subject_ids"?: Array<number> };
 export type BuildApplication = { "build_config_version": string; "build_profile": string; "id": number; "name": string; "project_id": number; "repository"?: string };
 export type BuildArtifact = { "digest"?: string; "name": string; "size": number };
 export type BuildBaseline = { "id"?: number | null; "tag": string };
@@ -181,6 +186,7 @@ export const environmentTiers = [{"label":"开发","value":"dev"},{"label":"测�
 
 export interface ApiEndpointResponses {
   get: {
+    "/api/account/access": AccessSummary
     [path: `/api/apps/${number}`]: BuildApplication
     [path: `/api/apps/${number}/build-targets`]: BuildTargets
     [path: `/api/apps/${number}/build-versions`]: BuildVersionCatalog
@@ -215,6 +221,7 @@ export interface ApiEndpointResponses {
     [path: `/api/services/${number}/rollback-preview`]: RollbackPreview
     "/api/system/settings": LiveSettingsView
     "/api/users": AccountPage
+    [path: `/api/users/${number}/access`]: AccessSummary
     "/api/users/import/template": ConfigWorkbook
     "/api/users/initial-password": AccountPasswordStatus
     "/api/workload-templates": WorkloadTemplatePage
@@ -232,6 +239,7 @@ export interface ApiEndpointResponses {
     [path: `/api/apps/${number}/preview`]: BuildPlan
     "/api/auth/login": Session
     "/api/bindings": BindingCreated
+    "/api/bindings/batch": BindingBatchResult
     "/api/builds": EnqueuedBuild
     "/api/clusters": Connection
     [path: `/api/clusters/${number}/test`]: ClusterTestResult

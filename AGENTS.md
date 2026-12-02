@@ -14,7 +14,7 @@
 ## runtime 与验收边界
 
 - 版本 4.0.0-dev.1；默认监听 12821、静态目录 web/dist；npm ci / npm run build。
-- 本地运行使用忽略的 .tools/runtime.env 与 .tools/runtime.yaml（0600）、.tools/data；交付库 swr_v4 不得写入测试业务夹具。
+- 本地运行使用忽略的 .tools/runtime.env 与 .tools/runtime.yaml（0600）、.tools/data；交付库（runtime.env 中 BUILDER_DATABASE_URL 所指的库，2026-12-01 起为 swr_v4_20261201，原 swr_v4 保留不动）不得写入测试业务夹具。
 - PostgreSQL/openGauss 集成测试使用各自管理连接创建 swr_v4_test_* 临时库并清理；不得对 v3 库执行迁移。
 - 首次引导兼容密码仅限空库并强制改密；不得降低普通密码策略。外部 Docker/registry/Kubernetes 联调必须与代码级验证分开记录。
 - 根 /data/swr/DESIGN.md 与本目录 DESIGN.md 保持一致；功能映射按源码证据记录缺口，未验证不可标完成。

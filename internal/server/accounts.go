@@ -22,9 +22,10 @@ const accountAdminGrant = `EXISTS (SELECT 1 FROM role_bindings b WHERE b.subject
 	AND b.role='platform_admin' AND b.custom_role_id IS NULL AND b.scope_type='global' AND b.scope_id=0
 	AND b.revoked_at IS NULL AND (b.expires_at IS NULL OR b.expires_at>CURRENT_TIMESTAMP))`
 
-// activeGrantScope keeps grants whose project or namespace still exists, as the permission loader does.
+// activeGrantScope keeps grants whose project, environment or namespace still exists, as the permission loader does.
 const activeGrantScope = `(b.scope_type='global'
 	OR EXISTS(SELECT 1 FROM projects p WHERE b.scope_type='project' AND p.id=b.scope_id AND p.deleted_at IS NULL)
+	OR EXISTS(SELECT 1 FROM environments e WHERE b.scope_type='environment' AND e.id=b.scope_id AND e.deleted_at IS NULL)
 	OR EXISTS(SELECT 1 FROM namespaces n WHERE b.scope_type='namespace' AND n.id=b.scope_id AND n.deleted_at IS NULL))`
 
 var accountStatusFilters = map[string]string{
@@ -75,6 +76,7 @@ func generatePassword(minimum int) string {
 
 func (s *Server) accountRoutes() {
 	s.accountImportRoutes()
+	s.accountAccessRoutes()
 	s.Handle("GET", "/api/users/initial-password", "user.manage", false, false, func(q *Request) (any, error) {
 		policy, err := s.accountPasswordPolicy(q.Context(), s.DB.Reader(q.Context()))
 		if err != nil {
@@ -220,7 +222,7 @@ func (s *Server) accountGrantSummaries(ctx context.Context, ids []int64) (map[in
 	if err != nil {
 		return nil, err
 	}
-	order := map[string]int{"global": 0, "project": 1, "namespace": 2}
+	order := map[string]int{"global": 0, "project": 1, "environment": 2, "namespace": 3}
 	type named struct {
 		rank int
 		name string

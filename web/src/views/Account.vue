@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { User, Lock, Monitor, Key } from "@element-plus/icons-vue";
+import { User, Lock, Monitor, Key, Stamp } from "@element-plus/icons-vue";
 import SectionNav from "@/components/SectionNav.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import { computed, onMounted, ref, watch } from "vue";
@@ -13,6 +13,8 @@ import { safeNext } from "@/domain/navigation";
 import Fields from "@/components/Fields.vue";
 import type { TableHandle } from '@/components/dataTable'
 import DataTable from "@/components/DataTable.vue";
+import AccessSummaryList from "@/components/AccessSummaryList.vue";
+import type { AccessSummary } from "@/api/generated";
 interface AccountForm {
   display_name?: string; email?: string; old_password?: string; new_password?: string; confirm_password?: string
   token_name?: string; expires_days?: number; password?: string; confirm?: string
@@ -31,7 +33,7 @@ const route = useRoute(),
   tokenFields = ref<{ validate(): Promise<boolean> | undefined }>();
 const { clean, allowed } = useDraft(draft);
 const accountTabs=computed(()=>[
-  {key:'profile',title:'个人资料',icon:User},{key:'password',title:'修改密码',icon:Lock},
+  {key:'profile',title:'个人资料',icon:User},{key:'access',title:'我的权限',icon:Stamp},{key:'password',title:'修改密码',icon:Lock},
   {key:'sessions',title:'登录会话',icon:Monitor},{key:'tokens',title:'API 令牌',icon:Key},
 ].filter(item=>!session.user?.must_change_password || item.key==='password'))
 function resetTabDraft(key: string) {
@@ -47,14 +49,23 @@ async function select(key:string){
   tab.value=key;token.value='';error.value='';resetTabDraft(key)
   await router.replace({path:'/account',query:key==='profile'?{}:{tab:key}})
 }
-if(!session.user?.must_change_password && route.path==='/account' && ['tokens','sessions'].includes(String(route.query.tab))) {
+if(!session.user?.must_change_password && route.path==='/account' && ['tokens','sessions','access'].includes(String(route.query.tab))) {
   tab.value=String(route.query.tab);
   resetTabDraft(tab.value);
 }
-watch(()=>route.query.tab,(value)=>{if(route.path==='/account' && !session.user?.must_change_password){tab.value=['tokens','sessions'].includes(String(value))?String(value):'profile';token.value='';resetTabDraft(tab.value)}})
+watch(()=>route.query.tab,(value)=>{if(route.path==='/account' && !session.user?.must_change_password){tab.value=['tokens','sessions','access'].includes(String(value))?String(value):'profile';token.value='';resetTabDraft(tab.value)}})
+// What the signed-in account can do, loaded when the tab opens.
+const access = ref<AccessSummary>(), accessError = ref(""), accessLoading = ref(false);
+async function loadAccess() {
+  accessLoading.value = true; accessError.value = "";
+  try { access.value = await api.get<AccessSummary>("/api/account/access"); }
+  catch (e) { accessError.value = errorMessage(e, "权限加载失败"); }
+  finally { accessLoading.value = false; }
+}
+watch(tab, (value) => { if (value === "access") void loadAccess(); }, { immediate: true });
 onMounted(() => clean());
 async function refreshAccount() {
-  await Promise.all([session.load(), sessionsTable.value?.reload(), tokensTable.value?.reload()]);
+  await Promise.all([session.load(), sessionsTable.value?.reload(), tokensTable.value?.reload(), tab.value === "access" ? loadAccess() : undefined]);
 }
 async function save() {
   if (busy.value) return;
@@ -133,7 +144,8 @@ const sessionsTable=ref<TableHandle>(),tokensTable=ref<TableHandle>();
 </script>
 <template><div class="stack"><PageHeader :title="route.path === '/account/password' ? '修改密码' : '个人账号'" :refresh="refreshAccount"/><el-alert v-if="session.user?.must_change_password" title="请先修改初始密码，再使用其他功能。新密码需包含字母和数字。" type="warning" :closable="false"/><el-alert v-if="error" :title="error" type="error" :closable="false"/>
 <div class="settings-layout"><SectionNav label="账号设置" :items="accountTabs" :selected="tab" :disabled="busy" @select="select" /><div class="stack settings-form">
-<section v-if="tab!=='sessions'" class="hi-card" :aria-label="accountTabs.find(t=>t.key===tab)?.title">
+<section v-if="tab==='access'" class="hi-card account-access" aria-label="我的权限" v-loading="accessLoading"><el-alert v-if="accessError" :title="accessError" type="error" :closable="false" show-icon /><AccessSummaryList :summary="access" empty-text="尚未获得任何授权。需要构建或发布权限时，请联系平台管理员。" /><p v-if="access && !access.platform_admin && access.grants.length" class="account-access-note">如需调整权限，请联系平台管理员。</p></section>
+<section v-if="tab!=='sessions' && tab!=='access'" class="hi-card" :aria-label="accountTabs.find(t=>t.key===tab)?.title">
 <template v-if="tab==='profile'||tab==='password'"><Fields ref="profileFields" layout="rows" v-model="draft" :fields="tab==='profile'?[{key:'display_name',label:'显示名称'},{key:'email',label:'邮箱'}]:[{key:'old_password',label:'原密码',type:'password',required:true},{key:'new_password',label:'新密码',type:'password',required:true},{key:'confirm_password',label:'确认新密码',type:'password',required:true}]" @submit="save"/><div class="form-actions account-actions"><el-button type="primary" :loading="busy" @click="save">{{tab==='password'?'修改密码':'保存资料'}}</el-button></div></template>
 <template v-if="tab==='tokens'"><Fields ref="tokenFields" layout="rows" v-model="draft" :fields="[{key:'token_name',label:'令牌名称',required:true},{key:'expires_days',label:'有效天数',type:'number',min:1,max:365}]" @submit="createToken"/><div class="form-actions account-actions"><el-button type="primary" :loading="busy" @click="createToken">创建令牌</el-button></div><el-alert v-if="token" title="仅显示一次，请保存后关闭。" type="warning" :closable="false" class="mt-12"/><pre v-if="token" class="code mt-12">{{token}}</pre><div v-if="token" class="action-group mt-8"><el-button type="primary" plain @click="copyToken">复制令牌</el-button><el-button @click="token=''">清除显示</el-button></div></template>
 </section>
@@ -144,6 +156,9 @@ const sessionsTable=ref<TableHandle>(),tokensTable=ref<TableHandle>();
 </div></div></div></template>
 
 <style scoped>
+.account-access { display: grid; gap: 14px; align-content: start; }
+.account-access > * { max-width: 760px; }
+.account-access-note { margin: 0; color: var(--hi-text-3); font-size: var(--hi-type-caption); }
 /* Short account forms keep their action under the fields instead of the bottom of the full-height card. */
 .settings-form .account-actions.form-actions { margin-top: 0; justify-content: flex-start; width: min(100%, 640px); padding-left: 148px; }
 @media (max-width: 767px) {

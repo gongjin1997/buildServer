@@ -26,9 +26,15 @@ const props = withDefaults(
     inlineEdit?: boolean
     editingRowKey?: string | number | null
     rowKey?: (row: T) => string | number
+    /** Adds a selection column; rows for which it returns false cannot be selected. */
+    selectable?: (row: T) => boolean
+    /** Rows to flash briefly, such as records just created. */
+    highlightKeys?: (string | number)[]
   }>(),
   { actions: true },
 )
+/** The selected rows on the current page. Reloading or paging clears the selection. */
+const selected = defineModel<T[]>('selected', { default: () => [] })
 const environmentList = !!inject(environmentIdentityKey, undefined)
 const operationWidth = computed(() => props.actionWidth ?? (environmentList ? 136 : 168))
 const emit = defineEmits<{ paginate: [page: number, size: number]; loaded: [result: PageResult<T>] }>()
@@ -52,6 +58,7 @@ const getRowKey = (row: T): string | number => props.rowKey?.(row) ?? (field(row
 const { rows, total, page, size, loading, error, load, clear, latest } = useTable<T>((p, s) =>
   api.get<PageResult<T>>(props.endpoint, p, s),
 )
+watch(rows, () => { if (selected.value.length) selected.value = [] })
 watch(latest, (result) => { if (result) emit('loaded', result) })
 const isEditing = (row: T) => props.editingRowKey != null && String(getRowKey(row)) === String(props.editingRowKey)
 // Only the record action opens the editor. The marker column supplies Element Plus's expanded-row slot.
@@ -61,7 +68,16 @@ function editorCellSpan({ column }: { column: { type: string; property?: string 
   if (lastField && column.property === lastField) return [1, 2]
   return [1, 1]
 }
-function editingRowClass({ row }: { row: T }) { return isEditing(row) ? "editing-record" : "" }
+const highlighted = (row: T) => !!props.highlightKeys?.some(key => String(key) === String(getRowKey(row)))
+function editingRowClass({ row }: { row: T }) { return [isEditing(row) ? 'editing-record' : '', highlighted(row) ? 'is-fresh' : ''].filter(Boolean).join(' ') }
+const isSelected = (row: T) => selected.value.some(item => getRowKey(item) === getRowKey(row))
+function toggleRow(row: T, on: boolean) {
+  selected.value = on ? [...selected.value.filter(item => getRowKey(item) !== getRowKey(row)), row] : selected.value.filter(item => getRowKey(item) !== getRowKey(row))
+}
+function clearSelection() {
+  desktopTable.value?.clearSelection()
+  selected.value = []
+}
 const expandedKeys = computed(() => props.inlineEdit ? [] : rows.value.filter(isEditing).map(row => String(getRowKey(row))))
 async function findRowPage(key: string | number, signal?: AbortSignal) {
   const matches = (row: T) => String(getRowKey(row)) === String(key)
@@ -147,7 +163,7 @@ function resize() {
 }
 onMounted(() => media.addEventListener('change', resize))
 onBeforeUnmount(() => media.removeEventListener('change', resize))
-defineExpose({ reload, findRowPage })
+defineExpose({ reload, findRowPage, clearSelection })
 </script>
 <template>
   <section ref="panelElement" class="hi-card table-panel" :class="{ 'env-table': environmentList }" :aria-label="title">
@@ -173,7 +189,9 @@ defineExpose({ reload, findRowPage })
       <div ref="resultsElement" class="table-results" v-loading="loading" :aria-busy="loading">
       <div v-if="mobile && rows.length" class="mobile-records">
         <article v-for="row in rows" :key="getRowKey(row)" class="mobile-record"
-          :class="{ 'editing-record': isEditing(row) }">
+          :class="{ 'editing-record': isEditing(row), 'is-fresh': highlighted(row) }">
+          <el-checkbox v-if="selectable" class="mobile-select" :model-value="isSelected(row)" :disabled="!selectable(row)"
+            @update:model-value="toggleRow(row, !!$event)">选择</el-checkbox>
           <dl>
             <div v-for="col in mobileColumns" :key="col.field" :data-field="col.field">
               <dt>{{ col.title }}</dt>
@@ -201,7 +219,10 @@ defineExpose({ reload, findRowPage })
         :span-method="$slots['row-editor'] ? editorCellSpan : undefined"
         :row-class-name="editingRowClass"
         style="width: 100%"
+        @selection-change="(value: T[]) => selected = value"
       >
+        <el-table-column v-if="selectable" type="selection" width="44" :selectable="(row: T) => selectable!(asRow(row))"
+          :fixed="mobile ? false : 'left'" class-name="record-select-column" />
         <el-table-column v-if="environmentList && !hideIndex" type="index" label="序号" :index="(i: number) => (page - 1) * size + i + 1" :width="60" :fixed="mobile ? false : 'left'" />
         <el-table-column
           v-for="col in columns"
@@ -327,6 +348,18 @@ defineExpose({ reload, findRowPage })
 .mobile-record dd :deep(.el-input),
 .mobile-record dd :deep(.el-select) { min-width: 0; max-width: 100%; }
 .table-panel :deep(.el-table .record-actions-column > .cell) { padding-inline: 12px; text-align: center; }
+/* Records just created flash once so they can be found in the list. */
+.table-panel :deep(.el-table__row.is-fresh > td.el-table__cell),
+.mobile-record.is-fresh { animation: record-fresh 2.6s ease-out; }
+@keyframes record-fresh {
+  0%, 35% { background-color: var(--el-color-primary-light-9); }
+  100% { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .table-panel :deep(.el-table__row.is-fresh > td.el-table__cell),
+  .mobile-record.is-fresh { animation: none; background-color: var(--el-color-primary-light-9); }
+}
+.mobile-select { margin-bottom: 6px; }
 .table-panel :deep(.el-table .record-actions-column .row-actions) { display: flex; justify-content: center; gap: 8px; }
 .table-panel :deep(.el-table .record-actions-column .el-button + .el-button) { margin-inline-start: 0; }
 </style>

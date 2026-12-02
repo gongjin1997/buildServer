@@ -2,5 +2,6 @@
 export interface TableHandle {
   reload(silent?: boolean): Promise<void>
   findRowPage(key: string | number, signal?: AbortSignal): Promise<number | undefined>
+  clearSelection(): void
 }
 export interface TableColumn { field: string; title: string; minWidth?: number; overflowTooltip?: boolean }

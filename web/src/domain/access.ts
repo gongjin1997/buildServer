@@ -1,7 +1,27 @@
 // Role and permission helpers shared by the role, grant and account pages. They mirror internal/access.
-export type GrantScope = 'global' | 'project' | 'namespace'
-export const scopeLabels: Record<GrantScope, string> = { global: '全平台', project: '项目', namespace: '命名空间' }
-export const scopeOrder: GrantScope[] = ['global', 'project', 'namespace']
+/** Where a grant applies. Namespace roles can be granted on an environment, covering all of its namespaces. */
+export type GrantScope = 'global' | 'project' | 'environment' | 'namespace'
+/** The scope a role is defined for. */
+export type RoleScope = 'global' | 'project' | 'namespace'
+export const scopeLabels: Record<GrantScope, string> = { global: '全平台', project: '项目', environment: '环境', namespace: '命名空间' }
+export const scopeOrder: RoleScope[] = ['global', 'project', 'namespace']
+/** How a role of each scope is granted. */
+export const roleScopeLabels: Record<RoleScope, string> = { global: '全平台', project: '按项目', namespace: '按环境或命名空间' }
+
+/** Business lines used to group roles: who builds, who releases, and production grants made separately. */
+export type RoleLine = 'global' | 'build' | 'release' | 'production'
+export const roleLines: { key: RoleLine; title: string; hint: string }[] = [
+  { key: 'global', title: '全局', hint: '全平台生效' },
+  { key: 'build', title: '构建', hint: '按项目授权' },
+  { key: 'release', title: '发布', hint: '按环境授权' },
+  { key: 'production', title: '生产', hint: '单独授权，只在生产环境生效' },
+]
+export function roleLine(role: { scope_type: string; production_only?: boolean; permissions?: string[] }): RoleLine {
+  if (role.production_only || role.permissions?.some(code => code.startsWith('production.'))) return 'production'
+  if (role.scope_type === 'project') return 'build'
+  if (role.scope_type === 'namespace') return 'release'
+  return 'global'
+}
 
 export interface PermissionDef {
   code: string
@@ -17,7 +37,7 @@ export interface RoleRecord {
   id?: number
   code: string
   name: string
-  scope_type: GrantScope
+  scope_type: RoleScope
   permissions: string[]
   effective_permissions: string[]
   permission_count: number
@@ -26,6 +46,58 @@ export interface RoleRecord {
   enabled: boolean
   grant_count?: number
   account_count?: number
+  production_only?: boolean
+  retired?: boolean
+  capabilities?: string[]
+  /** Permissions an older custom role names that only the platform administrator holds. */
+  ignored_permissions?: string[]
+}
+
+/** A role offered by the grant form, with the scope types it can be granted on. */
+export interface GrantRoleOption {
+  code: string
+  name: string
+  description: string
+  scope_type: RoleScope
+  scopes: GrantScope[]
+  builtin: boolean
+  production_only: boolean
+  permissions: string[]
+  capabilities: string[]
+}
+export interface GrantTarget {
+  id: number
+  name: string
+  tier?: string
+  production?: boolean
+  namespace_count?: number
+  cluster_name?: string
+  environment_name?: string
+}
+export interface GrantCandidates {
+  accounts: { id: number; username: string; display_name?: string }[]
+  roles: GrantRoleOption[]
+  targets: Record<'project' | 'environment' | 'namespace', GrantTarget[]>
+}
+/** Whether a role can still be granted. The administrator identity is maintained on the account. */
+export const grantableRole = (role: RoleRecord) => role.enabled && !role.retired && role.code !== 'platform_admin'
+
+/** "环境 · SIT15（2 个命名空间）", "命名空间 · cce-a / apps（SIT15）", "项目 · 结算" or "全平台". */
+export function grantScopeText(grant: { scope_type: string; scope_name?: string; scope_id?: number; cluster_name?: string; environment_name?: string; namespace_count?: number }) {
+  if (grant.scope_type === 'global') return scopeLabels.global
+  const name = grant.scope_name || '#' + grant.scope_id
+  if (grant.scope_type === 'environment') return `环境 · ${name}（${grant.namespace_count ?? 0} 个命名空间）`
+  if (grant.scope_type === 'namespace') {
+    const path = grant.cluster_name ? `${grant.cluster_name} / ${name}` : name
+    return `命名空间 · ${path}${grant.environment_name ? `（${grant.environment_name}）` : ''}`
+  }
+  return `${scopeLabels[grant.scope_type as GrantScope] ?? grant.scope_type} · ${name}`
+}
+
+/** The expiry a renewal by `days` gives: counted from the current expiry, or from now once expired. */
+export function renewedExpiry(current: string | null | undefined, days: number, now = Date.now()) {
+  const base = Math.max(now, current ? new Date(current).getTime() : now)
+  return new Date(base + days * 86400000)
 }
 export interface RoleCatalog {
   items: RoleRecord[]

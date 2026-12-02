@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Close } from '@element-plus/icons-vue'
+import { Close, Plus } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
-import type { AccountListItem } from '@/api/generated'
-import type { AuditEvent, Grant } from '@/api/models'
+import type { AccessSummary, AccountListItem } from '@/api/generated'
+import type { AuditEvent } from '@/api/models'
 import type { PageResult } from '@/api/types'
-import { scopeLabels, type GrantScope } from '@/domain/access'
 import { errorMessage, formatValue } from '@/domain/format'
 import { useSession } from '@/stores/session'
+import AccessSummaryList from './AccessSummaryList.vue'
+import GrantEditor from './GrantEditor.vue'
 
 const props = defineProps<{ account?: AccountListItem }>()
-const emit = defineEmits<{ close: []; edit: []; reset: []; toggle: [] }>()
+const emit = defineEmits<{ close: []; edit: []; reset: []; toggle: []; granted: [] }>()
 const session = useSession()
-const grants = ref<Grant[]>([])
-const grantTotal = ref(0)
+const access = ref<AccessSummary>()
 const events = ref<AuditEvent[]>([])
+const granting = ref(false)
+const grantCount = computed(() => access.value?.grants.length ?? 0)
 const loading = ref(false)
 const error = ref('')
 const canAudit = computed(() => session.global('audit.view'))
@@ -22,38 +24,42 @@ const isSelf = computed(() => props.account?.id === session.user?.id)
 const canManage = computed(() => !!props.account && (!props.account.platform_admin || session.global('platform.admin')))
 let request: AbortController | undefined
 
-watch(() => props.account?.id, async (id) => {
+async function load(id: number | undefined) {
   request?.abort()
-  grants.value = []
-  events.value = []
   error.value = ''
-  if (!id || !props.account) return
+  if (!id || !props.account) {
+    access.value = undefined
+    events.value = []
+    return
+  }
   const current = new AbortController()
   request = current
   loading.value = true
   try {
-    const [bindings, audit] = await Promise.all([
-      api.get<PageResult<Grant>>('/api/bindings', { user_id: id, limit: 50 }, current.signal),
+    const [summary, audit] = await Promise.all([
+      api.get<AccessSummary>(`/api/users/${id}/access`, {}, current.signal),
       canAudit.value ? api.get<PageResult<AuditEvent>>('/api/audit', { username: props.account.username, limit: 6 }, current.signal) : undefined,
     ])
     if (current.signal.aborted) return
-    grants.value = bindings.items
-    grantTotal.value = bindings.total
+    access.value = summary
     events.value = audit?.items ?? []
   } catch (reason) {
     if (!current.signal.aborted) error.value = errorMessage(reason, '账号详情加载失败')
   } finally {
     if (!current.signal.aborted) loading.value = false
   }
+}
+watch(() => props.account?.id, (id) => {
+  access.value = undefined
+  events.value = []
+  void load(id)
 }, { immediate: true })
+async function granted() {
+  await load(props.account?.id)
+  emit('granted')
+}
 
 const initial = computed(() => (props.account?.display_name || props.account?.username || '?').slice(0, 1).toUpperCase())
-function scopeText(row: Grant) {
-  if (row.scope_type === 'global') return scopeLabels.global
-  const name = row.cluster_name ? `${row.cluster_name} / ${row.scope_name}` : row.scope_name || `#${row.scope_id}`
-  return `${scopeLabels[row.scope_type as GrantScope]} · ${name}`
-}
-const statusText: Record<string, string> = { active: '有效', expired: '已过期', disabled: '已停用' }
 </script>
 
 <template>
@@ -90,25 +96,14 @@ const statusText: Record<string, string> = { active: '有效', expired: '已过�
       </section>
       <section class="account-section">
         <div class="account-section-head">
-          <h3>授权<span class="num">{{ grantTotal }}</span></h3>
-          <RouterLink :to="{ path: '/bindings', query: { user_id: String(account.id), user_name: account.display_name || account.username } }">管理授权</RouterLink>
+          <h3>权限<span class="num">{{ grantCount }}</span></h3>
+          <span class="account-section-links">
+            <el-button v-if="account.enabled" link type="primary" :icon="Plus" @click="granting = true">新增授权</el-button>
+            <RouterLink :to="{ path: '/bindings', query: { user_id: String(account.id), user_name: account.display_name || account.username } }">管理授权</RouterLink>
+          </span>
         </div>
-        <p v-if="account.platform_admin" class="account-note">平台管理员拥有全部权限，此身份在账号编辑中维护。</p>
-        <ul v-if="grants.length" class="account-grants">
-          <li v-for="grant in grants" :key="grant.id">
-            <div>
-              <strong>{{ grant.role_name || grant.role }}</strong>
-              <span>{{ scopeText(grant) }}</span>
-            </div>
-            <div class="account-grant-state">
-              <el-tag size="small" :type="grant.status === 'active' ? (grant.expiring ? 'warning' : 'success') : 'info'">
-                {{ grant.status === 'active' && grant.expiring ? '即将到期' : statusText[grant.status || ''] }}
-              </el-tag>
-              <small>{{ grant.expires_at ? formatValue('expires_at', grant.expires_at) + ' 到期' : '长期有效' }}</small>
-            </div>
-          </li>
-        </ul>
-        <p v-else-if="!loading" class="account-empty">尚未授予任何角色</p>
+        <AccessSummaryList :summary="access" empty-text="尚未授予任何角色" />
+        <p v-if="account.platform_admin" class="account-note">平台管理员身份在账号编辑中维护。</p>
       </section>
       <section v-if="canAudit" class="account-section">
         <div class="account-section-head">
@@ -125,6 +120,7 @@ const statusText: Record<string, string> = { active: '有效', expired: '已过�
         <p v-else-if="!loading" class="account-empty">暂无操作记录</p>
       </section>
     </article>
+    <GrantEditor v-if="granting && account" :model-value="granting" :preset-accounts="[account.id]" @update:model-value="granting = false" @saved="granted" />
   </el-drawer>
 </template>
 
@@ -145,16 +141,13 @@ const statusText: Record<string, string> = { active: '有效', expired: '已过�
 .account-section h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--hi-type-body); font-weight: 600; }
 .account-section h3 .num { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--hi-bg-soft); color: var(--hi-text-2); font-size: var(--hi-type-caption); font-weight: 500; text-align: center; line-height: 18px; }
 .account-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--hi-type-label); }
+.account-section-links { display: flex; align-items: center; gap: 12px; }
 .account-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
 .account-facts dt { color: var(--hi-text-3); font-size: var(--hi-type-caption); }
 .account-facts dd { margin: 2px 0 0; color: var(--hi-text-1); font-size: var(--hi-type-label); overflow-wrap: anywhere; }
-.account-grants, .account-events { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hi-border-light); border-radius: var(--hi-radius-sm); }
-.account-grants li, .account-events li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
-.account-grants li + li, .account-events li + li { border-top: 1px solid var(--hi-border-light); }
-.account-grants li > div:first-child { display: grid; gap: 2px; min-width: 0; }
-.account-grants strong { font-weight: 500; font-size: var(--hi-type-label); }
-.account-grants span, .account-grant-state small { color: var(--hi-text-3); font-size: var(--hi-type-caption); overflow-wrap: anywhere; }
-.account-grant-state { display: grid; justify-items: end; gap: 2px; flex: none; }
+.account-events { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hi-border-light); border-radius: var(--hi-radius-sm); }
+.account-events li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
+.account-events li + li { border-top: 1px solid var(--hi-border-light); }
 .account-events li { justify-content: flex-start; font-size: var(--hi-type-label); }
 .account-events time { flex: none; width: 128px; color: var(--hi-text-3); font-size: var(--hi-type-caption); font-variant-numeric: tabular-nums; }
 .account-events span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

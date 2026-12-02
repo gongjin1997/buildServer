@@ -230,7 +230,7 @@ func Schemas() map[string]any {
 	types = append(types, erpBuildContracts()...)
 	types = append(types, ReleasePlan{}, ManifestDependency{}, ManifestDiagnostic{}, ReleaseStep{}, RollbackPreview{}, RollbackDeployment{}, ReleaseDetail{}, ApprovalRecord{}, ApprovalDecisionResult{}, RenderManifestRequest{}, RenderManifestResult{}, DeploymentResume{}, DeploymentResolve{})
 	types = append(types, AccountPasswordStatus{}, AccountImportRow{}, AccountImportPreview{}, ImportedAccount{}, AccountImportResult{}, AccountCreate{}, AccountRecord{}, LiveSettingsView{}, LiveSecuritySettingsView{}, LiveSecuritySettingsUpdate{})
-	types = append(types, AccountSummary{}, AccountListItem{}, AccountPage{}, AccountPasswordReset{}, AccountPasswordResetResult{}, BindingWrite{}, BindingSkipped{}, BindingCreated{}, BindingUpdate{})
+	types = append(types, AccountSummary{}, AccountListItem{}, AccountPage{}, AccountPasswordReset{}, AccountPasswordResetResult{}, BindingWrite{}, BindingSkipped{}, BindingCreated{}, BindingUpdate{}, AccessGrant{}, AccessSummary{}, BindingBatch{}, BindingBatchSkipped{}, BindingBatchResult{})
 	types = append(types, RecycleTarget{}, RecycleRequest{}, RecycleObject{}, RecycleCandidate{}, RecycleBlocker{}, RecyclePreview{}, RecycleTypeCount{}, RecycleRecord{}, RecyclePage{}, RecycleResult{}, RestoreRequest{}, RestorePreview{}, RestoreTargetCheck{})
 	for _, v := range types {
 		t := reflect.TypeOf(v)

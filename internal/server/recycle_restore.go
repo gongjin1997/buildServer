@@ -561,7 +561,7 @@ func restoreRecycleObject(ctx context.Context, tx *sql.Tx, actor int64, object r
 	if batch == 0 {
 		// Legacy tombstones may still hold grants that would become effective if left in place.
 		switch object.Type {
-		case "project", "namespace":
+		case "project", "environment", "namespace":
 			_, err = tx.ExecContext(ctx, "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE scope_type=$1 AND scope_id=$2 AND revoked_at IS NULL", object.Type, object.ID)
 		case "role":
 			_, err = tx.ExecContext(ctx, "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE custom_role_id=$1 AND revoked_at IS NULL", object.ID)

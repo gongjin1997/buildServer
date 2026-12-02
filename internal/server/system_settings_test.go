@@ -257,7 +257,9 @@ func TestRoleEditorAndBatchGrantLifecycle(t *testing.T) {
 	}
 	first := grant(200, users[0], users[1], users[2])
 	second := grant(200, users[0], users[3])
-	if store.Int(first["created"]) != 3 || store.Int(second["created"]) != 1 || store.JSON(store.Array(second["skipped"])) != `[{"subject_id":`+store.String(users[0])+`,"username":"qa-g1"}]` {
+	skipped := store.Array(second["skipped"])
+	if store.Int(first["created"]) != 3 || store.Int(second["created"]) != 1 || len(skipped) != 1 || store.Int(store.Object(skipped[0])["subject_id"]) != store.Int(users[0]) ||
+		store.Object(skipped[0])["username"] != "qa-g1" || store.Int(store.Object(skipped[0])["scope_id"]) != store.Int(project["id"]) {
 		t.Fatal("batch grant must skip existing grants", first, second)
 	}
 	grant(409, users[0])

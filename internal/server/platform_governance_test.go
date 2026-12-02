@@ -36,7 +36,7 @@ func TestGrantCandidatesRespectScopeAndAudit(t *testing.T) {
 	hit(manager, "DELETE", "/api/bindings/"+store.String(managerGrant["id"]), nil, 403)
 	hit(manager, "GET", "/api/bindings/candidates", nil, 403)
 	candidates := hit(admin, "GET", "/api/bindings/candidates", nil, 200)
-	if !strings.Contains(store.JSON(candidates["objects"]), "project_viewer") {
+	if !strings.Contains(store.JSON(candidates["roles"]), "project_viewer") || !strings.Contains(store.JSON(candidates["targets"]), "授权范围") {
 		t.Fatal("missing project grant candidates")
 	}
 	accounts := store.JSON(candidates["accounts"])

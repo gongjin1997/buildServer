@@ -11,6 +11,7 @@ import { useSession } from '../src/stores/session'
 import App from '../src/App.vue'
 import Settings from '../src/views/Settings.vue'
 import Accounts from '../src/views/Accounts.vue'
+import Account from '../src/views/Account.vue'
 
 vi.mock('../src/api/http', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn(), postForm: vi.fn() },
@@ -203,8 +204,26 @@ function serveAccounts() {
     if (path === '/api/users/initial-password') return { initial_password_set: true, initial_password_usable: true, password_min_length: 10 } as never
     if (path === '/api/bindings') return { items: [], total: 0 } as never
     if (path === '/api/audit') return { items: [], total: 0 } as never
+    if (path === '/api/users/2/access') return structuredClone(access) as never
+    if (path === '/api/bindings/candidates') return structuredClone(grantCandidates) as never
     throw new Error('unexpected ' + path)
   })
+}
+const access = {
+  enabled: true, platform_admin: false,
+  grants: [
+    { id: 4, role: 'developer', role_name: '开发者', scope_type: 'project', scope_id: 3, scope_name: '结算项目', namespace_count: 0, production: false,
+      production_only: false, expires_at: null, expiring: false, effective: true, capabilities: ['上传文件并构建镜像', '查看发布记录'], production_blocked: [] },
+    { id: 5, role: 'deployer', role_name: '部署员', scope_type: 'environment', scope_id: 12, scope_name: 'PROD', namespace_count: 2, production: true,
+      production_only: false, expires_at: null, expiring: false, effective: true, capabilities: ['发布部署单元', '运维部署单元（重启、中止滚动）'],
+      production_blocked: ['运维部署单元（重启、中止滚动）'] },
+  ],
+}
+const grantCandidates = {
+  accounts: [{ id: 2, username: 'qa-dev', display_name: '开发甲' }, { id: 1, username: 'admin', display_name: '管理员' }],
+  roles: [{ code: 'developer', name: '开发者', description: '构建非生产镜像', scope_type: 'project', scopes: ['project'], builtin: true,
+    production_only: false, permissions: ['build.run'], capabilities: ['上传文件并构建镜像'] }],
+  targets: { project: [{ id: 3, name: '结算项目' }], environment: [], namespace: [] },
 }
 
 it('账号列表用状态计数筛选，并合并显示姓名、授权与登录状态', async () => {
@@ -264,5 +283,51 @@ it('编辑账号只提交改动的字段，停用前需要确认', async () => {
     await flushPromises()
     expect(confirmAction).toHaveBeenCalledWith('停用账号 qa-dev？', expect.stringContaining('立即退出所有会话'))
     expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/users/2', { enabled: false })
+  } finally { view.unmount() }
+})
+
+it('账号详情展示按范围分组的权限概览，生产环境中缺少的生产授权单独提示，可就地新增授权', async () => {
+  serveAccounts()
+  const { view } = await mountPage('/users', Accounts)
+  try {
+    await view.findAll('.account-cell').find(cell => cell.text().includes('qa-dev'))!.trigger('click')
+    await flushPromises()
+    const drawer = document.body.querySelector('.account-drawer')!
+    expect(drawer.textContent).toContain('项目 · 构建')
+    expect(drawer.textContent).toContain('环境 · PROD（2 个命名空间）')
+    expect(drawer.querySelector('.access-blocked')?.textContent).toContain('运维部署单元（重启、中止滚动）还需对应的生产授权')
+    ;[...drawer.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.trim() === '新增授权')!.click()
+    await flushPromises()
+    expect(document.body.querySelector('.el-dialog')?.textContent).toContain('开发甲 / qa-dev')
+  } finally { view.unmount() }
+})
+
+it('账号列表可勾选多个账号后一次授权', async () => {
+  serveAccounts()
+  const { view } = await mountPage('/users', Accounts)
+  try {
+    for (const box of view.findAll('.el-table__body-wrapper tbody tr .el-checkbox input')) await box.setValue(true)
+    await flushPromises()
+    expect(view.get('.accounts-batch').text()).toContain('已选择 2 个账号')
+    await view.get('.accounts-batch').findAll('button').find(b => b.text().trim() === '为所选账号授权')!.trigger('click')
+    await flushPromises()
+    const dialog = document.body.querySelector('.el-dialog')!
+    expect(dialog.textContent).toContain('开发甲 / qa-dev')
+    expect(dialog.textContent).toContain('管理员 / admin')
+  } finally { view.unmount() }
+})
+
+it('个人账号的我的权限列出本人授权与生产提示', async () => {
+  vi.mocked(api.get).mockImplementation(async (path) => {
+    if (path === '/api/account/access') return structuredClone(access) as never
+    return { items: [], total: 0 } as never
+  })
+  const { view } = await mountPage('/account?tab=access', Account, [])
+  try {
+    expect(view.text()).toContain('我的权限')
+    expect(view.text()).toContain('开发者')
+    expect(view.text()).toContain('上传文件并构建镜像')
+    expect(view.text()).toContain('如需调整权限，请联系平台管理员')
+    expect(api.get).toHaveBeenCalledWith('/api/account/access')
   } finally { view.unmount() }
 })
