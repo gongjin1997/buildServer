@@ -46,11 +46,15 @@ export function useBuildCatalog(hooks: CatalogHooks) {
   const targetKey=shallowRef('')
   const optionKey=(row: BuildTarget) => String(row.id)+'/'+String(row.organization)
   const registryTarget=computed(()=>registryOptions.value.find(r=>optionKey(r)===targetKey.value))
+  // What the server found when it looked for the organization holding the app's image (ERP builds); cleared when the
+  // user picks an organization or another environment.
+  const located = shallowRef<BuildVersionCatalog>()
   const rootError = computed(() => versionPlan.value?.root_error || registryTarget.value?.root_error)
   const expectedBase = computed(() => erp.value ? environment.value?.erp_base_image : app.value?.base_image)
   function chooseRegistry(value:string){
     if(value===targetKey.value)return
     targetKey.value=value
+    located.value = undefined
     resetVersionSelection()
     void loadVersionCatalog()
   }
@@ -58,6 +62,7 @@ export function useBuildCatalog(hooks: CatalogHooks) {
     if (hooks.busy() || value === environmentId.value) return
     environmentId.value = value
     targetKey.value = ''
+    located.value = undefined
     registryOptions.value = []
     resetVersionSelection()
     void loadVersions(false)
@@ -292,6 +297,30 @@ export function useBuildCatalog(hooks: CatalogHooks) {
         }
       }
       registryOptions.value = options.items
+      const fallback = options.items.find(row => row.default)
+      if (!registryTarget.value && erp.value && fallback) {
+        // No organization chosen yet: the server starts from the default and, when it has no image of this app,
+        // selects the granted organization that does (else it stays on the default).
+        const params = new URLSearchParams({ environment_id: String(environmentId.value), locate: '1' })
+        let catalog: BuildVersionCatalog
+        try {
+          catalog = await request<BuildVersionCatalog>(`/api/apps/${selected.id}/build-versions?${params}`,
+            { signal, timeoutMs: Math.max(60, 2 * (Number(fallback.timeout) || 30)) * 1000 })
+        } catch (e) {
+          // The registry could not be read: keep the default selected and show why; 重新读取 tries again.
+          if (!signal.aborted) targetKey.value = optionKey(fallback)
+          throw e
+        }
+        if (signal.aborted) return
+        const pick = options.items.find(row => row.id === catalog.registry_id && row.organization === catalog.organization)
+        if (pick) {
+          targetKey.value = optionKey(pick)
+          located.value = catalog
+          versionPlan.value = catalog
+          versionsError.value = catalog.warning || catalog.suggestion_error || ''
+          return
+        }
+      }
       if(!registryTarget.value){
         const preferredOrg = (erp.value && environment.value?.tier && selected.tier_organizations?.[environment.value.tier]) || selected.organization
         const matches=options.items.filter(r =>preferredOrg && r.organization===preferredOrg)
@@ -318,7 +347,7 @@ export function useBuildCatalog(hooks: CatalogHooks) {
 
   return {
     projectId, appId, environmentId, projects, apps, environments, app, erp, environment, scopeEdited,
-    routeProjectId, routeAppId, routeEnvironmentId, registryOptions, targetKey, registryTarget, optionKey,
+    routeProjectId, routeAppId, routeEnvironmentId, registryOptions, targetKey, registryTarget, optionKey, located,
     rootError, expectedBase, canBuild, versionPlan, versionsLoading, versionsError, baselineTags, repository,
     catalogError, loadingProjects, loadingApps, refreshing, refreshCatalog, selectProject, selectApp,
     chooseEnvironment, chooseRegistry, applyProject, loadVersions,

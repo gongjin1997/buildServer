@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -128,13 +129,55 @@ func (r Role) EffectivePermissions() map[string]bool {
 	return set
 }
 
+// AppScoped are the permissions a grant may limit to some applications (or projects): releasing, rolling back and
+// operating units, and approving their releases, with their production guards.
+var AppScoped = map[string]bool{
+	"service.deploy": true, "service.rollback": true, "service.operate": true, "deploy.approve": true,
+	"production.deploy": true, "production.rollback": true, "production.operate": true, "production.approve": true,
+}
+
+// Limits narrows a grant: an environment grant to some of its namespaces, and the application-scoped permissions of
+// a namespace or environment grant to some applications or projects. An empty Limits narrows nothing.
+type Limits struct {
+	Namespaces []int64 `json:"namespace_ids,omitempty"`
+	Projects   []int64 `json:"project_ids,omitempty"`
+	Apps       []int64 `json:"app_ids,omitempty"`
+}
+
+// ByApp reports whether the limits name applications or projects.
+func (l Limits) ByApp() bool { return len(l.Apps) > 0 || len(l.Projects) > 0 }
+
+// Empty reports whether the limits narrow nothing.
+func (l Limits) Empty() bool { return len(l.Namespaces) == 0 && !l.ByApp() }
+
+// ParseLimits reads a stored limits document; anything unreadable narrows nothing.
+func ParseLimits(raw any) Limits {
+	var out Limits
+	if text := store.String(raw); text != "" && text != "{}" {
+		_ = json.Unmarshal([]byte(text), &out)
+	}
+	return out
+}
+
+// LimitedView is kept namespace-wide by an application-limited grant: seeing the namespace and its releases and logs.
+func LimitedView(code string) bool { return strings.HasSuffix(code, ".view") }
+
+// limitedGrant holds the application-scoped permissions one limited grant gives in one namespace.
+type limitedGrant struct {
+	codes    map[string]bool
+	apps     map[int64]bool
+	projects map[int64]bool
+}
+
 type Principal struct {
 	User     store.Row
 	Global   map[string]bool
 	Projects map[int64]map[string]bool
 	// Environments holds environment-level grants. They are also expanded into Namespaces.
-	Environments           map[int64]map[string]bool
-	Namespaces             map[int64]map[string]bool
+	Environments map[int64]map[string]bool
+	Namespaces   map[int64]map[string]bool
+	// Limited holds, per namespace, application-scoped permissions granted only for some applications or projects.
+	Limited                map[int64][]limitedGrant
 	ProductionNamespaces   map[int64]bool
 	ProductionEnvironments map[int64]bool
 	ProductionRegistries   map[int64]bool
@@ -159,6 +202,53 @@ func (p *Principal) InTier(scope string, id int64, code string, tier any) bool {
 }
 func (p *Principal) In(scope string, id int64, code string) bool {
 	return p.InTier(scope, id, code, "")
+}
+
+// ForApp checks a permission on a deployment unit of an application in a namespace: a namespace-wide grant, or a
+// grant limited to that application or its project. On production the guard is checked the same way.
+func (p *Principal) ForApp(nid, app, project int64, code string, tier any) bool {
+	if p.InTier("namespace", nid, code, tier) {
+		return true
+	}
+	if !AppScoped[code] {
+		return false
+	}
+	has := func(c string) bool {
+		if p.Has("namespace", nid, c) {
+			return true
+		}
+		for _, g := range p.Limited[nid] {
+			if g.codes[c] && (g.apps[app] && app > 0 || g.projects[project] && project > 0) {
+				return true
+			}
+		}
+		return false
+	}
+	prod := tier == "prod" || p.ProductionNamespaces[nid]
+	guard := Catalog.Permissions[code].ProductionGuard
+	return has(code) && (!prod || guard == "" || has(guard))
+}
+
+// LimitedApps lists, per namespace, the applications and projects for which a limited grant gives the code; it lets
+// list queries include exactly the releases such a grant may act on.
+func (p *Principal) LimitedApps(code string) map[int64][2][]int64 {
+	out := map[int64][2][]int64{}
+	for nid, grants := range p.Limited {
+		for _, g := range grants {
+			if !g.codes[code] {
+				continue
+			}
+			pair := out[nid]
+			for id := range g.apps {
+				pair[0] = append(pair[0], id)
+			}
+			for id := range g.projects {
+				pair[1] = append(pair[1], id)
+			}
+			out[nid] = pair
+		}
+	}
+	return out
 }
 
 // Has checks the permissions an administrator can delegate at a scope, independent of the target tier.
@@ -192,6 +282,13 @@ func (p *Principal) Any(code string) bool {
 			}
 		}
 	}
+	for _, grants := range p.Limited {
+		for _, g := range grants {
+			if g.codes[code] {
+				return true
+			}
+		}
+	}
 	return false
 }
 func (p *Principal) All() []string {
@@ -202,6 +299,13 @@ func (p *Principal) All() []string {
 	for _, m := range []map[int64]map[string]bool{p.Projects, p.Environments, p.Namespaces} {
 		for _, s := range m {
 			for k := range s {
+				set[k] = true
+			}
+		}
+	}
+	for _, grants := range p.Limited {
+		for _, g := range grants {
+			for k := range g.codes {
 				set[k] = true
 			}
 		}
@@ -220,11 +324,11 @@ func Load(ctx context.Context, db *store.DB, user store.Row) (*Principal, error)
 	return LoadFrom(ctx, db.SQL, user)
 }
 func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal, error) {
-	p := &Principal{User: user, Global: map[string]bool{}, Projects: map[int64]map[string]bool{}, Environments: map[int64]map[string]bool{}, Namespaces: map[int64]map[string]bool{}, ProductionNamespaces: map[int64]bool{}, ProductionEnvironments: map[int64]bool{}, ProductionRegistries: map[int64]bool{}, productionConnections: map[string]map[int64]bool{"cluster": {}, "registry": {}}}
+	p := &Principal{User: user, Global: map[string]bool{}, Projects: map[int64]map[string]bool{}, Environments: map[int64]map[string]bool{}, Namespaces: map[int64]map[string]bool{}, Limited: map[int64][]limitedGrant{}, ProductionNamespaces: map[int64]bool{}, ProductionEnvironments: map[int64]bool{}, ProductionRegistries: map[int64]bool{}, productionConnections: map[string]map[int64]bool{"cluster": {}, "registry": {}}}
 	if !store.Bool(user["enabled"]) || user["deleted_at"] != nil {
 		return p, nil
 	}
-	rows, e := store.Query(ctx, db, `SELECT b.role,b.custom_role_id,b.scope_type,b.scope_id,
+	rows, e := store.Query(ctx, db, `SELECT b.role,b.custom_role_id,b.scope_type,b.scope_id,b.limits,
 		cr.id AS cr_id,cr.code AS cr_code,cr.name AS cr_name,cr.scope_type AS cr_scope_type,cr.permissions AS cr_permissions
 		FROM role_bindings b
 		LEFT JOIN custom_roles cr ON cr.id=b.custom_role_id AND cr.deleted_at IS NULL AND cr.enabled=TRUE
@@ -264,6 +368,7 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 			p.ProductionNamespaces[store.Int(target["id"])] = true
 		}
 	}
+	var limited []pendingLimit
 	for _, b := range rows {
 		role, ok := Catalog.Roles[store.String(b["role"])]
 		if roleID := store.Int(b["custom_role_id"]); roleID > 0 {
@@ -293,6 +398,11 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 		if role.ProductionNamespaceOnly() && !production {
 			continue
 		}
+		// A limited grant applies namespace by namespace once the environment's namespaces are known.
+		if limits := ParseLimits(b["limits"]); !limits.Empty() && (scope == "environment" || scope == "namespace") {
+			limited = append(limited, pendingLimit{scope: scope, id: id, limits: limits, codes: role.EffectivePermissions()})
+			continue
+		}
 		var target map[string]bool
 		switch scope {
 		case "global":
@@ -313,7 +423,85 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 	if err := p.expandEnvironments(ctx, db); err != nil {
 		return nil, err
 	}
+	if err := p.applyLimits(ctx, db, limited); err != nil {
+		return nil, err
+	}
 	return p, nil
+}
+
+type pendingLimit struct {
+	scope  string
+	id     int64
+	limits Limits
+	codes  map[string]bool
+}
+
+// applyLimits grants limited bindings: in each covered namespace (an environment's namespaces, kept to the listed
+// ones), application limits keep the view permissions namespace-wide, give the application-scoped permissions only
+// for the listed applications and projects, and drop the rest.
+func (p *Principal) applyLimits(ctx context.Context, db store.Queryer, pending []pendingLimit) error {
+	if len(pending) == 0 {
+		return nil
+	}
+	members := map[int64][]int64{}
+	var envs []any
+	var marks []string
+	for _, item := range pending {
+		if item.scope == "environment" {
+			envs = append(envs, item.id)
+			marks = append(marks, "$"+strconv.Itoa(len(envs)))
+		}
+	}
+	if len(envs) > 0 {
+		rows, err := store.Query(ctx, db, `SELECT n.id,n.environment_id FROM namespaces n JOIN clusters c ON c.id=n.cluster_id AND c.deleted_at IS NULL
+			WHERE n.deleted_at IS NULL AND n.environment_id IN (`+strings.Join(marks, ",")+`)`, envs...)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			env := store.Int(row["environment_id"])
+			members[env] = append(members[env], store.Int(row["id"]))
+		}
+	}
+	for _, item := range pending {
+		namespaces := []int64{item.id}
+		if item.scope == "environment" {
+			namespaces = nil
+			for _, nid := range members[item.id] {
+				if len(item.limits.Namespaces) == 0 || slices.Contains(item.limits.Namespaces, nid) {
+					namespaces = append(namespaces, nid)
+				}
+			}
+		}
+		for _, nid := range namespaces {
+			if !item.limits.ByApp() {
+				target := scopedSet(p.Namespaces, nid)
+				for code := range item.codes {
+					target[code] = true
+				}
+				continue
+			}
+			grant := limitedGrant{codes: map[string]bool{}, apps: map[int64]bool{}, projects: map[int64]bool{}}
+			for code := range item.codes {
+				switch {
+				case AppScoped[code]:
+					grant.codes[code] = true
+				case LimitedView(code):
+					scopedSet(p.Namespaces, nid)[code] = true
+				}
+			}
+			for _, id := range item.limits.Apps {
+				grant.apps[id] = true
+			}
+			for _, id := range item.limits.Projects {
+				grant.projects[id] = true
+			}
+			if len(grant.codes) > 0 {
+				p.Limited[nid] = append(p.Limited[nid], grant)
+			}
+		}
+	}
+	return nil
 }
 
 func scopedSet(sets map[int64]map[string]bool, id int64) map[string]bool {

@@ -5,7 +5,6 @@ import { ArrowRight, Box, Check, CircleCheck, CircleClose, Clock, Document, Info
 import { api } from '@/api/http'
 import { useSession } from '@/stores/session'
 import { errorMessage, formatValue } from '@/domain/format'
-import { xacArchitecture } from '@/domain/deployArchitecture'
 import EnvironmentReadiness, { type EnvironmentPanelLink, type ReadinessItem } from './EnvironmentReadiness.vue'
 import StatusTag from './StatusTag.vue'
 
@@ -133,17 +132,6 @@ const steps = computed<Step[]>(() => {
 // The step to work on next, as XAC highlights its current step.
 const current = computed(() => steps.value.find(step => step.tone !== 'success')?.key)
 
-// 部署架构 coverage: per XAC resource type, how many units bind it, in XAC's order (a meter list).
-const coverage = computed(() => {
-  const arch = data.value?.architecture
-  if (!arch?.units) return []
-  const types = xacArchitecture.filter(item => item.type && item.type in (arch.missing || {}))
-  return [
-    { key: 'info', name: '部署单元信息', label: '项目ID · OP账号 · 模板租户', value: arch.info_complete, verb: '已填写' },
-    ...types.map(item => ({ key: item.key, name: item.key, label: item.label, value: arch.units - (arch.missing[item.type!] || 0), verb: '已关联' })),
-  ].map(row => ({ ...row, share: Math.round((row.value / arch.units) * 100) }))
-})
-const unitsLink = computed(() => props.panelLink('units', 'units', { units_q: undefined, units_lifecycle: undefined }))
 
 const namespaceLink = computed(() => props.panelLink('infra', 'namespaces'))
 const configHistory = computed(() => props.panelLink('release', 'releases'))
@@ -189,23 +177,6 @@ const activity = computed(() => {
       <div class="overview-columns">
         <div class="overview-main">
           <EnvironmentReadiness :environment-id="environmentId" :items="data.readiness" :panel-link="panelLink" />
-          <section v-if="coverage.length" class="overview-card" aria-labelledby="architecture-title">
-            <div class="card-heading">
-              <h2 id="architecture-title">部署架构<span class="num">{{ data.architecture?.units }}</span></h2>
-              <RouterLink v-if="unitsLink" :to="unitsLink">前往资源绑定</RouterLink>
-            </div>
-            <p class="card-note">每个部署单元的 XAC 部署单元信息与关联资源。未关联的类型若单元不使用可保持空缺。</p>
-            <ul class="coverage-list" aria-label="部署架构完成度">
-              <li v-for="row in coverage" :key="row.key">
-                <span class="coverage-name"><span>{{ row.name }}</span><small>{{ row.label }}</small></span>
-                <span class="coverage-bar" role="meter" aria-valuemin="0" :aria-valuemax="data.architecture?.units" :aria-valuenow="row.value"
-                  :aria-label="`${row.name} ${row.verb} ${row.value} / ${data.architecture?.units} 个部署单元`" :title="row.share + '%'">
-                  <span :style="{ width: row.share + '%' }" />
-                </span>
-                <span class="coverage-figure num">{{ row.value }} / {{ data.architecture?.units }}</span>
-              </li>
-            </ul>
-          </section>
         </div>
         <div class="overview-side">
           <section class="overview-card activity" aria-labelledby="activity-title">
@@ -285,15 +256,6 @@ const activity = computed(() => {
   min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--hi-bg-soft); color: var(--hi-text-2);
   font-size: 12px; font-weight: 500; line-height: 20px; text-align: center;
 }
-.card-note { margin: 0 0 6px; color: var(--hi-text-3); font-size: var(--hi-type-caption); line-height: 1.6; }
-.coverage-list { list-style: none; margin: 0; padding: 0; }
-.coverage-list li { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(80px, 2fr) 64px; align-items: center; gap: 12px; padding: 7px 0; }
-.coverage-list li + li { border-top: 1px solid var(--hi-border-light); }
-.coverage-name { display: grid; min-width: 0; font-size: var(--hi-type-label); }
-.coverage-name small { color: var(--hi-text-3); font-size: var(--hi-type-caption); }
-.coverage-bar { display: block; height: 8px; border-radius: 999px; background: var(--el-color-primary-light-9); overflow: hidden; }
-.coverage-bar span { display: block; height: 100%; border-radius: 999px; background: var(--el-color-primary); }
-.coverage-figure { color: var(--hi-text-2); font-size: var(--hi-type-label); font-variant-numeric: tabular-nums; text-align: right; }
 .activity-list, .namespace-list { list-style: none; margin: 0; padding: 0; }
 .activity-list li, .namespace-list li { border-top: 1px solid var(--hi-border-light); }
 .activity-list li { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
@@ -314,7 +276,5 @@ const activity = computed(() => {
   .environment-overview, .overview-columns, .overview-side, .overview-main, .overview-steps { gap: 10px; }
   .overview-steps { grid-template-columns: minmax(0, 1fr); }
   .overview-card, .overview-step { padding: 14px; }
-  .coverage-list li { grid-template-columns: minmax(0, 1fr) 56px; }
-  .coverage-bar { grid-column: 1 / -1; grid-row: 2; }
-}
+    }
 </style>

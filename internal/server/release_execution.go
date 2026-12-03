@@ -37,7 +37,7 @@ func deploymentPermission(kind any) string {
 }
 
 func (s *Server) canResumeDeployment(q *Request, d store.Row) bool {
-	return d["status"] == "unknown" && q.User.InTier("namespace", store.Int(d["namespace_id"]), deploymentPermission(d["kind"]), d["environment"]) &&
+	return d["status"] == "unknown" && q.User.ForApp(store.Int(d["namespace_id"]), store.Int(d["app_id"]), store.Int(d["project_id"]), deploymentPermission(d["kind"]), d["environment"]) &&
 		(store.Int(d["created_by"]) == q.User.ID() || q.User.Can("platform.admin"))
 }
 

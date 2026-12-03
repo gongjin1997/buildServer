@@ -97,7 +97,7 @@ it('工作台不再渲染快捷入口栏，主区首块直接为统计卡片', a
   expect(firstChild.classes()).toContain('metrics')
 })
 
-it('镜像构建不渲染顶栏 family-links 导航，系统设置仍保留多级 family-links', async () => {
+it('镜像构建不渲染顶栏 family-links 导航，访问控制以一级页签切换账号、角色与授权', async () => {
   const { wrapper: layout, router } = await mountLayout('/build')
   expect(layout.find('#main > div:first-child > nav').exists()).toBe(false)
   expect(layout.find('aside a.item.active').text()).toContain('镜像构建')
@@ -110,7 +110,8 @@ it('镜像构建不渲染顶栏 family-links 导航，系统设置仍保留多�
   await router.push('/users')
   await flushPromises()
   const navs = layout.findAll('#main > div:first-child > nav.family-links')
-  expect(navs).toHaveLength(2)
-  expect(navs[0]!.attributes('aria-label')).toBe('系统设置')
-  expect(navs[1]!.attributes('aria-label')).toBe('访问控制')
+  expect(navs).toHaveLength(1)
+  expect(navs[0]!.attributes('aria-label')).toBe('访问控制')
+  expect(navs[0]!.findAll('a').map(link => link.text())).toEqual(['账号', '角色', '授权'])
+  expect(layout.find('aside a.item.active').text()).toContain('访问控制')
 })

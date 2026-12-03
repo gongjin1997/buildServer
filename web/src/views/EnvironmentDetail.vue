@@ -109,6 +109,9 @@ const tools = computed(() => [
 const toolPanel = computed(() => route.query.tab === 'tools' ? tools.value.find((t) => t.key === route.query.panel)?.key : undefined)
 const section = computed(() => toolPanel.value ? undefined : sections.value.find((s) => s.key === route.query.tab) || sections.value[0])
 const panel = computed(() => toolPanel.value || section.value?.panels.find((p) => p.key === route.query.panel)?.key || section.value?.panels[0]?.key)
+// 交付概览 and 资源绑定 are one-screen pages: on a large screen they take exactly the viewport height and scroll inside,
+// so their two columns end together.
+const fillsViewport = computed(() => !!env.value && !toolPanel.value && (section.value?.key === 'overview' || panel.value === 'units'))
 const visiblePanels = computed(() => {
   const panels: Panel[] = section.value?.panels || []
   return panels.filter(p => !p.parent || !panels.some(other => other.key === p.parent))
@@ -325,7 +328,7 @@ function namespacesUpdated() {
 }
 </script>
 <template>
-  <div class="stack environment-workspace" :class="{ 'collection-page': !env }" v-loading="loading && !env">
+  <div class="stack environment-workspace" :class="{ 'collection-page': !env, 'fill-viewport': fillsViewport }" v-loading="loading && !env">
     <PageHeader title="环境详情" :object-heading="!!env"
       :refresh="!env || !['resources', 'sets'].includes(panel || '') ? refreshWorkspace : undefined" />
     <el-alert v-if="error" type="error" show-icon :title="error" :closable="false"

@@ -138,7 +138,7 @@ func (s *Server) deploymentRoutes() {
 					return conflict("你已审批此发布")
 				}
 				nid := store.Int(r["namespace_id"])
-				if !q.User.InTier("namespace", nid, "deploy.approve", r["environment"]) {
+				if !q.User.ForApp(nid, store.Int(r["app_id"]), store.Int(r["project_id"]), "deploy.approve", r["environment"]) {
 					return forbidden()
 				}
 				ns, e := store.One(q.Context(), tx, "SELECT id,tier,environment_id,policy_json FROM namespaces WHERE id=$1 AND deleted_at IS NULL", nid)
@@ -252,7 +252,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 	if e = delivery.PolicyBlock(policy, time.Now()); e != nil {
 		return nil, fail(403, "POLICY_BLOCKED", e.Error())
 	}
-	if !q.User.InTier("namespace", store.Int(ns["id"]), deploymentPermission(kind), releaseTier) {
+	if !q.User.ForApp(store.Int(ns["id"]), store.Int(svc["app_id"]), store.Int(svc["project_id"]), deploymentPermission(kind), releaseTier) {
 		return nil, forbidden()
 	}
 	artifact := store.Row{}
@@ -430,7 +430,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		if err != nil {
 			return err
 		}
-		if !q.User.InTier("namespace", store.Int(ns["id"]), deploymentPermission(kind), latestNamespace["tier"]) {
+		if !q.User.ForApp(store.Int(ns["id"]), store.Int(svc["app_id"]), store.Int(svc["project_id"]), deploymentPermission(kind), latestNamespace["tier"]) {
 			return forbidden()
 		}
 		for _, key := range []string{"name", "cluster_id", "environment_id", "tier", "policy_json"} {
@@ -619,7 +619,7 @@ func (s *Server) releaseSubmitterAuthorized(ctx context.Context, d store.Row) er
 		return err
 	}
 	nid := store.Int(d["namespace_id"])
-	if !p.InTier("namespace", nid, deploymentPermission(d["kind"]), d["environment"]) ||
+	if !p.ForApp(nid, store.Int(d["app_id"]), store.Int(d["project_id"]), deploymentPermission(d["kind"]), d["environment"]) ||
 		(d["kind"] == "adopt" && (!p.InTier("namespace", nid, "service.create", d["environment"]) || !p.In("project", store.Int(d["project_id"]), "app.view"))) {
 		return fmt.Errorf("发布账号权限已变化")
 	}
@@ -665,7 +665,7 @@ func (s *Server) validApprovalsWith(ctx context.Context, db store.Queryer, d, ns
 		if e != nil {
 			return false, e
 		}
-		if !p.InTier("namespace", store.Int(ns["id"]), "deploy.approve", d["environment"]) {
+		if !p.ForApp(store.Int(ns["id"]), store.Int(d["app_id"]), store.Int(d["project_id"]), "deploy.approve", d["environment"]) {
 			continue
 		}
 		if (store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"])) && !p.Can("platform.admin") {

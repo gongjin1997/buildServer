@@ -679,5 +679,17 @@
       "UPDATE unit_certificates SET version_id=(SELECT c.current_version_id FROM certificates c WHERE c.id=unit_certificates.certificate_id) WHERE EXISTS (SELECT 1 FROM certificates c WHERE c.id=unit_certificates.certificate_id AND c.current_version_id IS NOT NULL AND c.current_version_id<>unit_certificates.version_id)",
       "UPDATE app_template_certificates SET version_id=(SELECT c.current_version_id FROM certificates c WHERE c.id=app_template_certificates.certificate_id) WHERE EXISTS (SELECT 1 FROM certificates c WHERE c.id=app_template_certificates.certificate_id AND c.current_version_id IS NOT NULL AND c.current_version_id<>app_template_certificates.version_id)"
     ]
+  },
+  {
+    "version": 46,
+    "name": "grant-limits",
+    "sql": [
+      "ALTER TABLE role_bindings ADD COLUMN limits TEXT NOT NULL DEFAULT '{}'",
+      "ALTER TABLE role_bindings ADD COLUMN limits_key TEXT NOT NULL DEFAULT ''",
+      "DROP INDEX uq_binding_builtin_identity",
+      "DROP INDEX uq_binding_custom_identity",
+      "CREATE UNIQUE INDEX uq_binding_builtin_identity ON role_bindings(subject_type,subject_id,role,scope_type,scope_id,limits_key) WHERE custom_role_id IS NULL",
+      "CREATE UNIQUE INDEX uq_binding_custom_identity ON role_bindings(subject_type,subject_id,custom_role_id,scope_type,scope_id,limits_key) WHERE custom_role_id IS NOT NULL"
+    ]
   }
 ]

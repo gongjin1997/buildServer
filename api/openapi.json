@@ -29,6 +29,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "limits_text": {
+            "type": "string"
+          },
           "namespace_count": {
             "format": "int64",
             "type": "integer"
@@ -993,6 +996,10 @@
           "expires_at": {
             "type": "string"
           },
+          "limits": {
+            "$ref": "#/components/schemas/GrantLimits",
+            "nullable": true
+          },
           "note": {
             "type": "string"
           },
@@ -1453,6 +1460,27 @@
         ],
         "type": "object"
       },
+      "BuildOrganizationProbe": {
+        "properties": {
+          "latest": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "organization": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization",
+          "status"
+        ],
+        "type": "object"
+      },
       "BuildPlan": {
         "properties": {
           "artifact": {
@@ -1757,6 +1785,9 @@
             },
             "type": "array"
           },
+          "default_organization": {
+            "type": "string"
+          },
           "image_repo": {
             "type": "string"
           },
@@ -1766,8 +1797,22 @@
           "new_tag": {
             "type": "string"
           },
+          "organization": {
+            "type": "string"
+          },
+          "organization_source": {
+            "type": "string"
+          },
           "preview_required": {
             "type": "boolean"
+          },
+          "registry_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "registry_version": {
+            "format": "int64",
+            "type": "integer"
           },
           "root_connection": {
             "$ref": "#/components/schemas/BuildRegistryConnection",
@@ -1775,6 +1820,12 @@
           },
           "root_error": {
             "type": "string"
+          },
+          "searched_organizations": {
+            "items": {
+              "$ref": "#/components/schemas/BuildOrganizationProbe"
+            },
+            "type": "array"
           },
           "stale": {
             "type": "boolean"
@@ -3933,6 +3984,33 @@
           "detail",
           "code"
         ],
+        "type": "object"
+      },
+      "GrantLimits": {
+        "properties": {
+          "app_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "namespace_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "project_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [],
         "type": "object"
       },
       "ImportedAccount": {

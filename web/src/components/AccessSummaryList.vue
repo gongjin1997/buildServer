@@ -37,7 +37,7 @@ function expiry(item: AccessGrant) {
             <el-tag v-if="!item.effective" type="info" size="small">未生效：{{ item.reason }}</el-tag>
             <span class="access-expiry" :data-tone="expiry(item).tone">{{ expiry(item).text }}</span>
           </div>
-          <p v-if="item.scope_type !== 'global'" class="access-scope">{{ grantScopeText(item) }}</p>
+          <p v-if="item.scope_type !== 'global'" class="access-scope">{{ grantScopeText(item) }}<template v-if="item.limits_text"> · 限 {{ item.limits_text }}</template></p>
           <ul v-if="item.capabilities.length" class="access-caps" aria-label="可执行的操作">
             <li v-for="cap in item.capabilities" :key="cap">{{ cap }}</li>
           </ul>

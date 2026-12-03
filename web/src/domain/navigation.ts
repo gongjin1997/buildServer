@@ -109,12 +109,11 @@ interface MenuFamily extends MenuSection {
 function item(page: NavItem): MenuFamily {
   return { title: page.title, icon: page.icon, pages: [page] }
 }
-const settingsSections: MenuSection[] = [
-  { title: settings.title, pages: [settings] },
-  { title: '访问控制', pages: [users, roles, bindings] },
-  { title: audit.title, pages: [audit] },
-  { title: recycle.title, pages: [recycle] },
-]
+// Platform administration is one level deep: each entry opens its page directly; 访问控制 shows its three pages as tabs.
+const access: MenuFamily = {
+  title: '访问控制', icon: 'key-round', pages: [users, roles, bindings],
+  sections: [users, roles, bindings].map((page) => ({ title: page.title, pages: [page] })),
+}
 export const groups: { title: string; children: MenuFamily[] }[] = [
   { title: '工作空间', children: [item(workbench), item(inbox)] },
   {
@@ -124,17 +123,13 @@ export const groups: { title: string; children: MenuFamily[] }[] = [
   { title: '应用与环境', children: [item(products), item(environmentEntry), item(services)] },
   {
     title: '平台管理',
-    children: [
-      item(connections),
-      item(templates),
-      { title: '系统设置', icon: 'settings', pages: settingsSections.flatMap((section) => section.pages), sections: settingsSections },
-    ],
+    children: [item(connections), item(templates), access, item(audit), item(recycle), item(settings)],
   },
 ]
 export const entries = groups.flatMap((group) => group.children.flatMap((family) => family.pages))
 export const routedEntries = [...entries, projects,apps,...environmentTools]
 const managementPages = new Set([
-  environmentEntry, ...environmentTools, connections, templates, ...settingsSections.flatMap(section => section.pages),
+  environmentEntry, ...environmentTools, connections, templates, ...access.pages, audit, recycle, settings,
 ].map(page => page.path))
 const serviceConfigurationTabs = new Set([
   'config', 'workload', 'resources', 'spec', 'manifest', 'bindings', 'config-artifact', 'effective',

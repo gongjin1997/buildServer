@@ -144,6 +144,8 @@ type AccessGrant struct {
 	Capabilities    []string `json:"capabilities"`
 	// ProductionBlocked lists capabilities that a production target also requires a production grant for.
 	ProductionBlocked []string `json:"production_blocked"`
+	// LimitsText says which namespaces, applications or projects a limited grant covers.
+	LimitsText string `json:"limits_text,omitempty"`
 }
 
 // AccessSummary lists an account's active grants. A platform administrator holds every permission.
@@ -163,6 +165,15 @@ type BindingWrite struct {
 	ExpiresAt  string  `json:"expires_at,omitempty"`
 	Note       string  `json:"note,omitempty"`
 	Preview    bool    `json:"preview,omitempty"`
+	// Limits narrows an environment or namespace grant: some namespaces of the environment, and for releasing,
+	// rolling back, operating and approving, some applications or projects.
+	Limits *GrantLimits `json:"limits,omitempty"`
+}
+
+type GrantLimits struct {
+	NamespaceIDs []int64 `json:"namespace_ids,omitempty"`
+	ProjectIDs   []int64 `json:"project_ids,omitempty"`
+	AppIDs       []int64 `json:"app_ids,omitempty"`
 }
 
 type BindingSkipped struct {

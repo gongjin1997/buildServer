@@ -274,7 +274,7 @@ func (s *Server) listBindings(q *Request) (any, error) {
 		return nil, invalid("授权状态无效")
 	}
 	productionOnly := params.Get("production") == "1" || params.Get("production") == "true"
-	rows, e := s.DB.Query(q.Context(), `SELECT b.id,b.subject_id,b.role,b.custom_role_id,b.scope_type,b.scope_id,b.expires_at,b.created_at,b.note,
+	rows, e := s.DB.Query(q.Context(), `SELECT b.id,b.subject_id,b.role,b.custom_role_id,b.scope_type,b.scope_id,b.limits,b.expires_at,b.created_at,b.note,
 		u.username,u.display_name,u.enabled AS account_enabled,c.username AS created_by_name,
 		COALESCE(p.name,e.name,n.name,'') AS scope_name,COALESCE(cl.name,'') AS cluster_name,
 		CASE WHEN b.scope_type='environment' THEN (SELECT COUNT(*) FROM namespaces en JOIN clusters ec ON ec.id=en.cluster_id AND ec.deleted_at IS NULL
@@ -297,12 +297,24 @@ func (s *Server) listBindings(q *Request) (any, error) {
 	}
 	summary := store.Row{"total": 0, "active": 0, "expiring": 0, "expired": 0, "disabled": 0, "production": 0}
 	out := []store.Row{}
-	for _, r := range rows {
+	parsed := make([]access.Limits, len(rows))
+	for i, r := range rows {
+		parsed[i] = access.ParseLimits(r["limits"])
+	}
+	limitNames, err := s.limitNames(q.Context(), parsed)
+	if err != nil {
+		return nil, err
+	}
+	for i, r := range rows {
 		scope, id := store.String(r["scope_type"]), store.Int(r["scope_id"])
 		role := bindingRole(roles, r)
 		r["role_name"] = role.Name
 		r["production_only"] = role.ProductionNamespaceOnly()
-		r["capabilities"] = permissionLabels(role.EffectivePermissions())
+		r["capabilities"] = permissionLabels(limitedPermissions(role.EffectivePermissions(), parsed[i]))
+		r["limits"] = parsed[i]
+		if text := limitsText(parsed[i], limitNames); text != "" {
+			r["limits_text"] = text
+		}
 		soon := store.Bool(r["expiring"])
 		production := productionTarget(q.User, scope, id)
 		r["production_scope"] = production
@@ -468,6 +480,11 @@ func (s *Server) createBindings(q *Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	limits, e := s.grantLimits(q.Context(), s.DB.SQL, m["limits"], scope, targets, role)
+	if e != nil {
+		return nil, e
+	}
+	limitsJSON, key := store.JSON(limits), limitsKey(limits)
 	placeholders, ids := make([]string, len(subjects)), make([]any, len(subjects))
 	for i, id := range subjects {
 		placeholders[i], ids[i] = fmt.Sprintf("$%d", i+1), id
@@ -518,7 +535,7 @@ func (s *Server) createBindings(q *Request) (any, error) {
 		for _, sid := range targets {
 			for _, account := range accounts {
 				uid := store.Int(account["id"])
-				rows, err := store.Query(ctx, tx, "SELECT id,(revoked_at IS NULL AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)) AS active FROM role_bindings WHERE subject_type='user' AND subject_id=$1 AND role=$2 AND scope_type=$3 AND scope_id=$4 AND (custom_role_id=$5 OR (custom_role_id IS NULL AND $5 IS NULL))", uid, role.Code, scope, sid, customID)
+				rows, err := store.Query(ctx, tx, "SELECT id,(revoked_at IS NULL AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)) AS active FROM role_bindings WHERE subject_type='user' AND subject_id=$1 AND role=$2 AND scope_type=$3 AND scope_id=$4 AND (custom_role_id=$5 OR (custom_role_id IS NULL AND $5 IS NULL)) AND limits_key=$6", uid, role.Code, scope, sid, customID, key)
 				if err != nil {
 					return err
 				}
@@ -539,6 +556,7 @@ func (s *Server) createBindings(q *Request) (any, error) {
 				values["subject_type"], values["subject_id"], values["role"] = "user", uid, role.Code
 				values["custom_role_id"] = customID
 				values["scope_type"], values["scope_id"] = scope, sid
+				values["limits"], values["limits_key"] = limitsJSON, key
 				id, err := store.Insert(ctx, tx, "role_bindings", values)
 				if err != nil {
 					return err
@@ -556,8 +574,12 @@ func (s *Server) createBindings(q *Request) (any, error) {
 			return conflict("所选账号均已有此范围的角色授权")
 		}
 		for _, grant := range granted {
-			if err := q.AuditTx(tx, "binding.create", grant.id, store.Row{"object_name": store.String(grant.account["username"]) + " · " + role.Name,
-				"user_id": grant.account["id"], "role": role.Code, "scope_type": scope, "scope_id": grant.scopeID, "scope_name": names[grant.scopeID]}); err != nil {
+			fields := store.Row{"object_name": store.String(grant.account["username"]) + " · " + role.Name,
+				"user_id": grant.account["id"], "role": role.Code, "scope_type": scope, "scope_id": grant.scopeID, "scope_name": names[grant.scopeID]}
+			if !limits.Empty() {
+				fields["limits"] = limits
+			}
+			if err := q.AuditTx(tx, "binding.create", grant.id, fields); err != nil {
 				return err
 			}
 		}

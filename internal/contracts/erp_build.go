@@ -85,6 +85,22 @@ type BuildVersionCatalog struct {
 	Stale           bool                     `json:"stale,omitempty"`
 	Warning         string                   `json:"warning,omitempty"`
 	BaseCandidates  []BuildBaseline          `json:"base_candidates,omitempty"`
+	// Filled when the page asked to locate the organization holding the image (locate=1).
+	RegistryID            int64                    `json:"registry_id,omitempty"`
+	RegistryVersion       int64                    `json:"registry_version,omitempty"`
+	Organization          string                   `json:"organization,omitempty"`
+	OrganizationSource    string                   `json:"organization_source,omitempty"`
+	DefaultOrganization   string                   `json:"default_organization,omitempty"`
+	SearchedOrganizations []BuildOrganizationProbe `json:"searched_organizations,omitempty"`
+}
+
+// BuildOrganizationProbe is one organization read while locating the app's image: found (latest is its newest
+// version), empty, or unreadable (message says why).
+type BuildOrganizationProbe struct {
+	Organization string `json:"organization"`
+	Status       string `json:"status"`
+	Latest       string `json:"latest,omitempty"`
+	Message      string `json:"message,omitempty"`
 }
 
 type BuildPlan struct {
@@ -229,5 +245,5 @@ type BuildJob struct {
 }
 
 func erpBuildContracts() []any {
-	return []any{EnvironmentUpdate{}, BuildEnvironment{}, ERPBaseConnection{}, ERPBaseConnections{}, BuildRegistryConnection{}, BuildArtifact{}, BuildBaseline{}, BuildVersions{}, BuildVersionCatalog{}, BuildPlan{}, ERPAppCreate{}, BuildApplication{}, BuildMigrationPreview{}, BuildMigrationBefore{}, BuildMigrationAfter{}, BuildMigrationWrite{}, EnqueuedBuild{}, BuildJob{}}
+	return []any{EnvironmentUpdate{}, BuildEnvironment{}, ERPBaseConnection{}, ERPBaseConnections{}, BuildRegistryConnection{}, BuildArtifact{}, BuildBaseline{}, BuildVersions{}, BuildVersionCatalog{}, BuildOrganizationProbe{}, BuildPlan{}, ERPAppCreate{}, BuildApplication{}, BuildMigrationPreview{}, BuildMigrationBefore{}, BuildMigrationAfter{}, BuildMigrationWrite{}, EnqueuedBuild{}, BuildJob{}}
 }

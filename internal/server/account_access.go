@@ -34,7 +34,7 @@ func (s *Server) accessSummary(q *Request, user store.Row) (contracts.AccessSumm
 		return contracts.AccessSummary{}, err
 	}
 	summary := contracts.AccessSummary{Enabled: store.Bool(user["enabled"]) && user["deleted_at"] == nil, PlatformAdmin: p.Can("platform.admin"), Grants: []contracts.AccessGrant{}}
-	rows, err := s.DB.Query(ctx, `SELECT b.id,b.role,b.custom_role_id,b.scope_type,b.scope_id,b.expires_at,
+	rows, err := s.DB.Query(ctx, `SELECT b.id,b.role,b.custom_role_id,b.scope_type,b.scope_id,b.limits,b.expires_at,
 		COALESCE(pr.name,e.name,n.name,'') AS scope_name,COALESCE(cl.name,'') AS cluster_name,COALESCE(ne.name,'') AS environment_name,
 		CASE WHEN b.scope_type='environment' THEN (SELECT COUNT(*) FROM namespaces en JOIN clusters ec ON ec.id=en.cluster_id AND ec.deleted_at IS NULL
 			WHERE en.environment_id=b.scope_id AND en.deleted_at IS NULL) ELSE 0 END AS namespace_count,
@@ -56,7 +56,15 @@ func (s *Server) accessSummary(q *Request, user store.Row) (contracts.AccessSumm
 	if err != nil {
 		return summary, err
 	}
-	for _, row := range rows {
+	parsed := make([]access.Limits, len(rows))
+	for i, row := range rows {
+		parsed[i] = access.ParseLimits(row["limits"])
+	}
+	names, err := s.limitNames(ctx, parsed)
+	if err != nil {
+		return summary, err
+	}
+	for i, row := range rows {
 		scope, sid := store.String(row["scope_type"]), store.Int(row["scope_id"])
 		role := bindingRole(roles, row)
 		grant := contracts.AccessGrant{
@@ -64,6 +72,7 @@ func (s *Server) accessSummary(q *Request, user store.Row) (contracts.AccessSumm
 			ScopeName: store.String(row["scope_name"]), ClusterName: store.String(row["cluster_name"]), EnvironmentName: store.String(row["environment_name"]),
 			NamespaceCount: int(store.Int(row["namespace_count"])), Production: productionTarget(q.User, scope, sid), ProductionOnly: role.ProductionNamespaceOnly(),
 			Expiring: store.Bool(row["expiring"]), Effective: true, Capabilities: []string{}, ProductionBlocked: []string{},
+			LimitsText: limitsText(parsed[i], names),
 		}
 		if scope == "global" {
 			grant.ScopeName = "全平台"
@@ -90,7 +99,7 @@ func (s *Server) accessSummary(q *Request, user store.Row) (contracts.AccessSumm
 			summary.Grants = append(summary.Grants, grant)
 			continue
 		}
-		set := role.EffectivePermissions()
+		set := limitedPermissions(role.EffectivePermissions(), parsed[i])
 		grant.Capabilities = permissionLabels(set)
 		if grant.Production {
 			blocked := map[string]bool{}

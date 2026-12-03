@@ -75,6 +75,25 @@
   box-shadow: var(--hi-shadow);
 }
 .env-work-surface.overview-surface { padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+// One-screen pages (交付概览, 资源绑定) take the viewport height: their two columns share it, end together and
+// scroll inside. The selectors outrank the components' scoped rules on purpose (load order differs dev vs prod).
+@media (min-width: 1280px) and (min-height: 640px) {
+  .page-frame:has(> .environment-workspace.fill-viewport) { height: 100%; }
+  .page-frame > .stack.environment-workspace.fill-viewport { flex: 1 1 0; min-height: 0; }
+  .environment-workspace.fill-viewport > .env-work-surface { flex: 1 1 0; min-height: 0; }
+  .environment-workspace.fill-viewport > .env-work-surface > .environment-panel { flex: 1 1 0; min-height: 0; }
+  // 交付概览: the last card of each column grows and scrolls.
+  .environment-workspace.fill-viewport .environment-overview { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+  .environment-workspace.fill-viewport .overview-columns { flex: 1 1 0; min-height: 0; align-items: stretch; }
+  .environment-workspace.fill-viewport :is(.overview-main, .overview-side) { display: flex; flex-direction: column; min-height: 0; }
+  .environment-workspace.fill-viewport :is(.overview-main, .overview-side) > :last-child { flex: 1 1 0; min-height: 160px; overflow: auto; }
+  // 部署单元 · 资源绑定: the tree and the unit pane each scroll.
+  .environment-workspace.fill-viewport .environment-panel > .stack.environment-units { flex: 1 1 0; min-height: 0; }
+  .environment-workspace.fill-viewport .unit-layout { flex: 1 1 0; min-height: 360px; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+  .environment-workspace.fill-viewport .unit-tree { display: flex; flex-direction: column; min-height: 0; }
+  .environment-workspace.fill-viewport .unit-navigation-tree { flex: 1 1 0; min-height: 0; max-height: none; }
+  .environment-workspace.fill-viewport .unit-pane { min-height: 0; overflow: auto; align-content: start; }
+}
 .overview-surface > .environment-panel { padding: 0; }
 .panel-strip, .panel-nav { display: flex; align-items: center; min-width: 0; }
 .panel-strip { justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--env-line); }

@@ -81,7 +81,7 @@ it('将两类交付按时间排序，链接保持环境范围并携带待核验�
   view.unmount()
 })
 
-it('按 XAC 四步展示交付进度：高亮第一个未完成的步骤，给出处理入口，并按 XAC 类型统计部署架构完成度', async () => {
+it('按 XAC 四步展示交付进度：高亮第一个未完成的步骤，给出处理入口，不再展示部署架构完成度', async () => {
   vi.mocked(api.get).mockResolvedValue({ ...empty,
     readiness: [{ key: 'cluster', type: 'cluster', label: '目标集群', required: true, status: 'configured', check_status: 'success', target: 'cce' }],
     namespaces: [{ id: 1, name: 'sit', cluster_name: 'cce', projects: 2 }],
@@ -102,10 +102,8 @@ it('按 XAC 四步展示交付进度：高亮第一个未完成的步骤，给�
   expect(steps[2]!.get('a').attributes('href')).toContain('panel=sensitive')
   expect(steps[3]!.text()).toContain('批次 #9')
   expect(steps[3]!.text()).toContain('1 / 3')
-  const architecture = view.get('[aria-labelledby="architecture-title"]')
-  expect(architecture.findAll('[role="meter"]').map(meter => meter.attributes('aria-label'))).toEqual([
-    '部署单元信息 已填写 1 / 3 个部署单元', 'redis_cluster 已关联 2 / 3 个部署单元', 'kafka 已关联 0 / 3 个部署单元', 'ingress_elb 已关联 3 / 3 个部署单元'])
-  expect(architecture.get('a').attributes('href')).toContain('panel=units')
+  expect(view.find('[aria-labelledby="architecture-title"]').exists()).toBe(false)
+  expect(view.find('[role="meter"]').exists()).toBe(false)
   view.unmount()
 })
 

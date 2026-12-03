@@ -76,7 +76,8 @@ func (s *Server) serviceAllowed(q *Request, r store.Row, permission string) bool
 	if permission == "view" {
 		return q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view") || q.User.In("project", store.Int(r["project_id"]), "app.view")
 	}
-	return q.User.In("namespace", store.Int(r["namespace_id"]), permission)
+	// Releasing, rolling back, operating and approving can be granted for some applications only.
+	return q.User.ForApp(store.Int(r["namespace_id"]), store.Int(r["app_id"]), store.Int(r["project_id"]), permission, "")
 }
 func (s *Server) serviceView(q *Request, r store.Row) store.Row {
 	r = store.Clone(r)

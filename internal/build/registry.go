@@ -488,6 +488,22 @@ func (r *Registry) repository(app store.Row, org string) (string, error) {
 	return repo, nil
 }
 
+// RepositoryTags lists the app's tags in one organization, newest version first (tags outside the version rule follow).
+// An absent repository lists nothing; it is not an error.
+func RepositoryTags(ctx context.Context, r *Registry, app store.Row, org string) ([]string, error) {
+	probe := store.Clone(app)
+	probe["organization"] = org
+	repo, err := r.repository(probe, org)
+	if err != nil {
+		return nil, err
+	}
+	tags, err := r.Tags(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	return OrderedTags(app, tags)
+}
+
 // VersionCatalog reads the tag list once. The creation-time rule needs image
 // metadata and is resolved by the explicit build preview.
 func VersionCatalog(ctx context.Context, r *Registry, app store.Row, org string, reserved []string) (store.Row, error) {

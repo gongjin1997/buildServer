@@ -113,7 +113,10 @@ it('版本读取失败时显示错误信息，不展示冗余版本与连接提�
   expect(view.text()).toContain('TCP 连接时超时')
   expect(view.text()).not.toContain('实际仓库连接')
   expect(view.text()).not.toContain('本环境固定使用')
-  expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('registry_version=5'))).toBe(true)
+  // With nothing chosen yet the page asks the server to locate the organization holding the image; when that read
+  // fails the default stays selected.
+  expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('locate=1') && path.includes('environment_id=3'))).toBe(true)
+  expect(view.get('[aria-label="推送仓库与组织"]').element.closest('.el-select')?.textContent).toContain('开发仓库 / team（默认）')
 })
 
 it('ERP 单环境首次加载 build-targets 复用随附目标，不发起二次往返', async () => {
@@ -138,6 +141,40 @@ it('ERP 单环境首次加载 build-targets 复用随附目标，不发起二次
   expect(vi.mocked(api.get).mock.calls.filter(([path]) => path.endsWith('/build-targets'))).toHaveLength(0)
   expect(vi.mocked(request).mock.calls.filter(([path]) => path.endsWith('/build-targets'))).toHaveLength(1)
   expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('/build-versions?') && path.includes('environment_id=3'))).toBe(true)
+})
+
+it('默认组织没有应用镜像时自动选用有镜像的组织并说明，可改回默认组织', async () => {
+  query.project_id = '1'
+  query.app_id = '2'
+  query.environment_id = '3'
+  const environment = { id: 3, name: '测试环境', tier: 'test', erp_base_image: 'registry.example/sdk/base:8' }
+  const items = [
+    { id: 4, name: '开发仓库', organization: 'team', version: 5, default: true, endpoint: 'https://registry.example' },
+    { id: 4, name: '开发仓库', organization: 'beta', version: 5, endpoint: 'https://registry.example' },
+  ]
+  vi.mocked(api.get).mockImplementation(async (path, params) => {
+    if (path === '/api/apps') return page([{ ...app, build_profile: 'erp' }])
+    if (path.endsWith('/build-targets')) return { environment, items }
+    return catalog(path, params)
+  })
+  vi.mocked(request).mockImplementation(async path => {
+    if (path.endsWith('/build-targets')) return { environments: [environment] }
+    if (path.includes('locate=1')) return { ...plan, tags: ['1.2.0'], latest: '1.2.0', new_tag: '1.2.1', registry_id: 4, registry_version: 5,
+      organization: 'beta', organization_source: 'located', default_organization: 'team',
+      searched_organizations: [{ organization: 'team', status: 'empty' }, { organization: 'beta', status: 'found', latest: '1.2.0' }] }
+    return { ...plan, tags: [], latest: '', new_tag: '1.0.0' }
+  })
+  await start()
+  const select = view.get('[aria-label="推送仓库与组织"]').element.closest('.el-select')!
+  expect(select.textContent).toContain('开发仓库 / beta')
+  const hint = view.get('.locate-hint')
+  expect(hint.text()).toContain('默认组织 team 中没有此应用镜像，已自动选择 beta（上一版本 1.2.0）')
+  expect(view.text()).toContain('1.2.0')
+  await hint.get('button').trigger('click')
+  await flushPromises()
+  expect(view.find('.locate-hint').exists()).toBe(false)
+  expect(view.get('[aria-label="推送仓库与组织"]').element.closest('.el-select')?.textContent).toContain('开发仓库 / team（默认）')
+  expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('organization=team') && path.includes('registry_version=5'))).toBe(true)
 })
 
 it('基础镜像连接正常时精简展示，缺失时阻止预览并保留环境配置入口', async () => {

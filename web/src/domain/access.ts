@@ -64,6 +64,10 @@ export interface GrantRoleOption {
   production_only: boolean
   permissions: string[]
   capabilities: string[]
+  /** The role releases, rolls back, operates or approves: such a grant can be limited to some applications. */
+  app_scoped?: boolean
+  /** What an application-limited grant of this role leaves out. */
+  limited_dropped?: string[]
 }
 export interface GrantTarget {
   id: number
@@ -73,12 +77,17 @@ export interface GrantTarget {
   namespace_count?: number
   cluster_name?: string
   environment_name?: string
+  environment_id?: number
 }
+export interface GrantApp { id: number; name: string; display_name?: string; project_id: number; project_name: string }
 export interface GrantCandidates {
   accounts: { id: number; username: string; display_name?: string }[]
   roles: GrantRoleOption[]
   targets: Record<'project' | 'environment' | 'namespace', GrantTarget[]>
+  apps?: GrantApp[]
 }
+/** Limits of an environment or namespace grant: some namespaces, and for releasing and approving some applications or projects. */
+export interface GrantLimits { namespace_ids?: number[]; project_ids?: number[]; app_ids?: number[] }
 /** Whether a role can still be granted. The administrator identity is maintained on the account. */
 export const grantableRole = (role: RoleRecord) => role.enabled && !role.retired && role.code !== 'platform_admin'
 

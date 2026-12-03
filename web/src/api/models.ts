@@ -153,6 +153,8 @@ export interface Grant {
   production_only?: boolean
   /** Namespaces an environment grant currently covers. */
   namespace_count?: number
+  /** Which namespaces, projects or applications a limited grant covers, e.g. "命名空间 sit-a · 应用 订单". */
+  limits_text?: string
 }
 
 // ---- GET /api/audit ----

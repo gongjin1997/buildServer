@@ -116,15 +116,17 @@ const candidates = {
     { code: 'project_viewer', name: '项目只读', description: '只读查看项目', scope_type: 'project', scopes: ['project'], builtin: true,
       production_only: false, permissions: ['app.view', 'project.view'], capabilities: ['查看项目', '查看应用和版本'] },
     { code: 'deployer', name: '部署员', description: '发布非生产部署单元', scope_type: 'namespace', scopes: ['environment', 'namespace'], builtin: true,
-      production_only: false, permissions: ['deploy.view', 'service.deploy'], capabilities: ['发布部署单元', '查看发布记录'] },
+      production_only: false, permissions: ['deploy.view', 'service.deploy'], capabilities: ['发布部署单元', '查看发布记录'], app_scoped: true, limited_dropped: ['运维部署单元'] },
     { code: 'production_deployer', name: '生产部署员', description: '在获授权的生产环境提交发布', scope_type: 'namespace', scopes: ['environment', 'namespace'],
       builtin: true, production_only: true, permissions: ['production.deploy', 'service.deploy'], capabilities: ['发布部署单元', '提交生产发布'] },
   ],
   targets: {
     project: [{ id: 3, name: '结算项目' }],
     environment: [{ id: 11, name: 'SIT15', tier: 'test', production: false, namespace_count: 2 }, { id: 12, name: 'PROD', tier: 'prod', production: true, namespace_count: 1 }],
-    namespace: [{ id: 21, name: 'apps', cluster_name: 'cce-a', environment_name: 'SIT15', production: false }],
+    namespace: [{ id: 21, name: 'apps', cluster_name: 'cce-a', environment_name: 'SIT15', environment_id: 11, production: false },
+      { id: 22, name: 'jobs', cluster_name: 'cce-a', environment_name: 'SIT15', environment_id: 11, production: false }],
   },
+  apps: [{ id: 41, name: 'orders', display_name: '订单', project_id: 3, project_name: '结算项目' }, { id: 42, name: 'billing', display_name: '', project_id: 3, project_name: '结算项目' }],
 }
 const grants = {
   items: [
@@ -219,6 +221,23 @@ it('授权向导：生产限定角色只列生产环境，非生产角色选到�
     await pickOption(dialog.querySelector('[aria-label="授权环境"]')!.closest('.el-select')!, 'PROD')
     expect(dialog.textContent).toContain('所选包含生产环境')
     expect(dialog.textContent).toContain('按环境授权覆盖环境内全部命名空间')
+  } finally { view.unmount() }
+})
+
+it('授权向导：部署员按环境授权时可限定命名空间与应用，预检与提交带上限定范围', async () => {
+  serveGrants()
+  vi.mocked(api.post).mockResolvedValue({ id: 0, ids: [], created: 1, skipped: [], preview: true })
+  const { view } = await mountPage('/bindings?grant=5&grant_role=deployer&grant_scope=environment:11', AccessGrants)
+  try {
+    const dialog = document.body.querySelector('.el-dialog')!
+    expect(dialog.querySelector('#grant-step-limits')?.textContent).toContain('限定范围')
+    await pickOption(dialog.querySelector('[aria-label="限定命名空间"]')!.closest('.el-select')!, 'jobs')
+    await pickOption(dialog.querySelector('[aria-label="限定应用"]')!.closest('.el-select')!, '订单')
+    await settle()
+    expect(dialog.textContent).toContain('按应用限定后不授予：运维部署单元')
+    expect(dialog.querySelector('.grant-summary')?.textContent).toContain('限定：1 个命名空间 · 0 个项目、1 个应用')
+    expect(api.post).toHaveBeenLastCalledWith('/api/bindings', { subject_ids: [5], role: 'deployer', scope_type: 'environment', scope_ids: [11], note: '',
+      limits: { namespace_ids: [22], app_ids: [41] }, preview: true }, undefined, expect.anything())
   } finally { view.unmount() }
 })
 

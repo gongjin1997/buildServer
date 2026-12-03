@@ -52,6 +52,17 @@ func (s *Server) appVersions(q *Request, details bool) (any, error) {
 	var scope erpBuildScope
 	var reserved []string
 	erp := app["build_profile"] == buildengine.ERPProfile
+	var located store.Row
+	if erp && !details && locateRequested(q, selection) {
+		pick, info, err := s.locateERPPushTarget(q, app, store.Int(selection["environment_id"]))
+		if err != nil {
+			return nil, err
+		}
+		if pick != nil {
+			selection["registry_id"], selection["organization"] = pick["id"], pick["organization"]
+		}
+		located = info
+	}
 	if erp {
 		scope, err = s.erpBuildScope(q, app, selection)
 		if err != nil {
@@ -130,6 +141,13 @@ func (s *Server) appVersions(q *Request, details bool) (any, error) {
 	}
 	if !q.User.Can("platform.admin") {
 		delete(result, "root_connection")
+	}
+	if located != nil {
+		// The page selects the organization this catalog was read from.
+		for key, value := range located {
+			result[key] = value
+		}
+		result["registry_id"], result["registry_version"], result["organization"] = target["id"], target["version"], target["organization"]
 	}
 	if !details {
 		return result, nil

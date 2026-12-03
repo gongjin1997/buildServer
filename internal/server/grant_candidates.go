@@ -100,9 +100,19 @@ func (s *Server) grantCandidates(q *Request) (any, error) {
 		if len(scopes) == 0 {
 			continue
 		}
+		effective := role.EffectivePermissions()
+		appScoped, dropped := false, map[string]bool{}
+		for code := range effective {
+			appScoped = appScoped || access.AppScoped[code]
+			if !access.AppScoped[code] && !access.LimitedView(code) {
+				dropped[code] = true
+			}
+		}
 		roleRows = append(roleRows, store.Row{"code": role.Code, "name": role.Name, "description": role.Description, "scope_type": role.Scope,
 			"scopes": scopes, "builtin": role.Builtin, "production_only": role.ProductionNamespaceOnly(),
-			"permissions": access.Sorted(role.EffectivePermissions()), "capabilities": permissionLabels(role.EffectivePermissions())})
+			"permissions": access.Sorted(effective), "capabilities": permissionLabels(effective),
+			// app_scoped roles can be limited to some applications; limited_dropped is what such a grant leaves out.
+			"app_scoped": appScoped, "limited_dropped": permissionLabels(dropped)})
 	}
 	sort.Slice(roleRows, func(i, j int) bool { return store.String(roleRows[i]["code"]) < store.String(roleRows[j]["code"]) })
 	projects, err := s.DB.Query(ctx, "SELECT id,name FROM projects WHERE deleted_at IS NULL ORDER BY name,id")
@@ -117,7 +127,7 @@ func (s *Server) grantCandidates(q *Request) (any, error) {
 	for _, row := range environments {
 		row["production"] = productionTarget(q.User, "environment", store.Int(row["id"]))
 	}
-	namespaces, err := s.DB.Query(ctx, `SELECT n.id,n.name,c.name AS cluster_name,COALESCE(e.name,'') AS environment_name FROM namespaces n
+	namespaces, err := s.DB.Query(ctx, `SELECT n.id,n.name,c.name AS cluster_name,COALESCE(e.name,'') AS environment_name,COALESCE(n.environment_id,0) AS environment_id FROM namespaces n
 		JOIN clusters c ON c.id=n.cluster_id AND c.deleted_at IS NULL LEFT JOIN environments e ON e.id=n.environment_id AND e.deleted_at IS NULL
 		WHERE n.deleted_at IS NULL AND (n.environment_id IS NULL OR e.id IS NOT NULL) ORDER BY c.name,n.name,n.id`)
 	if err != nil {
@@ -130,6 +140,12 @@ func (s *Server) grantCandidates(q *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return store.Row{"accounts": accounts, "roles": roleRows,
+	// Applications a release or approval grant can be limited to, with their projects.
+	apps, err := s.DB.Query(ctx, `SELECT a.id,a.name,COALESCE(a.display_name,'') AS display_name,a.project_id,p.name AS project_name FROM apps a
+		JOIN projects p ON p.id=a.project_id AND p.deleted_at IS NULL WHERE a.deleted_at IS NULL ORDER BY p.name,a.name,a.id`)
+	if err != nil {
+		return nil, err
+	}
+	return store.Row{"accounts": accounts, "roles": roleRows, "apps": apps,
 		"targets": store.Row{"project": projects, "environment": environments, "namespace": namespaces}}, nil
 }

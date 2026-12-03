@@ -263,8 +263,9 @@ onMounted(async () => {
         <span class="grant-scope">
           <span class="grant-scope-type" :data-type="row.scope_type">{{ scopeLabels[row.scope_type as GrantScope] ?? row.scope_type }}</span>
           <span class="grant-scope-name" :title="scopeLine(row)">{{ row.scope_type === 'global' ? '所有项目与环境' : row.scope_name || '#' + row.scope_id }}</span>
-          <small v-if="row.scope_type === 'environment'">{{ row.namespace_count ?? 0 }} 个命名空间</small>
+          <small v-if="row.scope_type === 'environment' && !row.limits_text">{{ row.namespace_count ?? 0 }} 个命名空间</small>
           <small v-else-if="row.scope_type === 'namespace' && row.cluster_name">{{ row.cluster_name }}</small>
+          <small v-if="row.limits_text" class="grant-limits-text" :title="row.limits_text">限 {{ row.limits_text }}</small>
         </span>
       </template>
       <template #cell-status="{ row }">

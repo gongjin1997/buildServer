@@ -27,11 +27,29 @@ const catalog = useBuildCatalog({
 const submission = useBuildSubmission(catalog)
 const {
   projectId, appId, environmentId, projects, apps, environments, app, erp, environment, scopeEdited,
-  routeProjectId, routeAppId, routeEnvironmentId, registryOptions, targetKey, registryTarget, optionKey,
+  routeProjectId, routeAppId, routeEnvironmentId, registryOptions, targetKey, registryTarget, optionKey, located,
   rootError, expectedBase, canBuild, versionPlan, versionsLoading, versionsError, baselineTags, repository,
   catalogError, loadingProjects, loadingApps, refreshing, refreshCatalog, selectProject, selectApp,
   chooseEnvironment, chooseRegistry, applyProject, loadVersions,
 } = catalog
+// Organizations found holding this app's image while locating it.
+const imageOrganizations = computed(() => new Set((located.value?.searched_organizations || [])
+  .filter(row => row.status === 'found').map(row => row.organization)))
+// Says where the build will push when the page picked the organization holding the image itself.
+const locateHint = computed(() => {
+  const found = located.value
+  if (!found || found.organization_source === 'default') return
+  const unreadable = (found.searched_organizations || []).filter(row => row.status === 'unreadable')
+  const note = unreadable.length ? '；' + unreadable.map(row => row.organization + ' 无法读取').join('、') : ''
+  if (found.organization_source === 'located') {
+    const fallback = registryOptions.value.find(row => row.default)
+    return { tone: 'is-info', defaultKey: fallback ? optionKey(fallback) : undefined,
+      text: `默认组织 ${found.default_organization} 中没有此应用镜像，已自动选择 ${found.organization}（上一版本 ${found.latest || '—'}）${note}` }
+  }
+  const searched = (found.searched_organizations || []).map(row => row.organization)
+  return { tone: 'is-muted', defaultKey: undefined,
+    text: `已在 ${searched.join('、')} 中查找，均没有此应用镜像，将在默认组织 ${found.default_organization} 首次构建${note}` }
+})
 const {
   draft, mode, fileList, files, totalSize, plan, previewOpen, previewing, uploading, progress, busy, tagError, actionError,
   selectFiles, replaceExceeded, removeFile, destination, runBuild, setMode, cancel, allowed, resetDraft,
@@ -119,8 +137,11 @@ function buildFinished(job: BuildJob) {
                 </el-select>
               </el-form-item>
               <el-form-item v-if="app && registryOptions.length" label="推送仓库与组织"><el-select :model-value="targetKey || undefined" aria-label="推送仓库与组织" placeholder="选择推送仓库与组织" @update:model-value="chooseRegistry">
-                <el-option v-for="o in registryOptions" :key="optionKey(o)" :value="optionKey(o)" :label="`${o.name} / ${o.organization}${o.default ? '（默认）' : ''}`"/>
-              </el-select></el-form-item>
+                <el-option v-for="o in registryOptions" :key="optionKey(o)" :value="optionKey(o)" :label="`${o.name} / ${o.organization}${o.default ? '（默认）' : ''}${imageOrganizations.has(o.organization) ? ' · 有此镜像' : ''}`"/>
+              </el-select>
+                <p v-if="locateHint" class="field-help locate-hint" :class="locateHint.tone" role="status">{{ locateHint.text }}
+                  <el-button v-if="locateHint.defaultKey" link type="primary" @click="chooseRegistry(locateHint.defaultKey)">改用默认组织</el-button></p>
+              </el-form-item>
               <p v-else-if="app && (!erp || environment) && !versionsLoading && !versionsError" class="field-help">项目尚未分配可用的仓库和组织。<RouterLink v-if="session.platformAdmin" :to="'/projects/'+app.project_id">查看项目仓库授权</RouterLink></p>
               <div v-if="app" class="version-summary">
                 <p v-if="repository" class="repository mono">{{ repository }}</p>

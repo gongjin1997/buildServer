@@ -19,7 +19,9 @@ const emit = defineEmits<{ saved: [ids: number[]] }>()
 const candidates = ref<GrantCandidates>()
 const loading = ref(true)
 const loadError = ref('')
-const draft = ref({ subject_ids: [] as number[], role: '', target_type: 'global' as GrantScope, scope_ids: [] as number[], expires_at: null as string | null, note: '' })
+const draft = ref({ subject_ids: [] as number[], role: '', target_type: 'global' as GrantScope, scope_ids: [] as number[], expires_at: null as string | null, note: '',
+  // Optional limits: some namespaces of one environment, and for releasing and approving some projects or applications.
+  namespace_ids: [] as number[], project_ids: [] as number[], app_ids: [] as number[] })
 const roleSearch = ref('')
 // The role list folds into the chosen role once one is picked, so the scope step follows directly.
 const pickingRole = ref(true)
@@ -49,6 +51,15 @@ const targetOptions = computed<GrantTarget[]>(() => {
   return role.value?.production_only ? all.filter(item => item.production) : all
 })
 const chosenTargets = computed(() => targetOptions.value.filter(item => draft.value.scope_ids.includes(item.id)))
+// A grant on one environment can be kept to some of its namespaces; an environment or namespace grant of a role that
+// releases or approves can be kept to some projects or applications.
+const limitable = computed(() => !!role.value && (draft.value.target_type === 'environment' || draft.value.target_type === 'namespace') && !global.value)
+const limitNamespaces = computed(() => draft.value.target_type === 'environment' && draft.value.scope_ids.length === 1
+  ? (candidates.value?.targets.namespace ?? []).filter(item => item.environment_id === draft.value.scope_ids[0]) : [])
+const limitApps = computed(() => role.value?.app_scoped ? candidates.value?.apps ?? [] : [])
+const limitProjects = computed(() => candidates.value?.targets.project ?? [])
+const limited = computed(() => draft.value.namespace_ids.length > 0 || draft.value.project_ids.length > 0 || draft.value.app_ids.length > 0)
+const limitedByApp = computed(() => draft.value.project_ids.length > 0 || draft.value.app_ids.length > 0)
 const global = computed(() => role.value?.scopes.includes('global') ?? false)
 const productionTargets = computed(() => chosenTargets.value.filter(item => item.production))
 const ready = computed(() => draft.value.subject_ids.length > 0 && !!role.value && (global.value || draft.value.scope_ids.length > 0) && draft.value.expires_at !== '')
@@ -78,10 +89,15 @@ let previewRequest: AbortController | undefined
 onScopeDispose(() => { clearTimeout(previewTimer); previewRequest?.abort() })
 function body(extra: Record<string, unknown> = {}) {
   const value = draft.value
+  const limits = limitable.value && limited.value ? {
+    ...(value.namespace_ids.length && { namespace_ids: value.namespace_ids }),
+    ...(value.project_ids.length && { project_ids: value.project_ids }),
+    ...(value.app_ids.length && { app_ids: value.app_ids }),
+  } : undefined
   return {
     subject_ids: value.subject_ids, role: value.role, scope_type: global.value ? 'global' : value.target_type,
     ...(global.value ? { scope_id: 0 } : { scope_ids: value.scope_ids }),
-    ...(value.expires_at && { expires_at: value.expires_at }), note: value.note.trim(), ...extra,
+    ...(value.expires_at && { expires_at: value.expires_at }), note: value.note.trim(), ...(limits && { limits }), ...extra,
   }
 }
 function schedulePreview() {
@@ -104,7 +120,19 @@ function schedulePreview() {
     }
   }, 250)
 }
-watch(() => [draft.value.subject_ids, draft.value.role, draft.value.target_type, draft.value.scope_ids, draft.value.expires_at === ''], schedulePreview, { deep: true })
+watch(() => [draft.value.subject_ids, draft.value.role, draft.value.target_type, draft.value.scope_ids, draft.value.expires_at === '',
+  draft.value.namespace_ids, draft.value.project_ids, draft.value.app_ids], schedulePreview, { deep: true })
+// Limits follow the targets and the role they were chosen for.
+watch(() => [draft.value.target_type, draft.value.scope_ids.join(',')], () => {
+  const allowed = new Set(limitNamespaces.value.map(item => item.id))
+  draft.value.namespace_ids = draft.value.namespace_ids.filter(id => allowed.has(id))
+})
+watch(() => role.value?.app_scoped, (appScoped) => {
+  if (!appScoped) {
+    draft.value.project_ids = []
+    draft.value.app_ids = []
+  }
+})
 
 function chooseRole(item: GrantRoleOption) {
   if (busy.value) return
@@ -257,8 +285,42 @@ async function save() {
             :title="`所选包含生产${scopeLabels[draft.target_type]}：发布、运维、回滚等操作还需对应的生产授权。`" />
         </section>
 
+        <section v-if="limitable && (limitNamespaces.length || limitApps.length)" class="grant-step" aria-labelledby="grant-step-limits">
+          <div class="grant-step-head">
+            <h3 id="grant-step-limits"><span class="step-no">4</span>限定范围<small class="grant-optional">可选</small></h3>
+          </div>
+          <div class="grant-limits">
+            <label v-if="limitNamespaces.length">
+              <span>只在这些命名空间</span>
+              <el-select v-model="draft.namespace_ids" aria-label="限定命名空间" multiple filterable collapse-tags collapse-tags-tooltip placeholder="不限，覆盖环境内全部命名空间">
+                <el-option v-for="item in limitNamespaces" :key="item.id" :value="item.id" :label="(item.cluster_name ? item.cluster_name + ' / ' : '') + item.name" />
+              </el-select>
+            </label>
+            <template v-if="limitApps.length">
+              <label>
+                <span>只发布 / 审批这些项目的应用</span>
+                <el-select v-model="draft.project_ids" aria-label="限定项目" multiple filterable collapse-tags collapse-tags-tooltip placeholder="不限项目">
+                  <el-option v-for="item in limitProjects" :key="item.id" :value="item.id" :label="item.name" />
+                </el-select>
+              </label>
+              <label>
+                <span>或这些应用</span>
+                <el-select v-model="draft.app_ids" aria-label="限定应用" multiple filterable collapse-tags collapse-tags-tooltip placeholder="不限应用">
+                  <el-option v-for="item in limitApps" :key="item.id" :value="item.id" :label="(item.display_name || item.name) + ' · ' + item.project_name" />
+                </el-select>
+              </label>
+            </template>
+          </div>
+          <p class="field-help">
+            <template v-if="limitNamespaces.length">不选命名空间即覆盖环境内全部命名空间（含之后关联的）；选择后只在所选命名空间生效。</template>
+            <template v-if="limitApps.length">限定项目或应用后，发布、回滚、运维与审批只对这些应用的部署单元生效，查看权限仍覆盖整个命名空间。</template>
+          </p>
+          <el-alert v-if="limitedByApp && role?.limited_dropped?.length" type="info" :closable="false" show-icon
+            :title="'按应用限定后不授予：' + role.limited_dropped.join('、')" />
+        </section>
+
         <section class="grant-step" aria-labelledby="grant-step-expiry">
-          <h3 id="grant-step-expiry"><span class="step-no">{{ role ? 4 : 3 }}</span>有效期与说明</h3>
+          <h3 id="grant-step-expiry"><span class="step-no">{{ role ? (limitable && (limitNamespaces.length || limitApps.length) ? 5 : 4) : 3 }}</span>有效期与说明</h3>
           <GrantExpiryField v-model="draft.expires_at" :disabled="busy" />
           <el-input v-model="draft.note" aria-label="授权说明" maxlength="512" placeholder="说明（可选），例如：上线支持，月底收回" />
         </section>
@@ -277,6 +339,7 @@ async function save() {
             <span>条新授权</span>
           </div>
           <p class="grant-formula">{{ draft.subject_ids.length }} 个账号 × {{ global ? '全平台' : `${draft.scope_ids.length} 个${scopeLabels[draft.target_type]}` }}<template v-if="pairs > 1">，共 {{ pairs }} 组</template></p>
+          <p v-if="limitable && limited" class="grant-formula">限定：<template v-if="draft.namespace_ids.length">{{ draft.namespace_ids.length }} 个命名空间</template><template v-if="draft.namespace_ids.length && limitedByApp"> · </template><template v-if="limitedByApp">{{ draft.project_ids.length }} 个项目、{{ draft.app_ids.length }} 个应用</template></p>
           <p v-if="previewError" class="grant-preview-error" role="alert"><el-icon><WarningFilled /></el-icon>{{ previewError }}</p>
           <div v-if="preview?.skipped.length" class="grant-skipped">
             <p>{{ preview.skipped.length }} 组已有此授权，将跳过：</p>
@@ -383,4 +446,8 @@ async function save() {
   .grant-summary { position: static; }
   .role-search { width: 100%; }
 }
+
+.grant-optional { margin-left: 6px; color: var(--hi-text-3); font-size: var(--hi-type-caption); font-weight: 400; }
+.grant-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; }
+.grant-limits label { display: grid; gap: 6px; min-width: 0; color: var(--hi-text-2); font-size: var(--hi-type-label); }
 </style>

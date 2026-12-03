@@ -167,6 +167,43 @@ func workspaceScopeSQL(q *Request, scope, column, permission string, arg func(an
 	return column + " IN (" + strings.Join(params, ",") + ")"
 }
 
+// releaseScopeSQL extends workspaceScopeSQL over the releases themselves: a grant limited to some applications or
+// projects in a namespace covers that namespace's releases of those applications only (Principal.ForApp).
+func releaseScopeSQL(q *Request, permission string, arg func(any) string) string {
+	clause := workspaceScopeSQL(q, "namespace", "d.namespace_id", permission, arg)
+	if clause == "TRUE" {
+		return clause
+	}
+	limited := q.User.LimitedApps(permission)
+	namespaces := make([]int64, 0, len(limited))
+	for nid := range limited {
+		namespaces = append(namespaces, nid)
+	}
+	slices.Sort(namespaces)
+	parts := []string{clause}
+	list := func(column string, ids []int64) string {
+		params := make([]string, 0, len(ids))
+		for _, id := range ids {
+			params = append(params, arg(id))
+		}
+		return column + " IN (" + strings.Join(params, ",") + ")"
+	}
+	for _, nid := range namespaces {
+		pair := limited[nid]
+		var match []string
+		if len(pair[0]) > 0 {
+			match = append(match, list("d.app_id", pair[0]))
+		}
+		if len(pair[1]) > 0 {
+			match = append(match, list("d.project_id", pair[1]))
+		}
+		if len(match) > 0 {
+			parts = append(parts, "(d.namespace_id="+arg(nid)+" AND ("+strings.Join(match, " OR ")+"))")
+		}
+	}
+	return "(" + strings.Join(parts, " OR ") + ")"
+}
+
 // Match the joined text used by matchSearch, including spaces for NULL fields
 // and literal %, _ and backslashes. All expressions are server-owned SQL.
 func workspaceSearchSQL(q *Request, arg func(any) string, columns ...string) string {
@@ -289,10 +326,10 @@ func (s *Server) deploymentView(q *Request, r store.Row) store.Row {
 		reason = "此发布已不处于待审批状态"
 	case store.Int(r["created_by"]) == q.User.ID():
 		reason = "提交人不能审批自己的发布"
-	case (r["tier"] == "prod" || r["environment"] == "prod" || q.User.ProductionNamespaces[store.Int(r["namespace_id"])]) && !q.User.Has("namespace", store.Int(r["namespace_id"]), "production.approve"):
-		reason = "需要此命名空间的生产发布审批权限"
-	case !q.User.InTier("namespace", store.Int(r["namespace_id"]), "deploy.approve", r["environment"]):
-		reason = "没有此命名空间的审批权限"
+	case (r["tier"] == "prod" || r["environment"] == "prod" || q.User.ProductionNamespaces[store.Int(r["namespace_id"])]) && !q.User.ForApp(store.Int(r["namespace_id"]), store.Int(r["app_id"]), store.Int(r["project_id"]), "production.approve", ""):
+		reason = "需要此命名空间（或此应用）的生产发布审批权限"
+	case !q.User.ForApp(store.Int(r["namespace_id"]), store.Int(r["app_id"]), store.Int(r["project_id"]), "deploy.approve", r["environment"]):
+		reason = "没有此命名空间或此应用的审批权限"
 	case store.Int(r["reviewed_by_me"]) > 0:
 		reason = "你已处理此发布，等待其他审批人"
 	}
@@ -355,8 +392,8 @@ func (s *Server) visibleDeployments(q *Request, paginated bool) ([]store.Row, in
 		// Admin-only approval still permits rejection by namespace approvers,
 		// so this is the union of deploymentView's can_approve and can_reject.
 		where = append(where, "d.status='pending_approval'", "d.created_by<>$1",
-			workspaceScopeSQL(q, "namespace", "d.namespace_id", "deploy.approve", arg),
-			"(COALESCE(d.environment,'')<>'prod' AND COALESCE(n.tier,'')<>'prod' AND COALESCE(e.tier,'')<>'prod' OR "+workspaceScopeSQL(q, "namespace", "d.namespace_id", "production.approve", arg)+")",
+			releaseScopeSQL(q, "deploy.approve", arg),
+			"(COALESCE(d.environment,'')<>'prod' AND COALESCE(n.tier,'')<>'prod' AND COALESCE(e.tier,'')<>'prod' OR "+releaseScopeSQL(q, "production.approve", arg)+")",
 			"NOT EXISTS(SELECT 1 FROM approvals x WHERE x.deployment_id=d.id AND x.approver_id=$1)")
 	case "mine":
 		where = append(where, "d.created_by=$1")

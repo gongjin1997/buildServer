@@ -97,20 +97,20 @@ it('仅本环境及其命名空间、服务可作为环境内的写入目标', (
 it('合并菜单保留可访问的首个入口与每个子页的权限', () => {
   const items=visibleMenu(p=>['/workbench','/jobs','/bindings'].includes(p.path)).flatMap(g=>g.children)
   expect(items.map(f=>[f.title,f.pages.map(p=>p.path)])).toEqual([
-    ['工作台',['/workbench']],['镜像构建',['/jobs']],['系统设置',['/bindings']],
+    ['工作台',['/workbench']],['镜像构建',['/jobs']],['访问控制',['/bindings']],
   ])
   const menu=visibleMenu(()=>true)
   expect(menu.map(g=>g.title)).toEqual(['工作空间','构建与发布','应用与环境','平台管理'])
-  expect(menu.flatMap(g=>g.children)).toHaveLength(10)
+  expect(menu.flatMap(g=>g.children)).toHaveLength(13)
+  // Platform administration entries open their page directly; 访问控制 keeps its three pages as tabs.
   const platform = menu.find(group => group.title === '平台管理')?.children
-  expect(platform?.map(item => item.title)).toEqual(['基础设施', '配置模板', '系统设置'])
-  expect(platform?.find(item => item.title === '系统设置')?.sections?.map(({ title, pages }) => [
+  expect(platform?.map(item => item.title)).toEqual(['基础设施', '配置模板', '访问控制', '操作审计', '回收站', '参数设置'])
+  expect(platform?.find(item => item.title === '访问控制')?.sections?.map(({ title, pages }) => [
     title, pages.map(page => page.path),
   ])).toEqual([
-    ['参数设置', ['/settings']],
-    ['访问控制', ['/users', '/roles', '/bindings']],
-    ['操作审计', ['/audit']],
-    ['回收站', ['/recycle']],
+    ['账号', ['/users']],
+    ['角色', ['/roles']],
+    ['授权', ['/bindings']],
   ])
 })
 

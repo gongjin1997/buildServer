@@ -80,7 +80,7 @@ func (s *Server) canAbortDeploymentRollout(q *Request, d store.Row) bool {
 	if d["status"] != "verifying" {
 		return false
 	}
-	return q.User.Can("platform.admin") || q.User.InTier("namespace", store.Int(d["namespace_id"]), "service.operate", d["environment"])
+	return q.User.Can("platform.admin") || q.User.ForApp(store.Int(d["namespace_id"]), store.Int(d["app_id"]), store.Int(d["project_id"]), "service.operate", d["environment"])
 }
 
 // abortDeploymentRollout 允许运维人员中止卡在 verifying 阶段（例如 ImagePullBackOff / CrashLoopBackOff）
@@ -102,11 +102,12 @@ func (s *Server) abortDeploymentRollout(q *Request) (any, error) {
 	}
 	ctx := q.Context()
 	err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
-		d, err := store.One(ctx, tx, "SELECT id,namespace_id,target_name,status,release_phase FROM deployments WHERE id=$1 FOR UPDATE", q.ID())
+		// The recorded tier and application decide, as for the other release actions.
+		d, err := store.One(ctx, tx, "SELECT id,namespace_id,app_id,project_id,environment,target_name,status,release_phase FROM deployments WHERE id=$1 FOR UPDATE", q.ID())
 		if err != nil {
 			return err
 		}
-		if !q.User.Can("platform.admin") && !q.User.InTier("namespace", store.Int(d["namespace_id"]), "service.operate", d["environment"]) {
+		if !q.User.Can("platform.admin") && !q.User.ForApp(store.Int(d["namespace_id"]), store.Int(d["app_id"]), store.Int(d["project_id"]), "service.operate", d["environment"]) {
 			return forbidden()
 		}
 		if d["status"] != "verifying" {

@@ -92,6 +92,9 @@
   }
 }
 .version-alert { margin-top: 10px; }
+.locate-hint { width: 100%; margin: 6px 0 0; line-height: 1.6; }
+.locate-hint.is-info { color: var(--el-color-primary-dark-2); }
+.locate-hint .el-button { margin-left: 4px; vertical-align: baseline; }
 .mode-field :deep(.el-form-item__content) { align-items: flex-start; align-content: flex-start; }
 .build-parameter-grid { margin-bottom: -14px; }
 .build-parameter-grid .field-help { width: 100%; }

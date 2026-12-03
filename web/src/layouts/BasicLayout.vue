@@ -109,7 +109,7 @@ provide(pageTitleKey, (title, object) => {
 })
 const title = computed(() => heading.value?.title || String(route.meta.title || '工作台'))
 const parent = computed(() => {
-  // A family with sections (系统设置) names itself even on its first page.
+  // A family with sections (访问控制) names itself even on its first page.
   if (!familyPath.value || familyPath.value === route.path && !family.value?.sections || family.value?.title === title.value) return
   let to = familyPath.value
   if (route.path.startsWith('/environments/') && to === '/environments') {
