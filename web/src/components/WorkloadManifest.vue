@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RenderManifestResult } from '@/api/generated'
+import type { RenderManifestResult, WorkloadTemplateVersion } from '@/api/generated'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
@@ -9,7 +9,7 @@ import { confirmAction, useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import ServiceConfigArtifact from './ServiceConfigArtifact.vue'
 import ImageOnlyPreview from './ImageOnlyPreview.vue'
-import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
+import WorkloadTemplatePicker from './WorkloadTemplatePicker.vue'
 import WorkloadObjectConditions from './WorkloadObjectConditions.vue'
 
 const props = defineProps<{ environmentId: number; unit: LegacyFields }>()
@@ -73,10 +73,25 @@ watch([base, updated], async ([path], _, onCleanup) => {
   }
 }, { immediate: true })
 watch(candidate, () => { upgrade.value = undefined }, { deep: true })
-function openUpgrade() {
+// Units that predate templates keep the layout they were created with; it is not a template one can choose.
+const legacyLayout = computed(() => current.value?.template?.builtin_key === 'erp')
+const templateLabel = computed(() => legacyLayout.value ? '原有布局' : current.value?.template?.name)
+// Opens with the unit's template and parameters, so the same dialog adjusts parameters or switches templates.
+async function openUpgrade() {
   upgradeOpen.value = true
+  upgrade.value = undefined
   candidate.value = { template_version_id: undefined, parameters: {} }
   parameterDefs.value = []
+  const template = current.value?.template
+  if (template?.template_id && current.value?.template_version_id && !legacyLayout.value) {
+    try {
+      const version = await api.get<WorkloadTemplateVersion>('/api/workload-templates/' + template.template_id + '/versions/' + current.value.template_version_id)
+      candidate.value = { template_version_id: version.id, parameters: {} }
+      selectVersion(version)
+    } catch (reason) {
+      error.value = errorMessage(reason, '读取当前模板失败')
+    }
+  }
   clean()
 }
 async function cancelUpgrade() {
@@ -114,7 +129,7 @@ async function preview() {
 }
 async function apply() {
   if (!upgrade.value?.ready || !upgrade.value.preview_token || !current.value || busy.value) return
-  if (!await confirmAction('应用模板版本？', '将更新部署单元的配置。可在发布影响中核对后发起发布。')) return
+  if (!await confirmAction('应用模板？', '部署单元将按此模板的最新发布渲染。可在发布影响中核对后发起发布。')) return
   busy.value = true
   error.value = ''
   try {
@@ -126,9 +141,9 @@ async function apply() {
     upgrade.value = undefined
     clean()
     updated.value++
-    ElMessage.success('模板版本已应用')
+    ElMessage.success('模板已应用')
   } catch (reason) {
-    error.value = errorMessage(reason, '应用模板版本失败')
+    error.value = errorMessage(reason, '应用模板失败')
   } finally {
     busy.value = false
   }
@@ -168,7 +183,7 @@ function download() {
       <h2>对象预览</h2>
       <div class="table-actions">
         <el-button v-if="currentResources.some((row) => row.yaml && row.change !== 'removed')" @click="download">下载预览 YAML</el-button>
-        <el-button v-if="current && current.mode !== 'image_only' && writable && !upgradeOpen" @click="openUpgrade">切换模板版本</el-button>
+        <el-button v-if="current && current.mode !== 'image_only' && writable && !upgradeOpen" @click="openUpgrade">模板与参数</el-button>
       </div>
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon>
@@ -176,10 +191,10 @@ function download() {
     </el-alert>
     <ImageOnlyPreview v-if="current?.mode === 'image_only'" :key="unit.id" :unit="unit" :manifest="current" />
     <template v-else-if="current">
-      <ServiceConfigArtifact :service-id="unit.id" @saved="updated++"/>
+      <ServiceConfigArtifact compact :service-id="unit.id" @saved="updated++"/>
       <div class="manifest-meta">
         <span v-if="current.namespace">{{ current.cluster ? current.cluster + ' / ' : '' }}{{ current.namespace }}</span>
-        <span v-if="current.template?.name">模板 {{ current.template.name }}<template v-if="current.template.number"> · v{{ current.template.number }}</template></span>
+        <span v-if="templateLabel">模板 {{ templateLabel }}</span>
         <span v-if="current.image">{{ current.placeholder ? '占位镜像' : '镜像' }} <code>{{ current.image }}</code></span>
       </div>
       <el-alert v-if="current.render_error" title="对象渲染失败" type="error" :closable="false" show-icon>{{ current.render_error }}</el-alert>
@@ -188,8 +203,9 @@ function download() {
         <div class="gap-links"><RouterLink v-for="gap in current.missing_fields" :key="gap.key" :to="gapLink(gap)">{{gap.key}}</RouterLink></div>
       </el-alert>
       <div v-if="upgradeOpen" class="stack upgrade">
-        <h3>切换模板版本</h3>
-        <WorkloadTemplateVersionPicker v-model="candidate.template_version_id" :environment-id="environmentId" :disabled="busy" @change="selectVersion" />
+        <h3>模板与参数</h3>
+        <p class="field-help">部署单元始终按所选模板的最新发布渲染。<template v-if="legacyLayout">当前为创建时的原有布局，选择模板后改由模板生成对象。</template></p>
+        <WorkloadTemplatePicker v-model="candidate.template_version_id" :environment-id="environmentId" :disabled="busy" @change="selectVersion" />
         <el-form v-if="parameterDefs.length" label-position="top" class="parameter-grid">
           <el-form-item v-for="p in parameterDefs" :key="p.name" :label="p.name">
             <div class="parameter-control">
@@ -212,7 +228,7 @@ function download() {
         <div class="table-actions">
           <el-button @click="cancelUpgrade">取消</el-button>
           <el-button :disabled="!dirty" :loading="busy" @click="preview">预览变更</el-button>
-          <el-button v-if="upgrade?.preview_token" type="primary" :disabled="!upgrade.ready" :loading="busy" @click="apply">应用版本</el-button>
+          <el-button v-if="upgrade?.preview_token" type="primary" :disabled="!upgrade.ready" :loading="busy" @click="apply">应用</el-button>
         </div>
       </div>
       <div v-else-if="canValidate" class="filter-bar">
@@ -240,7 +256,7 @@ function download() {
             <summary>字段来源</summary>
             <dl class="object-sources"><div v-for="x in active.sources" :key="String(x.path) + '/' + x.key">
               <dt>{{ x.path }}<template v-if="x.key"> · {{ x.key }}</template></dt>
-              <dd>{{ x.source }}<template v-if="x.version"> · v{{ x.version }}</template></dd>
+              <dd>{{ x.source }}</dd>
             </div></dl>
           </details>
         </div>

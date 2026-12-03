@@ -405,11 +405,12 @@ func (s *Server) bindApplication(q *Request) (any, error) {
 		return nil, e
 	}
 	svc := store.Row{"name": name, "project_id": pid, "app_id": aid, "namespace_id": nid, "spec": spec, "environment_bound": true}
-	appTemplate, err := s.templateSpec(ctx, q.ID(), aid)
+	// A new unit follows its application's configuration artifact.
+	appArtifact, err := s.DB.One(ctx, "SELECT config_artifact_id FROM apps WHERE id=$1", aid)
 	if err != nil {
 		return nil, err
 	}
-	svc["config_artifact_version_id"] = appTemplate["config_artifact_version_id"]
+	svc["config_artifact_version_id"] = appArtifact["config_artifact_id"]
 	t := unitTarget{Environment: q.ID(), App: aid, Namespace: nid, Bound: true, Name: name, Pins: pins}
 	result, e := s.unitPreview(context.WithValue(ctx, unitTargetKey{}, t), svc)
 	if e != nil {
@@ -454,11 +455,11 @@ func (s *Server) bindApplication(q *Request) (any, error) {
 		if store.Digest(actual) != store.Digest(pins) {
 			return conflict("资源已变化，请重新预览")
 		}
-		activeTemplate, err := s.templateSpec(store.ReadTransaction(ctx, tx), q.ID(), aid)
+		activeArtifact, err := store.One(ctx, tx, "SELECT config_artifact_id FROM apps WHERE id=$1", aid)
 		if err != nil {
 			return err
 		}
-		if store.Int(activeTemplate["config_artifact_version_id"]) != store.Int(svc["config_artifact_version_id"]) {
+		if store.Int(activeArtifact["config_artifact_id"]) != store.Int(svc["config_artifact_version_id"]) {
 			return conflict("应用配置制品已变化，请重新预览")
 		}
 		fresh, err := s.unitPreview(context.WithValue(store.ReadTransaction(ctx, tx), unitTargetKey{}, t), svc)

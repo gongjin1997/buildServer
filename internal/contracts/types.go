@@ -82,8 +82,6 @@ type EnvironmentCreate struct {
 	Platform               string             `json:"platform,omitempty"`
 	Region                 string             `json:"region,omitempty"`
 	Description            string             `json:"description,omitempty"`
-	PresetID               *int64             `json:"preset_id,omitempty"`
-	PresetVersion          *int64             `json:"preset_version,omitempty"`
 	ERPBaseImage           string             `json:"erp_base_image,omitempty"`
 	ERPBaseRegistryID      *int64             `json:"erp_base_registry_id,omitempty"`
 	ERPBaseRegistryVersion *int64             `json:"erp_base_registry_version,omitempty"`

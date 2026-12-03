@@ -266,7 +266,7 @@ func TestDirectorySearchAndRolePagination(t *testing.T) {
 		}
 		return result
 	}
-	for _, path := range []string{"/api/users", "/api/roles", "/api/bindings", "/api/presets"} {
+	for _, path := range []string{"/api/users", "/api/roles", "/api/bindings"} {
 		result := list(path + "?q=no-such-directory-record")
 		if store.Int(result["total"]) != 0 || len(store.Array(result["items"])) != 0 {
 			t.Fatalf("unfiltered %s", path)

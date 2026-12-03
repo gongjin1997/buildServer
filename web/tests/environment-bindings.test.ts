@@ -331,6 +331,21 @@ it('检测只提交绑定的资源并更新该行，保留其它未提交的绑�
   }
 })
 
+it('全部检测逐个检测可检测的已保存绑定，跳过无检测权限的绑定', async () => {
+  vi.mocked(api.post).mockResolvedValue({ status: 'success', message: '已连通', checked_at: '2026-12-02T06:00:00Z' })
+  const { wrapper } = await mountBindings()
+  try {
+    await wrapper.findAll('button').find((element) => element.text() === '全部检测')!.trigger('click')
+    await flushPromises()
+    expect(vi.mocked(api.post).mock.calls.map(([path]) => path)).toEqual([
+      base + '/units/16/bindings/31/check', base + '/units/16/bindings/32/check', base + '/units/16/bindings/34/check',
+    ])
+    expect(wrapper.get('[aria-label="缓存检测状态"]').text()).toContain('已连通')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 it('换成其他资源后，不向新选择展示异步到达的旧检测结果', async () => {
   let finish!: (result: LegacyFields) => void
   vi.mocked(api.post).mockReturnValue(new Promise((resolve) => { finish = resolve }))
@@ -501,14 +516,14 @@ it('直接编辑命名空间名称，并在当前行显示保存失败', async (
   }
 })
 
-it('保存当前环境下应用模板的版本和各类显式声明', async () => {
+it('保存当前环境下应用模板的各类显式声明，新服务的配置制品跟随应用而不在模板中选择', async () => {
   const path = base + '/app-bindings/13/template'
   vi.mocked(api.get).mockImplementation((async (endpoint: string) =>
     endpoint === path ? {
       version: 7, workload_kind: 'Deployment', required_params: ['API_HOST'],
       secret_refs: ['API_TOKEN'], required_resources: ['endpoint/API'],
       certificate_refs: [],
-    } : endpoint.endsWith('/config-artifacts') ? {items:[{id:51,version:'B51'}],total:1} : { types: {} }) as typeof api.get)
+    } : { types: {} }) as typeof api.get)
   const component = defineComponent({ render: () => h(EnvironmentApplicationTemplate,
     { environmentId: 5, appId: 13, appName: '订单' }) })
   const { wrapper } = await setup(component, { tab: 'bindings', app_id: '13' })
@@ -519,12 +534,13 @@ it('保存当前环境下应用模板的版本和各类显式声明', async () =
     const kind = dialog.findAllComponents({ name: 'ElSelect' })
       .find((control: VueWrapper) => (control.props() as LegacyFields).ariaLabel === '默认工作负载')!
     await kind.vm.$emit('update:modelValue', 'DaemonSet')
-    await dialog.findAllComponents({name:'ElSelect'}).find((control:VueWrapper)=>(control.props() as LegacyFields).ariaLabel==='新服务的配置制品')!.vm.$emit('update:modelValue',51)
+    expect(dialog.text()).not.toContain('新服务的配置制品')
     await dialog.findAll('button').find((button) => button.text() === '保存')!.trigger('click')
     await flushPromises()
     expect(api.get).toHaveBeenCalledWith(path, {}, expect.any(AbortSignal))
+    expect(api.get).not.toHaveBeenCalledWith('/api/apps/13/config-artifacts', expect.anything(), expect.anything())
     expect(api.put).toHaveBeenCalledWith(path, {
-      base_version: 7, config_artifact_version_id:51, workload_kind: 'DaemonSet', required_params: ['API_HOST'],
+      base_version: 7, workload_kind: 'DaemonSet', required_params: ['API_HOST'],
       secret_refs: ['API_TOKEN'], required_resources: ['endpoint/API'], certificate_refs: [],
     })
   } finally {

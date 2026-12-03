@@ -626,8 +626,7 @@
         },
         "required": [
           "base_version",
-          "template_version",
-          "version"
+          "template_version"
         ],
         "type": "object"
       },
@@ -778,9 +777,17 @@
       },
       "ArtifactSelection": {
         "properties": {
+          "app_artifact": {
+            "$ref": "#/components/schemas/ConfigArtifactInfo",
+            "nullable": true
+          },
           "app_id": {
             "format": "int64",
             "type": "integer"
+          },
+          "artifact": {
+            "$ref": "#/components/schemas/ConfigArtifactInfo",
+            "nullable": true
           },
           "base_version": {
             "format": "int64",
@@ -794,26 +801,30 @@
             "nullable": true,
             "type": "integer"
           },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigArtifactInfo"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "type": "string"
+          },
           "runtime_sources": {
             "additionalProperties": {
               "type": "string"
             },
             "type": "object"
-          },
-          "versions": {
-            "items": {
-              "$ref": "#/components/schemas/ConfigArtifactInfo"
-            },
-            "type": "array"
           }
         },
         "required": [
           "app_id",
           "base_version",
           "config_artifact_version_id",
+          "mode",
           "runtime_sources",
           "can_edit",
-          "versions"
+          "history"
         ],
         "type": "object"
       },
@@ -825,7 +836,11 @@
           },
           "config_artifact_version_id": {
             "format": "int64",
+            "nullable": true,
             "type": "integer"
+          },
+          "mode": {
+            "type": "string"
           },
           "runtime_sources": {
             "additionalProperties": {
@@ -835,9 +850,7 @@
           }
         },
         "required": [
-          "base_version",
-          "config_artifact_version_id",
-          "runtime_sources"
+          "base_version"
         ],
         "type": "object"
       },
@@ -2574,6 +2587,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "current": {
+            "type": "boolean"
+          },
           "digest": {
             "type": "string"
           },
@@ -2583,6 +2599,11 @@
           },
           "manifest": {
             "$ref": "#/components/schemas/ArtifactManifest"
+          },
+          "service_id": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
           },
           "version": {
             "type": "string"
@@ -3491,16 +3512,6 @@
           },
           "platform": {
             "type": "string"
-          },
-          "preset_id": {
-            "format": "int64",
-            "nullable": true,
-            "type": "integer"
-          },
-          "preset_version": {
-            "format": "int64",
-            "nullable": true,
-            "type": "integer"
           },
           "region": {
             "type": "string"
@@ -6040,6 +6051,9 @@
         "properties": {
           "builtin": {
             "type": "boolean"
+          },
+          "builtin_key": {
+            "type": "string"
           },
           "definition": {
             "$ref": "#/components/schemas/WorkloadDefinition",
@@ -10694,84 +10708,6 @@
         "x-permission": "platform.admin"
       }
     },
-    "/api/environments/{id}/apply-preset": {
-      "post": {
-        "operationId": "POST_api_environments_id_apply-preset",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "操作成功"
-          },
-          "400": {
-            "description": "参数错误"
-          },
-          "401": {
-            "description": "需要登录"
-          },
-          "403": {
-            "description": "权限不足"
-          },
-          "409": {
-            "description": "版本或资源冲突"
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "/api/environments/{id}/apply-preset",
-        "x-permission": "platform.admin"
-      }
-    },
-    "/api/environments/{id}/apply-preset/preview": {
-      "post": {
-        "operationId": "POST_api_environments_id_apply-preset_preview",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "操作成功"
-          },
-          "400": {
-            "description": "参数错误"
-          },
-          "401": {
-            "description": "需要登录"
-          },
-          "403": {
-            "description": "权限不足"
-          },
-          "409": {
-            "description": "版本或资源冲突"
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "/api/environments/{id}/apply-preset/preview",
-        "x-permission": "platform.admin"
-      }
-    },
     "/api/environments/{id}/binding-resources": {
       "get": {
         "operationId": "GET_api_environments_id_binding-resources",
@@ -15269,182 +15205,6 @@
         "x-permission": "platform.admin"
       }
     },
-    "/api/presets": {
-      "get": {
-        "operationId": "GET_api_presets",
-        "parameters": [
-          {
-            "description": "按名称、标识或相关对象搜索",
-            "in": "query",
-            "name": "q",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "操作成功"
-          },
-          "400": {
-            "description": "参数错误"
-          },
-          "401": {
-            "description": "需要登录"
-          },
-          "403": {
-            "description": "权限不足"
-          },
-          "409": {
-            "description": "版本或资源冲突"
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "/api/presets",
-        "x-permission": "platform.admin"
-      },
-      "post": {
-        "operationId": "POST_api_presets",
-        "responses": {
-          "200": {
-            "description": "操作成功"
-          },
-          "400": {
-            "description": "参数错误"
-          },
-          "401": {
-            "description": "需要登录"
-          },
-          "403": {
-            "description": "权限不足"
-          },
-          "409": {
-            "description": "版本或资源冲突"
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "/api/presets",
-        "x-permission": "platform.admin"
-      }
-    },
-    "/api/presets/{id}": {
-      "delete": {
-        "operationId": "DELETE_api_presets_id",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "删除完成"
-          },
-          "401": {
-            "description": "需要登录"
-          },
-          "403": {
-            "description": "权限不足"
-          },
-          "409": {
-            "description": "资源仍被引用"
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "/api/presets/{id}",
-        "x-permission": "platform.admin"
-      },
-      "get": {
-        "operationId": "GET_api_presets_id",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "操作成功"
-          },
-          "400": {
-            "description": "参数错误"
-          },
-          "401": {
-            "description": "需要登录"
-          },
-          "403": {
-            "description": "权限不足"
-          },
-          "409": {
-            "description": "版本或资源冲突"
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "/api/presets/{id}",
-        "x-permission": "platform.admin"
-      },
-      "put": {
-        "operationId": "PUT_api_presets_id",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "操作成功"
-          },
-          "400": {
-            "description": "参数错误"
-          },
-          "401": {
-            "description": "需要登录"
-          },
-          "403": {
-            "description": "权限不足"
-          },
-          "409": {
-            "description": "版本或资源冲突"
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "/api/presets/{id}",
-        "x-permission": "platform.admin"
-      }
-    },
     "/api/product-tree": {
       "get": {
         "operationId": "GET_api_product-tree",
@@ -17553,6 +17313,162 @@
           }
         ],
         "summary": "/api/services/{id}/config-artifact",
+        "x-permission": "platform.admin"
+      }
+    },
+    "/api/services/{id}/config-artifact-draft": {
+      "get": {
+        "operationId": "GET_api_services_id_config-artifact-draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactEditor"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/services/{id}/config-artifact-draft",
+        "x-permission": "platform.admin"
+      },
+      "put": {
+        "operationId": "PUT_api_services_id_config-artifact-draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactEditorWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactEditor"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/services/{id}/config-artifact-draft",
+        "x-permission": "platform.admin"
+      }
+    },
+    "/api/services/{id}/config-artifact-draft/reveal": {
+      "post": {
+        "operationId": "POST_api_services_id_config-artifact-draft_reveal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactDraftRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactEditor"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/services/{id}/config-artifact-draft/reveal",
         "x-permission": "platform.admin"
       }
     },

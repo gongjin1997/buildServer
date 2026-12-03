@@ -25,8 +25,8 @@ function label(o: TemplateObject) {
 }
 function condition(o: TemplateObject) {
   if (o.when) return '生成条件 · ' + o.when
-  if (o.enabled === false) return '此版本停用该对象'
-  if (o.enabled === true) return '此版本启用该对象'
+  if (o.enabled === false) return '模板停用该对象'
+  if (o.enabled === true) return '模板启用该对象'
   if (o.base === 'files') return '根据配置制品、文件和证书挂载生成对应对象。'
   if (['hpa', 'ingress', 'service'].includes(o.base)) return '按部署单元的启用设置生成。'
   if (o.base === 'secret') return '敏感配置按引用生成，预览仅显示键名。'

@@ -60,7 +60,7 @@ watch(() => props.plan.baseline_id, () => { selection.value = '' })
             <summary>字段来源</summary>
             <dl class="plan-sources"><div v-for="(row, index) in selected.sources" :key="String(row.path) + '/' + row.key + '/' + index">
               <dt>{{ row.path }} · {{ row.key }}</dt>
-              <dd>{{ row.source }}<template v-if="row.version"> · v{{ row.version }}</template></dd>
+              <dd>{{ row.source }}</dd>
             </div></dl>
           </details>
         </template>

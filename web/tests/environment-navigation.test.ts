@@ -42,7 +42,7 @@ it('旧配置链接带入环境和筛选条件，无环境时先进入环境列�
     path: '/environments/1', query: { tab: 'release', panel: 'releases', unit_id: '5' },
   })
 })
-it('旧纳管和新增入口固定已选环境，旧预置与集群移到系统设置', () => {
+it('旧纳管和新增入口固定已选环境，下线的环境预置与集群入口改到对应页面', () => {
   for (const [path, mode] of [['/services/new', 'create'], ['/services/import', 'import']]) {
     expect(environmentRedirect(path!, { environment_id: '9', project_id: '4' })).toBeUndefined()
     expect(environmentRedirect('/environments/9', { tab: 'bindings', mode, project_id: '4', namespace_id: '1' })).toEqual({
@@ -54,7 +54,10 @@ it('旧纳管和新增入口固定已选环境，旧预置与集群移到系统�
     path: '/environments/9', query: { tab: 'units', panel: 'units', app_id: '4' },
   })
   expect(platformRedirect('/presets', { q: 'Kubernetes' })).toEqual({
-    path: '/templates', query: { tab: 'presets', q: 'Kubernetes' },
+    path: '/templates', query: { tab: 'workload-templates', q: 'Kubernetes' },
+  })
+  expect(platformRedirect('/settings', { tab: 'presets' })).toEqual({
+    path: '/templates', query: { tab: 'workload-templates' },
   })
   expect(platformRedirect('/clusters', { create: '1' })).toEqual({
     path: '/connections', query: { tab: 'clusters', create: '1' },

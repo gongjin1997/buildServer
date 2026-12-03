@@ -154,6 +154,12 @@ async function check(binding: UnitBinding) {
     pendingChecks.value.delete(key)
   }
 }
+// Probes every saved binding in turn, as XAC's resource check does for a unit in one action.
+const checkable = computed(() => rows.value.filter((binding) => canCheck(binding)))
+async function checkAll() {
+  if (busy.value || checking.value) return
+  for (const binding of checkable.value) await check(binding)
+}
 async function save() {
   if (busy.value || checking.value || !writable.value || !dirty.value) return
   if (draft.value.some((binding) => !binding.resource_id)) {
@@ -188,6 +194,7 @@ async function save() {
         <p class="muted">{{ record.mode === 'image_only' ? '登记此单元依赖的资源。当前发布模式只更新镜像；接管工作负载后使用绑定渲染配置。' : '为当前单元选择资源实例，资源更新后经「配置生效」下发。同类型数据库可按使用顺序绑定多份。' }}</p>
       </div>
       <div class="table-actions">
+      <el-button v-if="checkable.length > 1" :loading="checking" :disabled="busy" @click="checkAll">全部检测</el-button>
       <el-button v-if="writable" :disabled="busy || !definitions?.types" @click="needForm = true; needType = ''; needName = ''">添加资源要求</el-button>
       <el-button v-if="writable && candidates.length" type="primary" :disabled="busy" :icon="Plus" @click="add()">绑定实例</el-button>
       <RouterLink v-else-if="!candidates.length && session.can('resource.view')"

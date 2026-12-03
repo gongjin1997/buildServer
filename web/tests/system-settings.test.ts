@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 import { createPinia } from 'pinia'
 import { api } from '../src/api/http'
 import type { Session } from '../src/api/types'

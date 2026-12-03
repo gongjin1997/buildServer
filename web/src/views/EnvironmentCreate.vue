@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage as message } from 'element-plus'
 import { useSession } from '@/stores/session'
-import { api, optionsFor } from '@/api/http'
+import { api } from '@/api/http'
 import type { LegacyFields } from '@/api/legacy'
 import { configDeliveryLabel, defaultERPBaseImage, descriptionField, environmentExtendedFields, editableEnvironmentFields, platformName } from '@/domain/environment'
 import { errorMessage, formatValue } from '@/domain/format'
@@ -26,23 +26,19 @@ const step = ref(0),
   busy = ref(false),
   error = ref(''),
   plan = ref<LegacyFields | null>(null)
-const presets = ref<Awaited<ReturnType<typeof optionsFor>>>([])
 const session = useSession()
 const { clean } = useDraft(draft)
 let createKey = ''
 let submittedPayload = ''
-let loadController: AbortController | undefined
-onScopeDispose(() => loadController?.abort())
 const destinationQuery = computed(() => {
   const { env_q, env_tier, env_sort, ...scope } = route.query
   return route.query.tab ? scope : {}
 })
-const steps = ['基本信息', '资源要求', '配置预置', '确认']
+const steps = ['基本信息', '资源要求', '基础目录', '确认']
 const basicFields = computed(() => [
   { key: 'code', label: '环境编码', required: true, placeholder: '例如 sit15，创建后不可修改' },
   ...editableEnvironmentFields(session.environment(undefined, 'environment.config', 'prod')),
   ...environmentExtendedFields,
-  { key: 'preset_id', label: '环境预置', type: 'select' as const, options: presets.value, placeholder: '不套用预置' },
   descriptionField,
 ])
 // The first step is laid out in three groups; validation still covers every field.
@@ -51,30 +47,14 @@ const fieldGroups = computed(() => {
   return [
     { key: 'identity', title: '环境标识', hint: '名称与级别决定审批规则和镜像组织映射', fields: pick('code', 'name', 'tier', 'description') },
     { key: 'runtime', title: '运行环境', hint: '对应 XAC 的架构、切片与 docker_env，用于部署单元命名和路径', fields: pick('arch', 'region', 'slice', 'docker_env') },
-    { key: 'preset', title: '镜像与预置', hint: '构建 ERP 镜像使用的基础镜像，以及创建时套用的环境预置', fields: pick('preset_id') },
+    { key: 'image', title: '构建基础镜像', hint: '构建 ERP 镜像使用的基础镜像，可在环境中随时调整', fields: [] },
   ]
 })
-const selectedPresetLabel = computed(() => presets.value.find(p => p.value === draft.value.preset_id)?.label)
 const missingLabels = computed(() =>
   (plan.value?.readiness?.items || [])
     .filter((r: LegacyFields) => plan.value?.missing?.includes(r.key))
     .map((r: LegacyFields) => r.label)
     .join('、'),
-)
-onMounted(async () => {
-  loadController = new AbortController()
-  try {
-    const items = await optionsFor('/api/presets', loadController.signal)
-    if (!loadController.signal.aborted) presets.value = items
-  } catch (e) {
-    if (!loadController.signal.aborted) error.value = errorMessage(e, '预置列表加载失败')
-  }
-})
-watch(
-  () => draft.value.preset_id,
-  () => {
-    delete draft.value.preset_version
-  },
 )
 onBeforeRouteLeave(() => !busy.value)
 function previous(index: number) {
@@ -93,10 +73,6 @@ async function next() {
   busy.value = true
   error.value = ''
   try {
-    if (draft.value.preset_id && !draft.value.preset_version) {
-      const p = await api.get<LegacyFields>(`/api/presets/${draft.value.preset_id}`)
-      draft.value.preset_version = p.version
-    }
     plan.value = await api.post<LegacyFields>('/api/environments/preview', draft.value)
     step.value = Math.min(3, step.value + 1)
   } catch (e) {
@@ -148,8 +124,8 @@ async function create() {
           <h3 :id="'create-' + group.key">{{ group.title }}</h3>
           <p>{{ group.hint }}</p>
         </header>
-        <ERPBaseImageFields v-if="group.key === 'preset'" v-model="draft" :disabled="busy" />
-        <Fields v-model="draft" :disabled="busy" :fields="group.fields" />
+        <ERPBaseImageFields v-if="group.key === 'image'" v-model="draft" :disabled="busy" />
+        <Fields v-else v-model="draft" :disabled="busy" :fields="group.fields" />
       </section>
     </template>
     <template v-else-if="step === 1">
@@ -167,10 +143,6 @@ async function create() {
         <el-descriptions-item label="待填写">{{ plan.catalog.pending }}</el-descriptions-item>
         <el-descriptions-item label="待绑定">{{ plan.catalog.binding }}</el-descriptions-item>
       </el-descriptions>
-      <el-descriptions v-for="set in plan?.config_sets || []" :key="set.name" :title="set.name" :column="2" border>
-        <el-descriptions-item label="类型">{{ formatValue('kind', set.kind) }}</el-descriptions-item>
-        <el-descriptions-item label="条目">{{ set.entries?.length || 0 }}</el-descriptions-item>
-      </el-descriptions>
     </template>
     <template v-else>
       <el-alert v-if="missingLabels" type="warning" :closable="false"
@@ -186,7 +158,6 @@ async function create() {
         <el-descriptions-item v-if="draft.slice" label="环境切片">{{ draft.slice }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.target_organization" label="目标镜像组织">{{ draft.target_organization }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.region" label="区域">{{ draft.region }}</el-descriptions-item>
-        <el-descriptions-item v-if="selectedPresetLabel" label="环境预置">{{ selectedPresetLabel }}</el-descriptions-item>
         <el-descriptions-item v-if="draft.description" label="说明">{{ draft.description }}</el-descriptions-item>
       </el-descriptions>
     </template>

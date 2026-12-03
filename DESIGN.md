@@ -114,8 +114,8 @@ v4 独立替代 v2（Python）与 v3，使用独立数据库与数据目录，**
 | 发布单 | 对服务的一次变更执行，`kind` 取值为 `deploy` / `rollback` / `restart` / `adopt` / `config` | `deployments` 及 `deployment_*` 子表、`approvals` |
 | 资源 | 外部基础设施登记（20 类，§10.4），可绑定到部署单元 | `resources`、`resource_versions`、`resource_dependencies`、`service_resource_bindings` |
 | 配置项 | 环境目录中的配置定义与值，涵盖申请参数、全局、管控（锁定）、敏感等 | `environment_catalog`、`unit_config_values` |
-| 工作负载模板 | 渲染 K8s 对象的版本化模板，内置「ERP标准工作负载」v3 | `workload_templates`、`workload_template_versions` |
-| 配置制品 | ERP properties 制品（`config_global` / `config_secret`） | `app_config_artifacts`、`app_config_artifact_drafts` |
+| 工作负载模板 | 渲染 K8s 对象的模板。内置「标准工作负载」（XAC 工作负载结构），可手动新建；环境、应用与部署单元引用模板本身，始终按其最新发布渲染，历史发布只在编辑时查看（§8.2「工作负载模板」） | `workload_templates`（`builtin_key`）、`workload_template_versions` |
+| 配置制品 | ERP properties 制品（`config_global` / `config_secret`）。应用发布的最新一份由其部署单元跟随；部署单元可保存自己的「服务专属配置」并随时恢复跟随（§10.5） | `app_config_artifacts`（`service_id`）、`app_config_artifact_drafts`、`apps.config_artifact_id`、`services.config_artifact_own` |
 
 ### 2.2 实体关系（核心）
 
@@ -209,7 +209,7 @@ flowchart LR
    - 确认接口各自鉴权并独立审计（`app.tier_target.save`、`project.registry_orgs.grant`）。
 2. **线上配置**：调用 `GET /api/services/{id}/live-config` 只读获取工作负载规格、环境变量、挂载的 ConfigMap（脱敏）、Secret 键名、Service、Ingress（含 ELB 注解）与 HPA。
 3. **整套接管**：依次调用 `POST .../takeover/preview`（分析线上对象与差异）→ `POST .../takeover`（生成带 `plan_hash` 的待接管修订，服务转为 `managed` 并标记 `native_origin`）→ `POST .../adopt`（以 `fieldManager=swr-builder-takeover` 接管对象所有权）。
-   - 待接管修订沿用服务当前的工作负载模板版本与模板参数（基线正是按它们渲染的），不会回退到内置 v1。`adopt` 完成时再次核对 `service_takeovers` 的候选修订与 `plan_hash` 仍是提交时的那一份，否则收敛为 `unknown`。接管、规格编辑、模板切换与部署单元登记判断“在途接管”时都把 `unknown` 计入。
+   - 待接管修订沿用服务当前引用的工作负载模板与模板参数（基线正是按它们渲染的），不会回退到原有布局。`adopt` 完成时再次核对 `service_takeovers` 的候选修订与 `plan_hash` 仍是提交时的那一份，否则收敛为 `unknown`。接管、规格编辑、模板切换与部署单元登记判断“在途接管”时都把 `unknown` 计入。
    - 接管完成后，环境内命名空间的服务会转为环境绑定。接管基线因此按“环境绑定”渲染，绑定状态与模板版本计入 `plan_hash` 并在预览中返回 `environment_bound`。这样环境配置缺项在预览阶段就会暴露，首次常规发布只包含用户真实的修改。
    - 引用为 `optional: true` 且对象不存在时跳过并在预览中注明“可选引用，当前不存在”；必需引用不存在时报出具体对象。不能无损映射的情况说明到容器与探针（如“容器 app 的 livenessProbe 不是 HTTP、TCP 或 exec 命令探针”）、HPA 指标或选择器；副本数为 0 时提示先扩容至少 1 个副本。重新分析生成新计划时删除上一份从未生效的候选修订；服务已移入回收站时不能准备接管。
    - 之后每次发布按“原线上对象 + （新生成 − 接管基线）”计算增量。接管的 ConfigMap 原值加密保存在 `x-swr-native-config`，平台删除某键时同步从原值中删除，不会在下发时被原值补回。列表成员按复合主键合并：`volumeMounts` 用名称加挂载路径，`volumeDevices` 用名称加设备路径，无名端口用端口号加协议。同一卷按 `subPath` 挂载多个文件时，平台模型之外的挂载原样保留；平台模型内主键重复时整表采用新生成的列表。
@@ -245,7 +245,7 @@ flowchart LR
 - **候选**：项目已授权、且可用于该环境级别的「仓库连接 × 组织」，环境 SWR 槽位绑定的连接排在前面。授权前缀按该级别的仓库路径校验。
 - **默认组织**，按以下顺序取第一个有值的：
   1. 应用分环境组织（必须是已授权组织）；
-  2. 环境槽位默认组织；
+  2. 环境槽位默认组织（必须是已授权组织，否则按后续规则）；
   3. 应用默认组织（必须是已授权组织）；
   4. 槽位连接下唯一的已授权组织；
   5. 连接配置的组织。
@@ -614,6 +614,11 @@ stateDiagram-v2
   - **TLS_ENABLE**：决定探针协议（显式 `probe.scheme` 优先，空值即跟随）、Service 是否追加 https 8443（http 8003 始终存在，类型 NodePort）、ELB 监听端口（ELB 未指定端口时有 TLS 为 443、无 TLS 为 80）、证书注解与 `SERVER_SCHEMA`。Ingress 类为 `cce`，域名 `D.N`，需要 ELB，缺少时单元就绪检查提示绑定；`listener-master-ingress` 与 `url-match-mode` 只在 ELB 上设置了才渲染。
   - **与 XAC 的有意差异**：XAC 把敏感值经华为 ACC 编码放进 `D-configcenter`，并挂载 `1.key` / `2.key` 根密钥；平台不实现该私有编码，单元使用的敏感变量进入 `D-secrets`（envFrom），制品私有属性进入 `D-secret-properties`。拉取凭据沿用平台的 `default-secret`（XAC 为 `pull-image-secret`）。
   - **档案与策略**：环境命名空间的初始档案取 XAC 档案；旧档案中仍为旧默认值的项，在 XAC 单元渲染时按 XAC 取值。命名空间策略未作规定时，XAC 单元允许 NodePort、Ingress 与 HPA。Schema 43 把公共库中未改过的部署参数默认值改为 XAC 取值（`probe.port` 9080、`service.type` NodePort、端口 8003、`ingress.enabled`、`image.pull_policy` Always、终止宽限 180、日志目录等）；部署参数的公共值只在被改过（版本大于 1）后才作用于单元，已有单元不受影响。
+- **工作负载模板（`20261202.7` 起）**：
+  - 平台只保留内置「标准工作负载」（XAC 工作负载结构，`builtin_key='standard'`）与手动新建的模板。「新建模板」复制所选模板（默认标准工作负载）的最新发布为草稿，保存并发布后即可选用；每行可「复制为新模板」。
+  - 环境默认模板、应用部署模板与部署单元都引用模板本身：存储的版本号只用来定位模板，渲染时取该模板的最新发布（`renderedVersion`），模板发布即对所有引用生效，下次发布时下发。选择任何一个发布都记为该模板的当前发布；模板库的「发布历史」只读查看。
+  - 已下线的「ERP标准工作负载」不再出现在模板库与选择器中：引用其第 2 版及以后的环境、应用和单元改按标准工作负载渲染；其第 1 版是模板出现之前的「原有布局」（不叠加模板对象），引用它的单元保持原样，可在「模板与参数」中改选模板。
+  - 单元的「模板与参数」打开即带出当前模板与参数，同一对话框可只调参数或改选模板，预览后应用（生成新修订，预览令牌校验预览后未变化）。
 - **SSA 与 HPA 副本权移交**：
   - 托管对象使用 `PATCH ?fieldManager=swr-builder&force=true`（`application/apply-patch+yaml`），并带上线上 `resourceVersion` 作为前置条件。返回 `409` 时重读线上对象、重新执行 `ValidateApplyTarget` 后重试，最多 3 次；重试时对象 `UID` 变化（期间被删除重建）即停止并报错；Dry-run 不重试。
   - 启用 HPA 时，期望的 Deployment 省略 `spec.replicas`。若线上 `managedFields` 显示 `swr-builder` 持有 `f:spec.f:replicas`，先以 `fieldManager=swr-builder-handover` 保持当前副本数完成移交，重读 `resourceVersion` 后再执行主 SSA，避免意外缩容。
@@ -835,7 +840,7 @@ stateDiagram-v2
   - `resourceLayers` 与 `bindingIndex` 用带环检测的 BFS 联合遍历 `parent_id` 与 `resource_dependencies`。
   - 占位符 `${...}` 的绑定校验忽略 17 个运行时前缀：`SPRING / JAVA / JVM / APP / ENV / SERVER / POD / K8S / KUBERNETES / META / HOST / SYSTEM / LOGGING / MANAGEMENT / NACOS / CONFIG / SERVICE`。
   - TCP 探测（`CheckEndpoint`）按 `,`、`;`、空格、换行拆分端点，最多 8 个，每个 `3s` 超时。阻断回环地址（除非设置 `SWR_ALLOW_LOOPBACK_CHECK=true`）、链路本地、组播、未指定 IP 与华为云内部服务网段 `100.125.0.0/16`。失败信息只给端点序号，不回显地址；资源检测、单元绑定检测与环境检测共用每人每分钟 30 次的额度，超出返回 `429`。
-  - 单资源探测（`POST /api/resources/{id}/check`）与单元绑定检测都支持沿依赖链多跳穿透。探测结果只写入 `check_status`，不改动 `updated_at`（探测不算编辑）。保存资源时若新版本的属性摘要与当前版本不同，`check_status` 清空为未检测（绑定跟随资源，旧连接信息的检测结果不再描述它）。
+  - 单资源探测（`POST /api/resources/{id}/check`）与单元绑定检测都支持沿依赖链多跳穿透。单元的资源绑定列表有「全部检测」，逐个检测有权限检测的已保存绑定（含架构项绑定，`20261202.7`）；资源台账检测后刷新所在行的状态。探测结果只写入 `check_status`，不改动 `updated_at`（探测不算编辑）。保存资源时若新版本的属性摘要与当前版本不同，`check_status` 清空为未检测（绑定跟随资源，旧连接信息的检测结果不再描述它）。
 
 ### 10.5 敏感治理、环境准备、结构参数与配置制品
 - **拉取凭据**：
@@ -847,7 +852,10 @@ stateDiagram-v2
   - 切换环境、单元或视图时，前端立即清空内存中的明文。
 - **结构参数与配置制品**：
   - `PUT /api/parameters` 校验 `constraints.choices` 与 `max_length`；前端按 `choices` 渲染下拉。
-  - ERP 配置制品（`config_global` / `config_secret`）支持在线编辑、单文件上传与 ZIP 导入。
+  - ERP 配置制品（`config_global` / `config_secret`）支持在线编辑、单文件上传与 ZIP 导入。编辑器左侧为两份文件（条目数、是否包含），右侧为带行号的代码编辑区；敏感文件默认隐藏，有权限时可查看原文。
+  - **应用配置制品（`20261202.7` 起，无版本概念）**：应用在草稿中编辑，「发布」即成为应用当前制品（`apps.config_artifact_id`），平台按发布顺序命名（`r1`、`r2`…），内容未变化的发布沿用当前一份；ZIP 导入即发布。跟随应用的部署单元同步改用新制品，下次发布时下发。「发布历史」只读，可「以此为草稿」后再发布。应用部署模板不再选择「新服务的配置制品」。
+  - **服务专属配置**：每个部署单元可在「配置制品」中「为此单元微调」：编辑器从单元当前使用的内容开始，也可载入应用配置或平台模板；保存即生成该单元的专属制品（`s<单元>.r<n>`，`app_config_artifacts.service_id` 记录所属单元）并改为专属（`services.config_artifact_own`），应用之后的发布不再影响它。「恢复跟随应用」改回应用当前制品；专属历史可逐条恢复。接口：`GET/PUT /api/services/{id}/config-artifact-draft`（`?source=app|template|<制品>`）、`POST …/reveal`（审计 `service.config_artifact.reveal`）；`PUT /api/services/{id}/config-artifact` 接受 `mode: follow`、历史制品 `config_artifact_version_id` 或只更新 `runtime_sources`（运行期来源只保留新制品仍声明的引用）。
+  - `services.config_artifact_version_id` 始终是单元实际渲染的制品（跟随时即应用当前制品），渲染、发布核对与引用反查照常读取。新建、纳管、Excel 导入与从回收站恢复的部署单元跟随应用当前制品。Schema 47 以每个应用最新登记的制品为当前，与之不同（含未选用）的单元标为专属，保持原渲染。
   - `configartifact.Project` / `ResolvePrivate` 支持嵌套引用展开（最大深度 48，Secret 展开总量上限 `1 MiB`）。
 
 ### 10.6 XAC 兼容 Excel 批量交接（`internal/configxlsx`）
@@ -978,14 +986,14 @@ stateDiagram-v2
   3. **应用与环境**：`应用管理`（`/products`，项目 → 应用两级树）、`环境管理`（`/environments`）、`部署单元`（`/services`，跨环境的单元列表，含生命周期列）。
   4. **平台管理**：
      - `基础设施`（`/connections`：镜像仓库 / 集群连接）；
-     - `配置模板`（`/templates`：环境预置 / 工作负载模板 / 应用配置制品模板）；
+     - `配置模板`（`/templates`，仅全局 `config.manage`：工作负载模板 / 应用配置制品模板）。「环境预置」已下线（`20261202.7`）：`/presets` 与 `/settings?tab=presets` 重定向到工作负载模板，新建环境不再有预置步骤（第 3 步为「基础目录」），环境详情不再有「套用环境预置」，`/api/presets*`、`/api/environments/{id}/apply-preset*` 与创建时的 `preset_id` 一并移除（传入 `preset_id` 返回 400）；已有环境沿用的预置数据只读保留；
      - `访问控制`（`/users`、`/roles`、`/bindings`，页顶一级页签切换账号 / 角色 / 授权）、`操作审计`（`/audit`）、`回收站`（`/recycle`）、`参数设置`（`/settings`）：`20261202.6` 起各自是侧栏一级入口，原「系统设置」下的两级页签取消。
 - **标题**：列表页通过面包屑展示主标题，详情页展示对象标题；浏览器标签格式为 `${title || "SWR"} · ${siteName}`。
 - **全局搜索（`WorkspaceSearch.vue`）**：
   - 调用 `GET /api/workspace/search`，`220ms` 防抖。平台管理员可检索环境管理页，普通账号可检索已授权项目、应用与部署单元。
   - 按 `/` 聚焦（输入框聚焦、IME 组合输入、按修饰键、模态弹窗打开时不响应），上下键选择，回车定位，Esc 收起；
   - 无相关查看权限、处于强制改密状态或打开全页编辑器时隐藏。
-- **页面层级**：环境详情默认打开「交付概览」，另有 4 个业务页签，非日常工具收进“更多”（§10.2），其中「部署单元」页签为分组单元列表与应用预置；平台管理员的部署单元详情有 6 个页签（概览、配置、资源与证书、工作负载、发布、运行与线上，纳管与待核验单元没有配置和资源页签，§10.9）；应用详情的「部署实例」页签列出该应用在各环境的单元。
+- **页面层级**：环境详情默认打开「交付概览」，另有 4 个业务页签，非日常工具收进“更多”（§10.2），其中「部署单元」页签为分组单元列表与部署模板（环境工作负载模板、应用部署模板与环境模板库）；平台管理员的部署单元详情有 6 个页签（概览、配置、资源与证书、工作负载、发布、运行与线上，纳管与待核验单元没有配置和资源页签，§10.9）；应用详情的「部署实例」页签列出该应用在各环境的单元。
 - **应用中文名称**：应用管理列表、产品树、应用详情、构建页、服务列表、全局搜索、服务归属条与现状快照，都显示为「名称（中文名称）」或单独一列。批量设置入口在「应用管理 → 选中项目 → 批量设置中文名称」。
 
 ### 11.3 视觉令牌（以 `web/src/styles/tokens.scss`、`index.scss`、`overlays.scss`、`environment.scss` 为准）
@@ -1101,7 +1109,7 @@ stateDiagram-v2
 
 ## 12. 数据架构
 
-### 12.1 Schema 1–46 演进（`internal/store/migrations.json`）
+### 12.1 Schema 1–47 演进（`internal/store/migrations.json`）
 
 | Schema | 迁移标识 | 核心演进 |
 | --- | --- | --- |
@@ -1141,6 +1149,7 @@ stateDiagram-v2
 | 42 | `retire-unused-render-keys` | 退役 Schema 35 公共库中无人使用的 89 个键，删除各环境中仍只继承空值、未改过的对应行（§10.10） |
 | 43 | `xac-deployment-defaults` | 公共库中未改过的部署参数默认值改为 XAC 取值（§8.2） |
 | 44 | `drop-image-secret-preset` | 删除各环境平台预置的「镜像拉取 Secret」资源项，与 XAC 一致（§10.2） |
+| 47 | `latest-templates-and-unit-artifacts` | `workload_templates.builtin_key`（`erp` / `standard`），「CNNC/XAC 标准工作负载」改名「标准工作负载」；`apps.config_artifact_id` 取最新登记的制品；`app_config_artifacts.service_id`；`services.config_artifact_own`，选用制品与应用当前不同的单元标为专属（§8.2、§10.5） |
 | 46 | `grant-limits` | `role_bindings` 增加 `limits` 与 `limits_key`，两个授权唯一索引加入 `limits_key`（§6.3「授权限定」） |
 | 45 | `references-name-the-object` | 绑定与证书挂载不再有版本：清空 `service_resource_bindings` 的 `pinned_version` / `pinned_chain`，证书挂载的 `version_id` 对齐证书当前文件（§10.2） |
 
@@ -1160,7 +1169,7 @@ Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验�
 | 核心 · 连接与资源 | `resources`、`resource_versions`、`resource_dependencies`、`registry_connections`、`registry_push_versions`、`clusters`、`certificates`、`certificate_versions` | 版本列语义见 D-03 |
 | 核心 · 环境与配置 | `environments`、`environment_selections`、`environment_resource_slots`、`environment_requests`、`environment_checks`、`environment_preparations`、`environment_catalog`、`environment_app_templates`、`environment_baselines`、`environment_cluster_connections`、`environment_inherited`、`unit_config_values`、`unit_certificates`、`config_releases`、`config_release_items`、`config_certificate_refs`、`config_deprecations`、`common_render_keys`、`common_certificate_keys`、`infrastructure_config_keys`、`site_seed_receipts`、`operation_receipts` | 正常演进 |
 | 核心 · 服务与发布 | `namespaces`、`services`、`service_revisions`、`service_resource_bindings`、`service_takeovers`、`workload_targets`、`workload_templates`、`workload_template_versions`、`application_binding_requests`、`app_template_certificates`、`deployments`、`approvals`、`deployment_manifests`、`deployment_cluster_snapshots`、`deployment_active_targets`、`deployment_execution_steps`、`deployment_object_receipts` | 正常演进 |
-| 兼容（v2/v3 路径仍在引用） | `config_sets`、`config_set_versions`、`environment_profiles`、`ingress_profiles`、`environment_presets`、`preset_versions`、`parameter_sets`、`parameter_versions`、`registry_history`、`patch_scripts`、`service_secrets`、`migration_reviews` | 冻结新增功能，去留见 D-07 |
+| 兼容（v2/v3 路径仍在引用） | `config_sets`、`config_set_versions`、`environment_profiles`、`ingress_profiles`、`environment_presets`（`.7` 起只读）、`preset_versions`（只读）、`parameter_sets`、`parameter_versions`、`registry_history`、`patch_scripts`、`service_secrets`、`migration_reviews` | 冻结新增功能，去留见 D-07 |
 | 废弃候选 | `deploy_targets` | 业务代码已无引用，只保留在 v2 导入表序（`internal/migration/copy.go`）中。删除前须再次核对，并通过 Schema 迁移处理 |
 
 ### 12.3 业务对象统一回收与批量恢复
@@ -1184,10 +1193,10 @@ Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验�
 | 工作空间 | `/`、`/workbench`、`/inbox` | 后端统计数字与最近交付；待办 4 个标签 + 15s 静默轮询；审批资格分离，拒绝必填原因 |
 | 镜像构建 | `/build`、`/jobs`、`/jobs/:id` | 6:5 双栏；ERP / 传统预览与并发 tag 预留；`has_more` 增量日志；`unknown` 核对仓库；成功后一键发布 |
 | 发布与服务 | `/releases`、`/releases/:id`、`/services`、`/services/:id`、`/services/:method(new\|import)`、`/services/:id(\d+)/takeover`、`/environments/:environmentId(\d+)/services/:id(\d+)` | Dry-run 诊断真实展示；运行态含事件与退出原因；接管二步确认；当前生效版本禁止回滚 |
-| 应用管理 | `/products`、`/projects`、`/projects/:id`、`/apps`、`/apps/:id`、`/apps/new`、`/apps/:id(\d+)/edit` | 树搜索防抖；校验错误精确定位；组织授权与分环境组织可编辑；配置制品版本登记 |
+| 应用管理 | `/products`、`/projects`、`/projects/:id`、`/apps`、`/apps/:id`、`/apps/new`、`/apps/:id(\d+)/edit` | 树搜索防抖；校验错误精确定位；组织授权与分环境组织可编辑；配置制品草稿与发布 |
 | 环境管理 | `/environments`、`/environments/new`、`/environments/:id`、`/namespaces`、`/namespaces/:id`、`/environments/:environmentId(\d+)/namespaces/:id(\d+)` | 交付概览、基础设施、部署单元、配置与发布；60 项目录初始化；全视图筛选、批量暂存与 Excel 双向交接；准备与配置批次自动轮询 |
 | 资源与配置工具 | `/resources`、`/certificates`、`/configs`、`/configs/:setId(new\|\d+)`、`/environments/:environmentId(\d+)/config-sets/:setId(new\|\d+)`、`/parameters` | 资源跨级绑定与连通探测；证书到期预警与版本历史；结构参数 `choices` 下拉 |
-| 平台管理 | `/connections`（`/clusters` 重定向）、`/templates`（`/presets` 重定向）、`/presets/:id`、`/settings`、`/users`、`/roles`、`/bindings`、`/audit`、`/recycle` | CCE 状态与 7 天凭据预警；参数设置按页签编辑并保存本分类的改动项，关闭发布开关需二次确认；账号状态计数、详情抽屉与重置密码；角色权限矩阵与分组编辑；批量授权与续期；审计时间快捷范围、导出与变更前后对照；回收站按批次整批恢复 |
+| 平台管理 | `/connections`（`/clusters` 重定向）、`/templates`（`/presets` 重定向）、`/settings`、`/users`、`/roles`、`/bindings`、`/audit`、`/recycle` | CCE 状态与 7 天凭据预警；参数设置按页签编辑并保存本分类的改动项，关闭发布开关需二次确认；账号状态计数、详情抽屉与重置密码；角色权限矩阵与分组编辑；批量授权与续期；审计时间快捷范围、导出与变更前后对照；回收站按批次整批恢复 |
 
 ### 13.2 四层质量闸门（全部通过方可交付）
 1. **契约、静态分析与文档一致性**：
@@ -1468,6 +1477,9 @@ Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验�
 | ENV-R13 | P2 | 交付概览与资源绑定页高度不随屏幕：概览左栏（资源申请 + 部署架构完成度）远高于右栏，资源绑定页左侧树比右侧面板短，两栏底部不齐 | §10.2 | **已整改（`20261202.6`）**：大屏上两页占满一屏，两栏等高、各自滚动；概览去掉部署架构完成度卡片 |
 | UI-R20 | P3 | 平台管理入口层级深：参数设置、访问控制、操作审计、回收站藏在「系统设置」下两级页签里；参数设置每个分类只有两三项，按钮离表单很远 | §11.2、§11.5 | **已整改（`20261202.6`）**：四项改为侧栏一级入口，访问控制保留账号 / 角色 / 授权页签；参数设置改为单页三组、底部常驻保存条 |
 | BUILD-R01 | P2 | 构建页总用默认组织：应用镜像在同一仓库的其他已授权组织时，版本显示「暂无历史版本」，构建会在默认组织另起 1.0.0 | §4.3 | **已整改（`20261202.6`）**：默认组织没有镜像时自动查找其他已授权组织并选中，均无则回默认组织，页面说明并可改回 |
+| TPL-R01 | P2 | 工作负载模板与配置制品都要「选版本」：环境 / 应用 / 单元固定模板 vN，模板发布后要逐个升级；应用配置制品要填版本号登记，单元从版本列表中选；配置模板中还有无人使用的「环境预置」与 ERP、XAC 两个内置模板 | §8.2、§10.5 | **已整改（`20261202.7`）**：引用模板本身、始终按最新发布渲染；只保留「标准工作负载」并可手动新建；配置制品发布即生效、单元默认跟随，可为单元微调专属配置并恢复跟随；环境预置下线 |
+| TPL-R02 | P2 | 旧逻辑把任一内置模板的第 1 版都当作「模板之前的原有布局」，选择「CNNC/XAC 标准工作负载」的单元不会叠加模板对象 | §8.2 | **已整改（`20261202.7`）**：原有布局只指已下线 ERP 模板的第 1 版 |
+| ENV-R14 | P3 | 集群尚未配置连接时，单元的运行状态与线上配置显示红色错误「集群连接尚未配置」 | §8.4 | **已整改（`20261202.7`）**：错误码 `CLUSTER_UNCONFIGURED`，界面显示「集群尚未接入」及配置指引 |
 | ACC-R06 | P1 | 发布与审批授权只能整命名空间：无法表达「只能发某几个命名空间的几个应用」「只能审批某几个应用的发布」 | §6.3 | **已整改（`20261202.6`）**：授权可限定命名空间与项目 / 应用（Schema 46），发布、运维、回滚、审批与待审批列表按应用判定 |
 | ENV-R12 | P1 | 纳管（仅镜像）单元在资源绑定页保存「部署单元信息」被拒（「请先完成整套工作负载接管」），而同页的关联资源可以保存；现场 30 个二开单元均为纳管，部署架构无法完整登记 | §10.2 | **已整改（`20261202.4`）**：单元信息与资源绑定、所需资源一样可在接管前登记，登记的绑定也可逐行检测 |
 | UI-1…10 | P3 | 空状态沉底、短表单保存按钮远离输入框、关键词与反查输入框过窄、原生文件控件、原始时间串、配置键字体不一致、DU 推导规则不可见、环境抬头重复显示切片号、窄屏子页签被截断 | §11.5 | **已整改**：在隔离候选实例上按 1440 / 390 两种宽度逐页走查 108 个视图，无失败请求、控制台错误或页面级横向溢出 |
@@ -1482,7 +1494,7 @@ Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验�
    - 修正命名空间策略的报错与“进行中”筛选。
 2. **第二阶段（统一口径）**：
    - 已完成：统一镜像目标解析与界面来源展示、分环境仓库路径、D-05 / D-07 决策与落地、ELB 共享监听；旧审查报告的 P0/P1 异常路径闭环（§14.2）；XAC 主线收敛改动的源码级复核与合入（`.12`，§10.8）；
-   - 待完成：组织映射独立成表；补齐 XAC 管控密钥（随机生成、不可修改）；按 D-13 联调后升级 ERP 工作负载模板 v4。
+   - 待完成：组织映射独立成表；补齐 XAC 管控密钥（随机生成、不可修改）；按 D-13 联调后更新标准工作负载。
 3. **第三阶段（结构收敛）**：
    - 新功能落在领域包，核心实体强类型化；
    - 列表接口改为数据库分页；

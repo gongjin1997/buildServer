@@ -145,17 +145,7 @@ func (s *Server) applicationTemplate(q *Request) (any, error) {
 				// 观察来源由快照铺底维护，普通模板编辑保留，不接受请求伪造。
 				spec["snapshot_observations"] = observations
 			}
-			if raw, ok := m["config_artifact_version_id"]; ok {
-				id := store.Int(raw)
-				if err := checkArtifactID(ctx, tx, aid, id); err != nil {
-					return err
-				}
-				if id > 0 {
-					spec["config_artifact_version_id"] = id
-				}
-			} else if current["config_artifact_version_id"] != nil {
-				spec["config_artifact_version_id"] = current["config_artifact_version_id"]
-			}
+			// New units follow the application's configuration artifact; the template no longer selects one.
 			if value, ok := m["workload_template_version_id"]; ok {
 				if edition := store.Int(value); edition > 0 {
 					if _, err := selectableWorkloadVersion(ctx, tx, q.ID(), edition); err != nil {
@@ -194,12 +184,15 @@ func (s *Server) applicationTemplate(q *Request) (any, error) {
 	for _, k := range []string{"required_params", "secret_refs", "required_resources"} {
 		spec[k] = store.Strings(spec[k])
 	}
+	delete(spec, "config_artifact_version_id")
 	spec["certificate_refs"], e = s.templatePins(ctx, q.ID(), aid)
 	if e == nil && store.Int(spec["workload_template_version_id"]) > 0 {
+		// The template names a workload template and renders its latest version.
 		v, err := s.workloadVersion(ctx, q.ID(), store.Int(spec["workload_template_version_id"]))
 		if err != nil {
 			return nil, err
 		}
+		spec["workload_template_version_id"] = v["id"]
 		spec["workload_template_name"] = v["name"]
 		spec["workload_template_id"] = v["template_id"]
 		spec["workload_template_version"] = v["number"]

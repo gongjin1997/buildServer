@@ -181,17 +181,19 @@ func (s *Server) erpPushOptions(ctx context.Context, db store.Queryer, app, env 
 		return nil, err
 	}
 	boundID := store.Int(bound["target_id"])
-	out := []store.Row{}
-	var preferred []store.Row
+	// The connection bound to the environment's SWR slot is listed first.
+	var preferred, others []store.Row
 	for _, item := range options {
 		if !usableInTier(item["tiers"], tier) {
 			continue
 		}
-		out = append(out, item)
 		if boundID > 0 && store.Int(item["id"]) == boundID {
 			preferred = append(preferred, item)
+		} else {
+			others = append(others, item)
 		}
 	}
+	out := append(append([]store.Row{}, preferred...), others...)
 	tierOrg := appTierOnlyOrganization(appData, tier)
 	appDefaultOrg := strings.TrimSpace(store.String(appData["organization"]))
 	markDefault := func(match func(store.Row) bool) {
@@ -229,7 +231,8 @@ func (s *Server) erpPushOptions(ctx context.Context, db store.Queryer, app, env 
 	switch {
 	case granted(tierOrg):
 		org = tierOrg
-	case store.String(bound["target_organization"]) != "":
+	case granted(store.String(bound["target_organization"])):
+		// The slot's organization counts only where the project is granted it.
 		org = store.String(bound["target_organization"])
 	case granted(appDefaultOrg):
 		org = appDefaultOrg

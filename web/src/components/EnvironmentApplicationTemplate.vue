@@ -8,7 +8,7 @@ import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
 import { errorMessage } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
-import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
+import WorkloadTemplatePicker from './WorkloadTemplatePicker.vue'
 
 /** A certificate mount names the certificate, as in XAC: it always carries the certificate's current file. */
 interface CertificatePin {
@@ -18,17 +18,15 @@ interface CertificatePin {
 }
 interface ApplicationTemplate {
   version: number
-  config_artifact_version_id?: number | null
   workload_kind?: string
   workload_template_version_id?: number
-  workload_template_id?: number
-  workload_template_version?: number
+  workload_template_name?: string
   required_params: string[]
   secret_refs: string[]
   required_resources: string[]
   certificate_refs: CertificatePin[]
 }
-type TemplateDraft = Omit<ApplicationTemplate, 'required_params' | 'secret_refs' | 'workload_template_id' | 'workload_template_version'> & {
+type TemplateDraft = Omit<ApplicationTemplate, 'required_params' | 'secret_refs' | 'workload_template_name'> & {
   requiredParams: string
   secretRefs: string
 }
@@ -42,9 +40,8 @@ const open = ref(false), busy = ref(false), loading = ref(false), error = ref(''
 const writable = computed(() => session.environment(props.environmentId, 'environment.config'))
 const certificateAccess = computed(() => session.can('certificate.view'))
 const draft = ref<TemplateDraft>()
-const templateInfo = ref<{ id?: number; number?: number }>({})
+const templateName = ref('')
 const { clean, allowed } = useDraft(draft)
-const artifactOptions=ref<LegacyFields[]>([])
 const certificates = ref<LegacyFields[]>([])
 const resourceKinds = ref<Record<string, LegacyFields>>({})
 let controller: AbortController | undefined
@@ -71,18 +68,10 @@ async function load() {
   draft.value = undefined
   try {
     const result = await api.get<ApplicationTemplate>(endpoint.value, {}, request.signal)
-    const options:LegacyFields[]=[]
-    for(let offset=0;;){
-      const page=await api.get<PageResult<LegacyFields>>('/api/apps/'+props.appId+'/config-artifacts',{offset,limit:100},request.signal)
-      options.push(...page.items);offset+=page.items.length
-      if(!page.items.length || offset>=page.total)break
-    }
-    if(!request.signal.aborted)artifactOptions.value=options
     if (request.signal.aborted) return
-    templateInfo.value = { id: result.workload_template_id, number: result.workload_template_version }
+    templateName.value = result.workload_template_name || ''
     draft.value = {
       version: result.version,
-      config_artifact_version_id: result.config_artifact_version_id || 0,
       workload_kind: result.workload_kind || 'Deployment',
       ...(result.workload_template_version_id !== undefined && { workload_template_version_id: result.workload_template_version_id }),
       requiredParams: (result.required_params || []).join('\n'),
@@ -116,7 +105,7 @@ async function save() {
     certificate_id, mount_path: mount_path.trim(),
   }))
   if (pins.some((pin) => !pin.certificate_id || !pin.mount_path.startsWith('/'))) {
-    error.value = '请选择证书及版本，并填写挂载文件的绝对路径。'
+    error.value = '请选择证书，并填写挂载文件的绝对路径。'
     return
   }
   if (new Set(pins.map((pin) => pin.mount_path)).size !== pins.length) {
@@ -158,15 +147,11 @@ function certificateName(id?: number) {
     <div v-loading="loading" class="template-content">
       <el-button v-if="error && !draft && !loading" link type="primary" @click="load">重试</el-button>
       <el-form v-if="draft" label-position="top" :disabled="busy || loading || !writable" class="stack">
-        <el-form-item v-if="!standalone" label="工作负载模板版本">
-          <p class="field-help">{{ draft.workload_template_version_id ? '已固定版本 ' + (templateInfo.number ? 'v' + templateInfo.number : '#' + draft.workload_template_version_id) : '沿用当前环境模板' }}</p>
-          <WorkloadTemplateVersionPicker v-model="draft.workload_template_version_id" :environment-id="environmentId"
-            :template-id="templateInfo.id" :disabled="!writable || busy" inherit
-            @change="(version) => templateInfo = { id: version?.template_id, number: version?.number }" />
+        <el-form-item v-if="!standalone" label="工作负载模板">
+          <p class="field-help">{{ draft.workload_template_version_id ? '使用模板「' + (templateName || '已选模板') + '」，始终按其最新发布渲染' : '沿用当前环境模板' }}</p>
+          <WorkloadTemplatePicker v-model="draft.workload_template_version_id" :environment-id="environmentId"
+            :disabled="!writable || busy" inherit placeholder="沿用环境模板" @change="(version) => templateName = version?.name || ''" />
         </el-form-item>
-        <el-form-item label="新服务的配置制品"><el-select v-model="draft.config_artifact_version_id" aria-label="新服务的配置制品" filterable>
-          <el-option label="通用配置" :value="0"/><el-option v-for="item in artifactOptions" :key="item.id" :label="item.version" :value="item.id"/>
-        </el-select></el-form-item>
         <el-form-item label="默认工作负载">
           <el-select v-model="draft.workload_kind" aria-label="默认工作负载" placeholder="选择工作负载">
             <el-option label="Deployment" value="Deployment" />

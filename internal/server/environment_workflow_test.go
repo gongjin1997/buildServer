@@ -20,14 +20,15 @@ func TestResourceRequestPreviewAndVersion(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	status, p, _ := call(t, s, "POST", "/api/presets", store.Row{"name": "环境依赖", "required_resources": []any{"redis_cluster", store.Row{"type": "kafka", "name": "events"}}}, c, true)
-	if status != 200 {
-		t.Fatal(status, p)
+	// Environment presets are retired: creating from one is refused.
+	body := store.Row{"name": "交付验证", "code": "REQ", "tier": "test", "preset_id": 1, "preset_version": 1}
+	if status, _, _ := call(t, s, "POST", "/api/environments/preview", body, c, true); status != 400 {
+		t.Fatal("环境预置仍可使用", status)
 	}
-	body := store.Row{"name": "交付验证", "code": "REQ", "tier": "test", "preset_id": p["id"], "preset_version": 1, "selections": store.Row{"cluster": service["cluster_id"], "namespace": service["namespace_id"]}, "entries": []any{store.Row{"key": "REGION", "value": "east"}, store.Row{"key": "access", "value": "do-not-return-this", "secret": true}}}
+	body = store.Row{"name": "交付验证", "code": "REQ", "tier": "test", "selections": store.Row{"cluster": service["cluster_id"], "namespace": service["namespace_id"]}, "entries": []any{store.Row{"key": "REGION", "value": "east"}, store.Row{"key": "access", "value": "do-not-return-this", "secret": true}}}
 	status, preview, _ := call(t, s, "POST", "/api/environments/preview", body, c, true)
-	// The preset's redis and kafka/events are missing; the image pull secret is no longer a platform requirement.
-	if status != 200 || len(store.Array(preview["missing"])) != 2 {
+	// Nothing is required up front; the image pull secret is no longer a platform requirement.
+	if status != 200 || len(store.Array(preview["missing"])) != 0 {
 		t.Fatal(status, preview["missing"])
 	}
 	count, e := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM environments")

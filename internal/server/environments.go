@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -203,11 +202,6 @@ func (s *Server) environmentRoutes() {
 			if err := seedCatalog(q.Context(), tx, fields); err != nil {
 				return err
 			}
-			if p := store.Int(m["preset_id"]); p > 0 {
-				if err := s.applyPresetTx(q.Context(), tx, q.User.ID(), id, p, store.Int(m["preset_version"])); err != nil {
-					return err
-				}
-			}
 			if err := seedResourceSlots(q.Context(), tx, id); err != nil {
 				return err
 			}
@@ -402,8 +396,6 @@ func (s *Server) environmentRoutes() {
 	s.Handle("GET", "/api/environments/{id}/overview", "authenticated", false, false, s.environmentOverview)
 	s.requestRoutes()
 	s.preparationRoutes()
-	s.presetRoutes()
-	s.presetPreviewRoutes()
 	s.profileRoutes()
 	s.migrationRoutes()
 }
@@ -492,19 +484,9 @@ func (s *Server) environmentPlan(q *Request, m store.Row) (store.Row, error) {
 		return nil, conflict("基础目录已更新，请重新预览")
 	}
 	plan := store.Row{"catalog": catalogPreview(fields), "environment": fields, "config_sets": []any{}, "required_resources": []any{}, "missing": []any{}}
-	if id := store.Int(m["preset_id"]); id > 0 {
-		p, e := s.get(ctx, "environment_presets", id)
-		if e != nil {
-			return nil, e
-		}
-		v := store.Int(m["preset_version"])
-		if v != store.Int(p["version"]) {
-			return nil, conflict("预置版本已更新，请重新选择")
-		}
-		fields["preset_id"] = id
-		fields["preset_version"] = v
-		plan["config_sets"] = store.Array(p["default_config_sets"])
-		plan["required_resources"] = store.Array(p["required_resources"])
+	// Environment presets are retired: an environment starts from the platform catalog and its own slots.
+	if store.Int(m["preset_id"]) > 0 {
+		return nil, invalid("环境预置已下线，请创建后在环境中维护资源与配置")
 	}
 	readiness, err := s.readiness(q, 0, plan["required_resources"], platform, store.Object(m["selections"]), tier)
 	if err != nil {
@@ -513,194 +495,6 @@ func (s *Server) environmentPlan(q *Request, m store.Row) (store.Row, error) {
 	plan["readiness"] = readiness
 	plan["missing"] = readiness["missing"]
 	return plan, nil
-}
-func (s *Server) applyPresetTx(ctx context.Context, tx *sql.Tx, actor, env, id, version int64) error {
-	if err := lockRecycleScope(ctx, tx, "environment", env); err != nil {
-		return err
-	}
-	envRow, e := store.One(ctx, tx, "SELECT required_resources FROM environments WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", env)
-	if e != nil {
-		return e
-	}
-	p, e := store.One(ctx, tx, "SELECT * FROM environment_presets WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id)
-	if e != nil {
-		return e
-	}
-	if version != store.Int(p["version"]) {
-		return conflict("预置版本已变化，请重新分析")
-	}
-	for _, raw := range store.Array(p["default_config_sets"]) {
-		set := store.Object(raw)
-		kind := store.String(set["kind"])
-		level := store.String(set["level"])
-		if level == "" {
-			level = "default"
-		}
-		if level != "default" && level != "global" {
-			return invalid("环境预置只允许默认或全局配置")
-		}
-		name := store.String(set["name"])
-		if name == "" {
-			name = kind
-		}
-		exists, e := store.Query(ctx, tx, "SELECT id FROM config_sets WHERE scope_type='environment' AND scope_id=$1 AND level=$2 AND name=$3 AND deleted_at IS NULL", env, level, name)
-		if e != nil {
-			return e
-		}
-		if len(exists) > 0 {
-			continue
-		}
-		entries, e := s.normalizeEntries(kind, store.Array(set["entries"]), nil, true)
-		if e != nil {
-			return e
-		}
-		if _, e = s.saveConfigTx(ctx, tx, 0, 0, actor, store.Row{"scope_type": "environment", "scope_id": env, "name": name, "kind": kind, "level": level, "description": store.String(set["description"])}, entries); e != nil {
-			return e
-		}
-	}
-	if e := store.Update(ctx, tx, "environments", env, store.Row{"preset_id": id, "preset_version": version, "required_resources": store.JSON(presetWithLocalSlots(p["required_resources"], envRow["required_resources"])), "updated_at": now(), "updated_by": actor}); e != nil {
-		return e
-	}
-	return seedResourceSlots(ctx, tx, env)
-}
-func (s *Server) presetRoutes() {
-	s.Handle("GET", "/api/presets", "authenticated", false, false, func(q *Request) (any, error) {
-		if !q.User.Any("config.manage") && !q.User.Any("environment.config") {
-			return nil, forbidden()
-		}
-		rows, e := s.DB.Query(q.Context(), "SELECT * FROM environment_presets WHERE deleted_at IS NULL ORDER BY id DESC")
-		out := []store.Row{}
-		for _, r := range rows {
-			if !matchSearch(q, r, "name", "description") {
-				continue
-			}
-			for _, k := range []string{"profile_template", "default_config_sets", "required_resources"} {
-				var v any
-				json.Unmarshal([]byte(store.String(r[k])), &v)
-				r[k] = v
-			}
-			out = append(out, r)
-		}
-		return page(q, out), e
-	})
-	s.Handle("GET", "/api/presets/{id}", "authenticated", false, false, func(q *Request) (any, error) {
-		if !q.User.Any("config.manage") && !q.User.Any("environment.config") {
-			return nil, forbidden()
-		}
-		r, e := s.get(q.Context(), "environment_presets", q.ID())
-		if e != nil {
-			return nil, e
-		}
-		for _, k := range []string{"profile_template", "default_config_sets", "required_resources"} {
-			var v any
-			json.Unmarshal([]byte(store.String(r[k])), &v)
-			r[k] = v
-		}
-		return r, nil
-	})
-	for _, method := range []string{"POST", "PUT"} {
-		method := method
-		path := "/api/presets"
-		if method == "PUT" {
-			path += "/{id}"
-		}
-		s.Handle(method, path, "config.manage", false, false, func(q *Request) (any, error) {
-			if !q.User.Can("config.manage") {
-				return nil, forbidden()
-			}
-			m, e := q.Body()
-			if e != nil {
-				return nil, e
-			}
-			name, e := required(m, "name", 100)
-			if e != nil {
-				return nil, e
-			}
-			sets := store.Array(m["default_config_sets"])
-			for _, raw := range sets {
-				set := store.Object(raw)
-				if set["kind"] == "env" {
-					for _, v := range store.Array(set["entries"]) {
-						if sensitiveCatalogKeys[store.String(store.Object(v)["key"])] {
-							return nil, invalid("敏感键只允许作为敏感预置占位")
-						}
-					}
-				}
-				if strings.HasPrefix(store.String(set["kind"]), "secret") {
-					for _, v := range store.Array(set["entries"]) {
-						entry := store.Object(v)
-						for _, k := range []string{"value", "ciphertext", "certificate_id", "keep"} {
-							if _, ok := entry[k]; ok {
-								return nil, invalid("敏感预置只能登记占位键，不能携带内容或证书引用")
-							}
-						}
-						entry["placeholder"] = true
-					}
-				}
-			}
-			fields := store.Row{"name": name, "description": store.String(m["description"]), "profile_template": store.JSON(store.Object(m["profile_template"])), "default_config_sets": store.JSON(sets), "required_resources": store.JSON(store.Array(m["required_resources"])), "updated_by": q.User.ID(), "updated_at": now()}
-			id := q.ID()
-			e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
-				version := int64(1)
-				if method == "PUT" {
-					r, e := store.One(q.Context(), tx, "SELECT version FROM environment_presets WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id)
-					if e != nil {
-						return e
-					}
-					if store.Int(m["base_version"]) != store.Int(r["version"]) {
-						return conflict("预置已更新，请重新加载")
-					}
-					version = store.Int(r["version"]) + 1
-					fields["version"] = version
-					if e = store.Update(q.Context(), tx, "environment_presets", id, fields); e != nil {
-						return e
-					}
-				} else {
-					fields["created_at"] = now()
-					fields["created_by"] = q.User.ID()
-					var e error
-					id, e = store.Insert(q.Context(), tx, "environment_presets", fields)
-					if e != nil {
-						return e
-					}
-				}
-				_, e := store.Insert(q.Context(), tx, "preset_versions", store.Row{"preset_id": id, "number": version, "snapshot": store.JSON(fields), "created_by": q.User.ID(), "created_at": now()})
-				return e
-			})
-			if e != nil {
-				return nil, e
-			}
-			q.Audit("preset.save", id)
-			return store.Row{"id": id}, nil
-		})
-	}
-	s.Handle("DELETE", "/api/presets/{id}", "config.manage", false, false, func(q *Request) (any, error) {
-		return s.deleteBusinessObject(q, "preset", q.ID())
-	})
-	s.Handle("POST", "/api/environments/{id}/apply-preset", "environment.config", false, false, func(q *Request) (any, error) {
-		if !q.User.In("environment", q.ID(), "environment.config") {
-			return nil, forbidden()
-		}
-		m, e := q.Body()
-		if e != nil {
-			return nil, e
-		}
-		e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
-			if token, ok := m["checksum"].(string); ok {
-				if token == "" {
-					return invalid("请先预览")
-				}
-				_, err := s.presetUpgrade(q.Context(), tx, q.ID(), store.Int(m["preset_id"]), store.Int(m["preset_version"]), q.User.ID(), token)
-				return err
-			}
-			return s.applyPresetTx(q.Context(), tx, q.User.ID(), q.ID(), store.Int(m["preset_id"]), store.Int(m["preset_version"]))
-		})
-		if e != nil {
-			return nil, e
-		}
-		q.Audit("environment.preset.apply", q.ID())
-		return store.Row{"ok": true, "message": "预置已应用到环境"}, nil
-	})
 }
 func (s *Server) profileRoutes() {
 	s.Handle("GET", "/api/namespaces/{id}/profile", "namespace.view", false, false, func(q *Request) (any, error) {

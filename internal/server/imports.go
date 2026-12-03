@@ -194,6 +194,9 @@ func (s *Server) importRoutes() {
 				if e = s.reserveTarget(q.Context(), tx, serviceID, q.ID(), kind, name, container, store.String(item["uid"]), "image_only"); e != nil {
 					return e
 				}
+				if e = followAppArtifact(q.Context(), tx, serviceID); e != nil {
+					return e
+				}
 				rid, e := store.Insert(q.Context(), tx, "service_revisions", store.Row{"service_id": serviceID, "number": 1, "spec_json": store.JSON(spec), "created_by": q.User.ID(), "created_at": now()})
 				if e != nil {
 					return e

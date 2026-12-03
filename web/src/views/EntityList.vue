@@ -14,7 +14,6 @@ import { ElMessage as message } from "element-plus";
 import { api, optionsFor } from "@/api/http";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { validateRepositoryName } from "@/domain/build";
-import { errorMessage } from "@/domain/format";
 import { entities } from "@/domain/entities";
 import { unitLifecycle } from "@/domain/environment";
 import { useSession } from "@/stores/session";
@@ -35,10 +34,10 @@ const route = useRoute(),
   session = useSession(),
   key = computed(() => props.entity || String(route.name)),
   definition = computed(() => entities[key.value]!);
-const title = computed(() => props.entity === "presets" ? "环境预置" : String(route.meta.title));
+const title = computed(() => String(route.meta.title));
 const context=useContextQuery();
 const list = useListLocation();
-const canEdit = (permission?: string) => !!permission && (['presets', 'projects', 'namespaces'].includes(key.value)
+const canEdit = (permission?: string) => !!permission && (['projects', 'namespaces'].includes(key.value)
   ? session.global(permission) : session.can(permission))
 const contextual=computed(()=>['projects','apps','services','jobs','namespaces'].includes(key.value));
 const filterFields=computed(()=>key.value==='projects'?['environment_id']:key.value==='apps'?['project_id','environment_id']:key.value==='jobs'?['project_id','environment_id','app_id']:key.value==='namespaces'?['project_id','environment_id']:['project_id','app_id','service_id','environment_id','namespace_id']);
@@ -63,7 +62,7 @@ function queryRecords(reset = false) {
   void list.filter({ q: query.value.trim() || undefined })
 }
 const editorFields = computed<Field[]>(() => fields.value)
-const searchHint=computed(()=>({presets:'预置名称或说明'} as Record<string,string>)[key.value] || '搜索名称或编码')
+const searchHint=computed(()=>'搜索名称或编码')
 function canEditRow(row: LegacyFields) {
   if (row.builtin || key.value === 'services') return false;
   if (key.value === 'apps') return session.scoped('project', row.project_id, 'app.manage');
@@ -92,7 +91,7 @@ async function loadForm(row: LegacyFields | undefined, signal: AbortSignal) {
   const entity = key.value;
   const { endpoint, fields: entityFields } = definition.value;
   const [record, registryData] = await Promise.all([
-    row && ['apps', 'projects', 'presets'].includes(entity) ? api.get<LegacyFields>(`${endpoint}/${row.id}`, {}, signal) : row,
+    row && ['apps', 'projects'].includes(entity) ? api.get<LegacyFields>(`${endpoint}/${row.id}`, {}, signal) : row,
     entity === 'projects' && session.platformAdmin ? api.get<{items: NamedRecord[]}>('/api/projects/registry-options', {}, signal) : undefined,
   ]);
   if (signal.aborted) return undefined;
@@ -141,11 +140,6 @@ function bodyOf(data: EntityDraft, record?: LegacyFields): { body?: FormValues; 
     else {
       body.base_version = record.version;
       body.base_revision = record.current_revision_id;
-    }
-    if (key.value === 'presets') {
-      body.profile_template = record.profile_template;
-      body.default_config_sets = record.default_config_sets;
-      body.required_resources = record.required_resources;
     }
   }
   return { body };
@@ -227,8 +221,7 @@ function imageVersion(image?: string) {
   const tag = last.includes(':') ? last.substring(last.indexOf(':') + 1) : ''
   return tag || (digest ? digest.slice(0, 19) : last)
 }
-const recyclableTypes: Record<string, string> = { projects: 'project', apps: 'app', namespaces: 'namespace', services: 'service',
-  presets: 'preset' };
+const recyclableTypes: Record<string, string> = { projects: 'project', apps: 'app', namespaces: 'namespace', services: 'service' };
 function canRecycle(row: LegacyFields) {
   if (!recyclableTypes[key.value] || row.builtin) return false;
   if (key.value === 'services') return !!row.permissions?.['service.delete'];

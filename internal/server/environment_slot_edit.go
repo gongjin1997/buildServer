@@ -12,26 +12,6 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// Only the environment editor owns local declarations. A preset can require the same
-// item, but replacing that preset must neither delete nor reclassify the local input.
-func presetWithLocalSlots(preset, current any) []any {
-	out := []any{}
-	for _, raw := range store.Array(preset) {
-		if _, ok := raw.(string); !ok {
-			row := store.Clone(store.Object(raw))
-			delete(row, "environment_local")
-			raw = row
-		}
-		out = append(out, raw)
-	}
-	for _, raw := range store.Array(current) {
-		if store.Bool(store.Object(raw)["environment_local"]) {
-			out = append(out, raw)
-		}
-	}
-	return out
-}
-
 func saveSlotDeclarations(ctx context.Context, tx *sql.Tx, env, actor int64, entries []any) error {
 	if _, err := tx.ExecContext(ctx, "UPDATE environments SET required_resources=$1,version=version+1,updated_at=CURRENT_TIMESTAMP,updated_by=$2 WHERE id=$3", store.JSON(entries), actor, env); err != nil {
 		return err

@@ -135,18 +135,6 @@ export const entities: Record<string, Entity> = {
       { field: "revision", title: "配置修订" },
     ],
   },
-  presets: {
-    endpoint: "/api/presets",
-    permission: "config.manage",
-    detail: true,
-    fields: [name, description],
-    columns: [
-      { field: "name", title: "预置名称" },
-      { field: "description", title: "说明" },
-      { field: "version", title: "版本" },
-      { field: "updated_at", title: "更新时间" },
-    ],
-  },
   jobs: {
     endpoint: "/api/jobs",
     detail: true,

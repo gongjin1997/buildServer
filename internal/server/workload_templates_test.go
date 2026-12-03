@@ -71,8 +71,14 @@ func TestVersionedTemplatesAndScopedManifest(t *testing.T) {
 	}
 	hit("GET", otherBase+"/units/"+fmt.Sprint(unit)+"/manifest", nil, 404)
 	standard := store.Object(hit("GET", base+"/workload-template", nil, 200)["template"])
-	if standard["name"] != "ERP标准工作负载" || store.Int(standard["number"]) != 3 {
-		t.Fatal("新环境缺少 ERP 默认版本", standard)
+	if standard["name"] != "标准工作负载" || standard["builtin_key"] != "standard" {
+		t.Fatal("新环境默认未使用标准工作负载", standard)
+	}
+	// Only the 标准工作负载 and custom templates are offered; the retired ERP template is not.
+	for _, row := range store.Array(hit("GET", "/api/workload-templates", nil, 200)["items"]) {
+		if store.Object(row)["builtin_key"] == "erp" {
+			t.Fatal("模板库仍列出已下线的 ERP 模板")
+		}
 	}
 	publishedPath := fmt.Sprintf("/api/workload-templates/%v/versions/%v", standard["template_id"], standard["id"])
 	published := hit("GET", publishedPath, nil, 200)
@@ -95,18 +101,22 @@ func TestVersionedTemplatesAndScopedManifest(t *testing.T) {
 	}
 	code, preview, _ := call(t, s, "POST", publishedPath+"/preview", previewInput, cookie, true)
 	if code != 200 || !store.Bool(preview["ready"]) || preview["template_version_id"] != standard["id"] {
-		t.Fatalf("管理员无法预览 ERP 发布版本: %d %v", code, preview)
+		t.Fatalf("管理员无法预览标准工作负载: %d %v", code, preview)
 	}
 	if got := preStop(preview); got["sleep"] != nil || store.JSON(store.Object(got["exec"])["command"]) != `["/bin/sh","-c","sleep 15"]` {
-		t.Fatalf("ERP 模板未使用兼容退出动作: %v", got)
+		t.Fatalf("标准工作负载未使用兼容退出动作: %v", got)
 	}
-	v2, err := s.DB.One(ctx, "SELECT id FROM workload_template_versions WHERE template_id=$1 AND number=2", standard["template_id"])
+	// A reference to a later ERP version renders the 标准工作负载; its own preview is gone with it.
+	erp, err := s.DB.One(ctx, "SELECT v.id,v.template_id FROM workload_template_versions v JOIN workload_templates t ON t.id=v.template_id WHERE t.builtin_key='erp' AND v.number=2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyPath := fmt.Sprintf("/api/workload-templates/%v/versions/%v/preview", standard["template_id"], v2["id"])
-	if got := preStop(hit("POST", legacyPath, previewInput, 200)); got["exec"] != nil || got["sleep"] == nil {
-		t.Fatalf("旧版本退出动作发生变化: %v", got)
+	hit("POST", fmt.Sprintf("/api/workload-templates/%v/versions/%v/preview", erp["template_id"], erp["id"]), previewInput, 404)
+	if mapped, err := s.workloadVersion(ctx, store.Int(first["id"]), store.Int(erp["id"])); err != nil || store.Int(mapped["id"]) != store.Int(standard["id"]) {
+		t.Fatal("ERP 后续版本未改用标准工作负载", mapped, err)
+	}
+	if legacy, err := s.workloadVersion(ctx, store.Int(first["id"]), 1); err != nil || store.Int(legacy["id"]) != 1 || !legacyBuiltin(legacy) {
+		t.Fatal("模板之前的原有布局发生变化", legacy, err)
 	}
 	if _, err := s.DB.Exec(ctx, "UPDATE environment_catalog SET enabled=TRUE,locked=TRUE,value_text='0',version=version+1 WHERE environment_id=$1 AND category='structure' AND key_name='image.deploy.lifecycle.sleep'", first["id"]); err != nil {
 		t.Fatal(err)
@@ -183,6 +193,15 @@ func TestVersionedTemplatesAndScopedManifest(t *testing.T) {
 	hit("POST", tp+"/versions", store.Row{"base_version": a["draft_version"]}, 200)
 	if v := hit("GET", tp+"/versions/"+fmt.Sprint(vid), nil, 200); store.Digest(v1) != store.Digest(v) {
 		t.Fatal("published version mutated")
+	}
+	// The unit names the template and renders its latest publication; earlier ones are history only.
+	latest := hit("GET", tp, nil, 200)
+	if r := hit("GET", up+"/manifest", nil, 200); r["template_version_id"] != latest["version_id"] || len(store.Array(r["objects"])) != len(store.Array(before["objects"])) {
+		t.Fatal("部署单元未使用模板的最新发布", r["template_version_id"], latest["version_id"])
+	}
+	// Choosing any version of a template stores its current one.
+	if chosen := hit("PUT", base+"/workload-template", store.Row{"base_version": 2, "template_version_id": vid}, 200); chosen["template_version_id"] != latest["version_id"] {
+		t.Fatal("选择模板未引用其当前发布", chosen)
 	}
 }
 func TestEnvironmentConfigurationBatchIsAtomic(t *testing.T) {

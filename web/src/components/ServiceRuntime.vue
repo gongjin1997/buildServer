@@ -13,7 +13,7 @@ const pods = computed(() => (props.runtime?.pods || []).map(podStatus))
 const accessPoints = computed(() => props.runtime?.access_points || [])
 const hasAccessSection = computed(() => accessPoints.value.length > 0 || !!props.runtime?.services_error || !!props.runtime?.ingresses_error)
 const events = computed(() => [...(props.runtime?.events || [])].sort((a,b) => Date.parse(eventTime(b)) - Date.parse(eventTime(a))))
-const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', RUNTIME_ACCESS_DENIED:'集群读取权限不足', RUNTIME_TARGET_CHANGED:'登记目标已变更'}[props.errorCode] || '运行状态读取失败'))
+const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', RUNTIME_ACCESS_DENIED:'集群读取权限不足', RUNTIME_TARGET_CHANGED:'登记目标已变更', CLUSTER_UNCONFIGURED:'集群尚未接入'}[props.errorCode] || '运行状态读取失败'))
 </script>
 <template>
   <div class="runtime-panel" :aria-busy="loading">
@@ -24,7 +24,7 @@ const title = computed(() => ({RUNTIME_NOT_FOUND:'未找到线上工作负载', 
         <el-button :icon="Refresh" :loading="loading" @click="$emit('refresh')">刷新运行状态</el-button>
       </div>
     </header>
-    <el-alert v-if="error" :title="title" :type="errorCode === 'RUNTIME_NOT_FOUND' ? 'info' : 'warning'" :closable="false" show-icon>
+    <el-alert v-if="error" :title="title" :type="['RUNTIME_NOT_FOUND', 'CLUSTER_UNCONFIGURED'].includes(errorCode) ? 'info' : 'warning'" :closable="false" show-icon>
       <p>{{ error }}</p><p v-if="work">下方保留上次成功读取的数据。</p>
     </el-alert>
     <el-skeleton v-if="loading && !work" :rows="3" animated aria-label="正在读取集群状态" />

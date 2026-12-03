@@ -7,10 +7,12 @@ import ListPager from './ListPager.vue'
 import ArtifactSourceEditor from './ArtifactSourceEditor.vue'
 import { errorMessage, formatValue } from '@/domain/format'
 
+// An application's configuration artifact: the draft it edits and what it published. Units follow the latest
+// publication unless they keep their own configuration; earlier publications are history to copy from.
 const props = defineProps<{ appId: number; writable: boolean }>()
 const editor = ref<InstanceType<typeof ArtifactSourceEditor>>()
-function registered() { page.value = 1; refresh.value++ }
-const rows = ref<ConfigArtifactInfo[]>([]), total = ref(0), page = ref(1), pageSize = ref(12)
+function published() { page.value = 1; refresh.value++ }
+const rows = ref<ConfigArtifactInfo[]>([]), total = ref(0), page = ref(1), pageSize = ref(10)
 const zipOpen = ref(false)
 const file = ref<File>(), uploading = ref(false), loading = ref(false), error = ref(''), refresh = ref(0)
 const input = ref<HTMLInputElement>()
@@ -28,7 +30,7 @@ watch([endpoint, page, pageSize, refresh], async ([url, requestedPage, limit], _
       if (requestedPage > last) page.value = last
       else rows.value = result.items
     }
-  } catch (reason) { if (!controller.signal.aborted) error.value = errorMessage(reason, '加载配置制品失败') }
+  } catch (reason) { if (!controller.signal.aborted) error.value = errorMessage(reason, '加载发布历史失败') }
   finally { if (!controller.signal.aborted) loading.value = false }
 }, { immediate: true })
 function pick(event: Event) {
@@ -41,55 +43,64 @@ async function upload() {
   const url = endpoint.value
   uploading.value = true; error.value = ''
   try {
-    const result = await api.post<ConfigArtifactInfo>(url, data)
+    await api.post<ConfigArtifactInfo>(url, data)
     if (url !== endpoint.value) return
     file.value = undefined; if (input.value) input.value.value = ''
-    zipOpen.value = false; page.value = 1; refresh.value++; ElMessage.success('已登记配置版本 ' + result.version)
-  } catch (reason) { if (url === endpoint.value) error.value = errorMessage(reason, '上传配置制品失败') }
+    zipOpen.value = false; page.value = 1; refresh.value++; ElMessage.success('配置包已导入并发布')
+  } catch (reason) { if (url === endpoint.value) error.value = errorMessage(reason, '导入配置包失败') }
   finally { uploading.value = false }
+}
+function counts(row: ConfigArtifactInfo) {
+  return '普通 ' + row.manifest.global_count + ' 项 · 敏感 ' + row.manifest.secret_count + ' 项'
 }
 </script>
 <template>
-  <section class="stack config-artifacts" v-loading="loading">
-    <ArtifactSourceEditor v-if="writable" ref="editor" :app-id="appId" @registered="registered" />
-    <div class="panel-heading"><div class="edition-heading"><h2>已登记版本</h2><span class="muted">{{ total }} 个版本</span></div>
-      <el-button v-if="writable" :aria-expanded="zipOpen" :disabled="uploading" @click="zipOpen = !zipOpen">{{ zipOpen ? '收起 ZIP 导入' : '导入 ZIP' }}</el-button>
-    </div>
-    <form v-if="writable && zipOpen" class="artifact-upload" @submit.prevent="upload">
-      <strong>导入配置包</strong>
-      <input id="app-config-zip" ref="input" type="file" hidden aria-label="选择配置包 ZIP" accept=".zip" :disabled="uploading" @change="pick">
-      <el-button native-type="button" :disabled="uploading" @click="input?.click()">选择 ZIP 文件</el-button>
-      <span v-if="file" class="artifact-filename">{{file.name}}</span>
-      <el-button type="primary" native-type="submit" :disabled="!file || file.size > 4194304" :loading="uploading">登记 ZIP 版本</el-button>
-      <p class="field-help">版本取自包内 config_global 或 config_secret 目录，登记后可在各环境独立选用。</p>
-    </form>
-    <el-alert v-if="error" type="error" :title="error" :closable="false" />
-    <el-table class="artifact-table" :data="rows" empty-text="尚未登记配置制品">
-      <el-table-column prop="version" label="配置版本" min-width="126"/>
-      <el-table-column label="配置内容" min-width="160"><template #default="{ row }">普通 {{ row.manifest.global_count }} 项 · 敏感 {{ row.manifest.secret_count }} 项</template></el-table-column>
-      <el-table-column label="摘要" min-width="130"><template #default="{ row }"><code :title="row.digest">{{ row.digest.slice(0,16) }}</code></template></el-table-column>
-      <el-table-column label="登记时间" min-width="155"><template #default="{ row }">{{ formatValue('created_at',row.created_at) }}</template></el-table-column>
-      <el-table-column type="expand" width="45"><template #default="{row}">
-        <div class="artifact-files"><p v-for="(hash, kind) in row.manifest.files" :key="kind"><strong>{{ kind }}</strong> <code>{{ hash }}</code></p>
-        <p>普通引用 {{row.manifest.ordinary_refs.length}} 项 · 敏感引用 {{row.manifest.sensitive_refs.length}} 项</p></div>
-      </template></el-table-column>
-      <el-table-column v-if="writable" fixed="right" label="操作" align="center" header-align="center" class-name="operation-column" width="128"><template #default="{ row }"><el-button link type="primary" @click="editor?.openSource(String(row.id))">派生新版本</el-button></template></el-table-column>
-    </el-table>
-    <div class="artifact-mobile">
-      <article v-for="row in rows" :key="row.id"><h3>{{row.version}}</h3><p>普通 {{row.manifest.global_count}} 项 · 敏感 {{row.manifest.secret_count}} 项</p><p class="muted">{{formatValue('created_at',row.created_at)}}</p>
-        <details><summary>文件摘要</summary><div v-for="(hash,kind) in row.manifest.files" :key="kind"><strong>{{kind}}</strong><code>{{hash}}</code></div></details>
-        <el-button v-if="writable" link type="primary" @click="editor?.openSource(String(row.id))">派生新版本</el-button>
-      </article>
-      <p v-if="!rows.length && !loading" class="muted">尚未登记配置制品</p>
-    </div>
-    <ListPager sticky v-model:page="page" v-model:size="pageSize" :page-sizes="[12, 20, 50]" :total="total" />
+  <section class="stack config-artifacts">
+    <ArtifactSourceEditor v-if="writable" ref="editor" :app-id="appId" @registered="published" />
+    <section class="hi-card artifact-history" v-loading="loading" aria-labelledby="artifact-history-title">
+      <div class="panel-heading">
+        <div class="history-heading"><h2 id="artifact-history-title">发布历史</h2><span class="muted">共 {{ total }} 次发布 · 部署单元默认使用最新一次</span></div>
+        <el-button v-if="writable" :aria-expanded="zipOpen" :disabled="uploading" @click="zipOpen = !zipOpen">{{ zipOpen ? '收起导入' : '导入配置包' }}</el-button>
+      </div>
+      <form v-if="writable && zipOpen" class="artifact-upload" @submit.prevent="upload">
+        <input id="app-config-zip" ref="input" type="file" hidden aria-label="选择配置包 ZIP" accept=".zip" :disabled="uploading" @change="pick">
+        <el-button native-type="button" :disabled="uploading" @click="input?.click()">选择 ZIP 文件</el-button>
+        <span v-if="file" class="artifact-filename">{{ file.name }}</span>
+        <el-button type="primary" native-type="submit" :disabled="!file || file.size > 4194304" :loading="uploading">导入并发布</el-button>
+        <p class="field-help">读取包内 config_global、config_secret 目录中的配置文件，导入后立即作为应用当前的配置制品。</p>
+      </form>
+      <el-alert v-if="error" type="error" :title="error" :closable="false" />
+      <ol v-if="rows.length" class="history-list">
+        <li v-for="row in rows" :key="row.id" :class="{ current: row.current }">
+          <div class="history-main">
+            <strong>{{ formatValue('created_at', row.created_at) }}</strong>
+            <el-tag v-if="row.current" type="success" effect="light" size="small">当前使用</el-tag>
+            <code class="history-label" :title="row.digest">{{ row.version }}</code>
+          </div>
+          <span class="history-counts">{{ counts(row) }}</span>
+          <el-button v-if="writable" link type="primary" @click="editor?.openSource(String(row.id))">以此为草稿</el-button>
+        </li>
+      </ol>
+      <p v-else-if="!loading" class="muted history-empty">尚未发布。编辑上方草稿并发布后，部署单元即可使用。</p>
+      <ListPager v-if="total > pageSize" v-model:page="page" v-model:size="pageSize" :page-sizes="[10, 20, 50]" :total="total" />
+    </section>
   </section>
 </template>
 <style scoped>
-.edition-heading{display:flex;align-items:baseline;gap:10px}.edition-heading h2{font-size:16px;margin:0}
-.artifact-upload {display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:16px;background:var(--el-fill-color-light);border-radius:6px}
-.artifact-mobile {display:none}.artifact-filename{overflow-wrap:anywhere}
-@media(max-width:700px){.artifact-table{display:none}.artifact-mobile{display:grid;gap:12px}.artifact-mobile article{border:1px solid var(--el-border-color);padding:14px;border-radius:6px}.artifact-mobile h3{margin:0;font-size:16px}.artifact-mobile p{margin:6px 0}.artifact-mobile summary{color:var(--el-color-primary);cursor:pointer}.artifact-mobile code{display:block;overflow-wrap:anywhere}.artifact-mobile details>div{margin-top:8px}}
-.artifact-upload label {font-weight:600}.artifact-upload input {max-width:100%;min-width:0}.artifact-upload p {flex-basis:100%;margin:0}
-.artifact-files {padding:0 16px;overflow-wrap:anywhere}.config-artifacts {min-width:0}
+.config-artifacts { min-width: 0; }
+.artifact-history { display: grid; gap: 12px; }
+.history-heading { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.history-heading h2 { font-size: 16px; margin: 0; }
+.artifact-upload { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 16px; background: var(--hi-bg-soft); border-radius: var(--hi-radius-sm); }
+.artifact-upload p { flex-basis: 100%; margin: 0; }
+.artifact-filename { overflow-wrap: anywhere; }
+.history-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.history-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 18px; padding: 10px 4px; border-bottom: 1px solid var(--hi-border-light); }
+.history-list li:last-child { border-bottom: 0; }
+.history-list li.current strong { color: var(--el-color-success-dark-2); }
+.history-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.history-label { color: var(--hi-text-3); font-size: 12px; }
+.history-counts { color: var(--hi-text-2); font-size: 13px; white-space: nowrap; }
+.history-empty { margin: 4px 0; }
+@media (max-width: 640px) { .history-list li { grid-template-columns: 1fr; } }
 </style>

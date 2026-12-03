@@ -71,8 +71,12 @@ func TestConfigArtifactReferencesAndReleaseSnapshot(t *testing.T) {
 	}
 	ac := fmt.Sprintf("/api/services/%d/config-artifact", sid)
 	cfg := hit("GET", ac, nil, 200)
-	if len(store.Array(cfg["versions"])) != 2 {
-		t.Fatal("缺少配置版本")
+	// Importing publishes: the unit follows what the application imported last (v1 again).
+	if cfg["mode"] != "follow" || store.Int(store.Object(cfg["artifact"])["id"]) != store.Int(one["id"]) || store.Int(store.Object(cfg["app_artifact"])["id"]) != store.Int(one["id"]) {
+		t.Fatal("单元未跟随应用最近导入的配置制品", cfg)
+	}
+	if listed := hit("GET", path, nil, 200); store.Int(listed["total"]) != 2 {
+		t.Fatal("缺少发布历史", listed)
 	}
 	selectVersion := func(v any) {
 		q := hit("GET", ac, nil, 200)

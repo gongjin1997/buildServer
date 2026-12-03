@@ -1,22 +1,32 @@
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Document, Lock, Upload, View } from '@element-plus/icons-vue'
 import { api, request } from '@/api/http'
 import type { ArtifactEditor, ConfigArtifactInfo } from '@/api/generated'
 import { useDraft } from '@/composables/workflow'
+import CodeTextarea from './CodeTextarea.vue'
 
+// Edits an application configuration artifact's two properties files: the platform template (no ids), an
+// application's draft (appId; publishing makes it the artifact the application's units follow) or a deployment
+// unit's own copy (serviceId; saving it is the unit's configuration from then on).
 type Group = 'config_global' | 'config_secret'
 type Change = { text: string; bytes?: Uint8Array }
-const props = defineProps<{ appId?: number }>()
-const emit = defineEmits<{ registered: [edition: ConfigArtifactInfo] }>()
-const endpoint = computed(() => props.appId ? '/api/apps/' + props.appId + '/config-artifact-draft' : '/api/config-artifact-template')
+const props = defineProps<{ appId?: number; serviceId?: number }>()
+const emit = defineEmits<{ registered: [edition: ConfigArtifactInfo]; saved: [] }>()
+const mode = computed(() => props.serviceId ? 'unit' : props.appId ? 'app' : 'platform')
+const endpoint = computed(() => props.serviceId ? '/api/services/' + props.serviceId + '/config-artifact-draft'
+  : props.appId ? '/api/apps/' + props.appId + '/config-artifact-draft' : '/api/config-artifact-template')
 const current = shallowRef<ArtifactEditor>()
 const source = ref('')
 const group = ref<Group>('config_global')
 const changes = shallowRef<Partial<Record<Group, Change | null>>>({})
-const versionLabel = ref(''), error = ref(''), loading = ref(false), busy = ref(false)
+const error = ref(''), loading = ref(false), busy = ref(false)
 const input = ref<HTMLInputElement>(), heading = ref<HTMLElement>()
-const fileNames = { config_global: 'application-global.properties', config_secret: 'application-secret.properties' }
+const files: Record<Group, { name: string; title: string }> = {
+  config_global: { name: 'application-global.properties', title: '普通配置' },
+  config_secret: { name: 'application-secret.properties', title: '敏感配置' },
+}
 const maxFile = 512 * 1024
 const revision = computed(() => ({ base_version: current.value?.version, template_version: current.value?.template_version }))
 const changed = computed(() => Object.keys(changes.value).length > 0)
@@ -29,7 +39,25 @@ const selectedText = computed(() => {
 function present(k: Group) {
   return Object.prototype.hasOwnProperty.call(changes.value, k) ? changes.value[k] !== null : Boolean(current.value?.files[k])
 }
+function lineCount(k: Group) {
+  const edit = changes.value[k]
+  if (edit === null) return undefined
+  if (edit) return edit.text.split('\n').filter((line) => /^\s*[^#!\s]/.test(line)).length
+  return current.value?.files[k]?.count
+}
 const hasFiles = computed(() => present('config_global') || present('config_secret'))
+const savable = computed(() => hasFiles.value && (changed.value || !!source.value || (mode.value === 'app' && current.value?.version === 0)))
+const title = computed(() => ({ unit: '服务专属配置', app: '应用配置制品', platform: '应用配置制品模板' })[mode.value])
+const description = computed(() => ({
+  unit: '保存后此部署单元使用自己的配置，不再跟随应用发布的配置制品；可随时恢复跟随。',
+  app: '先保存草稿，发布后跟随应用的部署单元在下次发布时使用新配置。',
+  platform: '新应用的配置制品草稿从此模板开始。敏感配置请使用 ${环境密钥} 形式的引用。',
+})[mode.value])
+const status = computed(() => {
+  if (changed.value) return '有未保存的修改'
+  if (source.value) return '已载入「' + (current.value?.origin || '来源') + '」，保存后生效'
+  return current.value?.origin ? '当前内容：' + current.value.origin : ''
+})
 const address = (action = '') => endpoint.value + action + (source.value ? '?source=' + encodeURIComponent(source.value) : '')
 let controller: AbortController | undefined
 onScopeDispose(() => controller?.abort())
@@ -42,12 +70,11 @@ async function load(from = '') {
   current.value = undefined
   source.value = from
   changes.value = {}; clean()
-  versionLabel.value = ''
   try {
     const result = await request<ArtifactEditor>(address(), { signal: active.signal })
     if (!active.signal.aborted) {
       current.value = result
-      group.value = result.files.config_global ? 'config_global' : 'config_secret'
+      group.value = result.files.config_global || !result.files.config_secret ? 'config_global' : 'config_secret'
     }
   } catch (e) { if (!active.signal.aborted) error.value = e instanceof Error ? e.message : '读取文件失败' }
   finally { if (!active.signal.aborted) loading.value = false }
@@ -59,7 +86,7 @@ async function openSource(from = '') {
   heading.value?.focus({ preventScroll: true })
   heading.value?.scrollIntoView({ block: 'nearest' })
 }
-defineExpose({ openSource, reload: () => openSource(source.value) })
+defineExpose({ openSource, reload: () => openSource(source.value), allowed })
 watch(endpoint, () => load(), { immediate: true })
 
 function binary(bytes: Uint8Array) {
@@ -81,7 +108,7 @@ async function picked(event: Event) {
     const updates: Partial<Record<Group, Change>> = {}
     for (const file of picked) {
       if (!file.name.toLowerCase().endsWith('.properties') || file.size > maxFile) throw Error('请选择不超过 512 KiB 的 .properties 文件')
-      const kind = (Object.keys(fileNames) as Group[]).find(k => fileNames[k] === file.name.toLowerCase()) || (picked.length === 1 ? group.value : undefined)
+      const kind = (Object.keys(files) as Group[]).find(k => files[k].name === file.name.toLowerCase()) || (picked.length === 1 ? group.value : undefined)
       if (!kind || updates[kind]) throw Error('批量上传时请分别使用两份标准文件名，每种类型选择一份')
       const bytes = new Uint8Array(await file.arrayBuffer())
       let text: string
@@ -104,86 +131,141 @@ async function reveal() {
   } catch (e) { error.value = e instanceof Error ? e.message : '读取原文失败' }
   finally { busy.value = false }
 }
-async function save(register: boolean) {
-  if (busy.value || !current.value || !hasFiles.value) return
-  const label = versionLabel.value.trim()
-  if (register && !/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,99}$/.test(label)) {
-    error.value = '请填写 1 至 100 位版本号，以英文字母或数字开头，可包含点、下划线、加号或连字符'
-    return
+function changedFiles() {
+  const out: Partial<Record<Group, string | null>> = {}
+  for (const k of Object.keys(changes.value) as Group[]) {
+    const change = changes.value[k]
+    if (change === null) out[k] = null
+    else if (change) {
+      const bytes = change.bytes || new TextEncoder().encode(change.text)
+      if (bytes.length > maxFile) throw Error(files[k].name + ' 超过 512 KiB')
+      out[k] = btoa(binary(bytes))
+    }
   }
+  return out
+}
+// publish: save pending edits as the application's draft, then publish it.
+async function save(publish = false) {
+  if (busy.value || !current.value || !hasFiles.value) return
   busy.value = true; error.value = ''
   const url = endpoint.value
   try {
-    if (!register || changed.value || source.value || current.value.version === 0) {
-      const files: Partial<Record<Group, string | null>> = {}
-      for (const k of Object.keys(changes.value) as Group[]) {
-        const change = changes.value[k]
-        if (change === null) files[k] = null
-        else if (change) {
-          const bytes = change.bytes || new TextEncoder().encode(change.text)
-          if (bytes.length > maxFile) throw Error(fileNames[k] + ' 超过 512 KiB')
-          files[k] = btoa(binary(bytes))
-        }
-      }
-      const result = await api.put<ArtifactEditor>(address(), { ...revision.value, files })
+    if (savable.value) {
+      const result = await api.put<ArtifactEditor>(address(), { ...revision.value, files: changedFiles() })
       if (url !== endpoint.value) return
       current.value = result; source.value = ''; changes.value = {}; clean()
     }
-    if (register) {
-      const edition = await api.post<ConfigArtifactInfo>(url + '/publish', { ...revision.value, version: label })
+    if (publish) {
+      const edition = await api.post<ConfigArtifactInfo>(url + '/publish', revision.value)
       if (url !== endpoint.value) return
-      versionLabel.value = ''
       emit('registered', edition)
-      ElMessage.success('已登记配置制品 ' + edition.version)
-    } else ElMessage.success(props.appId ? '应用草稿已保存' : '平台模板已保存')
+      ElMessage.success('已发布应用配置制品')
+    } else {
+      emit('saved')
+      ElMessage.success({ unit: '已保存服务专属配置', app: '应用草稿已保存', platform: '模板已保存' }[mode.value])
+    }
   } catch (e) { if (url === endpoint.value) error.value = e instanceof Error ? e.message : '保存失败' }
   finally { busy.value = false }
 }
 </script>
 
 <template>
-  <section class="artifact-editor stack" :aria-label="appId ? '应用制品草稿' : 'ERP 应用配置制品模板'" v-loading="loading">
-    <div class="panel-heading">
-      <div><h2 ref="heading" tabindex="-1">{{ appId ? '应用制品草稿' : 'ERP 应用配置制品模板' }}</h2>
-        <p v-if="current" class="field-help">{{ current.origin }}<template v-if="current.template_version"> · 标准 v{{ current.template_version }}</template><template v-if="appId && current.version"> · 草稿 v{{ current.version }}</template></p>
+  <section class="artifact-editor" :aria-label="title" v-loading="loading">
+    <header class="artifact-editor-head">
+      <div class="artifact-editor-title">
+        <h2 ref="heading" tabindex="-1">{{ title }}</h2>
+        <p>{{ description }}</p>
       </div>
-      <el-button v-if="appId && current && current.version > 0" :disabled="busy" @click="openSource('template')">从平台模板派生</el-button>
-    </div>
+      <div class="artifact-editor-sources">
+        <template v-if="mode === 'unit'">
+          <el-button :disabled="busy" @click="openSource('app')">载入应用配置</el-button>
+          <el-button :disabled="busy" @click="openSource('template')">载入平台模板</el-button>
+        </template>
+        <el-button v-else-if="mode === 'app' && current && current.version > 0" :disabled="busy" @click="openSource('template')">从平台模板重新开始</el-button>
+      </div>
+    </header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon><el-button link @click="openSource(source)">重新载入</el-button></el-alert>
     <template v-if="current">
-      <div class="artifact-file-tools">
-        <el-radio-group v-model="group" aria-label="配置文件类型" :disabled="busy">
-          <el-radio-button value="config_global">普通配置</el-radio-button><el-radio-button value="config_secret">敏感配置</el-radio-button>
-        </el-radio-group>
-        <input ref="input" type="file" accept=".properties" multiple hidden aria-label="选择 properties 文件" @change="picked">
-        <el-button :disabled="busy" @click="input?.click()">上传 properties</el-button>
+      <div class="artifact-workbench">
+        <nav class="artifact-files" aria-label="配置文件">
+          <button v-for="(file, key) in files" :key="key" type="button" class="artifact-file" :title="file.name" :aria-current="group === key ? 'true' : undefined" @click="group = key">
+            <el-icon><Lock v-if="key === 'config_secret'" /><Document v-else /></el-icon>
+            <span><strong>{{ file.title }}</strong><small>{{ file.name }}</small></span>
+            <em v-if="present(key)">{{ lineCount(key) ?? '—' }} 项</em><em v-else class="absent">未包含</em>
+          </button>
+          <input ref="input" type="file" accept=".properties" multiple hidden aria-label="选择 properties 文件" @change="picked">
+          <el-button class="artifact-upload" :icon="Upload" :disabled="busy" @click="input?.click()">上传 properties</el-button>
+        </nav>
+        <div class="artifact-source">
+          <div class="artifact-source-bar">
+            <code>{{ files[group].name }}</code>
+            <span v-if="changes[group] !== undefined" class="artifact-dirty">已修改</span>
+            <el-button v-if="present(group)" link type="danger" :disabled="busy" @click="changes = { ...changes, [group]: null }">移除此文件</el-button>
+          </div>
+          <CodeTextarea v-if="present(group) && selectedText != null" class="artifact-code" :model-value="selectedText" :label="files[group].name"
+            :disabled="busy" @update:model-value="replaceText" />
+          <div v-else class="artifact-placeholder">
+            <el-icon :size="28"><Lock v-if="present(group)" /><Document v-else /></el-icon>
+            <p>{{ present(group) ? '文件包含敏感配置，内容已隐藏。' : '当前内容未包含此文件。' }}</p>
+            <div>
+              <el-button v-if="present(group) && current.can_reveal" :icon="View" :disabled="busy" @click="reveal">查看原文</el-button>
+              <el-button :disabled="busy" @click="replaceText('')">{{ present(group) ? '重新填写' : '添加此文件' }}</el-button>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="source-heading"><code>{{ fileNames[group] }}</code>
-        <el-button v-if="present(group)" link :disabled="busy" @click="changes = { ...changes, [group]: null }">移除此文件</el-button>
-      </div>
-      <el-input v-if="present(group) && selectedText != null" type="textarea" resize="vertical" :rows="9" :disabled="busy" :model-value="selectedText" :aria-label="fileNames[group]" spellcheck="false" class="source-text" @update:model-value="replaceText" />
-      <div v-else class="source-placeholder">
-        <p>{{ present(group) ? '已保留原文件，其内容包含敏感配置。' : '当前草稿未包含此文件。' }}</p>
-        <el-button v-if="present(group) && current.can_reveal" :disabled="busy" @click="reveal">查看原文</el-button>
-        <el-button :disabled="busy" @click="replaceText('')">{{ present(group) ? '重新填写' : '添加文件' }}</el-button>
-      </div>
-      <div class="source-actions">
-        <el-button :type="appId ? 'default' : 'primary'" :disabled="busy || !hasFiles || (!changed && !source && (current.version > 0 || !appId))" @click="save(false)">{{ appId ? '保存草稿' : '保存平台模板' }}</el-button>
-        <form v-if="appId" @submit.prevent="save(true)">
-          <label><span>制品版本</span><el-input v-model="versionLabel" aria-label="制品版本" placeholder="例如 1.0.0" maxlength="100" :disabled="busy" /></label>
-          <el-button native-type="submit" type="primary" :disabled="!hasFiles || !versionLabel.trim()" :loading="busy">确认登记版本</el-button>
-        </form>
-      </div>
+      <footer class="artifact-actions">
+        <span class="artifact-status" :class="{ pending: changed || source }" aria-live="polite">{{ status }}</span>
+        <div>
+          <template v-if="mode === 'app'">
+            <el-button :disabled="busy || !savable" @click="save(false)">保存草稿</el-button>
+            <el-button type="primary" :loading="busy" :disabled="!hasFiles" @click="save(true)">发布</el-button>
+          </template>
+          <el-button v-else type="primary" :loading="busy" :disabled="!savable" @click="save(false)">{{ mode === 'unit' ? '保存服务配置' : '保存模板' }}</el-button>
+        </div>
+      </footer>
     </template>
   </section>
 </template>
+
 <style scoped>
-.artifact-editor{min-width:0;padding:16px;border:1px solid var(--hi-border);border-radius:var(--hi-radius-sm);background:var(--el-bg-color)}
-.artifact-editor h2{font-size:17px;margin:0}.artifact-editor .field-help{margin:4px 0 0}
-.artifact-file-tools,.source-heading,.source-actions,.source-actions form,.source-actions label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.artifact-file-tools,.source-heading,.source-actions{justify-content:space-between}.source-heading code{font-size:13px;overflow-wrap:anywhere}
-.source-text :deep(textarea){font-family:var(--hi-font-mono);font-size:13px;line-height:1.65;padding:10px 12px}
-.source-placeholder{padding:16px;border:1px dashed var(--hi-border);border-radius:4px}.source-placeholder p{margin:0 0 10px}
-.source-actions form{margin-left:auto}.source-actions label{font-size:13px}.source-actions .el-input{width:150px}
-@media(max-width:600px){.artifact-editor{padding:12px}.source-actions form{width:100%;margin:0}.source-actions label{flex:1;min-width:116px}.source-actions .el-input{width:100%}.source-actions form{align-items:flex-end}}
+.artifact-editor { display: grid; gap: 14px; min-width: 0; padding: 18px 20px; border: 1px solid var(--hi-border); border-radius: var(--hi-radius); background: var(--hi-bg-card); }
+.artifact-editor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.artifact-editor-title { min-width: 0; flex: 1 1 320px; }
+.artifact-editor-title h2 { margin: 0; font-size: 17px; }
+.artifact-editor-title p { margin: 4px 0 0; color: var(--hi-text-2); font-size: 13px; }
+.artifact-editor-sources { display: flex; gap: 8px; flex-wrap: wrap; }
+.artifact-workbench { display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); gap: 14px; min-height: 0; }
+.artifact-files { display: grid; align-content: start; gap: 6px; }
+.artifact-file {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 12px; border: 1px solid var(--hi-border-light); border-radius: var(--hi-radius-sm);
+  background: var(--hi-bg-soft); color: var(--hi-text-1); text-align: start; cursor: pointer;
+}
+.artifact-file[aria-current='true'] { border-color: var(--el-color-primary-light-5); background: var(--hi-sider-active-bg); color: var(--el-color-primary); }
+.artifact-file span { display: grid; min-width: 0; }
+.artifact-file small { color: var(--hi-text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-file em { font-style: normal; font-size: 12px; color: var(--hi-text-2); white-space: nowrap; }
+.artifact-file em.absent { color: var(--hi-text-3); }
+.artifact-upload { justify-self: start; margin-top: 4px; }
+.artifact-source { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-width: 0; }
+.artifact-source-bar { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+.artifact-source-bar code { font-size: 13px; overflow-wrap: anywhere; }
+.artifact-source-bar .el-button { margin-left: auto; }
+.artifact-dirty { padding: 1px 8px; border-radius: 10px; background: var(--el-color-warning-light-9); color: var(--el-color-warning-dark-2); font-size: 12px; }
+.artifact-code { height: clamp(280px, 52vh, 560px); }
+.artifact-placeholder {
+  display: grid; justify-items: center; align-content: center; gap: 10px; height: clamp(220px, 40vh, 420px); padding: 20px;
+  border: 1px dashed var(--hi-border); border-radius: var(--hi-radius-sm); color: var(--hi-text-2); text-align: center;
+}
+.artifact-placeholder p { margin: 0; }
+.artifact-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--hi-border-light); }
+.artifact-actions > div { display: flex; gap: 8px; margin-left: auto; }
+.artifact-status { color: var(--hi-text-3); font-size: 13px; }
+.artifact-status.pending { color: var(--el-color-warning-dark-2); }
+@media (max-width: 760px) {
+  .artifact-editor { padding: 14px; }
+  .artifact-workbench { grid-template-columns: 1fr; }
+  .artifact-files { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+}
 </style>

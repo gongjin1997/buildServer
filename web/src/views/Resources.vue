@@ -131,6 +131,8 @@ async function checkResource(row: LegacyFields) {
     const result = await api.post<CheckResult>(`/api/resources/${row.id}/check`);
     if (result?.status === 'failed' || result?.ok === false) message.error(result.message || '资源连通检测失败');
     else message.success(result?.message || '资源连通检测正常');
+    // The ledger's status column shows the probe just recorded.
+    void table.value?.reload();
   } catch (e) {
     message.error(errorMessage(e, '资源连通检测失败'));
   } finally {

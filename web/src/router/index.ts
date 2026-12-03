@@ -39,13 +39,12 @@ for (const entity of [
   "namespaces",
   "projects",
   "apps",
-  "presets",
 ])
   children.push({
     path: `/${entity}/:id(\\d+)`,
     name: `${entity}-detail`,
     component: entity === "environments" ? () => import("@/views/EnvironmentDetail.vue") : entity === "services" ? () => import("@/views/ServiceDetail.vue") : ["projects","apps"].includes(entity) ? () => import("@/views/ApplicationDetail.vue") : () => import("@/views/Detail.vue"),
-    meta: { ...(entity === "releases" ? { permissions: ["deploy.view"] } : {}), title: ({environments:"环境详情",services:"部署单元",projects:"项目详情",apps:"应用详情",jobs:"构建任务",releases:"发布详情",namespaces:"命名空间档案",presets:"环境预置"} as Record<string,string>)[entity], hideInMenu:true },
+    meta: { ...(entity === "releases" ? { permissions: ["deploy.view"] } : {}), title: ({environments:"环境详情",services:"部署单元",projects:"项目详情",apps:"应用详情",jobs:"构建任务",releases:"发布详情",namespaces:"命名空间档案"} as Record<string,string>)[entity], hideInMenu:true },
   });
 children.push(
  {path:'/services/:method(new|import)',name:'service-onboarding',component:()=>import('@/views/ServiceOnboarding.vue'),meta:{title:'新增部署单元',permissions:['service.create']}},

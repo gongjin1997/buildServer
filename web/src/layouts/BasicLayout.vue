@@ -62,7 +62,6 @@ const tool = computed(() =>
   environmentTools.find((e) => route.path === e.path || route.path.startsWith(e.path + '/')),
 )
 const sectionPath = computed(() => {
-  if (tool.value?.path === '/presets') return '/templates'
   if (tool.value?.path === '/clusters') return '/connections'
   return tool.value ? environmentEntry.path : '/' + route.path.split('/')[1]
 })

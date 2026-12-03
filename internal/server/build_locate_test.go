@@ -98,3 +98,64 @@ func TestBuildVersionsLocateTheOrganizationHoldingTheImage(t *testing.T) {
 		t.Fatal("页面已选择组织时不应再查找", got)
 	}
 }
+
+// The environment's SWR slot connection is offered first, and its organization counts as the default only where
+// the project is granted it; otherwise the application's default organization applies.
+func TestERPPushOptionsPreferTheSlotAndGrantedOrganizations(t *testing.T) {
+	s := testServer(t)
+	cookie := loginTest(t, s)
+	ctx := t.Context()
+	hit := func(method, path string, body any) store.Row {
+		t.Helper()
+		code, result, _ := call(t, s, method, path, body, cookie, true)
+		if code != 200 {
+			t.Fatal(method, path, code, result)
+		}
+		return result
+	}
+	other := hit("POST", "/api/registries", store.Row{"name": "另一仓库", "server": "other.example.test", "timeout": 1,
+		"username": "fixture-builder", "password": "fixture-password", "tiers": []string{"test"}})
+	slot := hit("POST", "/api/registries", store.Row{"name": "环境仓库", "server": "slot.example.test", "timeout": 1,
+		"username": "fixture-builder", "password": "fixture-password", "tiers": []string{"test"}})
+	for _, grant := range []struct {
+		registry any
+		org      string
+	}{{other["id"], "aaa"}, {slot["id"], "team"}, {slot["id"], "beta"}} {
+		if _, err := s.DB.Exec(ctx, "INSERT INTO project_registry_orgs(project_id,registry_id,namespace) VALUES(1,$1,$2)", grant.registry, grant.org); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := hit("POST", "/api/environments", store.Row{"code": "slot-first", "name": "槽位优先", "tier": "test",
+		"selections": store.Row{"swr": slot["id"]}, "target_organization": "not-granted"})
+	app := hit("POST", "/api/apps", store.Row{"name": "槽位应用", "repository": "orders", "project_id": 1})
+	appRow, err := s.DB.One(ctx, "SELECT * FROM apps WHERE id=$1", app["id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := store.Object(appRow["data"])
+	data["organization"] = "beta"
+	if _, err := s.DB.Exec(ctx, "UPDATE apps SET data=$1 WHERE id=$2", store.JSON(data), app["id"]); err != nil {
+		t.Fatal(err)
+	}
+	appRow["data"] = store.JSON(data)
+	envRow, err := s.DB.One(ctx, "SELECT * FROM environments WHERE id=$1", env["id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	options, err := s.erpPushOptions(ctx, s.DB.SQL, appRow, envRow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(options) != 3 || store.Int(options[0]["id"]) != store.Int(slot["id"]) || store.Int(options[1]["id"]) != store.Int(slot["id"]) || store.Int(options[2]["id"]) != store.Int(other["id"]) {
+		t.Fatal("环境槽位的连接应排在前面", options)
+	}
+	var defaults []string
+	for _, option := range options {
+		if store.Bool(option["default"]) {
+			defaults = append(defaults, store.String(option["organization"]))
+		}
+	}
+	if len(defaults) != 1 || defaults[0] != "beta" {
+		t.Fatal("槽位组织未授权时应改用应用默认组织", defaults)
+	}
+}

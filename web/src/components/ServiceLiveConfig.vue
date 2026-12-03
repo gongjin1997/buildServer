@@ -10,6 +10,8 @@ const props = defineProps<{ serviceId: number; compact?: boolean }>()
 const data = ref<LegacyFields>()
 const loading = ref(false)
 const error = ref('')
+// A cluster without a connection is a setup step, not a failure.
+const unconfigured = ref(false)
 const envFilter = ref('')
 const expandedCMs = ref<string[]>([])
 let controller: AbortController | undefined
@@ -23,6 +25,7 @@ async function load() {
   const signal = controller.signal
   loading.value = true
   error.value = ''
+  unconfigured.value = false
   try {
     const res = await request<LegacyFields>(`/api/services/${props.serviceId}/live-config`, { signal, timeoutMs: 40000 })
     if (!signal.aborted) {
@@ -32,6 +35,7 @@ async function load() {
   } catch (e) {
     if (!signal.aborted) {
       error.value = requestErrorText(e, '读取线上配置失败')
+      unconfigured.value = (e as { code?: string } | undefined)?.code === 'CLUSTER_UNCONFIGURED'
       data.value = undefined
     }
   } finally {
@@ -125,7 +129,8 @@ function exportJson() {
       </div>
     </div>
 
-    <el-alert v-if="error" :title="error" type="error" show-icon :closable="false">
+    <el-alert v-if="error" :title="unconfigured ? '集群尚未接入' : error" :type="unconfigured ? 'info' : 'error'" show-icon :closable="false">
+      <p v-if="unconfigured" class="live-config-hint">{{ error }}</p>
       <el-button link type="primary" @click="load">重试</el-button>
     </el-alert>
 
@@ -288,6 +293,7 @@ function exportJson() {
 </template>
 
 <style scoped>
+.live-config-hint { margin: 4px 0 0; color: var(--hi-text-2); font-size: 13px; }
 .live-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
 .live-summary-badges, .tag-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .live-section { display: grid; gap: 10px; }

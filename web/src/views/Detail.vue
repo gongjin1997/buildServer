@@ -7,7 +7,6 @@ import StatusTag from "@/components/StatusTag.vue";
 import RemovedObjects from "@/components/RemovedObjects.vue";
 import ReleasePlanPreview from "@/components/ReleasePlanPreview.vue";
 import { formatValue, formatBytes, errorMessage } from "@/domain/format";
-import { clone } from "@/domain/forms";
 import PageHeader from "@/components/PageHeader.vue";
 import type { LegacyFields } from "@/api/legacy"
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
@@ -19,9 +18,7 @@ import { confirmAction, useDraft, usePolling } from "@/composables/workflow";
 import { catchUpDelay, createLogTail } from "@/composables/logTail";
 import { entities } from "@/domain/entities";
 import Fields, { type Field } from "@/components/Fields.vue";
-import ConfigEntries from "@/components/ConfigEntries.vue";
 import ClusterSnapshotDialog from "@/components/ClusterSnapshotDialog.vue";
-import { entryPayload, editableEntries } from "@/domain/configuration";
 import { requestId } from "@/domain/request-id";
 const route = useRoute(),
   router = useRouter(),
@@ -51,12 +48,6 @@ async function load(signal?: AbortSignal) {
   const data = await loadWorkspaceRecord<LegacyFields & { environment_id?: number }>(`${endpoint.value}/${id.value}`, Number(route.params.environmentId), signal);
   if (signal?.aborted) return;
   record.value = data;
-  if (entity.value === "presets") {
-    draft.value = clone(record.value);
-    draft.value.profile_template ||= {};
-    for (const set of draft.value.default_config_sets || [])
-      set.entries = editableEntries(set.entries || [], set.kind);
-  }
   clean();
 }
 const logTail = createLogTail();
@@ -228,31 +219,6 @@ async function savePolicy() {
     busy.value = false;
   }
 }
-async function savePreset() {
-  if (busy.value) return;
-  busy.value = true;
-  error.value = "";
-  try {
-    const body = {
-      ...draft.value,
-      base_version: record.value.version,
-      default_config_sets: (draft.value.default_config_sets || []).map((set: LegacyFields) => ({
-        ...set,
-        entries: entryPayload(set.entries || [], set.kind),
-      })),
-    };
-    await api.put(`/api/presets/${id.value}`, body);
-    clean();
-    useWorkspaceStore().invalidate();
-    await load();
-    message.success("预置新版本已保存");
-  } catch (e) {
-    error.value = errorMessage(e, "保存预置版本失败");
-  } finally {
-    busy.value = false;
-  }
-}
-
 const importSource = ref(""),
   importAnalysis = ref<LegacyFields | null>(null),
   importResults = ref<LegacyFields[]>([]),
@@ -311,11 +277,11 @@ watch(importSource, () => {
   importAnalysis.value = null;
   importResults.value = [];
 });
-const profileKey = computed(() => entity.value === "presets" ? "profile_template" : "profile");
+const profileKey = "profile";
 const profileDefaults = computed({
-  get: () => draft.value[profileKey.value]?.defaults || {},
+  get: () => draft.value[profileKey]?.defaults || {},
   set: (v) => {
-    draft.value[profileKey.value] = { ...draft.value[profileKey.value], defaults: v };
+    draft.value[profileKey] = { ...draft.value[profileKey], defaults: v };
   },
 });
 const deploymentDefaults: Field[] = [
@@ -348,7 +314,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
     <h1>{{ record.name || (String(route.meta?.title || (entity==='jobs'?'构建任务':entity==='releases'?'发布详情':'记录'))+' #'+id) }}</h1>
     <StatusTag v-if="record.status" :status="record.status"/><span v-if="record.version" class="muted">版本 {{record.version}}</span></div><div class="table-actions">
     <el-button v-if="entity==='namespaces' && record.id && session.scoped('namespace', id, 'namespace.view')" plain @click="snapshotOpen = true">采集 CCE 现状</el-button>
-    <el-button v-if="entity==='namespaces' && record.environment_id" @click="router.push({path:'/environments/'+record.environment_id,query:{tab:'resources',panel:'namespaces'}})">返回所属环境</el-button><el-button v-else @click="router.push(entity==='presets' ? '/templates?tab=presets' : '/'+entity)">返回列表</el-button>
+    <el-button v-if="entity==='namespaces' && record.environment_id" @click="router.push({path:'/environments/'+record.environment_id,query:{tab:'resources',panel:'namespaces'}})">返回所属环境</el-button><el-button v-else @click="router.push('/'+entity)">返回列表</el-button>
   </div></div></section>
   <el-alert v-if="error||polling.error.value" :title="error||polling.error.value" type="error" show-icon :closable="false"><el-button link @click="initialize">重试</el-button></el-alert>
   <template v-if="record.id || record.code">
@@ -376,19 +342,19 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
   <section v-else-if="entity==='jobs'||entity==='releases'" class="hi-card stack">
     <ContextTrail :record="record"/>
     <el-alert v-if="record.error" :title="record.error" type="error" :closable="false"/>
-    <el-descriptions :column="1" border><el-descriptions-item label="发起人">{{record.operator}}</el-descriptions-item><el-descriptions-item label="版本 / 操作">{{record.new_tag||formatValue('kind', record.kind)}}</el-descriptions-item><el-descriptions-item v-if="record.config_artifact" label="固定配置制品">{{record.config_artifact.version}} · <code>{{record.config_artifact.digest}}</code></el-descriptions-item><el-descriptions-item label="镜像摘要"><span class="mono">{{record.digest||'—'}}</span></el-descriptions-item><el-descriptions-item v-if="record.source_image" label="构建产物"><span class="mono">{{record.source_image}}</span></el-descriptions-item><el-descriptions-item v-if="record.image" :label="entity==='jobs'?'推送镜像':'目标镜像'"><span class="mono">{{record.image}}</span></el-descriptions-item><el-descriptions-item v-if="record.registry_version!=null" label="固定仓库版本">{{ record.registry_name || (record.registry_id ? '仓库 #'+record.registry_id : '原平台仓库') }} · v{{record.registry_version}}</el-descriptions-item><el-descriptions-item v-if="record.cluster_version" label="执行集群">{{record.cluster_name}} · v{{record.cluster_version}} / {{record.namespace_name}}</el-descriptions-item><el-descriptions-item v-if="session.global('audit.view')" label="操作追溯"><RouterLink :to="{path:'/audit',query:{object_type:entity==='jobs'?'build':'deployment',object_id:id}}">查看操作审计</RouterLink></el-descriptions-item></el-descriptions>
+    <el-descriptions :column="1" border><el-descriptions-item label="发起人">{{record.operator}}</el-descriptions-item><el-descriptions-item label="版本 / 操作">{{record.new_tag||formatValue('kind', record.kind)}}</el-descriptions-item><el-descriptions-item v-if="record.config_artifact" label="配置制品"><code :title="record.config_artifact.digest">{{record.config_artifact.digest.slice(0, 16)}}</code></el-descriptions-item><el-descriptions-item label="镜像摘要"><span class="mono">{{record.digest||'—'}}</span></el-descriptions-item><el-descriptions-item v-if="record.source_image" label="构建产物"><span class="mono">{{record.source_image}}</span></el-descriptions-item><el-descriptions-item v-if="record.image" :label="entity==='jobs'?'推送镜像':'目标镜像'"><span class="mono">{{record.image}}</span></el-descriptions-item><el-descriptions-item v-if="record.registry_version!=null" label="推送仓库">{{ record.registry_name || (record.registry_id ? '仓库 #'+record.registry_id : '原平台仓库') }}</el-descriptions-item><el-descriptions-item v-if="record.cluster_version" label="执行集群">{{record.cluster_name}} / {{record.namespace_name}}</el-descriptions-item><el-descriptions-item v-if="session.global('audit.view')" label="操作追溯"><RouterLink :to="{path:'/audit',query:{object_type:entity==='jobs'?'build':'deployment',object_id:id}}">查看操作审计</RouterLink></el-descriptions-item></el-descriptions>
     <RemovedObjects v-if="entity==='releases'" :objects="record.removed_objects" :pending="record.status==='pending_approval'" />
     <ReleasePlanPreview v-if="entity === 'releases' && record.release_plan" :plan="record.release_plan" />
     <template v-if="entity==='jobs' && record.build_profile==='erp'">
       <el-descriptions class="erp-job-details" title="构建输入" :column="1" border>
-        <el-descriptions-item label="构建环境">{{ record.environment_name }} · v{{ record.environment_version }}</el-descriptions-item>
+        <el-descriptions-item label="构建环境">{{ record.environment_name }}</el-descriptions-item>
         <el-descriptions-item label="实际构建方式">{{ record.mode === 'full' ? '全量构建' : '累加构建' }} · {{ record.platform }}</el-descriptions-item>
         <el-descriptions-item v-if="session.platformAdmin" label="环境基础镜像"><code>{{ record.root_base_image }}</code><br /><code>{{ record.root_base_digest }}</code></el-descriptions-item>
         <el-descriptions-item label="实际基线">
           <code>{{ record.base_image }}</code>
           <RouterLink v-if="record.base_job_id" :to="`/jobs/${record.base_job_id}`">基线任务 #{{ record.base_job_id }}</RouterLink>
         </el-descriptions-item>
-        <el-descriptions-item label="拉取连接">{{ record.base_registry_name }} · v{{ record.base_registry_version }}</el-descriptions-item>
+        <el-descriptions-item label="拉取连接">{{ record.base_registry_name }}</el-descriptions-item>
         <el-descriptions-item v-for="file in record.files || []" :key="file.name" label="制品">
           {{ file.name }} · {{ formatBytes(file.size) }}<br /><code>{{ file.digest }}</code>
         </el-descriptions-item>
@@ -411,21 +377,6 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
         :show-dockerfile="session.platformAdmin && entity === 'jobs'" log-label="执行日志" log-placeholder="暂无日志" />
     </section>
     <el-table v-if="record.approvals?.length" :data="record.approvals"><el-table-column prop="display_name" label="审批人"/><el-table-column prop="decision" label="决定"><template #default="{ row }"><StatusTag :status="row.decision" /></template></el-table-column><el-table-column prop="comment" label="意见"/></el-table>
-  </section>
-  <section v-else-if="entity==='presets'" class="hi-card stack">
-    <Fields :disabled="!session.global('config.manage')" v-model="draft" :fields="[{key:'name',label:'名称',required:true},{key:'description',label:'说明'}]"/>
-    <h3>部署默认值</h3>
-    <Fields v-model="draft.profile_template" :disabled="busy || !session.global('config.manage')" :fields="[
-      {key:'workload_kind',label:'默认工作负载类型',type:'select',options:[
-        {label:'Deployment',value:'Deployment'},{label:'DaemonSet',value:'DaemonSet'},
-      ]},
-      {key:'image_pull_secret',label:'镜像拉取 Secret'},
-      {key:'ingress_class',label:'IngressClass'},
-    ]" />
-    <Fields v-model="profileDefaults" :disabled="busy || !session.global('config.manage')" :fields="deploymentDefaults" />
-    <h3>资源要求</h3><div v-for="(requirement,i) in draft.required_resources||[]" :key="i" class="filter-bar"><el-input :disabled="!session.global('config.manage')" :model-value="typeof requirement==='string'?requirement:requirement.type" aria-label="要求的资源类型" placeholder="资源类型" @update:model-value="draft.required_resources[i]=typeof requirement==='string'?$event:{...requirement,type:$event}"/><el-input :disabled="!session.global('config.manage')" v-if="typeof requirement==='object'" v-model="requirement.name" placeholder="限定名称（可选）" aria-label="要求的资源名称"/><el-button v-if="session.global('config.manage')" @click="draft.required_resources.splice(i,1)">移除</el-button></div><el-button v-if="session.global('config.manage')" @click="draft.required_resources=[...(draft.required_resources||[]),{type:'',name:'',required:true}]">添加资源要求</el-button>
-    <div v-for="(set,index) in draft.default_config_sets||[]" :key="index"><Fields :disabled="!session.global('config.manage')" :model-value="set" @update:model-value="draft.default_config_sets[index]=$event" :fields="[{key:'name',label:'配置名称'},{key:'kind',label:'类型',type:'select',options:['env','secret_env','files','secret_files'].map(value=>({label:formatValue('kind', value),value}))},{key:'level',label:'优先级',type:'select',options:[{label:'默认',value:'default'},{label:'环境全局',value:'global'}]}]"/><ConfigEntries :disabled="!session.global('config.manage')" v-model="set.entries" :kind="set.kind"/></div>
-    <div class="form-actions"><el-button v-if="session.global('config.manage')" @click="draft.default_config_sets=[...(draft.default_config_sets||[]),{name:'env',kind:'env',level:'default',entries:[]}]">添加预置配置集</el-button><el-button v-if="session.global('config.manage')" type="primary" :loading="busy" @click="savePreset">保存预置新版本</el-button></div>
   </section>
   <section v-else class="hi-card"><el-descriptions :column="1" border><el-descriptions-item v-for="[key,value] in overview" :key="key" :label="key">{{formatValue(key,value)}}</el-descriptions-item></el-descriptions></section>
   </template>

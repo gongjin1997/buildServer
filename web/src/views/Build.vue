@@ -27,7 +27,7 @@ const catalog = useBuildCatalog({
 const submission = useBuildSubmission(catalog)
 const {
   projectId, appId, environmentId, projects, apps, environments, app, erp, environment, scopeEdited,
-  routeProjectId, routeAppId, routeEnvironmentId, registryOptions, targetKey, registryTarget, optionKey, located,
+  routeProjectId, routeAppId, routeEnvironmentId, registryOptions, targetKey, optionKey, located,
   rootError, expectedBase, canBuild, versionPlan, versionsLoading, versionsError, baselineTags, repository,
   catalogError, loadingProjects, loadingApps, refreshing, refreshCatalog, selectProject, selectApp,
   chooseEnvironment, chooseRegistry, applyProject, loadVersions,

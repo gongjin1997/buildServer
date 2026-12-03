@@ -170,7 +170,7 @@ func (s *Server) OpenAPI() store.Row {
 			responseType = "RegistryTestResult"
 		case "/api/clusters/{id}/test":
 			responseType = "ClusterTestResult"
-		case platformArtifactTemplate, platformArtifactTemplate + "/reveal", appArtifactDraft, appArtifactDraft + "/reveal":
+		case platformArtifactTemplate, platformArtifactTemplate + "/reveal", appArtifactDraft, appArtifactDraft + "/reveal", unitArtifactDraft, unitArtifactDraft + "/reveal":
 			responseType = "ArtifactEditor"
 		case appArtifactDraft + "/publish":
 			responseType = "ConfigArtifactInfo"
@@ -320,9 +320,9 @@ func (s *Server) OpenAPI() store.Row {
 			switch r.Path {
 			case "/api/registries", "/api/registries/{id}", "/api/registries/test-draft", "/api/registries/{id}/test-draft":
 				requestType = "RegistryWrite"
-			case platformArtifactTemplate, appArtifactDraft:
+			case platformArtifactTemplate, appArtifactDraft, unitArtifactDraft:
 				requestType = "ArtifactEditorWrite"
-			case platformArtifactTemplate + "/reveal", appArtifactDraft + "/reveal":
+			case platformArtifactTemplate + "/reveal", appArtifactDraft + "/reveal", unitArtifactDraft + "/reveal":
 				requestType = "ArtifactDraftRevision"
 			case appArtifactDraft + "/publish":
 				requestType = "ArtifactDraftPublish"

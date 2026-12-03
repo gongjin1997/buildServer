@@ -8,12 +8,12 @@ import { recycleObject } from '@/composables/useRecycle'
 import { editorReturnLabel } from '@/composables/useEditorPages'
 import { useWorkspaceContext } from '@/composables/useWorkspace'
 import { commonFields, listWorkloadTemplates, readObjectFields, templateBases, updateObjectField, type ObjectField, type TemplateDefinition, type TemplateObject } from '@/domain/workload-template'
-import { errorMessage } from '@/domain/format'
+import { errorMessage, formatValue } from '@/domain/format'
 import { useSession } from '@/stores/session'
 import EditorDialog from './EditorDialog.vue'
 import PublishedWorkload from './PublishedWorkload.vue'
 import EmptyState from './EmptyState.vue'
-import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
+import WorkloadTemplatePicker from './WorkloadTemplatePicker.vue'
 
 const props = defineProps<{ environmentId?: number; units?: LegacyFields[] }>()
 provide(editorReturnLabel, computed(() => props.environmentId ? '环境模板库' : '工作负载模板库'))
@@ -41,7 +41,6 @@ const yamlError = shallowRef('')
 const fieldInput = ref<Record<string, string>>({})
 const newName = shallowRef('')
 const sourceVersion = shallowRef<number>()
-const sourceChoice = shallowRef<'new' | 'derived'>('new')
 const previewUnit = shallowRef<number>()
 const previewEnvironment = shallowRef<number>()
 const platformUnits = shallowRef<LegacyFields[]>([])
@@ -121,10 +120,10 @@ async function inspect(row: LegacyFields) {
     if (!controller.signal.aborted) inspectLoading.value = false
   }
 }
+// A new template starts as a copy of a published one, the 标准工作负载 unless another is chosen.
 function createDialog(version?: number) {
   newName.value = ''
   sourceVersion.value = version
-  sourceChoice.value = version ? 'derived' : 'new'
   error.value = ''
   createOpen.value = true
 }
@@ -133,13 +132,13 @@ async function createBeforeClose() {
   return confirmAction('放弃新建模板？', '当前输入尚未保存，关闭后将丢失。')
 }
 async function create() {
-  if (!canCreate.value || busy.value || !newName.value.trim() || (sourceChoice.value === 'derived' && !sourceVersion.value)) return
+  if (!canCreate.value || busy.value || !newName.value.trim()) return
   busy.value = true
   error.value = ''
   try {
     const result = await api.post<LegacyFields>(base, {
       name: newName.value.trim(), environment_id: props.environmentId,
-      source_version_id: sourceChoice.value === 'derived' ? sourceVersion.value : undefined,
+      source_version_id: sourceVersion.value || undefined,
     })
     createOpen.value = false
     await reload()
@@ -254,7 +253,7 @@ async function saveDraft() {
 }
 async function publish() {
   if (!active.value || !draftWritable.value || dirty.value || busy.value) return
-  if (!await confirmAction('发布模板版本？', '已发布版本可由环境或部署单元选择。')) return
+  if (!await confirmAction('发布模板？', '使用此模板的环境、应用和部署单元都将按新内容渲染，并在下次发布时生效。')) return
   busy.value = true
   error.value = ''
   try {
@@ -264,9 +263,9 @@ async function publish() {
     fill(result.definition)
     await reload()
     emit('published')
-    ElMessage.success('模板版本已发布')
+    ElMessage.success('模板已发布')
   } catch (reason) {
-    error.value = errorMessage(reason, '发布模板版本失败')
+    error.value = errorMessage(reason, '发布模板失败')
   } finally {
     busy.value = false
   }
@@ -314,20 +313,19 @@ async function remove(row: LegacyFields) {
     <div class="panel-heading">
       <h2>{{ environmentId ? '环境模板库' : '工作负载模板库' }}</h2>
       <div v-if="canCreate" class="table-actions">
-        <el-button v-if="environmentId" @click="createDialog(); sourceChoice = 'derived'">从发布版本派生</el-button>
         <el-button type="primary" @click="createDialog()">新建模板</el-button>
       </div>
     </div>
     <el-alert v-if="listError" :title="listError" type="error" :closable="false"><el-button link @click="reload">重试</el-button></el-alert>
     <div v-if="list.length" class="env-sheet-scroll"><table class="env-sheet" aria-label="工作负载模板">
-      <thead><tr><th scope="col">模板名称</th><th scope="col">来源</th><th scope="col">最新版本</th><th scope="col" class="action-column">操作</th></tr></thead>
+      <thead><tr><th scope="col">模板名称</th><th scope="col">来源</th><th scope="col">发布状态</th><th scope="col" class="action-column">操作</th></tr></thead>
       <tbody><tr v-for="row in list" :key="row.id">
         <th scope="row">{{ row.name }}</th>
         <td data-label="来源">{{ row.environment_id ? '当前环境' : row.builtin ? '平台内置' : '平台' }}</td>
-        <td data-label="最新版本">{{ row.version ? 'v' + row.version : '草稿' }}</td>
+        <td data-label="发布状态">{{ row.version ? '已发布 · 共 ' + row.version + ' 次' : '草稿，尚未发布' }}</td>
         <td data-label="操作"><div class="env-row-actions">
           <el-button link type="primary" @click="inspect(row)">查看模板</el-button>
-          <el-button v-if="environmentId && canCreate && row.version_id" link type="primary" @click="createDialog(row.version_id)">派生</el-button>
+          <el-button v-if="canCreate && row.version_id" link type="primary" @click="createDialog(row.version_id)">复制为新模板</el-button>
           <el-dropdown v-if="canRecycle(row)" trigger="click">
             <el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
             <template #dropdown><el-dropdown-menu>
@@ -338,13 +336,13 @@ async function remove(row: LegacyFields) {
       </tr></tbody>
     </table></div>
     <EmptyState v-else-if="!loading && !listError" title="暂无工作负载模板" />
-    <EditorDialog v-model="createOpen" :title="sourceChoice === 'derived' ? '派生环境模板' : '新建工作负载模板'" size="small" :busy="busy" :error="error"
-      :before-close="createBeforeClose" :can-save="canCreate" :confirm-disabled="!newName.trim() || sourceChoice === 'derived' && !sourceVersion" confirm-text="创建草稿" @save="create">
+    <EditorDialog v-model="createOpen" :title="environmentId ? '新建环境模板' : '新建工作负载模板'" size="small" :busy="busy" :error="error"
+      :before-close="createBeforeClose" :can-save="canCreate" :confirm-disabled="!newName.trim()" confirm-text="创建草稿" @save="create">
       <el-form label-position="top">
         <el-form-item label="模板名称" required><el-input v-model="newName" aria-label="模板名称" maxlength="100" /></el-form-item>
-        <el-form-item v-if="sourceChoice === 'derived' && environmentId" label="来源版本" required>
-          <span v-if="sourceVersion" class="muted">已选发布版本 #{{ sourceVersion }}</span>
-          <WorkloadTemplateVersionPicker v-model="sourceVersion" :environment-id="environmentId" :disabled="busy" />
+        <el-form-item label="基于模板">
+          <WorkloadTemplatePicker v-model="sourceVersion" :environment-id="environmentId || 0" :disabled="busy" placeholder="标准工作负载" />
+          <p class="field-help">新模板复制所选模板的最新发布内容，保存草稿并发布后即可在环境、应用或部署单元中选用。</p>
         </el-form-item>
       </el-form>
     </EditorDialog>
@@ -352,12 +350,13 @@ async function remove(row: LegacyFields) {
       :before-close="allowed" :can-save="draftWritable" :confirm-disabled="!dirty || !!yamlError" confirm-text="保存草稿" @save="saveDraft">
       <div v-loading="inspectLoading" class="stack">
         <div class="filter-bar">
-          <el-select :model-value="revision" aria-label="版本历史" placeholder="当前草稿" :disabled="busy" @update:model-value="chooseRevision">
+          <el-select :model-value="revision" aria-label="发布历史" placeholder="当前草稿" :disabled="busy" @update:model-value="chooseRevision">
             <el-option v-if="canEdit" :value="0" label="当前草稿" />
-            <el-option v-for="v in active?.versions || []" :key="v.id" :value="v.id" :label="'v' + v.number" />
+            <el-option v-for="(v, index) in active?.versions || []" :key="v.id" :value="v.id"
+              :label="(index === 0 ? '当前发布' : '历史发布') + ' · ' + formatValue('created_at', v.created_at)" />
           </el-select>
-          <el-tooltip v-if="draftWritable" :disabled="!dirty" content="请先保存草稿后再发布新版本" placement="top">
-            <span><el-button :disabled="dirty || busy" @click="publish">发布新版本</el-button></span>
+          <el-tooltip v-if="draftWritable" :disabled="!dirty" content="请先保存草稿后再发布" placement="top">
+            <span><el-button :disabled="dirty || busy" @click="publish">发布</el-button></span>
           </el-tooltip>
         </div>
         <PublishedWorkload v-if="edition && draft" :edition="edition" :definition="draft" :environment-id="environmentId" :units="units" />

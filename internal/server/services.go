@@ -230,6 +230,9 @@ func (s *Server) serviceRoutes() {
 			if e = s.reserveSpecTarget(q.Context(), tx, id, nid, name, spec); e != nil {
 				return e
 			}
+			if e = followAppArtifact(q.Context(), tx, id); e != nil {
+				return e
+			}
 			edition := int64(1)
 			if spec["mode"] == "managed" {
 				edition, err = s.defaultWorkloadVersion(store.ReadTransaction(q.Context(), tx), store.Int(scope["environment_id"]), aid)

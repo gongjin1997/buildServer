@@ -553,6 +553,12 @@ func restoreRecycleObject(ctx context.Context, tx *sql.Tx, actor int64, object r
 			}
 		}
 	}
+	if object.Type == "service" {
+		// A restored unit that follows its application uses the application's artifact as it is now.
+		if err = followAppArtifact(ctx, tx, object.ID); err != nil {
+			return err
+		}
+	}
 	if object.Type == "config_field" && object.row["category"] == "request" && store.Int(object.row["app_id"]) == 0 {
 		if err = updateRequestFromCatalog(ctx, tx, object.ScopeID, actor, object.row, ""); err != nil {
 			return err

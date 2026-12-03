@@ -11,7 +11,7 @@ defineEmits<{ retry: [] }>()
 <template>
   <section class="wizard-template" :class="{ 'has-template': summary }" aria-label="部署模板" :aria-busy="loading">
     <div v-if="summary" class="template-info">
-      <div class="template-heading"><strong>{{ summary.name }}</strong><span>v{{ summary.version }}</span><small>{{ summary.source }}</small></div>
+      <div class="template-heading"><strong>{{ summary.name }}</strong><small>{{ summary.source }} · 使用最新发布</small></div>
       <RouterLink :to="link">查看模板</RouterLink>
       <ul v-if="summary.objects.length" aria-label="模板对象"><li v-for="(object, index) in summary.objects" :key="index">{{ object }}</li></ul>
     </div>

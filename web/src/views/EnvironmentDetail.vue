@@ -2,14 +2,13 @@
 import type { Environment } from '@/api/generated'
 import { computed, defineAsyncComponent, onScopeDispose, provide, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
-import { ArrowDown, ArrowLeft, House, MoreFilled } from '@element-plus/icons-vue'
+import { ArrowLeft, House, MoreFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { LegacyFields } from '@/api/legacy'
 import { useSession } from '@/stores/session'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { editorReturnLabel } from '@/composables/useEditorPages'
-import EditorDialog from '@/components/EditorDialog.vue'
 import { environmentIdentityKey } from '@/composables/environmentIdentity'
 import { confirmAction } from '@/composables/workflow'
 import { configDeliveryLabel, platformName } from '@/domain/environment'
@@ -20,7 +19,6 @@ import PageHeader from '@/components/PageHeader.vue'
 const EnvironmentInfoEditor = defineAsyncComponent(() => import('@/components/EnvironmentInfoEditor.vue'))
 const EnvironmentOverview = defineAsyncComponent(() => import('@/components/EnvironmentOverview.vue'))
 const EnvironmentRenderConfig = defineAsyncComponent(() => import('@/components/EnvironmentRenderConfig.vue'))
-const EnvironmentCatalog = defineAsyncComponent(() => import('@/components/EnvironmentCatalog.vue'))
 const EnvironmentSlotEditor = defineAsyncComponent(() => import('@/components/EnvironmentSlotEditor.vue'))
 const EnvironmentRequest = defineAsyncComponent(() => import('@/components/EnvironmentRequest.vue'))
 const EnvironmentNamespaces = defineAsyncComponent(() => import('@/components/EnvironmentNamespaces.vue'))
@@ -59,7 +57,7 @@ const profiles = computed(() => session.can('environment.config', 'config.manage
 const canPublish = computed(() => session.user?.deploy_enabled && session.can('deploy.view', 'environment.config'))
 const canViewUnits = computed(() => session.can('namespace.view', 'app.view', 'service.create', 'service.config'))
 // The environment page follows the delivery main line: overview → infrastructure → deployment units →
-// configuration → release. Tools that are not part of daily work (CCE baseline, legacy config sets, preset
+// configuration → release. Tools that are not part of daily work (CCE baseline, legacy config sets, catalog
 // migration) live in the "更多" menu.
 type Panel = { key: string; label: string; show: boolean; parent?: string }
 const sections = computed(() =>
@@ -80,7 +78,7 @@ const sections = computed(() =>
       label: '部署单元',
       panels: [
         { key: 'units', label: '资源绑定', show: canViewUnits.value },
-        { key: 'templates', label: '应用预置', show: canViewUnits.value || profiles.value },
+        { key: 'templates', label: '部署模板', show: canViewUnits.value || profiles.value },
       ],
     },
     {
@@ -198,60 +196,8 @@ watch(
   },
   { immediate: true },
 )
-const presetChoices = ref<LegacyFields[]>([]),
-  presetChoice = ref<number>(),
-  presetDiff = ref<LegacyFields>(),
-  presetOpen = ref(false),
-  presetError = ref('')
 const upgrade = ref<LegacyFields>(),
   governanceBusy = ref(false)
-async function choosePreset() {
-  if (governanceBusy.value) return
-  governanceBusy.value = true
-  error.value = ''
-  presetError.value = ''
-  try {
-    const items: LegacyFields[] = []
-    let total = 1
-    while (items.length < total) {
-      const page = await api.get<LegacyFields>('/api/presets', { limit: 100, offset: items.length })
-      if (!page.items.length) break
-      items.push(...page.items)
-      total = page.total
-    }
-    presetChoices.value = items
-    presetChoice.value = env.value?.preset_id || undefined
-    presetDiff.value = undefined
-    presetOpen.value = true
-  } catch (e) {
-    error.value = errorMessage(e, '加载预置列表失败')
-  } finally {
-    governanceBusy.value = false
-  }
-}
-async function applyTemplate() {
-  const preset = presetChoices.value.find((p) => p.id === presetChoice.value)
-  if (!preset || governanceBusy.value) return
-  governanceBusy.value = true
-  presetError.value = ''
-  try {
-    const body = { preset_id: preset.id, preset_version: preset.version }
-    if (!presetDiff.value) {
-      presetDiff.value = await api.post<LegacyFields>(base.value + '/apply-preset/preview', body)
-      return
-    }
-    await api.post(base.value + '/apply-preset', { ...body, checksum: presetDiff.value.checksum })
-    presetOpen.value = false
-    workspace.invalidate()
-    await load()
-    ElMessage.success('环境预置已应用')
-  } catch (e) {
-    presetError.value = errorMessage(e, '套用环境预置失败')
-    presetDiff.value = undefined
-  } finally {
-    governanceBusy.value = false
-  }
-}
 async function inspectDirectory() {
   if (governanceBusy.value) return
   governanceBusy.value = true
@@ -416,7 +362,6 @@ function namespacesUpdated() {
                 <span class="muted">环境目录 v{{ env.catalog_version }} · {{ env.isolation_status === 'ready' ? '独立配置' : env.isolation_message || '等待迁移' }}</span>
               </div>
               <div class="table-actions">
-                <el-button :loading="governanceBusy" @click="choosePreset">套用环境预置</el-button>
                 <el-button :loading="governanceBusy" @click="inspectDirectory">检查目录更新</el-button>
                 <el-button v-if="env.isolation_status === 'review'" :loading="governanceBusy" @click="retryIsolation">重新校验迁移</el-button>
                 <el-button :loading="governanceBusy" @click="migration">配置迁移检查</el-button>
@@ -473,27 +418,5 @@ function namespacesUpdated() {
       </div>
       </section>
     </template>
-    <EditorDialog v-model="presetOpen" title="套用环境预置" :size="presetDiff ? 'medium' : 'small'" :confirm-text="presetDiff ? '应用差异' : '预览差异'"
-      :confirm-disabled="!presetChoice" :busy="governanceBusy" :error="presetError" @save="applyTemplate">
-      <el-select
-        v-model="presetChoice"
-        aria-label="环境预置"
-        filterable
-        placeholder="选择预置"
-        @change="presetDiff = undefined; presetError = ''"
-        ><el-option v-for="p in presetChoices" :key="p.id" :value="p.id" :label="p.name + ' · v' + p.version"
-      /></el-select>
-      <div v-if="presetDiff">
-        <p>目标版本 v{{ presetDiff.to }} · 配置差异 {{ presetDiff.changes.length }} 项</p>
-        <ul>
-          <li v-for="r in presetDiff.changes" :key="r.set + '/' + r.key">
-            {{ r.set }} / {{ r.key }} · {{ formatValue('action', r.action) }}
-          </li>
-        </ul>
-        <p>
-          资源要求 {{ presetDiff.previous_resources.length }} → {{ presetDiff.required_resources.length }} 项
-        </p>
-      </div>
-    </EditorDialog>
   </div>
 </template>

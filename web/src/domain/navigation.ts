@@ -25,7 +25,6 @@ export const environmentTools: NavItem[] = [
     permission: ['config.manage', 'environment.config', 'namespace.view', 'project.view'],
     icon: 'sliders-horizontal',
   },
-  { path: '/presets', title: '环境预置', permission: ['config.manage', 'environment.config'], icon: 'files' },
   { path: '/certificates', title: '证书', permission: ['certificate.view'], icon: 'file-key' },
   // /clusters 只保留给旧链接重定向（→ /connections?tab=clusters）与面包屑映射，集群维护在基础设施连接页。
   { path: '/clusters', title: '集群', permission: ['cluster.manage'], icon: 'network' },
@@ -95,7 +94,7 @@ const connections: NavItem = {
   path: '/connections', title: '基础设施', permission: ['cluster.manage', 'settings.manage'], icon: 'network', globalOnly: true,
 }
 const templates: NavItem = {
-  path: '/templates', title: '配置模板', permission: ['config.manage', 'environment.config'], icon: 'files',
+  path: '/templates', title: '配置模板', permission: ['config.manage'], icon: 'files', globalOnly: true,
 }
 
 interface MenuSection {
@@ -214,7 +213,8 @@ export function platformRedirect(path: string, query: import('vue-router').Locat
   if (path === '/settings' && (tab === 'clusters' || tab === 'registry') || path === '/clusters' || path === '/registries') {
     return { path: '/connections', query: { ...context, tab: path === '/clusters' || tab === 'clusters' ? 'clusters' : 'registry' } }
   }
+  // 环境预置 is retired; its old links open the template library.
   if (path === '/settings' && (tab === 'presets' || tab === 'workload-templates') || path === '/presets' || path === '/workload-templates') {
-    return { path: '/templates', query: { ...context, tab: path === '/workload-templates' || tab === 'workload-templates' ? 'workload-templates' : 'presets' } }
+    return { path: '/templates', query: { ...context, tab: 'workload-templates' } }
   }
 }

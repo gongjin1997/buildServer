@@ -55,8 +55,9 @@ it('ERP 任务详情显示固定连接和实际归档 JAR 的摘要', async () =
     root_base_digest: rootDigest, base_image: 'base.example/team/java@' + rootDigest,
     files: [{ name: 'orders.jar', size: 128, digest: artifactDigest }],
   })
-  expect(wrapper.text()).toContain('基础镜像源 · v5')
-  expect(wrapper.text()).toContain('推送仓 · v3')
+  expect(wrapper.text()).toContain('基础镜像源')
+  expect(wrapper.text()).toContain('推送仓')
+  expect(wrapper.text()).not.toContain('· v3')
   expect(wrapper.text()).toContain('orders.jar · 128 字节')
   expect(wrapper.text()).toContain(artifactDigest)
 })

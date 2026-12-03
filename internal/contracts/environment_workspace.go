@@ -194,6 +194,7 @@ type WorkloadTemplateInfo struct {
 	Name          string              `json:"name"`
 	EnvironmentID *int64              `json:"environment_id,omitempty"`
 	Builtin       bool                `json:"builtin"`
+	BuiltinKey    string              `json:"builtin_key,omitempty"`
 	Version       int64               `json:"version"`
 	VersionID     *int64              `json:"version_id,omitempty"`
 	DraftVersion  int64               `json:"draft_version"`

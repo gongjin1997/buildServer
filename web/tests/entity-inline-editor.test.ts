@@ -105,26 +105,3 @@ it('从链接定位跨页记录，取消后重新编辑显示已保存内容', a
     expect(view.get<HTMLInputElement>('section[aria-label="编辑记录"] input[placeholder="请输入名称"]').element.value).toBe('结算应用')
   } finally { view.unmount() }
 })
-
-it('修改预置基本信息时保留完整配置和版本', async () => {
-  const preset = {
-    id: 4, name: '测试预置', version: 3, description: '原说明',
-    profile_template: { server_port: 8080 },
-    default_config_sets: [{ kind: 'secret_env', entries: [{ key: 'TOKEN', placeholder: true }] }],
-    required_resources: [{ type: 'redis', required: true }],
-  }
-  vi.mocked(api.get).mockImplementation(async path => (path.endsWith('/4') ? preset : { items: [preset], total: 1 }) as never)
-  const { view } = await mountList('presets')
-  try {
-    await view.findAll('button').find(button => button.text() === '编辑')!.trigger('click')
-    await flushPromises()
-    const editor = view.get('section[aria-label="编辑记录"]')
-    await editor.get('input[placeholder="请输入说明"]').setValue('自定义说明')
-    await view.get('.record-editor-actions').findAll('button').find(button => button.text() === '保存')!.trigger('click')
-    await flushPromises()
-    expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/presets/4', expect.objectContaining({
-      description: '自定义说明', base_version: 3, profile_template: preset.profile_template,
-      default_config_sets: preset.default_config_sets, required_resources: preset.required_resources,
-    }))
-  } finally { view.unmount() }
-})

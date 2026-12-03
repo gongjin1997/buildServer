@@ -11,21 +11,35 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-const templateSelect = `SELECT t.id,t.name,t.environment_id,t.builtin,t.source_version_id,t.draft_version,t.version,v.id AS version_id FROM workload_templates t LEFT JOIN workload_template_versions v ON v.template_id=t.id AND v.number=t.version`
-const templateVersionSelect = `SELECT v.id,v.template_id,v.number,v.definition,v.created_at,t.name,t.environment_id,t.builtin FROM workload_template_versions v JOIN workload_templates t ON t.id=v.template_id`
+const templateSelect = `SELECT t.id,t.name,t.environment_id,t.builtin,t.builtin_key,t.source_version_id,t.draft_version,t.version,v.id AS version_id FROM workload_templates t LEFT JOIN workload_template_versions v ON v.template_id=t.id AND v.number=t.version`
+const templateVersionSelect = `SELECT v.id,v.template_id,v.number,v.definition,v.created_at,t.name,t.environment_id,t.builtin,t.builtin_key FROM workload_template_versions v JOIN workload_templates t ON t.id=v.template_id`
 
-const currentBuiltinVersion = "(SELECT v.id FROM workload_template_versions v JOIN workload_templates t ON t.id=v.template_id AND v.number=t.version WHERE t.builtin=TRUE AND t.id=1)"
+// currentBuiltinVersion is the platform's 标准工作负载 (XAC's workload) as it is now: the default of every environment,
+// application and unit that has not chosen a template.
+const currentBuiltinVersion = "(SELECT v.id FROM workload_template_versions v JOIN workload_templates t ON t.id=v.template_id AND v.number=t.version WHERE t.builtin=TRUE AND t.builtin_key='standard')"
+
+// renderedVersion maps a stored template reference to the version that renders: an environment, application or unit
+// names a template and always uses its latest published version (history is for editors only). The retired ERP
+// template renders the 标准工作负载; its version 1 is the layout of units that predate templates and stays as it is.
+const renderedVersion = `(SELECT CASE
+	WHEN ct.builtin_key='erp' AND c.number=1 THEN c.id
+	WHEN ct.builtin_key='erp' THEN ` + currentBuiltinVersion + `
+	ELSE COALESCE((SELECT lv.id FROM workload_template_versions lv JOIN workload_templates lt ON lt.id=lv.template_id AND lv.number=lt.version
+		WHERE lt.id=c.template_id AND lt.version>0 AND lt.deleted_at IS NULL), c.id) END
+	FROM workload_template_versions c JOIN workload_templates ct ON ct.id=c.template_id WHERE c.id=COALESCE(NULLIF(CAST($1 AS bigint),0),` + currentBuiltinVersion + `))`
 
 func (s *Server) workloadVersion(ctx context.Context, env, id int64) (store.Row, error) {
-	v, err := s.DB.One(ctx, templateVersionSelect+" WHERE v.id=COALESCE(NULLIF(CAST($1 AS bigint),0),"+currentBuiltinVersion+") AND (t.environment_id IS NULL OR t.environment_id=$2)", id, env)
+	v, err := s.DB.One(ctx, templateVersionSelect+" WHERE v.id="+renderedVersion+" AND (t.environment_id IS NULL OR t.environment_id=$2)", id, env)
 	if err == nil {
 		v["definition"] = store.Object(v["definition"])
 	}
 	return v, err
 }
 
+// selectableWorkloadVersion resolves a template choice (any version of it; 0 for the 标准工作负载) to the template's
+// current version, which a new reference stores. The retired ERP template cannot be chosen.
 func selectableWorkloadVersion(ctx context.Context, tx *sql.Tx, env, id int64) (store.Row, error) {
-	v, err := store.One(ctx, tx, templateVersionSelect+" WHERE v.id=COALESCE(NULLIF(CAST($1 AS bigint),0),"+currentBuiltinVersion+") AND (t.environment_id IS NULL OR t.environment_id=$2) AND t.deleted_at IS NULL FOR UPDATE OF t", id, env)
+	v, err := store.One(ctx, tx, templateVersionSelect+" WHERE v.template_id=(SELECT template_id FROM workload_template_versions WHERE id=COALESCE(NULLIF(CAST($1 AS bigint),0),"+currentBuiltinVersion+")) AND v.number=t.version AND t.builtin_key<>'erp' AND (t.environment_id IS NULL OR t.environment_id=$2) AND t.deleted_at IS NULL FOR UPDATE OF t", id, env)
 	if err == nil {
 		v["definition"] = store.Object(v["definition"])
 	}
@@ -50,9 +64,11 @@ func (s *Server) defaultWorkloadVersion(ctx context.Context, env, app int64) (in
 	return store.Int(environment["edition"]), nil
 }
 
-// V1 inherited every native object and was published before template overlays were applied.
+// The first version of the retired ERP template inherited every native object and was published before template
+// overlays were applied; it is the layout of units that predate templates. (The 标准工作负载's first version is a
+// template like any other.)
 func legacyBuiltin(v store.Row) bool {
-	return store.Bool(v["builtin"]) && store.Int(v["number"]) == 1 && !store.Bool(v["draft"])
+	return store.String(v["builtin_key"]) == "erp" && store.Int(v["number"]) == 1 && !store.Bool(v["draft"])
 }
 func (s *Server) templateAccess(q *Request, env int64, write bool) bool {
 	if env != 0 {
@@ -71,7 +87,8 @@ func (s *Server) workloadTemplateRoutes() {
 		if !s.templateAccess(q, env, false) {
 			return nil, forbidden()
 		}
-		rows, e := s.DB.Query(q.Context(), templateSelect+" WHERE t.deleted_at IS NULL AND (t.environment_id IS NULL OR t.environment_id=$1) ORDER BY t.builtin DESC,t.name,t.id", env)
+		// The retired ERP template is no longer offered; units still on its first version keep rendering it.
+		rows, e := s.DB.Query(q.Context(), templateSelect+" WHERE t.deleted_at IS NULL AND t.builtin_key<>'erp' AND (t.environment_id IS NULL OR t.environment_id=$1) ORDER BY t.builtin DESC,t.name,t.id", env)
 		return page(q, rows), e
 	})
 	s.Handle("POST", root, "authenticated", false, false, func(q *Request) (any, error) {

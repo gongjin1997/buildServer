@@ -82,7 +82,7 @@ func (c cceConnection) targetDigest(server string) string {
 
 func (s *Server) openClusterCredential(encrypted string) (store.Row, cceConnection, error) {
 	if encrypted == "" {
-		return nil, cceConnection{}, invalid("集群连接尚未配置")
+		return nil, cceConnection{}, fail(400, "CLUSTER_UNCONFIGURED", "集群连接尚未配置，请平台管理员在「基础设施 → 集群」中填写连接凭据")
 	}
 	clear, err := s.Box.Decrypt(encrypted)
 	if err != nil {

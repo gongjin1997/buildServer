@@ -109,6 +109,9 @@ func (s *Server) insertDraftUnit(ctx context.Context, tx *sql.Tx, actor, env int
 	if err = s.reserveTarget(ctx, tx, id, w.NamespaceID, w.Kind, w.Name, w.Container, w.UID, "image_only"); err != nil {
 		return 0, err
 	}
+	if err = followAppArtifact(ctx, tx, id); err != nil {
+		return 0, err
+	}
 	rev, err := store.Insert(ctx, tx, "service_revisions", store.Row{"service_id": id, "number": 1, "spec_json": store.JSON(store.Row{"mode": "image_only", "target": target}), "created_by": actor, "created_at": now()})
 	if err != nil {
 		return 0, err

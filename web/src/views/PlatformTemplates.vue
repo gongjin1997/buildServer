@@ -7,16 +7,13 @@ import SectionNav from '@/components/SectionNav.vue'
 import ArtifactSourceEditor from '@/components/ArtifactSourceEditor.vue'
 import WorkloadTemplateLibrary from '@/components/WorkloadTemplateLibrary.vue'
 import { useSession } from '@/stores/session'
-import EntityList from './EntityList.vue'
 
 const session = useSession(), route = useRoute(), router = useRouter()
-const presets = ref<InstanceType<typeof EntityList>>()
 const artifact = ref<InstanceType<typeof ArtifactSourceEditor>>()
 const library = ref<InstanceType<typeof WorkloadTemplateLibrary>>()
-const sections = computed(() => [
-  ...(session.can('config.manage','environment.config') ? [{ key: 'presets', title: '环境预置', icon: Document }] : []),
-  ...(session.global('config.manage') ? [{ key: 'workload-templates', title: '工作负载模板', icon: Cpu }, { key: 'artifact-template', title: '应用配置制品模板', icon: Document }] : []),
-])
+const sections = computed(() => session.global('config.manage') ? [
+  { key: 'workload-templates', title: '工作负载模板', icon: Cpu }, { key: 'artifact-template', title: '应用配置制品模板', icon: Document },
+] : [])
 const tab = computed(() => sections.value.find((item) => item.key === route.query.tab)?.key || sections.value[0]?.key || '')
 const environmentReturn = computed(() => {
   const { return_environment, project_id, app_id } = route.query
@@ -29,8 +26,7 @@ function select(key: string) {
   void router.push({ query: { ...query, tab: key } })
 }
 function reload() {
-  if (tab.value === 'artifact-template') return artifact.value?.reload()
-  return tab.value === 'presets' ? presets.value?.reload() : library.value?.reload()
+  return tab.value === 'artifact-template' ? artifact.value?.reload() : library.value?.reload()
 }
 </script>
 
@@ -39,8 +35,7 @@ function reload() {
     <PageHeader title="配置模板" :refresh="reload" />
     <SectionNav v-if="sections.length > 1" label="模板分类" :items="sections" :selected="tab" @select="select" />
     <RouterLink v-if="environmentReturn" :to="environmentReturn">返回所属环境</RouterLink>
-    <EntityList v-if="tab === 'presets'" ref="presets" entity="presets" />
-    <ArtifactSourceEditor v-else-if="tab === 'artifact-template'" ref="artifact" />
+    <ArtifactSourceEditor v-if="tab === 'artifact-template'" ref="artifact" />
     <WorkloadTemplateLibrary v-else-if="tab === 'workload-templates'" ref="library" />
   </div>
 </template>

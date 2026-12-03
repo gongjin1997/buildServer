@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-const artifactPublicColumns = "id,app_id,version,digest,manifest,created_at,created_by"
+const artifactPublicColumns = "id,app_id,service_id,version,digest,manifest,created_at,created_by"
 
 func publicArtifact(r store.Row) store.Row {
 	m := store.Object(r["manifest"])
@@ -31,16 +32,6 @@ func (s *Server) configArtifact(ctx context.Context, app, id int64) (*configarti
 	}
 	return s.decodeDraftPack(row["content_encrypted"])
 }
-func checkArtifactID(ctx context.Context, db store.Queryer, app, id int64) error {
-	if id == 0 {
-		return nil
-	}
-	_, err := store.One(ctx, db, "SELECT id FROM app_config_artifacts WHERE app_id=$1 AND id=$2", app, id)
-	if err == sql.ErrNoRows {
-		return invalid("请选择本应用的配置制品版本")
-	}
-	return err
-}
 func (s *Server) artifactRoutes() {
 	s.artifactEditorRoutes()
 	path := "/api/apps/{id}/config-artifacts"
@@ -52,7 +43,8 @@ func (s *Server) artifactRoutes() {
 		if !q.User.In("project", store.Int(app["project_id"]), "app.view") {
 			return nil, missing()
 		}
-		rows, e := s.DB.Query(q.Context(), "SELECT "+artifactPublicColumns+" FROM app_config_artifacts WHERE app_id=$1 ORDER BY id DESC", q.ID())
+		// The application's history: what it published, newest first, marking the artifact its units follow.
+		rows, e := s.DB.Query(q.Context(), "SELECT "+artifactPublicColumns+",(id=$2) AS current FROM app_config_artifacts WHERE app_id=$1 AND service_id IS NULL ORDER BY id DESC", q.ID(), store.Int(app["config_artifact_id"]))
 		for _, row := range rows {
 			publicArtifact(row)
 		}
@@ -62,6 +54,7 @@ func (s *Server) artifactRoutes() {
 	for _, method := range []string{"GET", "PUT"} {
 		s.Handle(method, "/api/services/{id}/config-artifact", "authenticated", false, false, s.serviceArtifact)
 	}
+	s.unitArtifactRoutes()
 }
 func (s *Server) uploadConfigArtifact(q *Request) (any, error) {
 	ctx := q.Context()
@@ -141,7 +134,12 @@ func (s *Server) uploadConfigArtifact(q *Request) (any, error) {
 		if _, err := store.One(ctx, tx, "SELECT id FROM apps WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", q.ID()); err != nil {
 			return err
 		}
-		result, created, e = s.createArtifactVersion(ctx, tx, q.ID(), q.User.ID(), pack)
+		result, created, e = s.createArtifactVersion(ctx, tx, q.ID(), q.User.ID(), pack, 0)
+		if e != nil {
+			return e
+		}
+		// An imported package is published: the application's units follow it from now on.
+		_, e = publishAppArtifact(ctx, tx, q.ID(), store.Int(result["id"]))
 		return e
 	})
 	if e != nil {
@@ -153,8 +151,9 @@ func (s *Server) uploadConfigArtifact(q *Request) (any, error) {
 	return publicArtifact(result), nil
 }
 
-// Caller holds the application row lock. Every input format uses the same version identity and manifest.
-func (s *Server) createArtifactVersion(ctx context.Context, tx *sql.Tx, appID, actor int64, pack *configartifact.Package) (store.Row, bool, error) {
+// Caller holds the application row lock. Every input format uses the same version identity and manifest. A unit's
+// own copy records the unit (service) it was saved for.
+func (s *Server) createArtifactVersion(ctx context.Context, tx *sql.Tx, appID, actor int64, pack *configartifact.Package, service int64) (store.Row, bool, error) {
 	rows, err := store.Query(ctx, tx, "SELECT "+artifactPublicColumns+" FROM app_config_artifacts WHERE app_id=$1 AND version=$2", appID, pack.Version)
 	if err != nil {
 		return nil, false, err
@@ -180,7 +179,7 @@ func (s *Server) createArtifactVersion(ctx context.Context, tx *sql.Tx, appID, a
 	if err != nil {
 		return nil, false, err
 	}
-	id, err := store.Insert(ctx, tx, "app_config_artifacts", store.Row{"app_id": appID, "version": pack.Version, "digest": pack.Digest, "manifest": store.JSON(manifest), "content_encrypted": cipher, "created_by": actor})
+	id, err := store.Insert(ctx, tx, "app_config_artifacts", store.Row{"app_id": appID, "service_id": nullable(service), "version": pack.Version, "digest": pack.Digest, "manifest": store.JSON(manifest), "content_encrypted": cipher, "created_by": actor})
 	if err != nil {
 		return nil, false, err
 	}
@@ -207,16 +206,25 @@ func (s *Server) serviceArtifact(q *Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := m["config_artifact_version_id"]; !ok {
-			return nil, invalid("请指定配置制品版本，0 表示通用配置")
+		// mode "follow" returns the unit to its application's artifact; an artifact id from the application's or
+		// the unit's history becomes the unit's own (0: none). Without either only the runtime sources change.
+		follow := m["mode"] == "follow"
+		raw, pinned := m["config_artifact_version_id"]
+		if m["mode"] != nil && !follow {
+			return nil, invalid("无法识别的配置制品方式")
 		}
-		number, numeric := m["config_artifact_version_id"].(json.Number)
-		id, parseErr := number.Int64()
-		if !numeric || parseErr != nil || id < 0 {
-			return nil, invalid("配置版本必须是非负整数")
+		var id int64
+		if pinned && !follow {
+			number, numeric := raw.(json.Number)
+			parsed, parseErr := number.Int64()
+			if !numeric || parseErr != nil || parsed < 0 {
+				return nil, invalid("配置制品必须是非负整数")
+			}
+			id = parsed
 		}
-		if v, provided := m["runtime_sources"]; provided {
-			if _, ok := v.(map[string]any); !ok {
+		_, sourcesGiven := m["runtime_sources"]
+		if sourcesGiven {
+			if _, ok := m["runtime_sources"].(map[string]any); !ok {
 				return nil, invalid("运行期来源格式无效")
 			}
 		}
@@ -224,20 +232,41 @@ func (s *Server) serviceArtifact(q *Request) (any, error) {
 		if len(sources) > 6000 {
 			return nil, invalid("运行期引用过多")
 		}
+		mode := "own"
 		err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
-			r, err := store.One(ctx, tx, "SELECT unit_version,current_revision_id FROM services WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", q.ID())
+			app := store.Int(svc["app_id"])
+			current, err := store.One(ctx, tx, "SELECT config_artifact_id FROM apps WHERE id=$1 FOR UPDATE", app)
+			if err != nil {
+				return err
+			}
+			r, err := store.One(ctx, tx, "SELECT unit_version,current_revision_id,config_artifact_version_id,config_artifact_own,artifact_runtime_sources FROM services WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", q.ID())
 			if err != nil {
 				return err
 			}
 			if store.Int(r["unit_version"]) != store.Int(m["base_version"]) || store.Int(r["current_revision_id"]) != store.Int(svc["current_revision_id"]) {
 				return conflict("服务配置已更新，请刷新")
 			}
-			if err = checkArtifactID(ctx, tx, store.Int(svc["app_id"]), id); err != nil {
-				return err
+			target, own := store.Int(r["config_artifact_version_id"]), store.Bool(r["config_artifact_own"])
+			switch {
+			case follow:
+				target, own = store.Int(current["config_artifact_id"]), false
+			case pinned:
+				if id > 0 {
+					if _, err := store.One(ctx, tx, "SELECT id FROM app_config_artifacts WHERE app_id=$1 AND id=$2 AND (service_id IS NULL OR service_id=$3)", app, id, q.ID()); err != nil {
+						if errors.Is(err, sql.ErrNoRows) {
+							return invalid("请选择本应用或本服务的配置制品")
+						}
+						return err
+					}
+				}
+				target, own = id, true
+			}
+			if !own {
+				mode = "follow"
 			}
 			allowed := map[string]bool{}
-			if id > 0 {
-				v, err := store.One(ctx, tx, "SELECT manifest FROM app_config_artifacts WHERE id=$1", id)
+			if target > 0 {
+				v, err := store.One(ctx, tx, "SELECT manifest FROM app_config_artifacts WHERE id=$1", target)
 				if err != nil {
 					return err
 				}
@@ -245,36 +274,70 @@ func (s *Server) serviceArtifact(q *Request) (any, error) {
 					allowed[k] = true
 				}
 			}
+			if !sourcesGiven {
+				// Kept sources describe references the artifact in use still declares.
+				sources = store.Row{}
+				for k, v := range store.Object(r["artifact_runtime_sources"]) {
+					if allowed[k] {
+						sources[k] = v
+					}
+				}
+			}
 			for k, v := range sources {
 				if !allowed[k] || (v != "app" && v != "image" && v != "external") {
 					return invalid("运行期来源须对应普通制品已声明的引用")
 				}
 			}
-			var target any
-			if id != 0 {
-				target = id
-			}
-			_, err = tx.ExecContext(ctx, "UPDATE services SET config_artifact_version_id=$1,artifact_runtime_sources=$2,unit_version=unit_version+1,updated_at=CURRENT_TIMESTAMP WHERE id=$3", target, store.JSON(sources), q.ID())
+			_, err = tx.ExecContext(ctx, "UPDATE services SET config_artifact_version_id=$1,config_artifact_own=$2,artifact_runtime_sources=$3,unit_version=unit_version+1,updated_at=CURRENT_TIMESTAMP WHERE id=$4", nullable(target), own, store.JSON(sources), q.ID())
 			return err
 		})
 		if err != nil {
 			return nil, err
 		}
-		q.AuditContext("service.config_artifact.select", q.ID(), store.Row{"scope_type": "namespace", "scope_id": svc["namespace_id"], "object_name": svc["name"], "changed_fields": []string{"config_artifact_version_id", "runtime_sources"}})
+		q.AuditContext("service.config_artifact.select", q.ID(), store.Row{"scope_type": "namespace", "scope_id": svc["namespace_id"], "object_name": svc["name"], "mode": mode, "changed_fields": []string{"config_artifact_version_id", "runtime_sources"}})
 		svc, err = s.service(ctx, q.ID())
 		if err != nil {
 			return nil, err
 		}
 	}
-	result := store.Row{"config_artifact_version_id": svc["config_artifact_version_id"], "base_version": svc["unit_version"], "runtime_sources": store.Object(svc["artifact_runtime_sources"]), "app_id": svc["app_id"], "can_edit": s.serviceAllowed(q, svc, "service.config") && store.Object(svc["spec"])["mode"] != "image_only"}
-	// Namespace operators may select an existing configuration without gaining access to the product tree.
-	rows, err := s.DB.Query(ctx, "SELECT "+artifactPublicColumns+" FROM app_config_artifacts WHERE app_id=$1 ORDER BY id DESC", svc["app_id"])
+	return s.unitArtifactState(q, svc)
+}
+
+// unitArtifactState describes the artifact a unit uses: its own or, following the application, the application's
+// current one, together with the unit's history of own copies.
+func (s *Server) unitArtifactState(q *Request, svc store.Row) (store.Row, error) {
+	ctx := q.Context()
+	own := store.Bool(svc["config_artifact_own"])
+	mode := "follow"
+	if own {
+		mode = "own"
+	}
+	editable := s.serviceAllowed(q, svc, "service.config") && store.Object(svc["spec"])["mode"] != "image_only" && store.Int(svc["app_id"]) > 0
+	result := store.Row{"config_artifact_version_id": svc["config_artifact_version_id"], "base_version": svc["unit_version"], "runtime_sources": store.Object(svc["artifact_runtime_sources"]), "app_id": svc["app_id"], "can_edit": editable, "mode": mode, "history": []store.Row{}}
+	// Namespace operators see what the unit uses without gaining access to the product tree.
+	one := func(query string, args ...any) (store.Row, error) {
+		rows, err := s.DB.Query(ctx, "SELECT "+artifactPublicColumns+" FROM app_config_artifacts WHERE "+query, args...)
+		if err != nil || len(rows) == 0 {
+			return nil, err
+		}
+		return publicArtifact(rows[0]), nil
+	}
+	var err error
+	if id := store.Int(svc["config_artifact_version_id"]); id > 0 {
+		if result["artifact"], err = one("id=$1", id); err != nil {
+			return nil, err
+		}
+	}
+	if result["app_artifact"], err = one("id=(SELECT config_artifact_id FROM apps WHERE id=$1)", svc["app_id"]); err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(ctx, "SELECT "+artifactPublicColumns+" FROM app_config_artifacts WHERE app_id=$1 AND service_id=$2 ORDER BY id DESC LIMIT 30", svc["app_id"], svc["id"])
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
 		publicArtifact(row)
 	}
-	result["versions"] = rows
+	result["history"] = rows
 	return result, nil
 }

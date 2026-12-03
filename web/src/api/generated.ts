@@ -17,14 +17,14 @@ export type AppBindingWrite = { "app_id": number; "bindings"?: Array<UnitBinding
 export type AppTemplateWrite = { "base_version": number; "certificate_refs": Array<UnitCertificate>; "config_artifact_version_id"?: number | null; "required_params": Array<string>; "required_resources": Array<string>; "secret_refs": Array<string>; "workload_kind": string; "workload_template_version_id"?: number | null };
 export type ApprovalDecisionResult = { "ok": boolean };
 export type ApprovalRecord = { "comment": string; "decision": string; "display_name": string; "id": number };
-export type ArtifactDraftPublish = { "base_version": number; "template_version": number; "version": string };
+export type ArtifactDraftPublish = { "base_version": number; "template_version": number; "version"?: string };
 export type ArtifactDraftRevision = { "base_version": number; "template_version": number };
 export type ArtifactEditor = { "can_reveal": boolean; "files": Record<string, ArtifactEditorFile>; "origin": string; "template_version": number; "version": number };
 export type ArtifactEditorFile = { "bytes": number; "count": number; "protected": boolean; "text"?: string | null };
 export type ArtifactEditorWrite = { "base_version": number; "files": Record<string, string | null>; "template_version": number };
 export type ArtifactManifest = { "files": Record<string, string>; "global_count": number; "global_version": string; "ordinary_refs": Array<string>; "secret_count": number; "secret_version": string; "sensitive_refs": Array<string> };
-export type ArtifactSelection = { "app_id": number; "base_version": number; "can_edit": boolean; "config_artifact_version_id": number | null; "runtime_sources": Record<string, string>; "versions": Array<ConfigArtifactInfo> };
-export type ArtifactSelectionWrite = { "base_version": number; "config_artifact_version_id": number; "runtime_sources": Record<string, string> };
+export type ArtifactSelection = { "app_artifact"?: ConfigArtifactInfo | null; "app_id": number; "artifact"?: ConfigArtifactInfo | null; "base_version": number; "can_edit": boolean; "config_artifact_version_id": number | null; "history": Array<ConfigArtifactInfo>; "mode": string; "runtime_sources": Record<string, string> };
+export type ArtifactSelectionWrite = { "base_version": number; "config_artifact_version_id"?: number | null; "mode"?: string; "runtime_sources"?: Record<string, string> };
 export type BindingBatch = { "action": string; "days"?: number; "expires_at"?: string | null; "ids": Array<number> };
 export type BindingBatchResult = { "skipped": Array<BindingBatchSkipped>; "updated": number };
 export type BindingBatchSkipped = { "id": number; "reason": string };
@@ -74,7 +74,7 @@ export type CommonRenderKey = { "category": string; "default_value": string | nu
 export type CommonRenderKeyPage = { "items": Array<CommonRenderKey>; "total": number };
 export type CommonRenderKeySaved = { "key": string };
 export type CommonRenderKeyWrite = { "base_version": number; "value": string };
-export type ConfigArtifactInfo = { "app_id": number; "created_at": string; "created_by": number; "digest": string; "id": number; "manifest": ArtifactManifest; "version": string };
+export type ConfigArtifactInfo = { "app_id": number; "created_at": string; "created_by": number; "current"?: boolean; "digest": string; "id": number; "manifest": ArtifactManifest; "service_id"?: number | null; "version": string };
 export type ConfigArtifactPage = { "items": Array<ConfigArtifactInfo>; "total": number };
 export type ConfigBatchWrite = { "preview_tokens": Record<string, string>; "remark"?: string; "service_ids": Array<number> };
 export type ConfigCopyConfirmation = { "keys"?: Array<string>; "mode"?: string; "preview_token": string; "source_environment_id": number; "view"?: string };
@@ -99,7 +99,7 @@ export type ERPBaseConnection = { "endpoint"?: string; "id": number; "name": str
 export type ERPBaseConnections = { "items": Array<ERPBaseConnection> };
 export type EnqueuedBuild = { "id": number };
 export type Environment = { "arch"?: string; "catalog_version"?: number; "code": string; "config_delivery_profile"?: string; "config_policy": string; "created_at"?: string; "description": string; "docker_env"?: string; "draft_unit_count"?: number; "erp_base_image": string; "erp_base_registry_id": number | null; "erp_base_registry_version": number | null; "id": number; "isolation_message"?: string; "isolation_status"?: string; "last_release_at"?: string | null; "name": string; "namespace_count"?: number; "namespaces"?: Array<EnvironmentNamespace>; "platform": string; "preset_id": number | null; "preset_version": number | null; "region": string; "slice"?: string; "tier": string; "unit_count"?: number; "updated_at"?: string; "version": number };
-export type EnvironmentCreate = { "catalog_version"?: number; "code": string; "description"?: string; "entries"?: Array<RequestParameter>; "erp_base_image"?: string; "erp_base_registry_id"?: number | null; "erp_base_registry_version"?: number | null; "name": string; "platform"?: string; "preset_id"?: number | null; "preset_version"?: number | null; "region"?: string; "selections"?: Record<string, number>; "target_organization"?: string; "tier": string };
+export type EnvironmentCreate = { "catalog_version"?: number; "code": string; "description"?: string; "entries"?: Array<RequestParameter>; "erp_base_image"?: string; "erp_base_registry_id"?: number | null; "erp_base_registry_version"?: number | null; "name": string; "platform"?: string; "region"?: string; "selections"?: Record<string, number>; "target_organization"?: string; "tier": string };
 export type EnvironmentFieldWrite = { "base_version"?: unknown; "description"?: string; "enabled"?: boolean | null; "filename"?: string; "inherit"?: boolean; "inherit_common"?: boolean; "key"?: string; "kind"?: string; "locked"?: boolean | null; "mount_path"?: string; "referenced"?: boolean | null; "unit_id"?: number; "value"?: string | null };
 export type EnvironmentNamespace = { "cluster_id": number; "id": number; "name": string; "tier": string };
 export type EnvironmentNamespaceBatch = { "cluster_id": number; "items": Array<NamespaceBindingTarget> };
@@ -179,7 +179,7 @@ export type WorkloadParameter = { "default"?: unknown; "name": string; "required
 export type WorkloadPublish = { "base_version": number };
 export type WorkloadSelection = { "base_version": number; "parameters"?: Record<string, unknown>; "preview_token"?: string; "template_version_id": number };
 export type WorkloadTemplateCreate = { "environment_id"?: number; "name": string; "source_version_id"?: number };
-export type WorkloadTemplateInfo = { "builtin": boolean; "definition"?: WorkloadDefinition | null; "draft_version": number; "environment_id"?: number | null; "id": number; "name": string; "version": number; "version_id"?: number | null; "versions"?: Array<Record<string, unknown>> };
+export type WorkloadTemplateInfo = { "builtin": boolean; "builtin_key"?: string; "definition"?: WorkloadDefinition | null; "draft_version": number; "environment_id"?: number | null; "id": number; "name": string; "version": number; "version_id"?: number | null; "versions"?: Array<Record<string, unknown>> };
 export type WorkloadTemplatePage = { "items": Array<WorkloadTemplateInfo>; "total": number };
 export type WorkloadTemplateVersion = { "definition": WorkloadDefinition; "id": number; "name": string; "number": number; "structure": Record<string, string>; "template_id": number };
 export type WorkspaceSearchItem = { "code"?: string; "display_name"?: string; "environment_id"?: number; "environment_name"?: string; "id": number; "kind": "project" | "app" | "environment" | "service"; "name": string; "namespace_name"?: string; "project_id"?: number; "project_name"?: string };
@@ -219,6 +219,7 @@ export interface ApiEndpointResponses {
     "/api/registries": ConnectionPage
     [path: `/api/registries/${number}`]: Connection
     [path: `/api/services/${number}/config-artifact`]: ArtifactSelection
+    [path: `/api/services/${number}/config-artifact-draft`]: ArtifactEditor
     [path: `/api/services/${number}/release-target`]: ReleaseTarget
     [path: `/api/services/${number}/rollback-preview`]: RollbackPreview
     "/api/system/settings": LiveSettingsView
@@ -271,6 +272,7 @@ export interface ApiEndpointResponses {
     [path: `/api/registries/${number}/test`]: RegistryTestResult
     [path: `/api/registries/${number}/test-draft`]: RegistryTestResult
     "/api/registries/test-draft": RegistryTestResult
+    [path: `/api/services/${number}/config-artifact-draft/reveal`]: ArtifactEditor
     [path: `/api/services/${number}/render`]: RenderManifestResult
     "/api/system/registry/test": RegistryTestResult
     "/api/users": AccountRecord
@@ -294,6 +296,7 @@ export interface ApiEndpointResponses {
     [path: `/api/environments/${number}/workload-template`]: EnvironmentTemplateSelection
     [path: `/api/registries/${number}`]: Connection
     [path: `/api/services/${number}/config-artifact`]: ArtifactSelection
+    [path: `/api/services/${number}/config-artifact-draft`]: ArtifactEditor
     [path: `/api/workload-templates/${number}/draft`]: WorkloadTemplateInfo
   }
 }

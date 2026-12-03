@@ -11,7 +11,7 @@ import { errorMessage } from '@/domain/format'
 import EmptyState from './EmptyState.vue'
 import EnvironmentApplicationTemplate from './EnvironmentApplicationTemplate.vue'
 import WorkloadTemplateLibrary from './WorkloadTemplateLibrary.vue'
-import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
+import WorkloadTemplatePicker from './WorkloadTemplatePicker.vue'
 
 // Templates an environment applies to its units: the environment workload template and each application's
 // deployment template. A unit's own objects are previewed on the unit's page.
@@ -100,14 +100,12 @@ async function saveEnvironmentTemplate() {
     </el-alert>
     <section class="hi-card stack">
       <div class="panel-heading"><h2>环境工作负载模板</h2>
-        <span v-if="environment" class="muted">当前模板 {{ environment.template?.name || environment.template?.template_name || '平台默认' }}
-          <template v-if="environment.template?.number"> · v{{ environment.template.number }}</template>
-        </span>
+        <span v-if="environment" class="muted">当前模板 {{ environment.template?.name || environment.template?.template_name || '标准工作负载' }} · 始终使用最新发布</span>
       </div>
       <el-alert v-if="environmentError" :title="environmentError" type="error" :closable="false" show-icon />
       <div v-if="environmentWritable && environment" class="template-selection">
-        <WorkloadTemplateVersionPicker v-model="environmentDraft.versionID" :key="environmentId + '/' + updated"
-          :environment-id="environmentId" :template-id="environment.template?.template_id" :disabled="environmentBusy" />
+        <WorkloadTemplatePicker v-model="environmentDraft.versionID" :key="environmentId + '/' + updated"
+          :environment-id="environmentId" :disabled="environmentBusy" />
         <el-button type="primary" :disabled="!dirty" :loading="environmentBusy" @click="saveEnvironmentTemplate">保存环境模板</el-button>
       </div>
     </section>
@@ -129,5 +127,5 @@ async function saveEnvironmentTemplate() {
 <style scoped>
 .filter-bar > .el-select { width: min(100%, 470px); }
 .template-selection { display: flex; align-items: start; flex-wrap: wrap; gap: 10px 16px; }
-.template-selection .version-picker { flex: 1 1 360px; max-width: 740px; }
+.template-selection .template-picker { flex: 1 1 360px; max-width: 560px; }
 </style>

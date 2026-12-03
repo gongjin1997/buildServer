@@ -10,7 +10,6 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { api, fetchAll, ApiError } from "@/api/http";
-import type { PageResult } from "@/api/types"
 import type { ServiceRecord, DeploymentUnit, UnitBindingOption, WorkloadSpec } from "@/api/services"
 import { useSession } from "@/stores/session";
 import { clone } from "@/domain/forms";

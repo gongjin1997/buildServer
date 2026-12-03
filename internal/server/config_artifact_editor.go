@@ -2,12 +2,10 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"regexp"
@@ -332,27 +330,54 @@ func (s *Server) artifactEditor(q *Request) (any, error) {
 			if source != "" {
 				return invalid("请先将来源文件保存为应用草稿")
 			}
-			label, err := required(m, "version", 100)
+			// Publishing makes the draft the application's artifact; its units follow it. The platform names
+			// the release unless the caller labels it, and publishing unchanged content keeps the current one.
+			current, err := store.One(ctx, tx, "SELECT config_artifact_id FROM apps WHERE id=$1", app)
 			if err != nil {
 				return err
 			}
-			p, err := configartifact.FromFiles(d.pack.EditableSources(), label)
-			if err != nil {
-				return invalid(err.Error())
+			if id := store.Int(current["config_artifact_id"]); id > 0 {
+				published, err := s.configArtifact(ctx, app, id)
+				if err != nil {
+					return err
+				}
+				if sameArtifactContent(published, d.pack) {
+					row, err := store.One(ctx, tx, "SELECT "+artifactPublicColumns+" FROM app_config_artifacts WHERE id=$1", id)
+					if err != nil {
+						return err
+					}
+					// Republishing still brings any following unit that drifted back onto the current artifact.
+					if _, err = publishAppArtifact(ctx, tx, app, id); err != nil {
+						return err
+					}
+					row["current"] = true
+					result = publicArtifact(row)
+					return nil
+				}
 			}
-			intrinsic := privateGlobalProperties(p)
-			p.PrivateGlobal = privateGlobalProperties(d.pack)
-			if !slices.Equal(p.PrivateGlobal, intrinsic) {
-				// Retained private keys change the projection even with identical bytes.
-				p.Digest = fmt.Sprintf("%x", sha256.Sum256([]byte(p.Digest+"\n"+strings.Join(p.PrivateGlobal, "\n"))))
+			label := strings.TrimSpace(store.String(m["version"]))
+			if label == "" {
+				if label, err = nextArtifactLabel(ctx, tx, app, 0); err != nil {
+					return err
+				}
+			} else if len(label) > 100 {
+				return invalid("制品版本过长")
 			}
-			row, created, err := s.createArtifactVersion(ctx, tx, app, q.User.ID(), p)
+			p, err := labelledArtifact(d.pack, label)
 			if err != nil {
+				return err
+			}
+			row, created, err := s.createArtifactVersion(ctx, tx, app, q.User.ID(), p, 0)
+			if err != nil {
+				return err
+			}
+			if _, err = publishAppArtifact(ctx, tx, app, store.Int(row["id"])); err != nil {
 				return err
 			}
 			if created {
 				audit = "app.config_artifact.upload"
 			}
+			row["current"] = true
 			result = publicArtifact(row)
 			return nil
 		}

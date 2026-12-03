@@ -13,6 +13,7 @@ import { commonFields, readObjectFields, updateObjectField } from '../src/domain
 import { useSession } from '../src/stores/session'
 import WorkloadManifest from '../src/components/WorkloadManifest.vue'
 import WorkloadTemplateLibrary from '../src/components/WorkloadTemplateLibrary.vue'
+import WorkloadTemplatePicker from '../src/components/WorkloadTemplatePicker.vue'
 import ImageOnlyPreview from '../src/components/ImageOnlyPreview.vue'
 import DeploymentDialog from '../src/components/DeploymentDialog.vue'
 
@@ -171,12 +172,13 @@ it('模板预览区分字符串空值和恢复来源值，并保留显式零和 
   } })
   vi.mocked(api.get).mockResolvedValue({ mode: 'managed', ready: true, version: 4, permissions: { 'service.config': true }, parameters: { banner: 'welcome', replicas: 0, enabled: false } })
   vi.mocked(api.post).mockResolvedValue({ ready: true, preview_token: 'selected-preview', resources: [] })
-  const wrapper = mount(RouterView, { global: { plugins: [pinia, router, ElementPlus], stubs: { WorkloadTemplateVersionPicker: picker } } })
+  const wrapper = mount(RouterView, { global: { plugins: [pinia, router, ElementPlus], stubs: { WorkloadTemplatePicker: picker } } })
   const button = (label: string) => wrapper.findAll('button').find((match) => match.text() === label)!
   const payload = '/api/environments/5/units/9/workload-template/preview'
   try {
     await flushPromises()
-    await button('切换模板版本').trigger('click')
+    await button('模板与参数').trigger('click')
+    await flushPromises()
     await button('使用测试版本').trigger('click')
     await wrapper.get('input[aria-label="banner"]').setValue('')
     await button('预览变更').trigger('click')
@@ -231,7 +233,7 @@ it('可选对象默认跟随单元，显式启停和布尔条件互斥且保留�
     await wrapper.findAll('button').find((button) => button.text() === '查看模板')!.trigger('click')
     await flushPromises()
     expect(wrapper.get('section[aria-label="对象 YAML"] pre').text()).toContain('kind: Deployment')
-    const history = wrapper.findAllComponents({ name: 'ElSelect' }).find(select => (select.props() as LegacyFields).ariaLabel === '版本历史')!
+    const history = wrapper.findAllComponents({ name: 'ElSelect' }).find(select => (select.props() as LegacyFields).ariaLabel === '发布历史')!
     await history.vm.$emit('update:modelValue', 0)
     await flushPromises()
     await wrapper.get('nav[aria-label="模板对象"]').findAll('button').find((button) => button.text() === 'gateway')!.trigger('click')
@@ -264,4 +266,28 @@ it('可选对象默认跟随单元，显式启停和布尔条件互斥且保留�
   } finally {
     wrapper.unmount()
   }
+})
+
+it('模板选择只选模板：已发布的模板按其当前发布引用，草稿模板不可选', async () => {
+  const items = [
+    { id: 2, name: '标准工作负载', builtin: true, builtin_key: 'standard', version: 1, version_id: 4, draft_version: 1 },
+    { id: 7, name: '定制模板', builtin: false, version: 3, version_id: 15, draft_version: 6 },
+    { id: 8, name: '未发布', builtin: false, version: 0, draft_version: 1 },
+  ]
+  vi.mocked(api.get).mockImplementation((async (path: string) => {
+    if (path === '/api/workload-templates') return { items, total: items.length }
+    if (path === '/api/workload-templates/7/versions/15') return { id: 15, template_id: 7, number: 3, name: '定制模板', definition: { parameters: [], objects: [] }, structure: {} }
+    throw Error('unexpected ' + path)
+  }) as typeof api.get)
+  const wrapper = mount(WorkloadTemplatePicker, { props: { environmentId: 5, modelValue: 4 }, global: { plugins: [ElementPlus] } })
+  try {
+    await flushPromises()
+    const select = wrapper.findComponent({ name: 'ElSelect' })
+    expect(select.props('modelValue')).toBe(2)
+    expect(wrapper.findAllComponents({ name: 'ElOption' }).map((option) => option.props('label'))).toEqual(['标准工作负载 · 内置', '定制模板 · 平台'])
+    await select.vm.$emit('update:modelValue', 7)
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[15]])
+    expect((wrapper.emitted('change')?.[0]?.[0] as { number: number }).number).toBe(3)
+  } finally { wrapper.unmount() }
 })
