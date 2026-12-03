@@ -112,6 +112,10 @@ func TestERPBuildPreviewAndWorker(t *testing.T) {
 		return hit("POST", basePath+"/preview", store.Row{"environment_id": env, "mode": "incremental", "tag": tag, "artifact": store.Row{"name": filename, "size": len(artifact)}}, 200)
 	}
 	first := preview(env["id"], "1.0.0")
+	// FROM names the environment base image by its version; the digest read now is recorded for the worker's check.
+	if first["base_image"] != rootImage || !strings.HasPrefix(store.String(first["dockerfile"]), "FROM "+rootImage+"\n") || !strings.HasPrefix(store.String(first["root_base_digest"]), "sha256:") {
+		t.Fatal("ERP 构建应以版本引用基础镜像", first["base_image"], first["dockerfile"])
+	}
 	if first["registry_id"] != targetConnection["id"] || first["base_registry_id"] != rootConnection["id"] || first["mode"] != "full" ||
 		!strings.Contains(store.String(first["dockerfile"]), `COPY --chown=nonroot:nonroot ["服务 app.jar","cnnc-erp-app.jar"]`) ||
 		!strings.Contains(store.String(first["dockerfile"]), `CMD ["-jar","/app/cnnc-erp-app.jar"]`) || strings.Contains(store.String(first["dockerfile"]), "ENTRYPOINT") {
@@ -389,5 +393,32 @@ func TestV2BuildCatalogReadsSlowTagList(t *testing.T) {
 	}
 	if tags := store.Strings(catalog["tags"]); len(tags) != 1 || tags[0] != "1.0.0" {
 		t.Fatalf("unexpected registry tags %v", tags)
+	}
+}
+
+// The worker checks that the base version in FROM still resolves to the digest recorded by the preview.
+func TestERPBaseVersionCheckedBeforeBuild(t *testing.T) {
+	s := testServer(t)
+	var generation atomic.Int64
+	root := erpTestRegistry(t, func(*http.Request) bool { return true }, func(*http.Request) (int64, int) { return generation.Load(), 2 }, func() []string { return []string{"8"} })
+	pulling := s.current()
+	pulling.Registry.Server, pulling.Registry.Insecure = root, true
+	reference := registryHost(root) + "/sdk/java:8"
+	digest, err := s.registryClient(pulling).ManifestDigest(t.Context(), "sdk/java", "8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := store.Row{"base_image": reference, "root_base_digest": digest, "mode": "full"}
+	if err := s.verifyERPBase(t.Context(), job, pulling); err != nil {
+		t.Fatal(err)
+	}
+	generation.Store(1)
+	if err := s.verifyERPBase(t.Context(), job, pulling); err == nil || !strings.Contains(err.Error(), "已指向其他镜像") {
+		t.Fatal("基础镜像版本变化后应拒绝构建", err)
+	}
+	// A base pinned by digest in the environment needs no lookup.
+	job["base_image"] = registryHost(root) + "/sdk/java@" + digest
+	if err := s.verifyERPBase(t.Context(), job, pulling); err != nil {
+		t.Fatal(err)
 	}
 }

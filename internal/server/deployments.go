@@ -346,7 +346,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		return nil, e
 	}
 	if actual != digest {
-		return nil, conflict("仓库中的镜像摘要不一致：" + image + "，需要 " + digest)
+		return nil, conflict(versionMovedMessage(image, digest))
 	}
 	parts := strings.Split(image, "/")
 	if len(parts) < 3 {
@@ -913,7 +913,7 @@ func (s *Server) executeDeployment(parent context.Context, d store.Row) {
 		return
 	}
 	if actual != store.String(d["digest"]) {
-		finish("failed", "镜像摘要已改变或无法验证")
+		finish("failed", versionMovedMessage(store.String(d["image"]), store.String(d["digest"])))
 		return
 	}
 	k, e := s.deploymentKube(ctx, ns, id)

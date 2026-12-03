@@ -41,6 +41,37 @@ func verifiedERPImage(ctx context.Context, registry *buildengine.Registry, repo,
 	return info, nil
 }
 
+// verifyERPBase checks, just before docker build, that the base version named in FROM still resolves to the digest
+// recorded by the preview: the environment base image for full builds, the baseline build for incremental ones.
+func (s *Server) verifyERPBase(ctx context.Context, job store.Row, pulling liveSettings) error {
+	_, repo, ref, err := buildengine.ERPImageReference(store.String(job["base_image"]))
+	if err != nil {
+		return err
+	}
+	if imageSHA256.MatchString(ref) {
+		return nil
+	}
+	want := store.String(job["root_base_digest"])
+	if store.String(job["mode"]) == "incremental" {
+		base, err := s.DB.One(ctx, "SELECT digest FROM jobs WHERE id=$1", job["base_job_id"])
+		if err != nil {
+			return fmt.Errorf("增量基线的构建记录不可用，请重新预览构建")
+		}
+		want = store.String(base["digest"])
+	}
+	if !imageSHA256.MatchString(want) {
+		return fmt.Errorf("基础镜像缺少摘要记录，请重新预览构建")
+	}
+	got, err := s.registryClient(pulling).ManifestDigest(buildengine.WithRegistryLog(ctx, "credential_purpose", "base_verify"), repo, ref)
+	if err != nil {
+		return fmt.Errorf("无法核对基础镜像版本 %s：%v", ref, err)
+	}
+	if got != want {
+		return fmt.Errorf("基础镜像版本 %s 已指向其他镜像，与预览时的摘要 %s 不一致，请重新预览构建", ref, want)
+	}
+	return nil
+}
+
 func (s *Server) reservedBuildTags(ctx context.Context, destination string) ([]string, error) {
 	active, err := s.DB.Query(ctx, `SELECT new_tag FROM jobs WHERE status IN ('uploading','queued','running','unknown')
 		AND (destination_repo=$1 OR (destination_repo IS NULL AND image LIKE $2 ESCAPE '!'))`, destination, strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(destination)+":%")
@@ -55,8 +86,10 @@ func (s *Server) reservedBuildTags(ctx context.Context, destination string) ([]s
 }
 
 type erpRootImage struct {
-	connection     store.Row
-	digest, pinned string
+	connection store.Row
+	digest     string
+	// reference is what FROM names: the configured version, or the digest when the environment pins one.
+	reference string
 }
 
 func (s *Server) readERPRoot(ctx context.Context, scope erpBuildScope, platform string) (erpRootImage, error) {
@@ -75,7 +108,11 @@ func (s *Server) readERPRoot(ctx context.Context, scope erpBuildScope, platform 
 		return erpRootImage{}, buildReadError(root.source("环境基础镜像"), err, fail(502, "ERP_BASE_IMAGE_UNAVAILABLE", "无法读取环境基础镜像："+err.Error()))
 	}
 	rootDigest := store.String(info["digest"])
-	return erpRootImage{root.reference, rootDigest, host + "/" + repo + "@" + rootDigest}, nil
+	reference := host + "/" + repo + ":" + ref
+	if imageSHA256.MatchString(ref) {
+		reference = host + "/" + repo + "@" + ref
+	}
+	return erpRootImage{root.reference, rootDigest, reference}, nil
 }
 
 func erpCandidateTags(history []store.Row, rootDigest string, tags []string) []store.Row {
@@ -164,7 +201,7 @@ func (s *Server) erpBuildPlan(q *Request, app, selection store.Row, scope erpBui
 	plan["root_connection"] = scope.root.public()
 	plan["root_base_image"], plan["root_base_digest"] = env["erp_base_image"], rootDigest
 	plan["base_registry_id"], plan["base_registry_version"], plan["base_registry_name"] = root["id"], root["version"], root["name"]
-	plan["base_image"], plan["base_tag"], plan["mode"] = base.pinned, "", "full"
+	plan["base_image"], plan["base_tag"], plan["mode"] = base.reference, "", "full"
 	plan["target_path"] = buildengine.ERPArtifactPath
 
 	history, err := s.erpHistory(ctx, app, scope)
@@ -310,7 +347,7 @@ func (s *Server) applyERPBaseline(ctx context.Context, connection buildReadConne
 			return fmt.Sprintf("成功基线已达到 %d 层上限，采用全量构建", max), nil
 		}
 		plan["mode"], plan["base_tag"], plan["base_job_id"] = "incremental", candidate["new_tag"], candidate["id"]
-		plan["base_image"] = store.String(plan["image_repo"]) + "@" + digest
+		plan["base_image"] = store.String(plan["image_repo"]) + ":" + tag
 		plan["base_registry_id"], plan["base_registry_version"], plan["base_registry_name"] = connection.reference["id"], connection.reference["version"], connection.reference["name"]
 		if reason != absent {
 			return "最近的基线镜像已不可用，采用较早的兼容成功镜像", nil

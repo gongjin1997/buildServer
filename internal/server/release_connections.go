@@ -90,7 +90,7 @@ func (s *Server) releaseImage(ctx context.Context, svc, ns, job store.Row, locat
 	rows := make([]store.Row, 0, len(candidates))
 	for i := range candidates {
 		c := &candidates[i]
-		c.Image = host + "/" + c.Organization + "/" + c.Repository + "@" + digest
+		c.Image = releaseLocationImage(host, c.Organization, c.Repository, store.String(job["new_tag"]), digest)
 		c.PolicyOK = len(allowed) == 0 || slices.Contains(allowed, c.Organization)
 		c.GrantOK = true
 		if enforceGrant {
@@ -121,6 +121,14 @@ func (s *Server) releaseImage(ctx context.Context, svc, ns, job store.Row, locat
 	}
 	return out, nil
 }
+// releaseLocationImage references the build by its version; a build without a version keeps its digest.
+func releaseLocationImage(host, organization, repository, tag, digest string) string {
+	if tag == "" {
+		return host + "/" + organization + "/" + repository + "@" + digest
+	}
+	return versionImage(host, organization, repository, tag)
+}
+
 func forbiddenOrg(org string) error {
 	return forbiddenOrgAt(org, "")
 }
@@ -281,7 +289,7 @@ func (s *Server) releaseTargetPreview(q *Request) (any, error) {
 		return visibleReleasePlan(q, result), nil
 	}
 	if digest != store.String(artifact["digest"]) {
-		result["message"] = "目标镜像摘要不符"
+		result["message"] = versionMovedMessage(image, store.String(artifact["digest"]))
 		return visibleReleasePlan(q, result), nil
 	}
 	s.markReleaseLocation(result, store.String(artifact["target_location"]), true)

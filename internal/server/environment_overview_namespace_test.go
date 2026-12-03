@@ -1,6 +1,7 @@
 package server
 
 import (
+	"database/sql"
 	"testing"
 
 	"swr.local/swr-builder/internal/store"
@@ -61,6 +62,17 @@ func TestOverviewSeparatesNamespaceMembershipFromDefaultChecks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Like XAC, the platform no longer presets an image pull secret item.
+	if pull, preset := overview()["image_secret"]; preset {
+		t.Fatal("平台默认不应预置镜像拉取 Secret", pull)
+	}
+	// An environment can still declare it; its readiness counts preparation receipts per namespace.
+	if _, err := s.DB.Exec(ctx, `UPDATE environments SET required_resources='[{"type":"image_secret"}]' WHERE id=$1`, env); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Tx(ctx, func(tx *sql.Tx) error { return seedResourceSlots(ctx, tx, store.Int(env)) }); err != nil {
+		t.Fatal(err)
 	}
 	prepare(a)
 	slotReadiness = items(hit("GET", base+"/resource-slots", nil), "items")

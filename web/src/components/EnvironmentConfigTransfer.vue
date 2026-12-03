@@ -32,6 +32,8 @@ const props = defineProps<{
   appId?: number
   compact?: boolean
   writable: boolean
+  /** 'xac' exports the bindings view as XAC's DeployArch sheet (部署架构); its import replaces what the sheet names. */
+  exportFormat?: 'xac'
 }>()
 const emit = defineEmits<{ applied: [] }>()
 const environment = inject(environmentIdentityKey, undefined)
@@ -153,7 +155,7 @@ async function download(kind: 'export' | 'template') {
   if (templateFromEditor) error.value = ''
   try {
     const result = await api.get<DownloadFile>(
-      base.value + '/' + kind, kind === 'template' ? scope.value : filters.value, controller.signal,
+      base.value + '/' + kind, kind === 'template' ? scope.value : { ...filters.value, ...(props.exportFormat && { format: props.exportFormat }) }, controller.signal,
     )
     if (!controller.signal.aborted) downloadFile(result, xlsx)
   } catch (reason) {
@@ -220,7 +222,7 @@ function displayValue(value: string | undefined, secret: boolean | undefined) {
     </el-dropdown-menu></template>
   </el-dropdown>
   <template v-else>
-  <el-button v-if="writable" :icon="Upload" @click="openImport">导入</el-button>
+  <el-button v-if="writable" :icon="Upload" @click="openImport">{{ exportFormat === 'xac' ? '覆盖导入' : '导入' }}</el-button>
   <el-button :icon="Download" :loading="downloading === 'export'" :disabled="!!downloading" @click="download('export')">导出</el-button>
   </template>
   <el-alert v-if="downloadError" class="transfer-download-error" type="error" :title="downloadError" show-icon

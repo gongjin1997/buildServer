@@ -85,8 +85,11 @@ func requirements(raw any, platform string) []requirement {
 		index[key] = len(result)
 		result = append(result, requirement{Key: key, Type: typ, Name: name, Label: label, Required: required, Hint: hints[typ], Actions: resourceActions(typ)})
 	}
-	for _, t := range []string{"cluster", "namespace", "swr", "image_secret", "elb", "elb_certificate", "nginx", "gauss_cluster", "gauss_db", "redis", "etcd", "kafka", "mqs", "obs", "iam_endpoint"} {
-		add(t, "", t == "cluster" || t == "namespace" || t == "image_secret")
+	// Platform presets follow XAC's resource types: there is no image pull secret item. Workloads reference the
+	// secret named by the deployment parameter image.pull_secret (default-secret, which CCE creates in every
+	// namespace); an environment can still declare image_secret explicitly.
+	for _, t := range []string{"cluster", "namespace", "swr", "elb", "elb_certificate", "nginx", "gauss_cluster", "gauss_db", "redis", "etcd", "kafka", "mqs", "obs", "iam_endpoint"} {
+		add(t, "", t == "cluster" || t == "namespace")
 	}
 	for _, item := range store.Array(raw) {
 		typ, name := resourceDeclaration(item)

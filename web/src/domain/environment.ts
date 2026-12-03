@@ -69,6 +69,8 @@ const legacyEnvironmentLocations: Record<string, [string, string?]> = {
   'application-resources': ['units'],
   'config/common': ['tools','common'], 'config/inputs': ['tools','inputs'], 'config/governance': ['tools','governance'],
   'infra/certificates': ['config','certificates'],
+  // 架构字段 (application-level architecture keys) gave way to XAC's per-unit 部署架构 on the 资源绑定 page.
+  'units/architecture': ['units', 'units'],
   // Even older single-page tabs.
   request: ['infra', 'request'], application: ['infra', 'namespaces'], releases: ['release', 'releases'],
   'config/sets': ['tools', 'sets'], 'config/sources': ['tools', 'sources'], 'config/parameters': ['config', 'global'],
@@ -102,7 +104,7 @@ export function environmentRedirect(path: string, query: LocationQuery) {
     }
     if (['config/directory', 'system/directory'].includes(`${query.tab}/${query.panel}`)) {
       const { tab, panel, catalog_category, catalog_q, ...rest } = query
-      if (catalog_category === 'architecture') return { path, query: { ...rest, tab: 'units', panel: 'architecture', catalog_q } }
+      if (catalog_category === 'architecture') return { path, query: { ...rest, tab: 'units', panel: 'units' } }
       if (catalog_category === 'request') return { path, query: { ...rest, tab: 'infra', panel: 'request', catalog_q } }
       return { path, query: { ...rest, tab: 'config', panel: 'global', scope_view: 'all', system_global_q: catalog_q } }
     }

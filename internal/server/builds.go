@@ -527,6 +527,12 @@ func (s *Server) executeBuild(parent context.Context, job store.Row) {
 	if !settings.Build.KeepContext {
 		defer os.RemoveAll(contextDir)
 	}
+	if erp {
+		if e = s.verifyERPBase(ctx, job, pulling); e != nil {
+			failBuild(e)
+			return
+		}
+	}
 	dockerfile, e := buildengine.RenderDockerfile(app, job)
 	if e != nil {
 		failBuild(e)

@@ -77,6 +77,65 @@ func (s *Server) bindingTransferRows(q *Request, t transferTarget) ([]map[string
 	return out, nil
 }
 
+// deployArchRows lists the environment's deployment units in XAC's DeployArch layout: the unit's identity fields and,
+// for each XAC resource type, the instances the unit uses (its own bindings, then inherited application ones). The
+// CCE cluster and namespace come from where the unit runs.
+func (s *Server) deployArchRows(q *Request) ([]map[string]string, error) {
+	ctx := q.Context()
+	units, e := s.DB.Query(ctx, serviceSelect+" WHERE n.environment_id=$1 AND n.deleted_at IS NULL AND s.deleted_at IS NULL ORDER BY a.name,s.name,n.name", q.ID())
+	if e != nil {
+		return nil, e
+	}
+	out := []map[string]string{}
+	for _, unit := range units {
+		if !matchContext(q, unit, "project_id", "app_id") || !s.serviceAllowed(q, unit, "view") {
+			continue
+		}
+		id := store.Int(unit["id"])
+		attrs, err := s.deploymentAttributes(ctx, unitTarget{Environment: q.ID(), App: store.Int(unit["app_id"]), Service: id})
+		if err != nil {
+			return nil, err
+		}
+		pins, err := s.serviceBindingPins(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		names := map[string][]string{}
+		for _, p := range pins {
+			// Binding pins carry no scope; read it so the caller's resource visibility applies.
+			scope, err := s.DB.One(ctx, "SELECT scope_type,scope_id FROM resources WHERE id=$1", p["resource_id"])
+			if err != nil {
+				return nil, err
+			}
+			visible := store.Clone(p)
+			visible["scope_type"], visible["scope_id"] = scope["scope_type"], scope["scope_id"]
+			if s.resourceAllowed(q, visible, false) {
+				names[store.String(p["type"])] = append(names[store.String(p["type"])], store.String(p["name"]))
+			}
+		}
+		container := store.String(attrs["containerType"])
+		if container == "" {
+			container = "cce"
+		}
+		row := map[string]string{"productName": store.String(unit["app_name"]), "duName": store.String(unit["name"]),
+			"appId": store.String(attrs["appId"]), "containerType": container, "opAccount": store.String(attrs["opAccount"]),
+			"templateRenterScope": store.String(attrs["templateRenterScope"]),
+			"infrastructure::cce_cluster": store.String(unit["cluster_name"]), "application::namespace": store.String(unit["namespace_name"])}
+		for _, column := range configxlsx.DeployArchColumns {
+			_, key, ok := strings.Cut(column, "::")
+			if !ok || key == "cce_cluster" || key == "namespace" {
+				continue
+			}
+			if mapped := architectureTypes[key]; mapped != "" {
+				key = mapped
+			}
+			row[column] = strings.Join(names[key], ",")
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
 type bindingDirectory struct{ assignments, resources []store.Row }
 
 func (s *Server) sheetDirectory(q *Request) (bindingDirectory, error) {

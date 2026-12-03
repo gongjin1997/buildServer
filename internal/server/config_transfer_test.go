@@ -457,3 +457,61 @@ func TestStoredParameterPinMustBeExplicitlyAdvanced(t *testing.T) {
 		t.Fatal("current version did not apply")
 	}
 }
+
+// 部署架构 follows XAC: a DeployArch sheet (productName, duName, identity fields and one column per XAC resource
+// type) is imported per deployment unit and exported back in the same layout.
+func TestDeployArchitectureRoundTripsXACLayout(t *testing.T) {
+	s, old, _, cookie, _ := deploymentFixture(t, false)
+	api := func(method, path string, body store.Row) store.Row {
+		t.Helper()
+		code, v, _ := call(t, s, method, path, body, cookie, true)
+		if code != 200 {
+			t.Fatalf("%s %s %d %v", method, path, code, v)
+		}
+		return v
+	}
+	unit, err := s.service(t.Context(), old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := api("POST", "/api/environments", store.Row{"code": "xac-arch", "name": "部署架构", "tier": "test"})["id"]
+	if _, err = s.DB.Exec(t.Context(), "UPDATE namespaces SET environment_id=$1 WHERE id=$2", env, unit["namespace_id"]); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/environments/" + store.String(env)
+	api("POST", "/api/resources", store.Row{"name": "redis-cluster-sit15", "scope_type": "environment", "scope_id": env, "type": "redis", "attributes": store.Row{"host": "redis.test", "port": "6379"}})
+	api("POST", "/api/resources", store.Row{"name": "etcd-sit15", "scope_type": "environment", "scope_id": env, "type": "etcd", "attributes": store.Row{"endpoints": "https://etcd.test:2379"}})
+	row := map[string]string{"productName": store.String(unit["app_name"]), "duName": store.String(unit["name"]), "appId": "00000000000000000000000000000505",
+		"containerType": "cce", "opAccount": "op_hah", "templateRenterScope": "0,1151225816227583744", "infrastructure::redis_cluster": "redis-cluster-sit15",
+		"infrastructure::etcd": "etcd-sit15", "infrastructure::cce_cluster": store.String(unit["cluster_name"]), "application::namespace": store.String(unit["namespace_name"])}
+	data, err := configxlsx.WriteDeployArch([]map[string]string{row})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, preview := uploadTestSheet(t, s, cookie, base+"/config-transfer/preview?view=bindings", data, "")
+	if code != 200 || store.Int(store.Object(preview["counts"])["error"]) != 0 || !store.Bool(preview["can_apply"]) {
+		t.Fatal("XAC 部署架构应可直接导入", code, preview)
+	}
+	if code, result := uploadTestSheet(t, s, cookie, base+"/config-transfer/apply?view=bindings", data, store.String(preview["token"])); code != 200 {
+		t.Fatal(code, result)
+	}
+	state := api("GET", fmt.Sprintf("%s/units/%v", base, old), nil)
+	if attrs := store.Object(state["own_attributes"]); attrs["appId"] != row["appId"] || attrs["opAccount"] != "op_hah" || attrs["templateRenterScope"] != row["templateRenterScope"] {
+		t.Fatal("部署单元信息未按 XAC 导入", attrs)
+	}
+	exported := api("GET", base+"/config-transfer/export?view=bindings&format=xac", nil)
+	if store.String(exported["filename"]) != "xac-arch-deploy-arch.xlsx" {
+		t.Fatal(exported["filename"])
+	}
+	raw, _ := base64.StdEncoding.DecodeString(store.String(exported["content_base64"]))
+	sheet, err := configxlsx.Read(raw, "bindings", false)
+	if err != nil || !sheet.XAC || len(sheet.Rows) != 1 {
+		t.Fatal("导出的部署架构应是 XAC 的 DeployArch 表", err, sheet.XAC, len(sheet.Rows))
+	}
+	got := sheet.Rows[0].Cells
+	for _, column := range configxlsx.DeployArchColumns {
+		if got[column] != row[column] {
+			t.Fatalf("%s：导出 %q，导入 %q", column, got[column], row[column])
+		}
+	}
+}

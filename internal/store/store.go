@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const SchemaVersion = 43
+const SchemaVersion = 44
 
 type Row map[string]any
 type DB struct{ SQL *sql.DB }

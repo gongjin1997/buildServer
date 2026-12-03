@@ -81,7 +81,6 @@ const sections = computed(() =>
       panels: [
         { key: 'units', label: '资源绑定', show: canViewUnits.value },
         { key: 'templates', label: '应用预置', show: canViewUnits.value || profiles.value },
-        { key: 'architecture', label: '架构字段', parent: 'templates', show: profiles.value },
       ],
     },
     {
@@ -388,8 +387,6 @@ function namespacesUpdated() {
             <RouterLink v-for="p in visiblePanels" :key="p.key" :to="destination(section.key, p.key)"
               :aria-current="p.key === panel ? 'page' : p.key === currentPanel?.parent ? 'location' : undefined">{{ p.label }}</RouterLink>
           </nav>
-          <RouterLink v-if="panel === 'templates' && profiles" :to="destination('units','architecture')" class="tool-close">架构字段</RouterLink>
-          <RouterLink v-else-if="panel === 'architecture'" :to="destination('units','templates')" class="tool-close">返回应用预置</RouterLink>
         </div>
         <div role="tabpanel" id="environment-panel" :data-step="section?.key || 'tools'" :aria-labelledby="'env-tab-' + (section?.key || 'overview')" class="stack environment-panel">
         <EnvironmentOverview v-if="section?.key === 'overview'" :key="id" ref="overview" :environment-id="id" :panel-link="overviewLink" />
@@ -403,7 +400,6 @@ function namespacesUpdated() {
         <EnvironmentUnits v-else-if="panel === 'units'" :key="id" ref="bindings" :environment-id="id" />
         <EnvironmentApplicationResources v-else-if="panel === 'templates'" :key="id" ref="applicationResources" :environment-id="id" />
         <EnvironmentSystemConfig v-else-if="systemView" :key="id" ref="system" :environment-id="id" :view="systemView" />
-        <EnvironmentCatalog ref="directory" v-else-if="panel === 'architecture'" :environment-id="id" fixed-category="architecture" />
         <EnvironmentRenderConfig v-else-if="panel === 'common' || panel === 'inputs'" :key="id + '/' + panel" ref="system" :environment-id="id" :view="panel" />
         <EnvironmentConfigGovernance v-else-if="panel === 'governance'" :key="id" :environment-id="id" />
         <EnvironmentReleases v-else-if="panel === 'releases'" :key="id" :environment-id="id" />

@@ -387,7 +387,7 @@ async function remove(row: LegacyFields) {
           <div class="search-keyword"><label for="ledger-name">关键词</label><el-input id="ledger-name" v-model="search" :prefix-icon="Search" clearable placeholder="搜索实例名称或资源项" /></div>
         <div><label for="ledger-type">资源类型</label><el-select id="ledger-type" v-model="typeFilter" placeholder="全部类型" clearable filterable>
           <el-option v-for="(item,key) in types" :key="key" :label="item.label" :value="key" />
-          <el-option v-for="(label,key) in {cluster:'目标集群',namespace:'命名空间',image_secret:'镜像拉取 Secret'}" :key="key" :label="label" :value="key" />
+          <el-option v-for="(label,key) in {cluster:'目标集群',namespace:'命名空间'}" :key="key" :label="label" :value="key" />
         </el-select></div>
         
         <div><label for="ledger-project">绑定项目</label><el-select id="ledger-project" v-model="ledgerProject" clearable filterable placeholder="全部项目" @change="ledgerApp=undefined">

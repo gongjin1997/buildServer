@@ -150,10 +150,11 @@ func ArtifactDigest(r io.Reader) (string, error) {
 	return fmt.Sprintf("sha256:%x", h.Sum(nil)), nil
 }
 
+// ERPDockerfile writes the fixed ERP Dockerfile. FROM names the base by its version (or by digest when the
+// environment pins one); the worker checks that the version still resolves to the digest recorded in the preview.
 func ERPDockerfile(base, filename string) (string, error) {
-	_, _, ref, err := ERPImageReference(base)
-	if err != nil || !sha256Digest.MatchString(ref) {
-		return "", fmt.Errorf("ERP 构建基线必须锁定镜像摘要")
+	if _, _, _, err := ERPImageReference(base); err != nil {
+		return "", fmt.Errorf("ERP 构建基线必须指定镜像版本或摘要")
 	}
 	if !ValidERPArtifactName(filename) {
 		return "", fmt.Errorf("请选择一个有效的 JAR 文件")

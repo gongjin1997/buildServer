@@ -82,6 +82,51 @@ var dropdowns = map[string][]string{
 }
 
 // Write all data as text. Excel must preserve leading zeroes, line breaks and literal '='.
+// DeployArchColumns are the columns of XAC's 部署架构 export (sheet DeployArch), in XAC's order.
+var DeployArchColumns = []string{"productName", "duName", "appId", "containerType", "opAccount", "templateRenterScope",
+	"infrastructure::redis_cluster", "infrastructure::kafka", "infrastructure::ingress_elb", "infrastructure::gauss_cluster",
+	"infrastructure::etcd", "infrastructure::elb_certificate", "infrastructure::cce_cluster",
+	"application::namespace", "application::kafka_app", "application::gauss_user", "application::gauss_schema", "application::gauss_db"}
+
+// WriteDeployArch writes deployment units in XAC's DeployArch layout, so the file round-trips with XAC's 覆盖导入.
+func WriteDeployArch(records []map[string]string) ([]byte, error) {
+	if len(records) > rowLimit("bindings") {
+		return nil, fmt.Errorf("一次最多导出 %d 行，请缩小筛选范围", rowLimit("bindings"))
+	}
+	f := excelize.NewFile()
+	defer f.Close()
+	const name = "DeployArch"
+	if err := f.SetSheetName("Sheet1", name); err != nil {
+		return nil, err
+	}
+	textStyle, err := f.NewStyle(&excelize.Style{NumFmt: 49})
+	if err != nil {
+		return nil, err
+	}
+	for i, key := range DeployArchColumns {
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		if err = f.SetColStyle(name, col, textStyle); err != nil {
+			return nil, err
+		}
+		if err = f.SetColWidth(name, col, col, 22); err != nil {
+			return nil, err
+		}
+		if err = f.SetCellStr(name, col+"1", key); err != nil {
+			return nil, err
+		}
+		for row, record := range records {
+			if err = f.SetCellStr(name, fmt.Sprintf("%s%d", col, row+2), record[key]); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var out bytes.Buffer
+	if err = f.Write(&out); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
 func Write(view string, unit bool, records []map[string]string, reference ...[]string) ([]byte, error) {
 	limit := rowLimit(view)
 	if len(records) > limit {

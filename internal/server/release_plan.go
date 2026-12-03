@@ -182,9 +182,6 @@ func (s *Server) prepareImageRelease(ctx context.Context, service, jobID int64, 
 			return nil, invalid("镜像缺少有效摘要")
 		}
 		artifact["source_image"] = image
-		repo, _ := immutableImageReference(image)
-		image = repo + "@" + store.String(artifact["digest"])
-		artifact["image"] = image
 	}
 	var objects []store.Row
 	inputs := store.Row{"config_policy": "xac-v1", "service_id": svc["id"], "revision_id": svc["current_revision_id"]}

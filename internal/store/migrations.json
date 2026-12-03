@@ -663,5 +663,12 @@
     "sql": [
       "UPDATE common_render_keys SET default_value=CASE key_name WHEN 'probe.scheme' THEN '' WHEN 'probe.port' THEN '9080' WHEN 'service.type' THEN 'NodePort' WHEN 'service.port' THEN '8003' WHEN 'service.target_port' THEN '8003' WHEN 'ingress.enabled' THEN 'true' WHEN 'ingress.host' THEN '{base}.{namespace}' WHEN 'image.pull_policy' THEN 'Always' WHEN 'termination_seconds' THEN '180' WHEN 'log.enabled' THEN 'true' WHEN 'log.host_path' THEN '/data01/log/ekslog' WHEN 'log.mount_path' THEN '/applog' WHEN 'log.sub_path_expr' THEN '$(his_app_id)/$(docker_env)/erp/$(POD_NAMESPACE)/$(pcloud_subapp_name)/$(POD_NAME)' END,initial_value=CASE key_name WHEN 'probe.scheme' THEN '' WHEN 'probe.port' THEN '9080' WHEN 'service.type' THEN 'NodePort' WHEN 'service.port' THEN '8003' WHEN 'service.target_port' THEN '8003' WHEN 'ingress.enabled' THEN 'true' WHEN 'ingress.host' THEN '{base}.{namespace}' WHEN 'image.pull_policy' THEN 'Always' WHEN 'termination_seconds' THEN '180' WHEN 'log.enabled' THEN 'true' WHEN 'log.host_path' THEN '/data01/log/ekslog' WHEN 'log.mount_path' THEN '/applog' WHEN 'log.sub_path_expr' THEN '$(his_app_id)/$(docker_env)/erp/$(POD_NAMESPACE)/$(pcloud_subapp_name)/$(POD_NAME)' END WHERE category='deployment' AND version=1 AND key_name IN ('probe.scheme','probe.port','service.type','service.port','service.target_port','ingress.enabled','ingress.host','image.pull_policy','termination_seconds','log.enabled','log.host_path','log.mount_path','log.sub_path_expr')"
     ]
+  },
+  {
+    "version": 44,
+    "name": "drop-image-secret-preset",
+    "sql": [
+      "DELETE FROM environment_resource_slots WHERE requirement='image_secret' AND source='平台预置'"
+    ]
   }
 ]

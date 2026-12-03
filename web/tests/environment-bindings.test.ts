@@ -60,7 +60,7 @@ function mockUnits(snapshot: LegacyFields = { items: [], create: 0, creatable: 0
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/catalog') ? { items: [], total: 0 } : path.endsWith('/snapshot-units') ? snapshot : /\/units\/\d+$/.test(path) ? {...units.find(u=>u.id===Number(path.split('/').at(-1))), bindings:[]} : { ...catalog, units }) as typeof api.get)
 }
 
-it('按项目和应用分组，打开部署实例，并为未部署的应用进入当前环境的创建流程', async () => {
+it('按项目、应用、部署单元排列，打开部署单元的 XAC 部署架构，并为未部署的应用进入当前环境的创建流程', async () => {
   mockUnits()
   const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
   const { wrapper, router } = await setup(component, { tab: 'units', panel: 'units' })
@@ -69,9 +69,16 @@ it('按项目和应用分组，打开部署实例，并为未部署的应用进�
     const tree = wrapper.get('[role="tree"]')
     expect(tree.text()).toContain('审计')
     expect(tree.text()).toContain(project.name)
-    expect(tree.text()).not.toContain('审计单元')
-    expect(wrapper.get('.unit-pane').text()).toContain('审计单元')
-    expect(wrapper.get('.unit-pane').text()).toContain('待补 1 项')
+    // Like XAC's 部署配置 tree, deployment units are leaves under their application.
+    expect(tree.findAll('.unit-leaf').map(leaf => leaf.text())).toEqual(['审计单元'])
+    const pane = wrapper.get('.unit-pane')
+    expect(pane.text()).toContain('审计单元')
+    expect(pane.text()).toContain('待补 1 项')
+    expect(pane.text()).toContain('部署单元信息')
+    expect(pane.text()).toContain('运行时容器类型')
+    expect(pane.findAll('.deploy-arch-type > span').map(cell => cell.text())).toEqual(['redis_cluster', 'kafka', 'ingress_elb', 'gauss_cluster', 'etcd',
+      'elb_certificate', 'cce_cluster', 'namespace', 'kafka_app', 'gauss_user', 'gauss_schema', 'gauss_db'])
+    expect(pane.text()).not.toContain('应用关联资源')
     await wrapper.findAll('.unit-instance-actions button').find(button => button.text() === '单元详情')!.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/environments/5/services/16')
@@ -95,7 +102,7 @@ it('按项目和应用分组，打开部署实例，并为未部署的应用进�
   }
 })
 
-it('在尚无部署实例时直接按项目和应用打开绑定表', async () => {
+it('应用还没有部署单元时，提示新增部署单元，不再显示应用级资源绑定', async () => {
   mockUnits(undefined, [])
   const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
   const { wrapper,router } = await setup(component, {tab:'units',panel:'units'})
@@ -106,9 +113,50 @@ it('在尚无部署实例时直接按项目和应用打开绑定表', async () =
     await flushPromises()
     expect(router.currentRoute.value.query).toMatchObject({project_id:'12',app_id:'13'})
     expect(wrapper.get('.unit-pane h2').text()).toBe('订单')
-    expect(wrapper.find('[aria-label="应用资源绑定"]').exists()).toBe(true)
-    expect(api.get).toHaveBeenCalledWith(base+'/catalog',expect.objectContaining({binding_project_id:12,binding_app_id:13}),expect.any(AbortSignal))
+    expect(wrapper.get('.unit-pane').text()).toContain('该应用暂无部署实例')
+    expect(wrapper.find('[aria-label="应用资源绑定"]').exists()).toBe(false)
+    expect(wrapper.findAll('.unit-pane-head button').some(button => button.text().includes('新增部署单元'))).toBe(true)
   } finally {wrapper.unmount()}
+})
+
+it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，编辑一类资源保留其他绑定', async () => {
+  const unit = { id: 16, name: '审计单元', mode: 'managed', lifecycle_mode: 'managed', project_id: 12, app_id: 14, namespace_id: 15, namespace_name: 'qa', cluster_name: 'cce-a', ready: true, missing: [] }
+  const resources = [
+    { id: 31, name: 'redis-a', type: 'redis', scope_type: 'environment', scope_id: 5, version: 2 },
+    { id: 32, name: 'etcd-a', type: 'etcd', scope_type: 'environment', scope_id: 5, version: 1 },
+  ]
+  const detail = { ...unit, base_version: 7, permissions: { 'service.config': true }, own_attributes: { appId: 'A1', serviceCode: 'S1' }, attributes: { appId: 'A1', serviceCode: 'S1' },
+    bindings: [{ resource_id: 32, type: 'etcd', name: 'etcd-a', version: 1 }] }
+  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? { items: [], create: 0, creatable: 0, plan_hash: 'h' }
+    : /\/units\/16$/.test(path) ? structuredClone(detail) : path === '/api/resource-types' ? { types: {} } : { ...catalog, resources, units: [unit] }) as typeof api.get)
+  vi.mocked(api.put).mockResolvedValue({})
+  const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
+  const { wrapper } = await setup(component, { tab: 'units', panel: 'units', unit_id: '16' }, ['service.config'])
+  try {
+    const rowOf = (key: string) => wrapper.findAll('.deploy-arch-table tbody tr').find(tr => tr.find('.deploy-arch-type > span').text() === key)!
+    expect(rowOf('etcd').text()).toContain('etcd-a')
+    expect(rowOf('etcd').text()).toContain('已关联')
+    expect(rowOf('redis_cluster').text()).toContain('待关联')
+    expect(rowOf('cce_cluster').text()).toContain('cce-a')
+    expect(rowOf('namespace').text()).toContain('qa')
+    expect(rowOf('namespace').text()).not.toContain('编辑关联')
+    const opAccount = wrapper.findAll('.deploy-arch-fields label').find(label => label.text().startsWith('OP账号'))!.get('input')
+    await opAccount.setValue('op_audit')
+    await wrapper.get('.deploy-arch-fields').trigger('submit')
+    await flushPromises()
+    expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, attributes: { appId: 'A1', serviceCode: 'S1', opAccount: 'op_audit', containerType: 'cce' } })
+    await rowOf('redis_cluster').findAll('button').find(button => button.text() === '编辑关联')!.trigger('click')
+    await flushPromises()
+    rowOf('redis_cluster').get('.el-select__wrapper').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent?.includes('redis-a'))!.click()
+    await flushPromises()
+    await rowOf('redis_cluster').findAll('button').find(button => button.text() === '保存')!.trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, bindings: [
+      { resource_id: 32, version: 1, alias: undefined }, { resource_id: 31, version: 2, alias: undefined },
+    ] })
+  } finally { wrapper.unmount() }
 })
 
 it('把快照中的工作负载登记为待核验单元，并对待核验单元在线核验（线上重建时先确认）', async () => {

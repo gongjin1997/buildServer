@@ -10,20 +10,29 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
+// Releases reference the build's version (registry/org/repo:tag), as the site workloads and XAC do. The digest stays
+// on the record: preview, submission and execution refuse a version that now resolves to other content.
 func TestReleaseImageIdentityManaged(t *testing.T) {
 	originalDigest := "sha256:" + strings.Repeat("a", 64)
 	updatedDigest := "sha256:" + strings.Repeat("b", 64)
-	handleDigest := func(w http.ResponseWriter, r *http.Request) bool {
-		if !strings.HasSuffix(r.URL.Path, "/"+updatedDigest) {
+	// Tag 1.0.1 and the updated digest resolve to the updated content; every other reference to the original.
+	versions := map[string]string{"1.0.1": updatedDigest, updatedDigest: updatedDigest}
+	handleVersion := func(w http.ResponseWriter, r *http.Request) bool {
+		i := strings.LastIndex(r.URL.Path, "/manifests/")
+		if i < 0 {
 			return false
 		}
-		w.Header().Set("Docker-Content-Digest", updatedDigest)
+		digest, ok := versions[r.URL.Path[i+len("/manifests/"):]]
+		if !ok {
+			return false
+		}
+		w.Header().Set("Docker-Content-Digest", digest)
 		write(w, 200, store.Row{"config": store.Row{"digest": "sha256:config"}, "layers": []any{}})
 		return true
 	}
-	s, svc, job, cookie, writes := deploymentFixtureOnRegistry(t, false, handleDigest)
+	s, svc, job, cookie, writes := deploymentFixtureOnRegistry(t, false, handleVersion)
 	ctx := t.Context()
-	artifact, err := s.DB.One(ctx, "SELECT app_id,image FROM jobs WHERE id=$1", job)
+	artifact, err := s.DB.One(ctx, "SELECT app_id,image,digest FROM jobs WHERE id=$1", job)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +41,7 @@ func TestReleaseImageIdentityManaged(t *testing.T) {
 		t.Helper()
 		id, err := store.Insert(ctx, s.DB.SQL, "jobs", store.Row{
 			"project_id": 1, "app_id": artifact["app_id"], "status": "success",
-			"image": repo + ":" + tag, "digest": digest, "created_at": now(),
+			"image": repo + ":" + tag, "new_tag": tag, "digest": digest, "created_at": now(),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -57,19 +66,16 @@ func TestReleaseImageIdentityManaged(t *testing.T) {
 	}
 	changed, same := true, false
 	first := deploy(job, "identity-initial", releaseEffectUpdate, nil)
-	sameTag := newBuild("1.0.0", updatedDigest)
-	second := deploy(sameTag, "identity-same-tag-new-content", releaseEffectUpdate, &changed)
-	if first["source_image"] != second["source_image"] || first["image"] != repo+"@"+originalDigest || second["image"] != repo+"@"+updatedDigest {
-		t.Fatal(first["source_image"], second["source_image"], first["image"], second["image"])
+	if first["image"] != artifact["image"] || first["digest"] != originalDigest || strings.Contains(store.String(first["image"]), "@") {
+		t.Fatal("发布应写入镜像版本并记录摘要", first["image"], first["digest"])
 	}
 
-	alias := newBuild("alias", updatedDigest)
 	before := writes()
-	third := deploy(alias, "identity-different-tag-same-content", releaseEffectNoChange, &same)
+	again := deploy(job, "identity-same-version", releaseEffectNoChange, &same)
 	if writes() != before {
-		t.Fatalf("相同摘要重复发布写入了 %d 个对象", writes()-before)
+		t.Fatalf("同一版本重复发布写入了 %d 个对象", writes()-before)
 	}
-	status, detail, _ := call(t, s, "GET", fmt.Sprintf("/api/deployments/%d", store.Int(third["id"])), nil, cookie, false)
+	status, detail, _ := call(t, s, "GET", fmt.Sprintf("/api/deployments/%d", store.Int(again["id"])), nil, cookie, false)
 	plan := store.Object(detail["release_plan"])
 	steps := store.Array(plan["steps"])
 	if status != 200 || plan["release_effect"] != releaseEffectNoChange || len(steps) != 4 {
@@ -82,6 +88,22 @@ func TestReleaseImageIdentityManaged(t *testing.T) {
 		}
 	}
 
+	newer := newBuild("1.0.1", updatedDigest)
+	second := deploy(newer, "identity-new-version", releaseEffectUpdate, &changed)
+	if second["image"] != repo+":1.0.1" || second["digest"] != updatedDigest {
+		t.Fatal(second["image"], second["digest"])
+	}
+
+	// A record whose version now resolves to other content (the tag was pushed again) cannot be released.
+	repushed := newBuild("1.0.0", updatedDigest)
+	code, stale, _ := call(t, s, "GET", fmt.Sprintf("/api/services/%d/release-target?job_id=%d", svc, repushed), nil, cookie, false)
+	if code != 200 || stale["ready"] == true || !strings.Contains(store.String(stale["message"]), "已指向其他镜像") {
+		t.Fatal("版本被覆盖的构建不应通过预检", code, stale)
+	}
+	if status, result := submitPlanTest(s, svc, repushed, cookie, "", "identity-repushed"); status < 400 {
+		t.Fatal("版本被覆盖的构建不应提交成功", status, result)
+	}
+
 	service, err := s.service(ctx, svc)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +112,8 @@ func TestReleaseImageIdentityManaged(t *testing.T) {
 	if err := store.Update(ctx, s.DB.SQL, "service_revisions", store.Int(service["current_revision_id"]), store.Row{"spec_json": store.JSON(spec)}); err != nil {
 		t.Fatal(err)
 	}
-	fourth := deploy(alias, "identity-same-image-new-config", releaseEffectUpdate, &same)
+	before = writes()
+	fourth := deploy(newer, "identity-same-image-new-config", releaseEffectUpdate, &same)
 	if writes() <= before {
 		t.Fatal("有效配置发生变化，但没有更新集群")
 	}
@@ -113,11 +136,11 @@ func TestReleaseImageIdentityManaged(t *testing.T) {
 			workload = obj
 		}
 	}
-	preview := snapshotTestPlan(t, s, svc, alias, cookie)
+	preview := snapshotTestPlan(t, s, svc, newer, cookie)
 	if preview["release_effect"] != releaseEffectNoChange || workload == nil {
 		t.Fatal(preview)
 	}
-	status, submission := submitPlanTest(s, svc, alias, cookie, preview["preview_token"], "identity-drift-after-submit")
+	status, submission := submitPlanTest(s, svc, newer, cookie, preview["preview_token"], "identity-drift-after-submit")
 	if status != 200 {
 		t.Fatal(status, submission)
 	}
@@ -170,11 +193,10 @@ func TestReleaseImageIdentityImageOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	image := store.String(artifact["image"])
-	digest := store.String(artifact["digest"])
-	obj := imageOnlyObject(service, ns, target, image)
+	obj := imageOnlyObject(service, ns, target, repo+":0.9.0")
 	delete(obj, "x-swr-image-only")
 	delete(store.Object(obj["metadata"]), "labels")
-	podSpec(obj)["containers"] = []any{store.Row{"name": "unit", "image": image}, store.Row{"name": "sidecar", "image": "images.test/team/sidecar:keep"}}
+	podSpec(obj)["containers"] = []any{store.Row{"name": "unit", "image": repo + ":0.9.0"}, store.Row{"name": "sidecar", "image": "images.test/team/sidecar:keep"}}
 	store.Object(obj["spec"])["replicas"] = 1
 	path, err := delivery.ObjectPath(obj)
 	if err != nil {
@@ -199,21 +221,14 @@ func TestReleaseImageIdentityImageOnly(t *testing.T) {
 		}
 		return current
 	}
-	first := deploy(job, "identity-external-pin", releaseEffectUpdate)
+	first := deploy(job, "identity-external-version", releaseEffectUpdate)
 	live, err := k.ReadObject(ctx, obj)
-	if err != nil || targetContainer(live, "unit")["image"] != repo+"@"+digest ||
+	if err != nil || targetContainer(live, "unit")["image"] != image ||
 		targetContainer(live, "sidecar")["image"] != "images.test/team/sidecar:keep" ||
 		store.Object(live["metadata"])["uid"] != target["uid"] || writes() != 2 {
 		t.Fatal(live, writes(), err)
 	}
-	alias, err := store.Insert(ctx, s.DB.SQL, "jobs", store.Row{
-		"project_id": 1, "app_id": artifact["app_id"], "status": "success",
-		"image": repo + ":alias", "digest": digest, "created_at": now(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second := deploy(alias, "identity-external-same-content", releaseEffectNoChange)
+	second := deploy(job, "identity-external-same-version", releaseEffectNoChange)
 	if first["image"] != second["image"] || second["id"] == first["id"] || writes() != 2 {
 		t.Fatal(first["image"], second["image"], writes())
 	}

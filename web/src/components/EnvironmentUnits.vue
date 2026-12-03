@@ -11,9 +11,7 @@ import { useEnvironmentUnits } from '@/composables/useEnvironmentUnits'
 import { unitLifecycle, unitLifecycles } from '@/domain/environment'
 import { errorMessage } from '@/domain/format'
 import EmptyState from './EmptyState.vue'
-import UnitIdentity from './UnitIdentity.vue'
-import EnvironmentCatalog from './EnvironmentCatalog.vue'
-import UnitBindingsEditor from './UnitBindingsEditor.vue'
+import UnitDeployArchitecture from './UnitDeployArchitecture.vue'
 import type { DeploymentUnit } from '@/api/services'
 import EnvironmentConfigTransfer from './EnvironmentConfigTransfer.vue'
 
@@ -111,12 +109,14 @@ function readiness(unit: CatalogUnit) {
   if (unit.ready === false) return { label: '待补 ' + new Set(unit.missing || []).size + ' 项', type: 'danger' as const, title: [...new Set(unit.missing || [])].join('、') }
   return { label: '就绪', type: 'success' as const, title: '' }
 }
+// The tree follows XAC's 部署配置 tree: 项目 → 应用 (XAC 产品) → 部署单元.
 interface BindingNode {
   id: string
   label: string
   projectId: number
   app?: ProductApp
   units?: CatalogUnit[]
+  unit?: CatalogUnit
   children?: BindingNode[]
 }
 const tree = ref<{ setCurrentKey: (value: string) => void }>()
@@ -124,6 +124,7 @@ const nodes = computed<BindingNode[]>(() => groups.value.map(({ project, apps })
   id: 'project-' + project.id, label: project.name, projectId: project.id,
   children: apps.map(({ app, units }) => ({
     id: 'app-' + app.id, label: app.display_name || app.name, projectId: project.id, app, units,
+    children: units.map(unit => ({ id: 'unit-' + unit.id, label: unit.name, projectId: project.id, app, units, unit })),
   })),
 })))
 const activeNode = computed(() => {
@@ -143,19 +144,13 @@ const createApp = computed(() => {
   const app = activeNode.value?.app
   return app && canCreate(app) ? app : undefined
 })
+const currentKey = computed(() => activeUnit.value ? 'unit-' + activeUnit.value.id : activeNode.value?.id)
 async function selectNode(node: BindingNode) {
   await router.push({ query: { ...route.query, project_id: String(node.projectId), app_id: node.app ? String(node.app.id) : undefined,
-    unit_id: undefined, tree_app: undefined, tree_product: undefined } })
+    unit_id: node.unit ? String(node.unit.id) : undefined, tree_app: undefined, tree_product: undefined } })
   await nextTick()
-  if (activeNode.value) tree.value?.setCurrentKey(activeNode.value.id)
+  if (currentKey.value) tree.value?.setCurrentKey(currentKey.value)
 }
-function selectInstance(id: number) {
-  const node = activeNode.value
-  if (!node?.units?.some(unit => unit.id === id)) return
-  void router.push({ query: { ...route.query, project_id: String(node.projectId), app_id: String(node.app!.id), unit_id: String(id) } })
-}
-const instanceOpen = shallowRef(false)
-watch(() => [activeUnit.value?.id,route.query.unit_id], () => { instanceOpen.value=!!route.query.unit_id }, {immediate:true})
 const detail = shallowRef<DeploymentUnit>(), detailError = ref('')
 let detailRequest: AbortController | undefined
 async function loadDetail() {
@@ -235,7 +230,7 @@ function canVerify(unit: CatalogUnit) {
           <el-button v-if="canRegister" @click="registerOpen = true">登记快照工作负载（{{ snapshot?.creatable }}）</el-button>
           <el-button v-else-if="pendingSnapshot.length" link type="primary" @click="registerOpen = true">快照工作负载待确认（{{ pendingSnapshot.length }}）</el-button>
           <div class="env-tool-group">
-            <EnvironmentConfigTransfer :environment-id="environmentId" view="bindings" target="环境部署单元与资源绑定"
+            <EnvironmentConfigTransfer :environment-id="environmentId" view="bindings" target="部署架构（XAC DeployArch）" export-format="xac"
               :writable="session.can('service.config', 'service.create')" @applied="reload" />
           </div>
         </div>
@@ -251,9 +246,9 @@ function canVerify(unit: CatalogUnit) {
       <div v-else class="unit-layout">
         <aside aria-label="项目与应用" class="unit-tree">
           <h2>项目与应用</h2>
-          <el-tree ref="tree" class="unit-navigation-tree" aria-label="项目与应用" :data="nodes" node-key="id" default-expand-all highlight-current
-            :current-node-key="activeNode?.id" :expand-on-click-node="false" @node-click="selectNode">
-            <template #default="{ data }"><span :title="data.label">{{ data.label }}</span><small v-if="data.children" class="num">{{ data.children.length }}</small></template>
+          <el-tree ref="tree" class="unit-navigation-tree" aria-label="项目、应用与部署单元" :data="nodes" node-key="id" default-expand-all highlight-current
+            :current-node-key="currentKey" :expand-on-click-node="false" @node-click="selectNode">
+            <template #default="{ data }"><span :class="{ 'unit-leaf': data.unit }" :title="data.label">{{ data.label }}</span><small v-if="data.children?.length" class="num">{{ data.children.length }}</small></template>
           </el-tree>
         </aside>
         <section class="unit-pane" :aria-label="activeNode?.label">
@@ -272,10 +267,7 @@ function canVerify(unit: CatalogUnit) {
             <div class="unit-instance">
               <div class="unit-instance-main">
                 <div class="unit-instance-name">
-                  <el-select v-if="(activeNode.units?.length || 0) > 1" :model-value="activeUnit.id" aria-label="选择部署实例" @update:model-value="selectInstance">
-                    <el-option v-for="unit in activeNode.units" :key="unit.id" :value="unit.id" :label="unit.namespace_name + ' / ' + unit.name" />
-                  </el-select>
-                  <strong v-else>{{ activeUnit.name }}</strong>
+                  <strong>{{ activeUnit.name }}</strong>
                   <el-tag :type="unitLifecycle(activeUnit.lifecycle_mode).type" size="small" effect="light">{{ unitLifecycle(activeUnit.lifecycle_mode).label }}</el-tag>
                 </div>
                 <p class="unit-instance-meta">
@@ -291,21 +283,10 @@ function canVerify(unit: CatalogUnit) {
               </div>
             </div>
             <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"><el-button link @click="loadDetail">重试</el-button></el-alert>
-            <template v-if="detail" :key="activeUnit.id">
-              <details class="unit-fold"><summary>部署单元信息</summary>
-                <UnitIdentity :environment-id="environmentId" :unit="detail" :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
-              </details>
-            </template>
+            <UnitDeployArchitecture v-if="detail" :key="activeUnit.id" :environment-id="environmentId" :unit="detail" :resources="catalog.resources"
+              :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
             </template>
             <p v-else class="muted unit-empty">该应用暂无部署实例。</p>
-            <section class="app-bindings"><h3>应用关联资源</h3>
-              <EnvironmentCatalog :key="activeNode.id" :environment-id="environmentId" :fixed-app="activeNode.app.id" :fixed-project="activeNode.projectId" :instance-bindings="detail?.bindings"
-                fixed-category="architecture" @saved="saved" />
-            </section>
-            <details v-if="detail && activeUnit" :key="activeUnit.id" class="unit-fold" :open="instanceOpen" @toggle="instanceOpen = ($event.currentTarget as HTMLDetailsElement).open">
-              <summary>部署实例绑定 · {{ activeUnit.name }}</summary>
-              <UnitBindingsEditor v-if="instanceOpen" :environment-id="environmentId" :unit="detail" :resources="catalog.resources" @saved="saved" />
-            </details>
           </template>
           <template v-else-if="activeNode">
             <h2>{{ activeNode.label }}</h2>

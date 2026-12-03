@@ -101,6 +101,19 @@ func (s *Server) configTransferRoutes() {
 			if err != nil {
 				return nil, err
 			}
+			// 部署架构 in XAC's own layout: one DeployArch row per deployment unit.
+			if action == "export" && t.view == "bindings" && q.R.URL.Query().Get("format") == "xac" {
+				records, err := s.deployArchRows(q)
+				if err != nil {
+					return nil, err
+				}
+				data, err := configxlsx.WriteDeployArch(records)
+				if err != nil {
+					return nil, invalid(err.Error())
+				}
+				q.W.Header().Set("Cache-Control", "no-store")
+				return store.Row{"filename": store.String(t.env["code"]) + "-deploy-arch.xlsx", "content_base64": base64.StdEncoding.EncodeToString(data)}, nil
+			}
 			rows := []map[string]string{}
 			if action == "export" && t.view == "certificates" {
 				rows, err = s.certificateTransferRows(q, t)

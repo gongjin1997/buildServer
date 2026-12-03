@@ -26,7 +26,8 @@ func TestResourceRequestPreviewAndVersion(t *testing.T) {
 	}
 	body := store.Row{"name": "交付验证", "code": "REQ", "tier": "test", "preset_id": p["id"], "preset_version": 1, "selections": store.Row{"cluster": service["cluster_id"], "namespace": service["namespace_id"]}, "entries": []any{store.Row{"key": "REGION", "value": "east"}, store.Row{"key": "access", "value": "do-not-return-this", "secret": true}}}
 	status, preview, _ := call(t, s, "POST", "/api/environments/preview", body, c, true)
-	if status != 200 || len(store.Array(preview["missing"])) != 3 {
+	// The preset's redis and kafka/events are missing; the image pull secret is no longer a platform requirement.
+	if status != 200 || len(store.Array(preview["missing"])) != 2 {
 		t.Fatal(status, preview["missing"])
 	}
 	count, e := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM environments")

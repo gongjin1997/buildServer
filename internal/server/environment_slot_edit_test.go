@@ -30,7 +30,8 @@ func TestEnvironmentBaselineItemLifecycle(t *testing.T) {
 		return out
 	}
 	builtins := slots()
-	if len(builtins) != 15 || builtins["nginx"]["required"] != false || store.Object(builtins["nginx"]["readiness"])["status"] != "optional" || builtins["cluster"]["source"] != "平台预置" {
+	// Like XAC, the platform presets no image pull secret item.
+	if len(builtins) != 14 || builtins["image_secret"] != nil || builtins["nginx"]["required"] != false || store.Object(builtins["nginx"]["readiness"])["status"] != "optional" || builtins["cluster"]["source"] != "平台预置" {
 		t.Fatal(builtins)
 	}
 	hit("DELETE", path+"/"+store.String(builtins["cluster"]["id"]), nil, 409)
@@ -58,7 +59,7 @@ func TestEnvironmentBaselineItemLifecycle(t *testing.T) {
 	hit("POST", path, store.Row{"type": "redis", "name": "cache", "required": false}, 200)
 	rows := slots()
 	k := "endpoint/orders"
-	if len(rows) != 17 || rows[k]["source"] != "环境自定义" || store.Object(rows[k]["readiness"])["status"] != "missing" || store.Object(rows["redis/cache"]["readiness"])["status"] != "optional" {
+	if len(rows) != 16 || rows[k]["source"] != "环境自定义" || store.Object(rows[k]["readiness"])["status"] != "missing" || store.Object(rows["redis/cache"]["readiness"])["status"] != "optional" {
 		t.Fatal(rows)
 	}
 	hit("DELETE", "/api/environments/"+store.String(other)+"/resource-slots/"+store.String(rows[k]["id"]), nil, 404)

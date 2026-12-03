@@ -36,10 +36,41 @@ func immutableImageReference(ref string) (string, string) {
 	return repo, digest
 }
 
+// imageIdentity splits an image reference into its repository and the version it pins: the digest when there is one,
+// otherwise the tag. Releases since .20261202.3 reference the version (registry/org/repo:tag) like the site workloads
+// and XAC; older release records reference the digest.
+func imageIdentity(ref string) (repo, version string) {
+	repo, digest := immutableImageReference(ref)
+	if digest != "" {
+		return repo, digest
+	}
+	name, _, _ := strings.Cut(ref, "@")
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		return repo, name[i+1:]
+	}
+	return repo, ""
+}
+
+// versionMovedMessage explains a registry digest that no longer matches the build: a version reference was pushed
+// again (or a digest reference is missing).
+func versionMovedMessage(image, digest string) string {
+	if _, version := imageIdentity(image); version != "" && !imageSHA256.MatchString(version) {
+		return "镜像版本 " + version + " 在仓库中已指向其他镜像，与构建记录的摘要 " + digest + " 不一致，可能已被重新推送，请重新构建或选择其他版本"
+	}
+	return "仓库中的镜像摘要不一致：" + image + "，需要 " + digest
+}
+
+// versionImage is the reference a release writes into the workload: the build's version in the target location.
+func versionImage(host, organization, repository, tag string) string {
+	return host + "/" + organization + "/" + repository + ":" + tag
+}
+
+// sameImmutableImage reports whether a live container already runs the release image: the same digest for digest
+// references, the same repository and version for version references.
 func sameImmutableImage(actual, desired string) bool {
-	haveRepo, haveDigest := immutableImageReference(actual)
-	wantRepo, wantDigest := immutableImageReference(desired)
-	return haveDigest != "" && haveDigest == wantDigest && haveRepo == wantRepo
+	haveRepo, haveVersion := imageIdentity(actual)
+	wantRepo, wantVersion := imageIdentity(desired)
+	return wantVersion != "" && haveVersion == wantVersion && haveRepo == wantRepo
 }
 
 func workloadAnnotations(obj store.Row) store.Row {
@@ -69,15 +100,15 @@ func observedObjectState(live, desired store.Row) string {
 	if store.Bool(desired["x-swr-image-only"]) {
 		target := store.Object(store.Array(podSpec(desired)["containers"])[0])
 		current := targetContainer(live, store.String(target["name"]))
-		repo, digest := immutableImageReference(store.String(current["image"]))
-		return store.Digest([]any{store.Object(live["metadata"])["uid"], repo, digest})
+		repo, version := imageIdentity(store.String(current["image"]))
+		return store.Digest([]any{store.Object(live["metadata"])["uid"], repo, version})
 	}
 	return releaseObjectState(live)
 }
 
 func releaseImageChange(live, desired store.Row, image string) (*bool, bool) {
-	_, digest := immutableImageReference(image)
-	if digest == "" {
+	_, version := imageIdentity(image)
+	if version == "" {
 		return nil, false
 	}
 	var changed *bool
@@ -91,12 +122,12 @@ func releaseImageChange(live, desired store.Row, image string) (*bool, bool) {
 		found = true
 		current := targetContainer(live, store.String(container["name"]))
 		currentImage := store.String(current["image"])
-		allMatch = allMatch && sameImmutableImage(currentImage, image)
-		_, currentDigest := immutableImageReference(currentImage)
-		if currentDigest == "" {
+		same := sameImmutableImage(currentImage, image)
+		allMatch = allMatch && same
+		if _, currentVersion := imageIdentity(currentImage); currentVersion == "" {
 			continue
 		}
-		differs := currentDigest != digest
+		differs := !same
 		if differs {
 			return &differs, false
 		}
