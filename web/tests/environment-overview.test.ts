@@ -238,4 +238,12 @@ it('发布步骤给出发布审批入口和需要审批的命名空间数', asyn
   expect(approvals.get('dd').text()).toBe('1 / 2 个命名空间需审批')
   expect(approvals.get('a').attributes('href')).toContain('panel=approvals')
   view.unmount()
+  // Namespaces that ask for approval only within their 工作时间 are counted apart.
+  vi.mocked(api.get).mockResolvedValue({ ...empty, units: { total: 1 }, namespaces: twoNamespaces.map(ns => ({ ...ns, approvals: 1,
+    ...(ns.id === 1 ? { approval_hours: { days: [1, 2, 3, 4, 5], start: '08:30', end: '17:30', tz: 'Asia/Shanghai' } } : {}) })) })
+  const hours = await render()
+  const step = hours.findAll('.overview-step').find(item => item.get('h2').text().startsWith('发布'))!
+  expect(step.findAll('.step-facts > div').find(row => row.get('dt').text() === '发布审批')!.get('dd').text())
+    .toBe('2 / 2 个命名空间需审批（1 个仅工作时间）')
+  hours.unmount()
 })

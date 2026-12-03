@@ -41,6 +41,25 @@ export interface SystemConfigRow {
   output_file?: string
   target_path?: string
   can_recycle?: boolean
+  /** 全局配置: the values projects set for this key in the environment (项目值); secret values are not sent. */
+  project_values?: ProjectConfigValue[]
+}
+
+/** A project's own value of a global key (项目值), which wins over the environment value for that project's units. */
+export interface ProjectConfigValue {
+  project_id: number
+  project_name: string
+  enabled: boolean
+  has_value: boolean
+  secret?: boolean
+  value?: unknown
+}
+/** Extra figures of a configuration page: rows the list leaves out unless asked for. */
+export interface SystemConfigPageExtras {
+  /** Unit views: read-only 集群快照 rows, shown with snapshot=1. */
+  snapshot_count?: number
+  /** 全局配置: preset keys nobody filled in, shown with unset=1 (or any search, state or key filter). */
+  unset_count?: number
 }
 
 /** Body of a create, update or batch item. */
@@ -96,11 +115,13 @@ export const configKinds: { value: ConfigKind; label: string }[] = [
   { value: 'secret_file', label: '敏感文件' },
 ]
 /** Status filter of the lists. 已覆盖 and 必需项 only mean something for a deployment unit's rows. */
-export const configStateChoices = [
+export const configStateChoices: ReadonlyArray<{ value: string; label: string; unit?: boolean; global?: boolean }> = [
   { value: 'pending', label: '待填写' }, { value: 'enabled', label: '已启用' }, { value: 'disabled', label: '未启用' },
+  { value: 'project', label: '按项目取值', global: true },
   { value: 'overridden', label: '已覆盖', unit: true }, { value: 'required', label: '必需项', unit: true },
 ]
-export const configFilterKeys = ['q', 'category', 'kind', 'flow', 'group', 'key', 'description', 'value', 'state'] as const
+// snapshot / unset bring back the rows a list leaves out by default (集群快照 rows of a unit, unfilled preset keys).
+export const configFilterKeys = ['q', 'category', 'kind', 'flow', 'group', 'key', 'description', 'value', 'state', 'snapshot', 'unset'] as const
 export type ConfigFilterKey = typeof configFilterKeys[number]
 /**
  * Conditions the filter row has no field for. Links from other pages set them (a key to fill in, the structure
@@ -132,8 +153,18 @@ export function secretRow(row: SystemConfigRow) {
 }
 /** Row status: an enabled key without a value renders nothing, so it reads as 待填写 rather than 已启用. */
 export function rowState(row: SystemConfigRow): { label: string; tone: 'success' | 'warning' | 'primary' | 'info' } {
-  if (!row.enabled) return row.observed ? { label: '待确认', tone: 'primary' } : { label: '未启用', tone: 'info' }
+  if (row.observed && !row.enabled) return { label: '待确认', tone: 'primary' }
+  // Projects set their own value and the environment has none in use: units take their project's value.
+  if (row.project_values?.length && !(row.enabled && row.has_value)) return { label: '按项目取值', tone: 'primary' }
+  if (!row.enabled) return { label: '未启用', tone: 'info' }
   return row.has_value ? { label: '已启用', tone: 'success' } : { label: '待填写', tone: 'warning' }
+}
+/** How the project values of a global row read: 项目名 值, secrets and unset values by their state. */
+export function projectValuesLabel(row: SystemConfigRow) {
+  return (row.project_values || []).map((item) => item.project_name + '：' + (
+    !item.has_value ? '未填写' : item.secret ? '已配置' : item.value === '' ? '空字符串'
+      : typeof item.value === 'object' ? JSON.stringify(item.value) : String(item.value ?? '—')
+  ) + (item.enabled ? '' : '（未启用）')).join('；')
 }
 export function valueLabel(view: SystemConfigView, row: SystemConfigRow) {
   if (view === 'sensitive' || secretRow(row)) return row.has_value ? '已配置' : '未配置'

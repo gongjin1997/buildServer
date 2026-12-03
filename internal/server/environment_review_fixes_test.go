@@ -49,8 +49,9 @@ func TestOverviewCountsFollowLedgerAndGlobalConfig(t *testing.T) {
 			t.Fatal("未完成配置的集群应给出准确原因", item)
 		}
 	}
-	// "已启用" on the overview equals the same filter on the global list, and 未启用 is its complement.
-	all := store.Int(hit("GET", base+"/system-config?view=global&limit=1", nil)["total"])
+	// "已启用" on the overview equals the same filter on the global list, and 未启用 is its complement within the whole
+	// list (unset=1 also lists the placeholders nobody filled in, which the plain list leaves out).
+	all := store.Int(hit("GET", base+"/system-config?view=global&unset=1&limit=1", nil)["total"])
 	enabled := store.Int(hit("GET", base+"/system-config?view=global&state=enabled&limit=1", nil)["total"])
 	disabled := store.Int(hit("GET", base+"/system-config?view=global&state=disabled&limit=1", nil)["total"])
 	config := store.Object(hit("GET", base+"/overview", nil)["config"])

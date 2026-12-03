@@ -168,6 +168,16 @@ type Server struct {
 	WorkerID       string
 	endpointChecks endpointCheckLimiter
 	trustedProxies []*net.IPNet
+	// clock is the time releases are requested at (nil: the system time); tests pin it to judge 工作时间.
+	clock func() time.Time
+}
+
+// releaseNow is the time a release is requested at.
+func (s *Server) releaseNow() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
 }
 
 func New(db *store.DB, box *security.Box, c config.Config) *Server {

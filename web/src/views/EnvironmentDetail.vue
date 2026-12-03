@@ -2,7 +2,7 @@
 import type { Environment } from '@/api/generated'
 import { computed, defineAsyncComponent, onScopeDispose, provide, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
-import { ArrowLeft, House, MoreFilled } from '@element-plus/icons-vue'
+import { ArrowLeft, House } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import type { LegacyFields } from '@/api/legacy'
@@ -61,8 +61,9 @@ const canPublish = computed(() => session.user?.deploy_enabled && session.can('d
 const canSeeApprovals = computed(() => !!session.user?.deploy_enabled && session.can('namespace.view', 'cluster.manage'))
 const canViewUnits = computed(() => session.can('namespace.view', 'app.view', 'service.create', 'service.config'))
 // The environment page follows the delivery main line: overview → infrastructure → deployment units →
-// configuration → release. Tools that are not part of daily work (CCE baseline, legacy config sets, catalog
-// migration) live in the "更多" menu.
+// configuration → release. Tools that are not part of daily work sit on the right of their step's strip: 集群快照 under
+// 基础设施; 渲染模板, 废弃与引用, 目录更新与迁移 and (while old sets still apply) 旧配置集 under 配置. Nothing hides
+// behind a menu; 公共默认值 are platform-wide and live in 配置模板 (2026-12-03).
 type Panel = { key: string; label: string; show: boolean; parent?: string }
 const sections = computed(() =>
   [
@@ -107,15 +108,18 @@ const sections = computed(() =>
     .filter((s) => s.key === 'overview' || s.panels.length),
 )
 const tools = computed(() => [
-  { key: 'inputs', label: '渲染模板', show: profiles.value },
-  { key: 'common', label: '公共默认值', show: profiles.value },
-  { key: 'governance', label: '废弃与引用', show: profiles.value },
-  { key: 'cce-baseline', label: '导入集群快照', show: session.global('platform.admin') },
-  { key: 'sources', label: '预置升级与迁移', show: session.environment(id.value, 'environment.config', env.value?.tier) },
-  { key: 'sets', label: '旧配置集（兼容）', show: profiles.value },
+  { key: 'cce-baseline', label: '集群快照', section: 'infra', show: session.global('platform.admin') },
+  { key: 'inputs', label: '渲染模板', section: 'config', show: profiles.value },
+  { key: 'governance', label: '废弃与引用', section: 'config', show: profiles.value },
+  { key: 'sources', label: '目录更新与迁移', section: 'config', show: session.environment(id.value, 'environment.config', env.value?.tier) },
+  { key: 'sets', label: '旧配置集', section: 'config',
+    show: profiles.value && (!!env.value?.legacy_config_sets || route.query.tab === 'tools' && route.query.panel === 'sets') },
 ].filter((t) => t.show))
 const toolPanel = computed(() => route.query.tab === 'tools' ? tools.value.find((t) => t.key === route.query.panel)?.key : undefined)
-const section = computed(() => toolPanel.value ? undefined : sections.value.find((s) => s.key === route.query.tab) || sections.value[0])
+const toolSection = computed(() => tools.value.find((t) => t.key === toolPanel.value)?.section)
+const section = computed(() => toolPanel.value ? sections.value.find((s) => s.key === toolSection.value)
+  : sections.value.find((s) => s.key === route.query.tab) || sections.value[0])
+const sectionTools = computed(() => tools.value.filter((t) => t.section === (section.value?.key ?? toolSection.value)))
 const panel = computed(() => toolPanel.value || section.value?.panels.find((p) => p.key === route.query.panel)?.key || section.value?.panels[0]?.key)
 // 交付概览 and 资源绑定 are one-screen pages: on a large screen they take exactly the viewport height and scroll inside,
 // so their two columns end together.
@@ -137,10 +141,6 @@ function overviewLink(tab: string, panel: string, filters: LocationQueryRaw = {}
   if (!sections.value.some(section => section.key === tab && section.panels.some(item => item.key === panel))) return
   const target = destination(tab, panel)
   return { ...target, query: { ...target.query, ...filters } }
-}
-function openTool(key: string) {
-  if (key === 'edit') infoEditor.value?.openEditor?.()
-  else void router.push(destination('tools', key))
 }
 async function refreshWorkspace() {
   await Promise.all([
@@ -315,18 +315,12 @@ function namespacesUpdated() {
 
             </p>
           </div>
-          <el-dropdown v-if="tools.length" trigger="click" class="env-more" @command="openTool">
-            <el-button text :type="toolPanel ? 'primary' : undefined" aria-label="更多环境操作" title="更多环境操作"><el-icon><MoreFilled /></el-icon></el-button>
-            <template #dropdown><el-dropdown-menu>
-              <el-dropdown-item v-for="t in tools" :key="t.key" :command="t.key">{{ t.label }}</el-dropdown-item>
-            </el-dropdown-menu></template>
-          </el-dropdown>
         </div>
         <div role="tablist" aria-label="环境交付主线" class="environment-steps" @keydown="focusSection">
           <button v-for="s in sections" :key="s.key" type="button" role="tab"
             :aria-label="s.label" :aria-description="s.step ? '第 ' + s.step + ' 步' : undefined" :id="'env-tab-' + s.key" aria-controls="environment-panel"
             :aria-selected="s.key === section?.key" :tabindex="s.key === (section?.key || 'overview') ? 0 : -1"
-            @click="s.key !== section?.key && router.push(destination(s.key))">
+            @click="(s.key !== section?.key || toolPanel) && router.push(destination(s.key))">
             <span class="step-index" aria-hidden="true"><template v-if="s.step">{{ s.step }}</template><el-icon v-else><House /></el-icon></span>
             <span>{{ s.label }}</span>
           </button>
@@ -334,17 +328,13 @@ function namespacesUpdated() {
       </div>
       <el-alert v-if="env.config_policy === 'review-required'" title="发布前需要核对旧环境的配置覆盖规则。" type="warning" :closable="false" />
       <section class="env-work-surface" :class="{ 'overview-surface': section?.key === 'overview' }">
-        <div v-if="toolPanel" class="panel-strip">
-          <nav class="panel-nav" aria-label="环境工具">
-            <RouterLink v-for="t in tools" :key="t.key" :to="destination('tools', t.key)" :aria-current="t.key === toolPanel ? 'page' : undefined">{{ t.label }}</RouterLink>
-          </nav>
-          <RouterLink v-if="toolPanel === 'cce-baseline' && overviewLink('infra','resources')" :to="destination('infra','resources')" class="tool-close">返回资源台账</RouterLink>
-          <RouterLink v-else :to="destination('overview')" class="tool-close">返回交付概览</RouterLink>
-        </div>
-        <div v-else-if="section && (visiblePanels.length > 1 || currentPanel?.parent)" class="panel-strip">
-          <nav ref="panelNav" class="panel-nav" :aria-label="section.label + '内容'">
+        <div v-if="section && (visiblePanels.length > 1 || currentPanel?.parent) || sectionTools.length" class="panel-strip">
+          <nav v-if="section" ref="panelNav" class="panel-nav" :aria-label="section.label + '内容'">
             <RouterLink v-for="p in visiblePanels" :key="p.key" :to="destination(section.key, p.key)"
               :aria-current="p.key === panel ? 'page' : p.key === currentPanel?.parent ? 'location' : undefined">{{ p.label }}</RouterLink>
+          </nav>
+          <nav v-if="sectionTools.length" class="panel-nav panel-tools" :aria-label="(section?.label || '环境') + '工具'">
+            <RouterLink v-for="t in sectionTools" :key="t.key" :to="destination('tools', t.key)" :aria-current="t.key === toolPanel ? 'page' : undefined">{{ t.label }}</RouterLink>
           </nav>
         </div>
         <div role="tabpanel" id="environment-panel" :data-step="section?.key || 'tools'" :aria-labelledby="'env-tab-' + (section?.key || 'overview')" class="stack environment-panel">
@@ -359,7 +349,7 @@ function namespacesUpdated() {
         <EnvironmentUnits v-else-if="panel === 'units'" :key="id" ref="bindings" :environment-id="id" />
         <EnvironmentApplicationResources v-else-if="panel === 'templates'" :key="id" ref="applicationResources" :environment-id="id" />
         <EnvironmentSystemConfig v-else-if="systemView" :key="id" ref="system" :environment-id="id" :view="systemView" />
-        <EnvironmentRenderConfig v-else-if="panel === 'common' || panel === 'inputs'" :key="id + '/' + panel" ref="system" :environment-id="id" :view="panel" />
+        <EnvironmentRenderConfig v-else-if="panel === 'inputs'" :key="id + '/inputs'" ref="system" :environment-id="id" view="inputs" />
         <EnvironmentConfigGovernance v-else-if="panel === 'governance'" :key="id" :environment-id="id" />
         <EnvironmentReleases v-else-if="panel === 'releases'" :key="id" :environment-id="id" />
         <EnvironmentApprovalPolicies v-else-if="panel === 'approvals'" :key="id" ref="approvals" :environment-id="id" />

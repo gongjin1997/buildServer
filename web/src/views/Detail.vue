@@ -20,6 +20,7 @@ import { entities } from "@/domain/entities";
 import Fields, { type Field } from "@/components/Fields.vue";
 import ClusterSnapshotDialog from "@/components/ClusterSnapshotDialog.vue";
 import { requestId } from "@/domain/request-id";
+import { describeApprovalByHours, readApprovalHours } from "@/domain/approvalHours";
 const route = useRoute(),
   router = useRouter(),
   session = useSession(),
@@ -32,6 +33,14 @@ const route = useRoute(),
   loading = ref(false),
 
   ingressResources = ref<LegacyFields[]>([]);
+// A namespace's 工作时间 (set in the environment's 发布审批): approval only for releases submitted within them.
+const policyHours = computed(() => {
+  const policy = (draft.value.policy || {}) as Record<string, unknown>;
+  const hours = readApprovalHours(policy.approval_hours);
+  const asks = policy.require_approval !== false || policy.require_admin_approval === true;
+  if (!hours?.days.length || !asks || record.value.tier === "prod" || record.value.tier === "staging") return "";
+  return describeApprovalByHours(hours, Math.max(1, Number(policy.min_approvals) || 1), policy.require_admin_approval === true);
+});
 const tab = computed({
   get: () => String(route.query.tab || "overview"),
   set: (value: string) => { void router.replace({ query: { ...route.query, tab: value } }) },
@@ -329,7 +338,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
         <Fields :disabled="!session.scoped('namespace',id,'environment.config')" v-model="draft.ingress" :fields="[{key:'elb',label:'命名空间 ELB',type:'select',options:ingressResources.filter(r=>r.type==='elb').map(r=>({label:r.name,value:r.id}))},{key:'certificates',label:'ELB 证书',type:'select',multiple:true,options:ingressResources.filter(r=>r.type==='elb_certificate').map(r=>({label:r.name,value:r.id}))}]"/>
         <div class="form-actions"><el-button v-if="session.scoped('namespace',id,'environment.config')" type="primary" :loading="busy" @click="saveProfile">保存档案</el-button></div>
       </div></el-tab-pane>
-      <el-tab-pane name="policy" label="发布策略"><Fields :disabled="!session.scoped('namespace', id, 'cluster.manage')" v-model="draft.policy" :fields="[{key:'require_approval',label:'需要审批',type:'boolean'},{key:'require_admin_approval',label:'需要平台管理员确认',type:'boolean'},{key:'min_approvals',label:'最少审批人数',type:'number',min:1,max:5},{key:'rollout_timeout',label:'就绪超时（秒）',type:'number',min:60,max:3300},{key:'hpa_enabled',label:'允许 HPA',type:'boolean'},{key:'max_replicas',label:'最大副本数',type:'number',min:1,max:1000}]"/><div class="form-actions"><el-button v-if="session.scoped('namespace', id, 'cluster.manage')" type="primary" :loading="busy" @click="savePolicy">保存策略</el-button></div></el-tab-pane>
+      <el-tab-pane name="policy" label="发布策略"><Fields :disabled="!session.scoped('namespace', id, 'cluster.manage')" v-model="draft.policy" :fields="[{key:'require_approval',label:'需要审批',type:'boolean'},{key:'require_admin_approval',label:'需要平台管理员确认',type:'boolean'},{key:'min_approvals',label:'最少审批人数',type:'number',min:1,max:5},{key:'rollout_timeout',label:'就绪超时（秒）',type:'number',min:60,max:3300},{key:'hpa_enabled',label:'允许 HPA',type:'boolean'},{key:'max_replicas',label:'最大副本数',type:'number',min:1,max:1000}]"/><p v-if="policyHours" class="field-help policy-hours">仅工作时间审批：{{ policyHours }}。<RouterLink v-if="record.environment_id" :to="{ path: '/environments/' + record.environment_id, query: { tab: 'release', panel: 'approvals' } }">在环境「发布审批」中调整</RouterLink></p><div class="form-actions"><el-button v-if="session.scoped('namespace', id, 'cluster.manage')" type="primary" :loading="busy" @click="savePolicy">保存策略</el-button></div></el-tab-pane>
       <el-tab-pane v-if="session.scoped('namespace',id,'service.create')" name="import" label="导入已有工作负载"><div class="stack">
         <el-alert title="粘贴 kubectl 导出的 YAML，选择应用与容器，登记为纳管服务。不会修改线上配置对象。" type="info" :closable="false"/>
         <el-input v-model="importSource" type="textarea" :rows="12" placeholder="apiVersion: apps/v1 ..." aria-label="工作负载 YAML"/>
@@ -342,7 +351,7 @@ const overview=computed(()=>Object.entries(record.value).filter(([k,v])=>!['spec
   <section v-else-if="entity==='jobs'||entity==='releases'" class="hi-card stack">
     <ContextTrail :record="record"/>
     <el-alert v-if="record.error" :title="record.error" type="error" :closable="false"/>
-    <el-descriptions :column="1" border><el-descriptions-item label="发起人">{{record.operator}}</el-descriptions-item><el-descriptions-item label="版本 / 操作">{{record.new_tag||formatValue('kind', record.kind)}}</el-descriptions-item><el-descriptions-item v-if="record.config_artifact" label="配置制品"><code :title="record.config_artifact.digest">{{record.config_artifact.digest.slice(0, 16)}}</code></el-descriptions-item><el-descriptions-item label="镜像摘要"><span class="mono">{{record.digest||'—'}}</span></el-descriptions-item><el-descriptions-item v-if="record.source_image" label="构建产物"><span class="mono">{{record.source_image}}</span></el-descriptions-item><el-descriptions-item v-if="record.image" :label="entity==='jobs'?'推送镜像':'目标镜像'"><span class="mono">{{record.image}}</span></el-descriptions-item><el-descriptions-item v-if="record.registry_version!=null" label="推送仓库">{{ record.registry_name || (record.registry_id ? '仓库 #'+record.registry_id : '原平台仓库') }}</el-descriptions-item><el-descriptions-item v-if="record.cluster_version" label="执行集群">{{record.cluster_name}} / {{record.namespace_name}}</el-descriptions-item><el-descriptions-item v-if="session.global('audit.view')" label="操作追溯"><RouterLink :to="{path:'/audit',query:{object_type:entity==='jobs'?'build':'deployment',object_id:id}}">查看操作审计</RouterLink></el-descriptions-item></el-descriptions>
+    <el-descriptions :column="1" border><el-descriptions-item label="发起人">{{record.operator}}</el-descriptions-item><el-descriptions-item label="版本 / 操作">{{record.new_tag||formatValue('kind', record.kind)}}</el-descriptions-item><el-descriptions-item v-if="record.config_artifact" label="配置制品"><code :title="record.config_artifact.digest">{{record.config_artifact.digest.slice(0, 16)}}</code></el-descriptions-item><el-descriptions-item label="镜像摘要"><span class="mono">{{record.digest||'—'}}</span></el-descriptions-item><el-descriptions-item v-if="record.source_image" label="构建产物"><span class="mono">{{record.source_image}}</span></el-descriptions-item><el-descriptions-item v-if="record.image" :label="entity==='jobs'?'推送镜像':'目标镜像'"><span class="mono">{{record.image}}</span></el-descriptions-item><el-descriptions-item v-if="record.registry_version!=null" label="推送仓库">{{ record.registry_name || (record.registry_id ? '仓库 #'+record.registry_id : '原平台仓库') }}</el-descriptions-item><el-descriptions-item v-if="record.cluster_version" label="执行集群">{{record.cluster_name}} / {{record.namespace_name}}</el-descriptions-item><el-descriptions-item v-if="entity==='releases'&&record.approval_waived" label="审批"><el-tag size="small" type="info" effect="light" class="approval-waived">免审批时段提交</el-tag> 在命名空间的工作时间外提交，按发布审批设置无需审批</el-descriptions-item><el-descriptions-item v-if="session.global('audit.view')" label="操作追溯"><RouterLink :to="{path:'/audit',query:{object_type:entity==='jobs'?'build':'deployment',object_id:id}}">查看操作审计</RouterLink></el-descriptions-item></el-descriptions>
     <RemovedObjects v-if="entity==='releases'" :objects="record.removed_objects" :pending="record.status==='pending_approval'" />
     <ReleasePlanPreview v-if="entity === 'releases' && record.release_plan" :plan="record.release_plan" />
     <template v-if="entity==='jobs' && record.build_profile==='erp'">

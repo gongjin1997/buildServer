@@ -27,7 +27,7 @@ const columns = [
   { field: 'result', title: '结果', minWidth: 80 },
 ]
 const modules: Record<string, string> = {
-  accounts: '访问控制', connections: '基础设施', templates: '配置模板', settings: '系统设置',
+  accounts: '用户管理', connections: '基础设施', templates: '配置模板', settings: '系统管理',
   applications: '应用与部署单元', environment: '环境', build: '镜像构建', release: '发布中心', other: '其他',
 }
 const objects: Record<string, string> = {

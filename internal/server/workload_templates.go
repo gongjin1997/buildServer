@@ -205,6 +205,7 @@ func (s *Server) workloadTemplateRoutes() {
 	s.Handle("PUT", envRoot+"/units/{unit}/workload-template", "service.config", false, false, s.unitWorkloadTemplate)
 	s.Handle("GET", envRoot+"/template-inputs", "authenticated", false, false, s.environmentTemplateInputs)
 	s.Handle("GET", envRoot+"/render-keys", "authenticated", false, false, s.environmentRenderKeys)
+	s.Handle("GET", "/api/common-render-keys", "config.manage", false, false, s.commonRenderKeys)
 	s.Handle("PUT", "/api/common-render-keys/{key}", "config.manage", false, false, s.saveCommonRenderKey)
 	s.Handle("GET", envRoot+"/resource-slots", "authenticated", false, false, s.resourceSlots)
 	s.Handle("POST", envRoot+"/resource-slots", "environment.config", false, false, s.addEnvironmentSlot)

@@ -24,10 +24,13 @@ func TestArtifactReferencedKeysAreSeeded(t *testing.T) {
 	env := store.String(hit("POST", "/api/environments", store.Row{"name": "制品铺底", "code": "artifact-seed", "tier": "test"}, 200)["id"])
 	keys := []string{"SERVICE_AUTHORIZATION_URL", "STARLING_PROCESS_ENGINE_AUTH_TOKENTYPE", "FDN_WRITE_RENTER_ID_LIST", "META_ENCRYPTION_PROFILE", "SENSITIVE_ENCRYPT",
 		"JWT_PRIVATEKEY", "JWT_PUBLICKEY", "JWT_SIGNKEY", "META_ENCRYPTION_ACCESSKEY", "META_ENCRYPTION_SECRETKEY", "META_ENCRYPTION_KEYID", "SERVER_SSL_KEYSTORE_PWD", "TEMP_META_FDN_REDIS_PASSWD", "GUOMI_HMAC_KEY"}
-	rows := func(view string) map[string]store.Row {
+	rows := func(view string, only ...string) map[string]store.Row {
 		t.Helper()
 		out := map[string]store.Row{}
-		for _, key := range keys {
+		if len(only) == 0 {
+			only = keys
+		}
+		for _, key := range only {
 			for _, raw := range store.Array(hit("GET", "/api/environments/"+env+"/system-config?view="+view+"&key="+key, nil, 200)["items"]) {
 				if row := store.Object(raw); row["key"] == key {
 					out[key] = row
@@ -58,8 +61,12 @@ func TestArtifactReferencedKeysAreSeeded(t *testing.T) {
 	for _, raw := range store.Array(hit("GET", "/api/environments/"+env+"/catalog?category=request&limit=200", nil, 200)["items"]) {
 		request[store.String(store.Object(raw)["key"])] = true
 	}
-	if !request["APIGW_HOST"] || !request["DOMAIN_BACKEND"] {
-		t.Fatal("基础设施配置项应包含资源申请参数 APIGW_HOST 与 DOMAIN_BACKEND", request)
+	// APIGW_HOST and DOMAIN_BACKEND are runtime keys of 全局配置 only (Schema 51), not request parameters as well.
+	if request["APIGW_HOST"] || request["DOMAIN_BACKEND"] {
+		t.Fatal("APIGW_HOST 与 DOMAIN_BACKEND 只在全局配置，不再是基础设施配置项", request)
+	}
+	if runtime := rows("global", "APIGW_HOST", "DOMAIN_BACKEND"); runtime["APIGW_HOST"] == nil || runtime["DOMAIN_BACKEND"] == nil {
+		t.Fatal("APIGW_HOST 与 DOMAIN_BACKEND 应作为全局配置出现", runtime)
 	}
 	// A sensitive key never takes a shared default, and its environment value is stored encrypted.
 	commons := map[string]store.Row{}

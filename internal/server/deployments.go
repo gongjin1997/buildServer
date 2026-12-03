@@ -381,9 +381,14 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 	if inputs["object_fingerprints"] == nil || kind == "adopt" {
 		inputs["object_fingerprints"] = s.objectFingerprints(objects)
 	}
+	// Approval is judged at the time the release is requested: outside the namespace's 工作时间 a non-production
+	// release needs none (delivery.ApprovalWaived), and its policy snapshot records that.
+	requestedAt := s.releaseNow()
 	status := "queued"
-	if delivery.RequiredApprovals(policy, releaseTier) > 0 {
+	if delivery.RequiredApprovalsAt(policy, releaseTier, requestedAt) > 0 {
 		status = "pending_approval"
+	} else if delivery.ApprovalWaived(policy, releaseTier, requestedAt) {
+		policy["approval_waived"] = true
 	}
 	var id int64
 	e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
@@ -538,7 +543,10 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 			}
 			for _, obj := range remove {
 				if obj["kind"] != "HorizontalPodAutoscaler" || previousTemplate || store.Int(inputs["workload_template_version_id"]) > 1 || store.Int(svc["workload_template_version_id"]) > 1 {
+					// Removing objects always needs approval, inside or outside the 工作时间.
 					policy["require_approval"] = true
+					delete(policy, "approval_hours")
+					delete(policy, "approval_waived")
 					if store.Int(policy["min_approvals"]) < 1 {
 						policy["min_approvals"] = 1
 					}
@@ -581,7 +589,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 				return releaseDrift()
 			}
 		}
-		id, e = store.Insert(q.Context(), tx, "deployments", store.Row{"release_target_key": targetKey, "release_baseline_id": nullable(targetBaseline), "release_phase": "planned", "approval_requested_at": now(), "project_id": svc["project_id"], "service_id": svc["id"], "namespace_id": ns["id"], "app_id": svc["app_id"], "job_id": nullable(jobID), "app_name": artifact["app_name"], "target_name": svc["name"], "target_type": "kubernetes", "environment": releaseTier, "revision_id": revision, "kind": kind, "image": image, "digest": digest, "registry_version": registryVersion, "registry_id": nullable(artifact["registry_id"]), "source_registry_id": nullable(artifact["source_registry_id"]), "source_registry_version": artifact["source_registry_version"], "source_image": artifact["source_image"], "idempotency_key": key, "request_hash": hash, "policy_snapshot": store.JSON(policy), "status": status, "created_by": q.User.ID(), "operator": q.User.User["username"], "remark": store.String(m["remark"]), "created_at": now()})
+		id, e = store.Insert(q.Context(), tx, "deployments", store.Row{"release_target_key": targetKey, "release_baseline_id": nullable(targetBaseline), "release_phase": "planned", "approval_requested_at": requestedAt.UTC().Format(time.RFC3339), "project_id": svc["project_id"], "service_id": svc["id"], "namespace_id": ns["id"], "app_id": svc["app_id"], "job_id": nullable(jobID), "app_name": artifact["app_name"], "target_name": svc["name"], "target_type": "kubernetes", "environment": releaseTier, "revision_id": revision, "kind": kind, "image": image, "digest": digest, "registry_version": registryVersion, "registry_id": nullable(artifact["registry_id"]), "source_registry_id": nullable(artifact["source_registry_id"]), "source_registry_version": artifact["source_registry_version"], "source_image": artifact["source_image"], "idempotency_key": key, "request_hash": hash, "policy_snapshot": store.JSON(policy), "status": status, "created_by": q.User.ID(), "operator": q.User.User["username"], "remark": store.String(m["remark"]), "created_at": requestedAt.UTC().Format(time.RFC3339)})
 		if e != nil {
 			return e
 		}
@@ -629,6 +637,18 @@ func (s *Server) releaseSubmitterAuthorized(ctx context.Context, d store.Row) er
 func (s *Server) validApprovals(ctx context.Context, d, ns store.Row) (bool, error) {
 	return s.validApprovalsWith(ctx, s.DB.Reader(ctx), d, ns)
 }
+
+// releaseRequestedAt is when a release was submitted; the namespace's 工作时间 are judged at that moment, so a release
+// submitted outside them is not sent back for approval when it runs later, and one submitted inside them keeps needing
+// approval when it is asked for again after the work hours.
+func releaseRequestedAt(d store.Row) time.Time {
+	for _, key := range []string{"created_at", "approval_requested_at"} {
+		if at, err := time.Parse(time.RFC3339, store.String(d[key])); err == nil {
+			return at
+		}
+	}
+	return time.Now()
+}
 func (s *Server) validApprovalsWith(ctx context.Context, db store.Queryer, d, ns store.Row) (bool, error) {
 	if store.Int(ns["id"]) == 0 || store.Int(ns["id"]) != store.Int(d["namespace_id"]) {
 		return false, fmt.Errorf("审批复核缺少发布命名空间")
@@ -645,8 +665,9 @@ func (s *Server) validApprovalsWith(ctx context.Context, db store.Queryer, d, ns
 			tier = "prod"
 		}
 	}
-	required := delivery.RequiredApprovals(policy, tier)
-	if n := delivery.RequiredApprovals(snapshot, store.String(d["environment"])); n > required {
+	at := releaseRequestedAt(d)
+	required := delivery.RequiredApprovalsAt(policy, tier, at)
+	if n := delivery.RequiredApprovalsAt(snapshot, store.String(d["environment"]), at); n > required {
 		required = n
 	}
 	if required == 0 {

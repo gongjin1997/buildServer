@@ -382,23 +382,31 @@ async function renderEnvironment(globalPermissions: string[], permissions = glob
     global: { plugins: [ElementPlus, pinia, router], stubs: {
       EnvironmentSystemConfig: true, EnvironmentUnits: true, EnvironmentRequest: true,
       EnvironmentInfoEditor: true, EnvironmentCatalog: true, EditorDialog: true, DataTable: true,
+      EnvironmentNamespaces: true, Resources: true, EnvironmentSlotEditor: true, EnvironmentPreparations: true,
     } },
   })
   await flushPromises()
   return { view, router, session }
 }
 
-it('父页面只在“更多”菜单显示铺底入口，真实点击进入并在 applied 后刷新环境', async () => {
+it('集群快照是基础设施步骤条上的工具链接，没有隐藏菜单；点击进入并在 applied 后刷新环境', async () => {
   const { view, router } = await renderEnvironment(['platform.admin', 'environment.config'], undefined, 'global')
   expect(router.currentRoute.value.query).toMatchObject({ tab: 'config', panel: 'global' })
   expect(view.find('input[type=file]').exists()).toBe(false)
   expect(view.get('[aria-label="环境交付主线"]').text()).not.toContain('CCE 基线')
-  await view.get('button[aria-label="更多环境操作"]').trigger('click')
+  expect(view.find('button[aria-label="更多环境操作"]').exists()).toBe(false)
+  // 配置 keeps its tools on the strip; 旧配置集 only shows while old sets apply, 公共默认值 moved to 配置模板.
+  expect(view.get('nav[aria-label="配置工具"]').findAll('a').map(link => link.text())).toEqual(['渲染模板', '废弃与引用', '目录更新与迁移'])
+  await router.push({ path: '/environments/7', query: { tab: 'infra', panel: 'namespaces' } })
   await flushPromises()
-  const menu = new DOMWrapper(document.body)
-  await menu.findAll('[role=menuitem]').find(item => item.text() === '导入集群快照')!.trigger('click')
+  const tools = view.get('nav[aria-label="基础设施工具"]')
+  expect(tools.findAll('a').map(link => link.text())).toEqual(['集群快照'])
+  await tools.get('a').trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.query).toMatchObject({ tab: 'tools', panel: 'cce-baseline' })
+  // The tool opens under its step: 基础设施 stays selected and the tool link is the current page.
+  expect(view.get('[role=tab][aria-selected=true]').text()).toContain('基础设施')
+  expect(view.get('nav[aria-label="基础设施工具"] a[aria-current=page]').text()).toBe('集群快照')
   await vi.waitFor(() => expect(view.find('input[type=file]').exists()).toBe(true))
   const panel = view.getComponent(CCEBaselinePanel)
   await choose(panel)
@@ -411,12 +419,7 @@ it('父页面只在“更多”菜单显示铺底入口，真实点击进入并�
 
 it.each([{ globalPermissions: [] }, { globalPermissions: ['environment.config'] }])('没有platform.admin全局权限时隐藏入口，手工URL也不加载基线 ($globalPermissions)', async ({ globalPermissions }) => {
   const { view } = await renderEnvironment(globalPermissions, ['environment.config', 'platform.admin'])
-  const more = view.find('button[aria-label="更多环境操作"]')
-  if (more.exists()) {
-    await more.trigger('click')
-    await flushPromises()
-  }
-  expect(new DOMWrapper(document.body).findAll('[role=menuitem]').some(item => item.text() === '导入集群快照')).toBe(false)
+  expect(view.findAll('.panel-tools a').some(link => link.text() === '集群快照')).toBe(false)
   expect(view.find('input[type=file]').exists()).toBe(false)
   expect(api.get).not.toHaveBeenCalledWith(endpoint, expect.anything(), expect.anything())
 })
@@ -425,7 +428,7 @@ it('仅持有platform.admin也可进入铺底工具，权限撤销后卸载面�
   const { view, router, session } = await renderEnvironment(['platform.admin'])
   expect(router.currentRoute.value.query).toMatchObject({ tab: 'tools', panel: 'cce-baseline' })
   await vi.waitFor(() => expect(view.find('input[type=file]').exists()).toBe(true))
-  expect(view.find('button[aria-label="更多环境操作"]').exists()).toBe(true)
+  expect(view.get('.panel-tools a[aria-current=page]').text()).toBe('集群快照')
   session.apply({ global_permissions: [], permissions: [], projects: [], namespaces: [] } as unknown as Session)
   await flushPromises()
   expect(view.find('input[type=file]').exists()).toBe(false)

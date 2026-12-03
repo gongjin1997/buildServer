@@ -282,14 +282,44 @@ func (s *Server) systemFields(q *Request) (any, error) {
 		}
 		out = appendConfigSources(out, extras)
 	}
+	// One key, one place (2026-12-03): a unit's list shows the unit's own values, not the live snapshot of its files
+	// (集群快照, read-only, offered with snapshot=1 or when a link asks for one key); the global list shows each key
+	// once, with the values projects set in this environment, and leaves keys nobody filled in out unless asked for.
+	params := q.R.URL.Query()
+	showSnapshot := params.Get("snapshot") == "1" || params.Get("key") != ""
+	// Any search or narrowing condition (a keyword, a state, or one a link brings: key, description, group, …) looks for
+	// particular keys, so it finds placeholders too.
+	showUnset := params.Get("unset") == "1"
+	for _, filter := range []string{"q", "state", "key", "description", "group", "flow", "kind", "category"} {
+		showUnset = showUnset || strings.TrimSpace(params.Get(filter)) != ""
+	}
+	var projectValues map[string][]store.Row
+	if sid == 0 && view != "sensitive" {
+		if projectValues, err = s.projectConfigValues(q.Context(), q.ID()); err != nil {
+			return nil, err
+		}
+	}
+	snapshotCount, unsetCount := 0, 0
 	filtered := out[:0]
 	for _, r := range out {
-		if q.R.URL.Query().Get("scope_view") == "local" && store.Bool(r["inherits_common"]) {
+		if params.Get("scope_view") == "local" && store.Bool(r["inherits_common"]) {
 			continue
 		}
-		if workspaceFilters(q, r) {
-			filtered = append(filtered, r)
+		if values := projectValues[store.String(r["key"])]; len(values) > 0 && r["category"] == "runtime" && !store.Bool(r["read_only_source"]) {
+			r["project_values"] = values
 		}
+		if !workspaceFilters(q, r) {
+			continue
+		}
+		if r["source"] == "集群快照" && !showSnapshot {
+			snapshotCount++
+			continue
+		}
+		if projectValues != nil && configUnset(r) && !showUnset {
+			unsetCount++
+			continue
+		}
+		filtered = append(filtered, r)
 	}
 	out = filtered
 	// Rows that carry a value lead: values in effect, then snapshot values awaiting confirmation,
@@ -306,7 +336,44 @@ func (s *Server) systemFields(q *Request) (any, error) {
 		return 3
 	}
 	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
-	return page(q, out), nil
+	result := page(q, out)
+	result["snapshot_count"], result["unset_count"] = snapshotCount, unsetCount
+	return result, nil
+}
+
+// configUnset reports a global row nobody has filled in: no value of its own or from 公共默认值, no project value, not
+// required, referenced, bound to a resource or read from elsewhere, and either not enabled or enabled only because it
+// inherits an empty 公共默认值 (a placeholder the seed library adds to every environment). The global list leaves such
+// keys out unless asked for (a search, a state or any narrowing filter, or unset=1).
+func configUnset(r store.Row) bool {
+	if store.Bool(r["has_value"]) || store.Bool(r["read_only_source"]) || store.Bool(r["referenced"]) || store.Bool(r["required"]) ||
+		r["project_values"] != nil || len(store.Array(r["bindings"])) > 0 {
+		return false
+	}
+	return !store.Bool(r["enabled"]) || store.Bool(r["inherits_common"])
+}
+
+// projectConfigValues lists, per key, the values projects set in an environment (项目值, e.g. a namespace's shared
+// file that differs from the others); sensitive values are not exposed.
+func (s *Server) projectConfigValues(ctx context.Context, env int64) (map[string][]store.Row, error) {
+	rows, err := s.DB.Query(ctx, `SELECT c.key_name,c.project_id,p.name AS project_name,c.value_text,c.ciphertext,c.enabled,c.definition
+		FROM environment_catalog c JOIN projects p ON p.id=c.project_id AND p.deleted_at IS NULL
+		WHERE c.environment_id=$1 AND c.project_id>0 AND c.app_id=0 AND c.deleted_at IS NULL AND c.category='runtime' ORDER BY p.name,c.project_id`, env)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]store.Row{}
+	for _, r := range rows {
+		secret := store.Bool(store.Object(r["definition"])["secret"])
+		value := store.Row{"project_id": r["project_id"], "project_name": r["project_name"], "enabled": store.Bool(r["enabled"]),
+			"has_value": r["value_text"] != nil || store.String(r["ciphertext"]) != "", "secret": secret}
+		if !secret && r["value_text"] != nil {
+			value["value"] = r["value_text"]
+		}
+		key := store.String(r["key_name"])
+		out[key] = append(out[key], value)
+	}
+	return out, nil
 }
 func (s *Server) saveSystemField(q *Request) (any, error) {
 	if _, e := s.workspaceEnv(q); e != nil {

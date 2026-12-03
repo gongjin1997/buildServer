@@ -756,3 +756,40 @@ it('证书配置：上传证书、导入、导出、批量修改平铺；行内�
     wrapper.unmount()
   }
 })
+
+it('一个键一处：全局配置写明取值顺序，带出项目值，未填写的预置键与单元的集群快照默认收起并可显示', async () => {
+  const rows = [
+    { id: 1, key: 'APIGW_HOST', kind: 'env', has_value: true, value: 'apig.example', enabled: true, base_version: 1 },
+    { id: 2, key: 'NAMESPACE_FILE', kind: 'env', has_value: false, enabled: false, base_version: 1,
+      project_values: [{ project_id: 4, project_name: '项目A', enabled: true, has_value: true, value: 'a-value' }] },
+  ]
+  vi.mocked(api.get).mockImplementation((async (path: string, params?: Record<string, unknown>) =>
+    path.endsWith('/app-bindings') ? { projects, apps, units, namespaces }
+      : params?.view === 'unit' ? { items: [], total: 0, snapshot_count: params?.snapshot ? 0 : 5 }
+        : { items: rows, total: rows.length, unset_count: params?.unset ? 0 : 3 }
+  ) as typeof api.get)
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'global' }) })
+  const wrapper = await render(component)
+  const notes = () => wrapper.get('[aria-label="取值说明"]')
+  expect(notes().text()).toContain('取值顺序：部署单元值 › 项目值 › 环境值 › 公共默认值')
+  expect(notes().text()).toContain('另有 3 个预置键无人填写，未列出')
+  const rowFor = (key: string) => wrapper.findAll('tbody tr').find((row) => row.text().includes(key))!
+  expect(rowFor('NAMESPACE_FILE').text()).toContain('项目值 · 项目A：a-value')
+  expect(rowFor('NAMESPACE_FILE').text()).toContain('按项目取值')
+  expect(rowFor('APIGW_HOST').text()).not.toContain('项目值')
+  await notes().findAll('button').find((button) => button.text() === '显示')!.trigger('click')
+  await flushPromises()
+  expect(vi.mocked(api.get).mock.calls.some(([path, params]) => path === environmentConfigPath && (params as Record<string, unknown>)?.unset === '1')).toBe(true)
+  expect(notes().text()).toContain('已显示无人填写的预置键')
+  wrapper.unmount()
+
+  const unitView = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'unit' }) })
+  const unit = await render(unitView, { unit_id: 5 })
+  const unitNotes = () => unit.get('[aria-label="取值说明"]')
+  expect(unitNotes().text()).toContain('集群快照 5 项为只读参考，未列出')
+  await unitNotes().findAll('button').find((button) => button.text() === '显示')!.trigger('click')
+  await flushPromises()
+  expect(vi.mocked(api.get).mock.calls.some(([path, params]) => path === environmentConfigPath && (params as Record<string, unknown>)?.snapshot === '1')).toBe(true)
+  expect(unitNotes().text()).toContain('已显示集群快照（只读参考）')
+  unit.unmount()
+})

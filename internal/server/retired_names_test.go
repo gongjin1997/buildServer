@@ -101,11 +101,16 @@ func TestConfigurationWithoutLocksMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	last := migrations[len(migrations)-1]
-	if last.Name != "configuration-without-locks" {
-		t.Fatal("migration 50 must stay last in this test's view", last.Name)
+	var unlock *store.Migration
+	for i := range migrations {
+		if migrations[i].Version == 50 {
+			unlock = &migrations[i]
+		}
 	}
-	for _, statement := range last.SQL {
+	if unlock == nil || unlock.Name != "configuration-without-locks" {
+		t.Fatal("migration 50 is the lock removal", unlock)
+	}
+	for _, statement := range unlock.SQL {
 		if _, err = s.DB.Exec(ctx, statement); err != nil {
 			t.Fatal(statement, err)
 		}

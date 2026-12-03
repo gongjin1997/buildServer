@@ -67,7 +67,7 @@ const legacyEnvironmentLocations: Record<string, [string, string?]> = {
   'application-resources/preparations': ['infra', 'preparations'], 'application-resources/manifests': ['units', 'units'], 'units/manifests': ['units', 'units'],
   'application-resources/templates': ['units', 'templates'], 'application-resources/releases': ['release', 'releases'],
   'application-resources': ['units'],
-  'config/common': ['tools','common'], 'config/inputs': ['tools','inputs'], 'config/governance': ['tools','governance'],
+  'config/inputs': ['tools','inputs'], 'config/governance': ['tools','governance'],
   'infra/certificates': ['config','certificates'],
   // 架构字段 (application-level architecture keys) gave way to the reference platform's per-unit 部署架构 on the 资源绑定 page.
   'units/architecture': ['units', 'units'],
@@ -94,6 +94,8 @@ export function environmentRedirect(path: string, query: LocationQuery) {
     if (environmentId && ['units/manifests', 'application-resources/manifests'].includes(`${query.tab}/${query.panel}`) && environmentNumber(query.unit_id)) {
       return { path: '/environments/' + environmentId + '/services/' + query.unit_id, query: { tab: 'workload', sub: 'manifest' } }
     }
+    // 公共默认值 are platform-wide (2026-12-03): the environment page no longer lists them, old links open 配置模板.
+    if (['tools/common', 'config/common'].includes(`${query.tab}/${query.panel}`)) return { path: '/templates', query: { tab: 'common-defaults' } }
     if (['config/control','system/control'].includes(`${query.tab}/${query.panel}`)) {
       // Configuration has no lock any more (2026-12-03): the old 控制配置 links open the global list.
       const next: LocationQueryRaw = { ...query, tab: 'config', panel: 'global' }

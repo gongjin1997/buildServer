@@ -343,8 +343,9 @@ func (s *Server) visibleJobs(q *Request, paginated bool) ([]store.Row, int64, er
 func (s *Server) deploymentView(q *Request, r store.Row) store.Row {
 	policy := delivery.Policy(store.Object(r["namespace_policy"]))
 	snapshot := store.Object(r["policy_snapshot"])
-	required := delivery.RequiredApprovals(policy, store.String(r["tier"]))
-	if n := delivery.RequiredApprovals(snapshot, store.String(r["environment"])); n > required {
+	at := releaseRequestedAt(r)
+	required := delivery.RequiredApprovalsAt(policy, store.String(r["tier"]), at)
+	if n := delivery.RequiredApprovalsAt(snapshot, store.String(r["environment"]), at); n > required {
 		required = n
 	}
 	admin := store.Bool(policy["require_admin_approval"]) || store.Bool(snapshot["require_admin_approval"])
@@ -369,6 +370,7 @@ func (s *Server) deploymentView(q *Request, r store.Row) store.Row {
 	r["review_reason"] = reason
 	r["require_admin_approval"] = admin
 	r["required_approvals"] = required
+	r["approval_waived"] = store.Bool(snapshot["approval_waived"])
 	r["can_cancel"] = deploymentCancelOwner(q, r) && deploymentCanCancel(r)
 	delete(r, "needs_reconciliation")
 	delete(r, "namespace_policy")

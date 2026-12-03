@@ -65,6 +65,7 @@ async function mountLayout(initialPath: string) {
           { path: 'build', component: { template: '<div class="build-page">build</div>' }, meta: { title: '构建镜像' } },
           { path: 'jobs', component: { template: '<div class="stack">jobs</div>' }, meta: { title: '构建记录' } },
           { path: 'users', component: { template: '<div class="stack">users</div>' }, meta: { title: '账号' } },
+          { path: 'audit', component: { template: '<div class="stack">audit</div>' }, meta: { title: '操作审计' } },
         ],
       },
     ],
@@ -98,7 +99,7 @@ it('工作台不再渲染快捷入口栏，主区首块直接为统计卡片', a
   expect(layout.get('.sider-foot').text()).toBe('')
 })
 
-it('镜像构建不渲染顶栏 family-links 导航，访问控制以一级页签切换账号、角色与授权', async () => {
+it('镜像构建不渲染顶栏 family-links 导航，用户管理与系统管理以一级页签切换各自的页面', async () => {
   const { wrapper: layout, router } = await mountLayout('/build')
   expect(layout.find('#main > div:first-child > nav').exists()).toBe(false)
   expect(layout.find('aside a.item.active').text()).toContain('镜像构建')
@@ -112,7 +113,15 @@ it('镜像构建不渲染顶栏 family-links 导航，访问控制以一级页�
   await flushPromises()
   const navs = layout.findAll('#main > div:first-child > nav.family-links')
   expect(navs).toHaveLength(1)
-  expect(navs[0]!.attributes('aria-label')).toBe('访问控制')
+  expect(navs[0]!.attributes('aria-label')).toBe('用户管理')
   expect(navs[0]!.findAll('a').map(link => link.text())).toEqual(['账号', '角色', '授权'])
-  expect(layout.find('aside a.item.active').text()).toContain('访问控制')
+  expect(layout.find('aside a.item.active').text()).toContain('用户管理')
+
+  await router.push('/audit')
+  await flushPromises()
+  const system = layout.findAll('#main > div:first-child > nav.family-links')
+  expect(system).toHaveLength(1)
+  expect(system[0]!.attributes('aria-label')).toBe('系统管理')
+  expect(system[0]!.findAll('a').map(link => link.text())).toEqual(['参数设置', '操作审计', '回收站'])
+  expect(layout.find('aside a.item.active').text()).toContain('系统管理')
 })

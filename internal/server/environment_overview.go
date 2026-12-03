@@ -201,9 +201,10 @@ func (s *Server) overviewState(q *Request) (store.Row, []store.Row, error) {
 }
 
 func (s *Server) visibleOverviewNamespaces(q *Request) ([]store.Row, error) {
-	namespaces, err := s.DB.Query(q.Context(), `SELECT n.id,n.name,n.tier,n.cluster_id,n.policy_json,c.name AS cluster_name,c.version AS cluster_version,
-		(SELECT COUNT(*) FROM project_namespaces pn WHERE pn.namespace_id=n.id) AS projects
-		FROM namespaces n JOIN clusters c ON c.id=n.cluster_id WHERE n.environment_id=$1 AND n.deleted_at IS NULL ORDER BY n.name`, q.ID())
+	namespaces, err := s.DB.Query(q.Context(), `SELECT n.id,n.name,CASE WHEN e.tier='prod' THEN e.tier ELSE n.tier END AS tier,n.cluster_id,n.policy_json,
+		c.name AS cluster_name,c.version AS cluster_version,(SELECT COUNT(*) FROM project_namespaces pn WHERE pn.namespace_id=n.id) AS projects
+		FROM namespaces n JOIN clusters c ON c.id=n.cluster_id LEFT JOIN environments e ON e.id=n.environment_id
+		WHERE n.environment_id=$1 AND n.deleted_at IS NULL ORDER BY n.name`, q.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -225,10 +226,14 @@ func (s *Server) visibleOverviewNamespaces(q *Request) ([]store.Row, error) {
 		if c := latest[namespaceCheckKey(id)]; c != nil && store.Int(c["target_id"]) == id && store.String(c["target_version"]) == namespaceCheckVersion(n) {
 			n["check_status"], n["check_message"], n["checked_at"] = c["status"], c["message"], c["checked_at"]
 		}
-		// What a release into the namespace needs: production always asks for approval (see delivery.RequiredApprovals).
+		// What a release into the namespace needs: production always asks for approval (see delivery.RequiredApprovals);
+		// elsewhere approval may apply only within the namespace's 工作时间 (approval_hours).
 		policy := delivery.Policy(store.Object(n["policy_json"]))
 		n["approvals"] = delivery.RequiredApprovals(policy, store.String(n["tier"]))
 		n["admin_approval"] = store.Bool(policy["require_admin_approval"])
+		if hours := delivery.ApprovalHours(policy, store.String(n["tier"])); hours != nil {
+			n["approval_hours"] = hours
+		}
 		delete(n, "policy_json")
 		delete(n, "cluster_version")
 	}

@@ -6,6 +6,7 @@ import { ArrowRight, Box, Check, CircleCheck, CircleClose, Clock, Document, Info
 import { api } from '@/api/http'
 import { useSession } from '@/stores/session'
 import { errorMessage, formatValue } from '@/domain/format'
+import type { ApprovalHours } from '@/domain/approvalHours'
 import EnvironmentReadiness, { type EnvironmentPanelLink, type ReadinessItem } from './EnvironmentReadiness.vue'
 import StatusTag from './StatusTag.vue'
 
@@ -22,6 +23,8 @@ interface OverviewNamespace {
   /** Approvals a release into the namespace needs (production always needs at least one). */
   approvals?: number
   admin_approval?: boolean
+  /** Set when approval applies only to releases submitted within these 工作时间 (never on production). */
+  approval_hours?: ApprovalHours
 }
 interface Overview {
   units?: Partial<Record<'total' | 'managed' | 'image_only' | 'draft' | 'deployed' | 'in_flight' | 'attention', number>>
@@ -185,6 +188,7 @@ const steps = computed<Step[]>(() => {
   const last = d.config_releases?.[0]
   const namespaces = d.namespaces || []
   const approvals = namespaces.filter(ns => (ns.approvals ?? 0) > 0).length
+  const byHours = namespaces.filter(ns => (ns.approvals ?? 0) > 0 && ns.approval_hours).length
   const releaseStep: Step = {
     key: 'release', title: '发布', hint: '配置生效',
     ...(units.attention || last?.status === 'failed' ? at('danger', '发布异常') : units.in_flight ? at('neutral', units.in_flight + ' 个进行中')
@@ -192,7 +196,7 @@ const steps = computed<Step[]>(() => {
     facts: [
       { label: '最近生效', value: last ? `批次 #${last.id} · ${formatValue('status', last.status)}` : '暂无', tone: last?.status === 'failed' ? 'danger' : undefined },
       { label: '已发布单元', value: `${units.deployed ?? 0} / ${total}` },
-      ...(namespaces.length ? [{ label: '发布审批', value: `${approvals} / ${namespaces.length} 个命名空间需审批`, to: props.panelLink('release', 'approvals') }] : []),
+      ...(namespaces.length ? [{ label: '发布审批', value: `${approvals} / ${namespaces.length} 个命名空间需审批` + (byHours ? `（${byHours} 个仅工作时间）` : ''), to: props.panelLink('release', 'approvals') }] : []),
       ...(units.attention ? [{ label: '发布异常', value: units.attention + ' 个单元', tone: 'danger' as const }] : []),
     ],
     action: act(last ? '前往配置生效' : '生效配置', props.panelLink('release', 'releases')),

@@ -298,6 +298,13 @@ type CommonRenderKey struct {
 	Inherited    bool    `json:"inherited"`
 	// Sensitive keys are listed under 敏感配置 and never take a shared default.
 	Sensitive bool `json:"sensitive,omitempty"`
+	// The platform library (GET /api/common-render-keys) lists the environments that set their own value instead.
+	Overrides []CommonRenderOverride `json:"overrides,omitempty"`
+}
+type CommonRenderOverride struct {
+	EnvironmentID   int64   `json:"environment_id"`
+	EnvironmentName string  `json:"environment_name"`
+	Value           *string `json:"value"`
 }
 type CommonRenderKeyPage struct {
 	Items []CommonRenderKey `json:"items"`

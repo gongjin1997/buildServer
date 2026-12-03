@@ -335,6 +335,10 @@ func (s *Server) catalogRoutes() {
 						if err := delivery.ValidatePolicy(store.Object(m["policy"])); err != nil {
 							return nil, invalid(err.Error())
 						}
+						// Production releases need approval at any time: no 工作时间 outside which approval is waived.
+						if store.Object(m["policy"])["approval_hours"] != nil && (tier == "prod" || tier == "staging") {
+							return nil, invalid("生产命名空间始终需要审批，不能设置免审批时段")
+						}
 						fields["policy_json"] = store.JSON(store.Object(m["policy"]))
 					}
 				case "clusters":

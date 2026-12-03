@@ -2609,6 +2609,12 @@
           "output_file": {
             "type": "string"
           },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/CommonRenderOverride"
+            },
+            "type": "array"
+          },
           "preset_value": {
             "nullable": true,
             "type": "string"
@@ -2684,6 +2690,27 @@
         },
         "required": [
           "base_version",
+          "value"
+        ],
+        "type": "object"
+      },
+      "CommonRenderOverride": {
+        "properties": {
+          "environment_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "environment_name": {
+            "type": "string"
+          },
+          "value": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment_id",
+          "environment_name",
           "value"
         ],
         "type": "object"
@@ -3524,6 +3551,10 @@
           "last_release_at": {
             "nullable": true,
             "type": "string"
+          },
+          "legacy_config_sets": {
+            "format": "int64",
+            "type": "integer"
           },
           "name": {
             "type": "string"
@@ -4992,6 +5023,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "approval_waived": {
+            "type": "boolean"
+          },
           "approvals": {
             "items": {
               "$ref": "#/components/schemas/ApprovalRecord"
@@ -5102,6 +5136,7 @@
           "approval_count",
           "required_approvals",
           "require_admin_approval",
+          "approval_waived",
           "can_approve",
           "can_reject",
           "approvals",
@@ -9059,6 +9094,42 @@
           }
         ],
         "summary": "/api/clusters/{id}/usage",
+        "x-permission": "platform.admin"
+      }
+    },
+    "/api/common-render-keys": {
+      "get": {
+        "operationId": "GET_api_common-render-keys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommonRenderKeyPage"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/common-render-keys",
         "x-permission": "platform.admin"
       }
     },

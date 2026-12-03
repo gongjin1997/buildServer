@@ -141,8 +141,8 @@ func workspaceFilters(q *Request, r store.Row) bool {
 		}
 	}
 	switch params.Get("state") {
-	case "locked":
-		return store.Bool(r["locked"])
+	case "project":
+		return r["project_values"] != nil
 	case "enabled":
 		return store.Bool(r["enabled"])
 	case "disabled":

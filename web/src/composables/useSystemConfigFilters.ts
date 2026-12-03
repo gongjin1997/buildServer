@@ -35,7 +35,8 @@ export function useSystemConfigFilters(ctx: FilterContext) {
   const picksUnit = () => !ctx.fixedUnit() && (ctx.view() === 'unit' || ctx.view() === 'sensitive')
   const eligibleUnits = computed(() => !appDraft.value ? ctx.unitOptions.value
     : ctx.unitOptions.value.filter((unit) => unit.appId === appDraft.value))
-  const states = computed(() => configStateChoices.filter((choice) => !choice.unit || !!ctx.unitId.value))
+  const states = computed(() => configStateChoices.filter((choice) =>
+    (!choice.unit || !!ctx.unitId.value) && (!choice.global || ctx.view() === 'global')))
 
   /** Puts the fields back to what the URL applies. A keyword that only differs by spaces keeps them: the user is typing. */
   function sync() {

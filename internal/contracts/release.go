@@ -63,33 +63,35 @@ type ApprovalRecord struct {
 }
 
 type ReleaseDetail struct {
-	ProjectID            int64            `json:"project_id"`
-	ProjectName          *string          `json:"project_name,omitempty"`
-	NamespaceID          int64            `json:"namespace_id"`
-	NamespaceName        *string          `json:"namespace_name,omitempty"`
-	EnvironmentID        *int64           `json:"environment_id,omitempty"`
-	EnvironmentName      *string          `json:"environment_name,omitempty"`
-	ServiceName          *string          `json:"service_name,omitempty"`
-	TargetName           string           `json:"target_name,omitempty"`
-	Image                string           `json:"image"`
-	Digest               *string          `json:"digest,omitempty"`
-	Operator             string           `json:"operator,omitempty"`
-	Remark               string           `json:"remark,omitempty"`
-	ApprovalCount        int              `json:"approval_count"`
-	RequiredApprovals    int              `json:"required_approvals"`
-	RequireAdminApproval bool             `json:"require_admin_approval"`
-	CanApprove           bool             `json:"can_approve"`
-	CanReject            bool             `json:"can_reject"`
-	ReviewReason         string           `json:"review_reason,omitempty"`
-	Approvals            []ApprovalRecord `json:"approvals"`
-	RemovedObjects       []string         `json:"removed_objects"`
-	ID                   int64            `json:"id"`
-	ServiceID            int64            `json:"service_id"`
-	Status               string           `json:"status"`
-	Phase                string           `json:"release_phase"`
-	CanResume            bool             `json:"can_resume"`
-	CanResolve           bool             `json:"can_resolve"`
-	CanCancel            bool             `json:"can_cancel"`
+	ProjectID            int64   `json:"project_id"`
+	ProjectName          *string `json:"project_name,omitempty"`
+	NamespaceID          int64   `json:"namespace_id"`
+	NamespaceName        *string `json:"namespace_name,omitempty"`
+	EnvironmentID        *int64  `json:"environment_id,omitempty"`
+	EnvironmentName      *string `json:"environment_name,omitempty"`
+	ServiceName          *string `json:"service_name,omitempty"`
+	TargetName           string  `json:"target_name,omitempty"`
+	Image                string  `json:"image"`
+	Digest               *string `json:"digest,omitempty"`
+	Operator             string  `json:"operator,omitempty"`
+	Remark               string  `json:"remark,omitempty"`
+	ApprovalCount        int     `json:"approval_count"`
+	RequiredApprovals    int     `json:"required_approvals"`
+	RequireAdminApproval bool    `json:"require_admin_approval"`
+	// ApprovalWaived marks a release requested outside its namespace's 工作时间: it went ahead without approval.
+	ApprovalWaived bool             `json:"approval_waived"`
+	CanApprove     bool             `json:"can_approve"`
+	CanReject      bool             `json:"can_reject"`
+	ReviewReason   string           `json:"review_reason,omitempty"`
+	Approvals      []ApprovalRecord `json:"approvals"`
+	RemovedObjects []string         `json:"removed_objects"`
+	ID             int64            `json:"id"`
+	ServiceID      int64            `json:"service_id"`
+	Status         string           `json:"status"`
+	Phase          string           `json:"release_phase"`
+	CanResume      bool             `json:"can_resume"`
+	CanResolve     bool             `json:"can_resolve"`
+	CanCancel      bool             `json:"can_cancel"`
 	// CanAbortRollout lets an operator stop waiting on a verifying rollout (for example ImagePullBackOff).
 	CanAbortRollout bool        `json:"can_abort_rollout"`
 	ReleasePlan     ReleasePlan `json:"release_plan"`

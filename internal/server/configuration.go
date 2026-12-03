@@ -209,6 +209,11 @@ func (s *Server) saveConfigTx(ctx context.Context, tx *sql.Tx, id, base, actor i
 func (s *Server) configSet(ctx context.Context, id int64) (store.Row, error) {
 	return s.DB.One(ctx, "SELECT c.*,v.entries,v.number AS version,v.checksum FROM config_sets c LEFT JOIN config_set_versions v ON c.current_version_id=v.id WHERE c.id=$1 AND c.deleted_at IS NULL", id)
 }
+// configSetEnvironmentScope limits old config sets (joined as c, with namespaces n and services se) to those that apply
+// to environment $1; platform and project sets only count until the environment has its own isolated configuration.
+const configSetEnvironmentScope = " AND (c.scope_type='platform' OR (c.scope_type='environment' AND c.scope_id=$1) OR (c.scope_type='namespace' AND n.environment_id=$1 AND n.deleted_at IS NULL) OR (c.scope_type='service' AND EXISTS (SELECT 1 FROM namespaces ns WHERE ns.id=se.namespace_id AND ns.environment_id=$1 AND ns.deleted_at IS NULL AND se.deleted_at IS NULL)) OR (c.scope_type='project' AND EXISTS (SELECT 1 FROM project_namespaces pn JOIN namespaces ns ON ns.id=pn.namespace_id WHERE pn.project_id=c.scope_id AND ns.environment_id=$1 AND ns.deleted_at IS NULL)))" +
+	" AND (c.scope_type NOT IN ('platform','project') OR EXISTS(SELECT 1 FROM environments x WHERE x.id=$1 AND x.isolation_status<>'ready'))"
+
 func (s *Server) configurationRoutes() {
 	s.Handle("GET", "/api/config-sets", "authenticated", false, false, func(q *Request) (any, error) {
 		query := "SELECT c.*,v.entries,v.number AS version,COALESCE(p.name,e.name,n.name,se.name,'平台共享') AS scope_name FROM config_sets c LEFT JOIN config_set_versions v ON c.current_version_id=v.id LEFT JOIN projects p ON c.scope_type='project' AND p.id=c.scope_id LEFT JOIN environments e ON c.scope_type='environment' AND e.id=c.scope_id LEFT JOIN namespaces n ON c.scope_type='namespace' AND n.id=c.scope_id LEFT JOIN services se ON c.scope_type='service' AND se.id=c.scope_id WHERE c.deleted_at IS NULL"
@@ -217,8 +222,7 @@ func (s *Server) configurationRoutes() {
 			if !s.envVisible(q.Context(), q.User, env) {
 				return nil, missing()
 			}
-			query += " AND (c.scope_type='platform' OR (c.scope_type='environment' AND c.scope_id=$1) OR (c.scope_type='namespace' AND n.environment_id=$1 AND n.deleted_at IS NULL) OR (c.scope_type='service' AND EXISTS (SELECT 1 FROM namespaces ns WHERE ns.id=se.namespace_id AND ns.environment_id=$1 AND ns.deleted_at IS NULL AND se.deleted_at IS NULL)) OR (c.scope_type='project' AND EXISTS (SELECT 1 FROM project_namespaces pn JOIN namespaces ns ON ns.id=pn.namespace_id WHERE pn.project_id=c.scope_id AND ns.environment_id=$1 AND ns.deleted_at IS NULL)))"
-			query += " AND (c.scope_type NOT IN ('platform','project') OR EXISTS(SELECT 1 FROM environments x WHERE x.id=$1 AND x.isolation_status<>'ready'))"
+			query += configSetEnvironmentScope
 			args = append(args, env)
 		}
 		rows, e := s.DB.Query(q.Context(), query+" ORDER BY c.id DESC", args...)

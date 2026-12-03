@@ -38,6 +38,10 @@ it('旧配置链接带入环境和筛选条件，无环境时先进入环境列�
     query: { tab: 'infra', panel: 'namespaces' },
   })
   expect(environmentRedirect('/environments/1', { tab: 'config', panel: 'global' })).toBeUndefined()
+  // 公共默认值 are platform-wide: old environment links open 配置模板.
+  for (const [tab, panel] of [['tools', 'common'], ['config', 'common']]) {
+    expect(environmentRedirect('/environments/1', { tab, panel })).toEqual({ path: '/templates', query: { tab: 'common-defaults' } })
+  }
   expect(environmentRedirect('/environments/1', { tab: 'system', panel: 'releases', unit_id: '5' })).toEqual({
     path: '/environments/1', query: { tab: 'release', panel: 'releases', unit_id: '5' },
   })
@@ -100,15 +104,22 @@ it('仅本环境及其命名空间、服务可作为环境内的写入目标', (
 it('合并菜单保留可访问的首个入口与每个子页的权限', () => {
   const items=visibleMenu(p=>['/workbench','/jobs','/bindings'].includes(p.path)).flatMap(g=>g.children)
   expect(items.map(f=>[f.title,f.pages.map(p=>p.path)])).toEqual([
-    ['工作台',['/workbench']],['镜像构建',['/jobs']],['访问控制',['/bindings']],
+    ['工作台',['/workbench']],['镜像构建',['/jobs']],['用户管理',['/bindings']],
   ])
   const menu=visibleMenu(()=>true)
   expect(menu.map(g=>g.title)).toEqual(['工作空间','构建与发布','应用与环境','平台管理'])
-  expect(menu.flatMap(g=>g.children)).toHaveLength(13)
-  // Platform administration entries open their page directly; 访问控制 keeps its three pages as tabs.
+  expect(menu.flatMap(g=>g.children)).toHaveLength(11)
+  // 用户管理 keeps 账号 / 角色 / 授权 as tabs; 系统管理 groups 参数设置 / 操作审计 / 回收站 as tabs.
   const platform = menu.find(group => group.title === '平台管理')?.children
-  expect(platform?.map(item => item.title)).toEqual(['基础设施', '配置模板', '访问控制', '操作审计', '回收站', '参数设置'])
-  expect(platform?.find(item => item.title === '访问控制')?.sections?.map(({ title, pages }) => [
+  expect(platform?.map(item => item.title)).toEqual(['基础设施', '配置模板', '用户管理', '系统管理'])
+  expect(platform?.find(item => item.title === '系统管理')?.sections?.map(({ title, pages }) => [
+    title, pages.map(page => page.path),
+  ])).toEqual([
+    ['参数设置', ['/settings']],
+    ['操作审计', ['/audit']],
+    ['回收站', ['/recycle']],
+  ])
+  expect(platform?.find(item => item.title === '用户管理')?.sections?.map(({ title, pages }) => [
     title, pages.map(page => page.path),
   ])).toEqual([
     ['账号', ['/users']],

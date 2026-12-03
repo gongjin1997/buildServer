@@ -85,6 +85,24 @@ it('命名空间档案保存语义对象和基础版本', async () => {
   expect(api.put).toHaveBeenCalledWith('/api/namespaces/7/profile', {profile,ingress:{elb:5},base_version:4})
 })
 
+it('工作时间外提交的发布标明免审批，命名空间发布策略显示仅工作时间审批', async () => {
+  await setup({id:7,status:'success',approval_waived:true})
+  expect(wrapper.get('.approval-waived').text()).toBe('免审批时段提交')
+  expect(wrapper.text()).toContain('在命名空间的工作时间外提交，按发布审批设置无需审批')
+  wrapper.unmount()
+  route.path='/namespaces/7'
+  route.query={tab:'policy'}
+  vi.mocked(api.get).mockImplementation(async (path) => {
+    if (path.endsWith('/profile')) return {profile:{defaults:{},naming:{},scheduling:{}}, ingress:{}, version:1}
+    if (path==='/api/resources') return {items:[]}
+    return {id:7,tier:'test',environment_id:3,policy:{require_approval:true,approval_hours:{days:[1,2,3,4,5],start:'08:30',end:'17:30'}}}
+  })
+  useSession().apply({permissions:[],global_permissions:['environment.config','cluster.manage'],namespaces:[],projects:[]} as unknown as Session)
+  wrapper = mount(Detail, {global:{plugins:[ElementPlus],stubs:{DataTable:true,RouterLink:true}}})
+  await flushPromises()
+  expect(wrapper.get('.policy-hours').text()).toContain('仅工作时间审批：周一至周五 08:30–17:30 提交需 1 人审批；其他时间（含周末）提交直接发布')
+})
+
 it('取消请求响应丢失时重新读取发布，已取消的记录不再显示撤销按钮', async () => {
   await setup({id:7,status:'queued',can_cancel:true})
   vi.mocked(api.get).mockResolvedValue({id:7,status:'cancelled',can_cancel:false})

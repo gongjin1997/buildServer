@@ -15,8 +15,9 @@ import { recycleObject } from '@/composables/useRecycle'
 import { errorMessage } from '@/domain/format'
 import {
   choiceOptions, configKeyPattern, configKinds, copiedItem, initialRowValue, isFileKind, isUnitScopedView, kindLabel, newItem,
-  rowDraft, rowState, secretRow, sourceLabel, splitList, unitSecretOverride, untouchedItem, valueLabel, versionFor,
-  type SystemConfigDraft, type SystemConfigNewItem, type SystemConfigRow, type SystemConfigView, type SystemConfigWrite,
+  projectValuesLabel, rowDraft, rowState, secretRow, sourceLabel, splitList, unitSecretOverride, untouchedItem, valueLabel, versionFor,
+  type SystemConfigDraft, type SystemConfigNewItem, type SystemConfigPageExtras, type SystemConfigRow, type SystemConfigView,
+  type SystemConfigWrite,
 } from '@/domain/systemConfig'
 import type { SystemFieldsSaved } from '@/api/generated'
 import type { TableColumn, TableHandle } from '@/components/dataTable'
@@ -355,6 +356,22 @@ function keepValue(row: SystemConfigRow, draft: SystemConfigDraft) {
   draft.valueMode = 'keep'
 }
 const pageRows = shallowRef<SystemConfigRow[]>([])
+// One key, one place: a unit's list leaves out its read-only 集群快照 rows and 全局配置 leaves out the preset keys nobody
+// filled in; the note under the toolbar counts them and brings them back (snapshot=1 / unset=1 in the URL).
+const extras = shallowRef<SystemConfigPageExtras>({})
+function loaded(result: { items: SystemConfigRow[] } & SystemConfigPageExtras) {
+  pageRows.value = result.items
+  extras.value = { snapshot_count: result.snapshot_count, unset_count: result.unset_count }
+}
+const showSnapshot = computed(() => list.value('snapshot') === '1')
+const showUnset = computed(() => list.value('unset') === '1')
+const precedence = computed(() => props.view === 'global' || props.view === 'unit')
+const snapshotNote = computed(() => unitScoped.value && validView.value && (showSnapshot.value || !!extras.value.snapshot_count))
+const unsetNote = computed(() => props.view === 'global' && (showUnset.value || !!extras.value.unset_count))
+const commonDefaultsLink = computed(() => session.global('platform.admin') ? { path: '/templates', query: { tab: 'common-defaults' } } : undefined)
+async function toggleHidden(key: 'snapshot' | 'unset', show: boolean) {
+  if (await editor.leave()) list.filter({ [key]: show ? '1' : undefined })
+}
 const checked = ref<SystemConfigRow[]>([])
 /** Turns the switch of the selected rows on or off; the changes wait in the batch like any other. */
 function switchSelected(rows: SystemConfigRow[], on: boolean) {
@@ -448,7 +465,7 @@ async function recycleField(row: SystemConfigRow) {
       :endpoint="endpoint"
       :params="params"
       hide-index
-      @loaded="pageRows = $event.items"
+      @loaded="loaded"
       :columns="columns"
       :action-width="hasRowExtras(editing) ? 220 : 136"
       :inactive="!validView || imageOnly && view !== 'unit'"
@@ -456,7 +473,7 @@ async function recycleField(row: SystemConfigRow) {
       :page-size="list.size.value"
       :editor="editor"
       :selectable="batchMode ? selectable : undefined"
-      empty-title="暂无配置项"
+      :empty-title="unitId && view === 'unit' ? '此部署单元没有自己的值，取项目值或环境值' : '暂无配置项'"
       @paginate="list.paginate"
     >
       <template #filters>
@@ -502,6 +519,17 @@ async function recycleField(row: SystemConfigRow) {
         <el-button v-else :disabled="controlsDisabled || !!editing" @click="editor.batch.stop()">退出批量</el-button>
       </template>
       <template #feedback>
+        <p v-if="(precedence || snapshotNote || unsetNote) && validView && !(imageOnly && view !== 'unit')" class="config-notes" aria-label="取值说明">
+          <span v-if="precedence">取值顺序：部署单元值 › 项目值 › 环境值 ›
+            <RouterLink v-if="commonDefaultsLink" :to="commonDefaultsLink">公共默认值</RouterLink><template v-else>公共默认值</template>
+          </span>
+          <span v-if="unsetNote">{{ showUnset ? '已显示无人填写的预置键' : `另有 ${extras.unset_count} 个预置键无人填写，未列出` }}
+            <el-button link type="primary" :disabled="!!editing || adding" @click="toggleHidden('unset', !showUnset)">{{ showUnset ? '收起' : '显示' }}</el-button>
+          </span>
+          <span v-if="snapshotNote">{{ showSnapshot ? '已显示集群快照（只读参考）' : `集群快照 ${extras.snapshot_count} 项为只读参考，未列出` }}
+            <el-button link type="primary" :disabled="!!editing || adding" @click="toggleHidden('snapshot', !showSnapshot)">{{ showSnapshot ? '收起' : '显示' }}</el-button>
+          </span>
+        </p>
         <SystemConfigAddPanel v-if="adding" v-model:items="newItems" :kinds="kindChoices" :secret="secretValue()" :groups="newGroups"
           :busy="busy" :ready="readyToAdd" :error="addError" @add="addLine" @cancel="cancelAdd" @save="saveNew" />
       </template>
@@ -548,6 +576,7 @@ async function recycleField(row: SystemConfigRow) {
       <template #cell-value="{ row }">
         <SystemConfigValueCell :row="row" :view="view" :can-reveal-secret="canRevealSecret" :revealed="revealedValues[row.id]"
           :revealing="revealingId === row.id" @reveal="revealSecret(row)" />
+        <small v-if="row.project_values?.length" class="project-values" :title="projectValuesLabel(row)">项目值 · {{ projectValuesLabel(row) }}</small>
       </template>
       <template #edit-enabled="{ row, draft, mode, disabled }">
         <el-switch v-if="isReference" v-model="draft.referenced" :aria-label="mode === 'batch' ? row.key + ' 引用' : '引用环境敏感配置'"
@@ -607,4 +636,7 @@ async function recycleField(row: SystemConfigRow) {
 .config-row-extra { display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: center; gap: 4px 8px; }
 .config-lists :deep(.table-panel .table-toolbar > .table-filters) { flex-basis: min(100%, var(--config-filter-room, 27rem)); }
 .config-row-extra .el-button + .el-button { margin-left: 0; }
+.config-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0; color: var(--hi-text-2); font-size: var(--hi-type-label); }
+.config-notes > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.project-values { display: block; margin-top: 2px; overflow: hidden; color: var(--hi-text-2); line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
 </style>

@@ -22,8 +22,6 @@
 .env-title { gap: 8px; }
 .env-title h1 { margin: 0; font-size: 19px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .env-caption p { margin: 2px 0 0; color: var(--hi-text-2); font-size: 12px; overflow-wrap: anywhere; }
-.env-more { flex: none; margin-inline-start: auto; }
-.env-more .el-button { padding-inline: 6px; }
 .environment-steps { flex: 1; min-width: 0; }
 .environment-steps button {
   display: flex;
@@ -62,7 +60,6 @@
 .environment-steps button[aria-selected='true'] { font-weight: 600; }
 .environment-steps button[aria-selected='true'] .step-index { background: var(--el-color-primary); color: white; border-color: var(--el-color-primary); }
 .environment-steps button:focus-visible { outline-offset: 1px; }
-.tool-close { flex: none; white-space: nowrap; font-size: 13px; }
 .env-work-surface {
   flex: 1 0 auto;
   min-width: 0;
@@ -108,6 +105,9 @@
 }
 .panel-nav a[aria-current] { color: var(--el-color-primary); border-bottom-color: currentColor; font-weight: 600; }
 .panel-nav a:hover { color: var(--el-color-primary); }
+/* The step's tools: secondary links at the end of the strip, beside the daily panels. */
+.panel-tools { flex: 0 1 auto; margin-inline-start: auto; gap: clamp(12px, 1.5vw, 20px); }
+.panel-tools a { font-size: 13px; }
 .config-tools .el-icon { margin-inline-start: 5px; }
 .environment-panel { display: flex; flex-direction: column; flex: 1 0 auto; padding-block: 20px; }
 .environment-panel > .stack, .environment-panel > .hi-card { flex: 1 0 auto; }

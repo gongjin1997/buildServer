@@ -98,7 +98,9 @@ func TestCatalogUpgradeKeepsLocalStateAndHistoricalReferences(t *testing.T) {
 	}
 	exec("UPDATE namespaces SET environment_id=$1 WHERE id=$2", eid, nid)
 	// Schema 40 seeds some keys the old catalog had retired; an environment from before it had only the legacy rows.
-	exec("DELETE FROM environment_catalog WHERE environment_id=$1 AND key_name IN ('JWT_PRIVATEKEY','JWT_PUBLICKEY','JWT_SIGNKEY','APIGW_HOST')", eid)
+	// APIGW_HOST is a runtime key of every environment since Schema 51, so its runtime row stays; the legacy request row
+	// below is what such an environment had besides.
+	exec("DELETE FROM environment_catalog WHERE environment_id=$1 AND key_name IN ('JWT_PRIVATEKEY','JWT_PUBLICKEY','JWT_SIGNKEY')", eid)
 	ids := map[string]int64{}
 	for _, key := range []string{"DATASOURCE_URL", "SERVER_PORT", "OBS_SK", "OBS_BUCKETNAME", "TLS_VERIFY_CERT", "TLS_ENABLE", "IAM_HOST", "DOMAINNAME_IAM", "OBS_ENDPOINT", "IAM_LOGIN", "JWT_PRIVATEKEY", "STARLING_ENV", "IAM_ENDPOINT", "SA_GET_USER_URL", "OVERRIDE_SENSITIVE_FIELD_LIST_DEFAULT", "GAUSS_PASSWORD", "cae.apig.host", "SERVER_SSL_ENABLED", "EDM_SITE", "STARLING_REGION", "ACCESS_KEY", "HIS_APP_CREDENTIAL", "JWT_PUBLICKEY", "JWT_SIGNKEY"} {
 		ids[key] = insertCatalogSeed(t, s, eid, unusedSeedDefinitions[definitionKey("runtime", key, "global")])

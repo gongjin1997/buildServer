@@ -43,6 +43,45 @@ func (s *Server) environmentRenderKeys(q *Request) (any, error) {
 	return store.Row{"items": rows, "total": len(rows)}, nil
 }
 
+// commonRenderKeys is the platform library of 公共默认值 (配置模板 › 公共默认值): each key once, with its default and
+// the visible environments that set their own value instead.
+func (s *Server) commonRenderKeys(q *Request) (any, error) {
+	rows, err := s.DB.Query(q.Context(), `SELECT key_name,category,level,value_type,label,default_value,preset_value,output_file,target_path,version,sensitive
+ FROM common_render_keys ORDER BY output_file,key_name`)
+	if err != nil {
+		return nil, err
+	}
+	local, err := s.DB.Query(q.Context(), `SELECT c.key_name,c.category,c.level,c.environment_id,e.name AS environment_name,e.tier,c.value_text
+ FROM environment_catalog c JOIN environments e ON e.id=c.environment_id AND e.deleted_at IS NULL
+ WHERE c.app_id=0 AND c.project_id=0 AND c.deleted_at IS NULL AND NOT (c.inherit_common AND c.value_text IS NULL)
+ AND EXISTS (SELECT 1 FROM common_render_keys k WHERE k.key_name=c.key_name AND k.category=c.category AND k.level=c.level)
+ ORDER BY e.name,c.environment_id`)
+	if err != nil {
+		return nil, err
+	}
+	overrides, visible := map[string][]store.Row{}, map[int64]bool{}
+	for _, r := range local {
+		env := store.Int(r["environment_id"])
+		seen, known := visible[env]
+		if !known {
+			seen = q.User.SeesProduction("environment", env) && s.envVisible(q.Context(), q.User, env)
+			visible[env] = seen
+		}
+		if !seen {
+			continue
+		}
+		id := store.String(r["category"]) + "/" + store.String(r["level"]) + "/" + store.String(r["key_name"])
+		overrides[id] = append(overrides[id], store.Row{"environment_id": env, "environment_name": r["environment_name"], "value": r["value_text"]})
+	}
+	for _, r := range rows {
+		r["field_id"], r["inherited"] = nil, false
+		if o := overrides[store.String(r["category"])+"/"+store.String(r["level"])+"/"+store.String(r["key_name"])]; len(o) > 0 && !store.Bool(r["sensitive"]) {
+			r["overrides"] = o
+		}
+	}
+	return store.Row{"items": rows, "total": len(rows)}, nil
+}
+
 func (s *Server) saveCommonRenderKey(q *Request) (any, error) {
 	if !q.User.Can("config.manage") {
 		return nil, forbidden()

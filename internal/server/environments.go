@@ -40,7 +40,15 @@ func (s *Server) environmentView(q *Request, r store.Row) (store.Row, error) {
 	if e != nil {
 		return nil, e
 	}
-	return formatEnvironmentView(q, r, ns), nil
+	// The 旧配置集 tool only shows while old config sets still apply to the environment.
+	legacy, e := s.DB.One(q.Context(), `SELECT COUNT(*) AS n FROM config_sets c LEFT JOIN namespaces n ON c.scope_type='namespace' AND n.id=c.scope_id
+		LEFT JOIN services se ON c.scope_type='service' AND se.id=c.scope_id WHERE c.deleted_at IS NULL`+configSetEnvironmentScope, r["id"])
+	if e != nil {
+		return nil, e
+	}
+	view := formatEnvironmentView(q, r, ns)
+	view["legacy_config_sets"] = store.Int(legacy["n"])
+	return view, nil
 }
 func (s *Server) environmentRoutes() {
 	s.environmentNamespaceRoutes()

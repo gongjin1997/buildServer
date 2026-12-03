@@ -141,7 +141,7 @@ func (s *Server) OpenAPI() store.Row {
 			responseType = "EnvironmentUnitManifest"
 		case "/api/environments/{id}/workload-template":
 			responseType = "EnvironmentTemplateSelection"
-		case "/api/environments/{id}/render-keys":
+		case "/api/environments/{id}/render-keys", "/api/common-render-keys":
 			responseType = "CommonRenderKeyPage"
 		case "/api/environments/{id}/template-inputs":
 			responseType = "EnvironmentTemplateInputs"

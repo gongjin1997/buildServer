@@ -126,6 +126,19 @@ func TestCCEBaselinePreviewApplyPreservesConfigurationAndReplays(t *testing.T) {
 	if len(seen) != 2 {
 		t.Fatal("sibling units shared the same snapshot value")
 	}
+	// A unit's list shows the unit's own values: its 集群快照 rows are read-only reference, counted and listed on request.
+	unitID := store.String(registered[0]["id"])
+	status, plain, _ := call(t, s, "GET", base+"/system-config?view=unit&limit=100&unit_id="+unitID, nil, cookie, false)
+	_, withSnapshot, _ := call(t, s, "GET", base+"/system-config?view=unit&limit=100&snapshot=1&unit_id="+unitID, nil, cookie, false)
+	if status != 200 || store.Int(plain["snapshot_count"]) == 0 || store.Int(withSnapshot["snapshot_count"]) != 0 ||
+		store.Int(withSnapshot["total"]) != store.Int(plain["total"])+store.Int(plain["snapshot_count"]) {
+		t.Fatal("集群快照默认不列出，snapshot=1 时列出", plain["total"], plain["snapshot_count"], withSnapshot["total"])
+	}
+	for _, raw := range store.Array(plain["items"]) {
+		if store.Object(raw)["source"] == "集群快照" {
+			t.Fatal("部署单元配置默认不列出集群快照")
+		}
+	}
 	status, onlyGlobal, _ := call(t, s, "GET", base+"/system-config?view=global&key=INSTANCE", nil, cookie, false)
 	if status != 200 {
 		t.Fatal(status)
