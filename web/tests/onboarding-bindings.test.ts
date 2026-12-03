@@ -19,7 +19,7 @@ it('托管接入只绑定单元选择的实例，切换命名空间后清除旧�
     state.addBinding()
     state.chooseResource(state.bindings.value[0], 7)
     state.bindings.value[0].alias = 'cache'
-    expect(state.bindingOverrides.value).toEqual([{ resource_id: 7, alias: 'cache', version: 3 }])
+    expect(state.bindingOverrides.value).toEqual([{ resource_id: 7, alias: 'cache', follow: true }])
     space.value = { id: 2, name: 'second' }
     await nextTick()
     expect(state.editingBindings.value).toBe(false)

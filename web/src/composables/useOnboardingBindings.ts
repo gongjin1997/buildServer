@@ -13,8 +13,10 @@ export function useOnboardingBindings(catalog: Readonly<Ref<Catalog | undefined>
   const defaults = computed(() =>
     catalog.value?.defaults.find(item => item.namespace_id === selectedNamespace.value?.id)?.bindings || [],
   )
-  function bindingValues(input: { resource_id?: number; alias?: string; version?: number }) {
-    return { resource_id: input.resource_id, alias: input.alias?.trim() || undefined, version: input.version }
+  // A new unit binds the resource itself and follows its updates, as XAC binds a DU to a resource; the version shown
+  // while choosing is the one it renders today.
+  function bindingValues(input: { resource_id?: number; alias?: string }) {
+    return { resource_id: input.resource_id, alias: input.alias?.trim() || undefined, follow: true }
   }
   const bindingOverrides = computed(() => {
     if (!editingBindings.value) return

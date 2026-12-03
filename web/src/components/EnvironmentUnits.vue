@@ -145,6 +145,12 @@ const createApp = computed(() => {
   return app && canCreate(app) ? app : undefined
 })
 const currentKey = computed(() => activeUnit.value ? 'unit-' + activeUnit.value.id : activeNode.value?.id)
+// The other units of the active unit's application the user may configure: targets for copying its 部署架构.
+const siblings = computed(() => {
+  const unit = activeUnit.value
+  if (!unit) return []
+  return units.value.filter(u => u.app_id === unit.app_id && u.id !== unit.id && (u.permissions?.['service.config'] ?? session.scoped('namespace', u.namespace_id, 'service.config')))
+})
 async function selectNode(node: BindingNode) {
   await router.push({ query: { ...route.query, project_id: String(node.projectId), app_id: node.app ? String(node.app.id) : undefined,
     unit_id: node.unit ? String(node.unit.id) : undefined, tree_app: undefined, tree_product: undefined } })
@@ -284,7 +290,7 @@ function canVerify(unit: CatalogUnit) {
             </div>
             <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"><el-button link @click="loadDetail">重试</el-button></el-alert>
             <UnitDeployArchitecture v-if="detail" :key="activeUnit.id" :environment-id="environmentId" :unit="detail" :resources="catalog.resources"
-              :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
+              :siblings="siblings" :writable="detail.permissions?.['service.config'] ?? session.scoped('namespace', detail.namespace_id, 'service.config')" @saved="saved" />
             </template>
             <p v-else class="muted unit-empty">该应用暂无部署实例。</p>
           </template>

@@ -263,7 +263,7 @@ func (s *Server) saveResourceRecord(q *Request, tx *sql.Tx, id int64, m, attrs s
 	}
 	number := int64(1)
 	if id > 0 {
-		r, e := store.One(q.Context(), tx, "SELECT v.number FROM resources r JOIN resource_versions v ON r.current_version_id=v.id WHERE r.id=$1 AND r.deleted_at IS NULL FOR UPDATE OF r", id)
+		r, e := store.One(q.Context(), tx, "SELECT v.number,v.checksum FROM resources r JOIN resource_versions v ON r.current_version_id=v.id WHERE r.id=$1 AND r.deleted_at IS NULL FOR UPDATE OF r", id)
 		if e != nil {
 			return id, e
 		}
@@ -271,7 +271,12 @@ func (s *Server) saveResourceRecord(q *Request, tx *sql.Tx, id int64, m, attrs s
 		if store.Int(m["base_version"]) != number-1 {
 			return id, conflict("资源已更新，请重新加载")
 		}
-		if e = store.Update(q.Context(), tx, "resources", id, store.Row{"name": name, "description": store.String(m["description"]), "updated_at": now()}); e != nil {
+		changes := store.Row{"name": name, "description": store.String(m["description"]), "updated_at": now()}
+		// Bindings follow the resource, so a check of the old connection details no longer describes it.
+		if store.String(r["checksum"]) != store.Digest(attrs) {
+			changes["check_status"] = ""
+		}
+		if e = store.Update(q.Context(), tx, "resources", id, changes); e != nil {
 			return id, e
 		}
 	} else {
@@ -518,7 +523,7 @@ func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, vers
 		if err := delivery.CheckEndpoint(ctx, typ, attrs); err != nil {
 			return "failed", err.Error(), "tcp_endpoint"
 		}
-		return "success", "固定版本登记的全部服务端点均已连通", "tcp_endpoint"
+		return "success", "登记的全部服务端点均已连通", "tcp_endpoint"
 	}
 	pinnedVersions := map[int64]int64{}
 	for _, raw := range pinnedChain {

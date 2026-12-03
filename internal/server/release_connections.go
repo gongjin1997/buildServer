@@ -121,6 +121,7 @@ func (s *Server) releaseImage(ctx context.Context, svc, ns, job store.Row, locat
 	}
 	return out, nil
 }
+
 // releaseLocationImage references the build by its version; a build without a version keeps its digest.
 func releaseLocationImage(host, organization, repository, tag, digest string) string {
 	if tag == "" {

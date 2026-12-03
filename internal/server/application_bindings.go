@@ -29,6 +29,7 @@ func (s *Server) deploymentWorkspaceRoutes() {
 	s.Handle("POST", root+"/app-bindings", "service.create", false, false, s.bindApplication)
 	s.Handle("GET", root+"/units/{unit}", "authenticated", false, false, s.unitDetail)
 	s.Handle("PUT", root+"/units/{unit}", "service.config", false, false, s.editUnit)
+	s.Handle("POST", root+"/units/{unit}/architecture/copy", "service.config", false, false, s.copyUnitArchitecture)
 	s.Handle("POST", root+"/units/{unit}/bindings/{resource}/check", "service.config", false, false, s.checkUnitBinding)
 	s.Handle("PUT", root+"/units/{unit}/certificates", "service.config", false, false, s.editUnit)
 	s.Handle("GET", root+"/system-config", "authenticated", false, false, s.systemFields)
@@ -114,7 +115,7 @@ func (s *Server) deploymentWorkspaceRoutes() {
 	})
 }
 func (s *Server) bindingResources(q *Request) ([]store.Row, error) {
-	rows, e := s.DB.Query(q.Context(), `SELECT r.id,r.name,r.type,r.scope_id,r.scope_type,v.number AS version
+	rows, e := s.DB.Query(q.Context(), `SELECT r.id,r.name,r.type,r.scope_id,r.scope_type,r.parent_id,r.check_status,v.number AS version
  FROM resources r JOIN resource_versions v ON v.id=r.current_version_id LEFT JOIN namespaces n ON n.id=r.scope_id AND r.scope_type='namespace' AND n.deleted_at IS NULL
  WHERE r.deleted_at IS NULL AND ((r.scope_type='environment' AND r.scope_id=$1) OR n.environment_id=$1 OR
  (r.scope_type='platform' AND EXISTS(SELECT 1 FROM environment_selections es WHERE es.environment_id=$1 AND es.target_type=r.type AND es.target_id=r.id))) ORDER BY r.name,r.id`, q.ID())
@@ -254,6 +255,11 @@ func (s *Server) validatedPins(q *Request, db store.Queryer, nid int64, raw []an
 	for _, v := range raw {
 		p := store.Object(v)
 		id := store.Int(p["resource_id"])
+		// follow binds the resource itself (XAC): rendering reads its current version and parents.
+		follow := store.Bool(p["follow"])
+		if follow {
+			p["version"] = 0
+		}
 		alias := strings.ToUpper(strings.TrimSpace(store.String(p["alias"])))
 		if id <= 0 || seen[id] {
 			return nil, invalid("请检查资源选择是否重复")
@@ -281,7 +287,11 @@ func (s *Server) validatedPins(q *Request, db store.Queryer, nid int64, raw []an
 		if p["resource_order"] != nil {
 			order = store.Int(p["resource_order"])
 		}
-		out = append(out, store.Row{"resource_id": id, "name": r["name"], "type": r["type"], "alias": alias, "version": r["version"], "chain": chain, "resource_order": order})
+		pin := store.Row{"resource_id": id, "name": r["name"], "type": r["type"], "alias": alias, "version": r["version"], "chain": chain, "resource_order": order}
+		if follow {
+			pin["version"], pin["chain"] = nil, nil
+		}
+		out = append(out, pin)
 	}
 	return out, nil
 }
@@ -501,6 +511,8 @@ func (s *Server) unitRecord(q *Request, id int64) (store.Row, error) {
 	out := store.Row{
 		"id": id, "service_id": id, "mode": mode, "name": svc["name"],
 		"app_id": svc["app_id"], "project_id": svc["project_id"], "namespace_id": svc["namespace_id"],
+		// Where the unit runs: XAC's cce_cluster and namespace rows of the 部署架构.
+		"namespace_name": svc["namespace_name"], "cluster_name": svc["cluster_name"],
 		"workload_kind": delivery.WorkloadKind(store.Object(svc["spec"])), "version": svc["unit_version"],
 		"attributes": store.Object(svc["unit_attributes"]), "permissions": s.serviceView(q, svc)["permissions"],
 		"origin_du": originDU, "real_du_name": realDU, "lifecycle_mode": serviceLifecycleMode(svc),
@@ -523,6 +535,11 @@ func (s *Server) unitRecord(q *Request, id int64) (store.Row, error) {
 	if e != nil {
 		return nil, e
 	}
+	pullSecret := store.String(target.Profile["image_pull_secret"])
+	if pullSecret == "" {
+		pullSecret = store.String(delivery.Defaults.Profile["image_pull_secret"])
+	}
+	out["image_pull_secret"] = pullSecret
 	needs, e := s.unitResourceNeeds(q.Context(), svc, store.Row{"id": svc["namespace_id"], "environment_id": q.ID()}, target.Profile, pins)
 	if e != nil {
 		return nil, e
@@ -556,14 +573,16 @@ func (s *Server) editUnit(q *Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	// A recorded dependency can be maintained before an image-only workload is taken over.
+	// The 部署架构 (recorded dependencies, resource bindings and XAC's identity attributes) can be maintained
+	// before an image-only workload is taken over; it renders once the unit is managed.
 	bindingsOnly := false
 	if !strings.HasSuffix(q.R.URL.Path, "/certificates") {
 		_, pins := m["bindings"]
 		_, needs := m["unit_resource_requirements"]
-		bindingsOnly = pins || needs
+		_, attrs := m["attributes"]
+		bindingsOnly = pins || needs || attrs
 		for k := range m {
-			if k != "bindings" && k != "unit_resource_requirements" && k != "base_version" {
+			if k != "bindings" && k != "unit_resource_requirements" && k != "attributes" && k != "base_version" {
 				bindingsOnly = false
 			}
 		}

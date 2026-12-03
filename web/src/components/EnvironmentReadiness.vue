@@ -104,7 +104,7 @@ const groups = computed(() => [true, false].map(mandatory => {
 
 <template>
   <section class="overview-card readiness" aria-labelledby="readiness-title">
-    <h2 id="readiness-title">发布准备</h2>
+    <h2 id="readiness-title">资源申请<small>环境必需与可选的基础设施</small></h2>
     <div class="readiness-summary" :class="{ pending, complete: allChecked }">
       <el-icon aria-hidden="true"><Warning v-if="pending" /><CircleCheck v-else-if="allChecked" /><InfoFilled v-else /></el-icon>
       <div>
@@ -133,6 +133,7 @@ const groups = computed(() => [true, false].map(mandatory => {
 </template>
 
 <style scoped>
+.readiness h2 small { margin-left: 2px; color: var(--hi-text-3); font-size: var(--hi-type-caption); font-weight: 400; }
 .readiness-summary { display: flex; align-items: center; gap: 12px; margin: 15px 0 3px; padding: 14px 16px; border-radius: var(--hi-radius-sm); background: var(--hi-bg-soft); }
 .readiness-summary.pending { background: var(--el-color-warning-light-9); }
 .readiness-summary.complete { background: var(--hi-ok-bg); }

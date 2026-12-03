@@ -212,7 +212,7 @@ it('只选择目标范围资源，保留固定版本并可清空单元选择', a
   await button('预览清单').trigger('click')
   await flushPromises()
   expect(api.post).toHaveBeenNthCalledWith(1, base + '/preview', expect.objectContaining({
-    bindings: [{ resource_id: 42, alias: undefined, version: 7 }],
+    bindings: [{ resource_id: 42, alias: undefined, follow: true }],
   }))
   await button('上一步').trigger('click')
   expect(selector('资源 1').props('modelValue')).toBe(42)

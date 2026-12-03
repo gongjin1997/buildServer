@@ -77,7 +77,35 @@ it('将两类交付按时间排序，链接保持环境范围并携带待核验�
   expect(records.findAll('li')[0]!.get('a').attributes('href')).toBe('/releases/1')
   expect(records.findAll('li')[1]!.get('a').attributes('href')).toContain('open_batch=3')
   expect(records.findAll('nav a').find(a => a.text() === '发布记录')?.attributes('href')).toContain('environment_id=7&tab=history')
-  expect(view.findAll('a').find(a => a.text().includes('个待核验'))?.attributes('href')).toContain('units_lifecycle=draft')
+  expect(view.get('a[aria-label="部署单元，核验部署单元"]').attributes('href')).toContain('units_lifecycle=draft')
+  view.unmount()
+})
+
+it('按 XAC 四步展示交付进度：高亮第一个未完成的步骤，给出处理入口，并按 XAC 类型统计部署架构完成度', async () => {
+  vi.mocked(api.get).mockResolvedValue({ ...empty,
+    readiness: [{ key: 'cluster', type: 'cluster', label: '目标集群', required: true, status: 'configured', check_status: 'success', target: 'cce' }],
+    namespaces: [{ id: 1, name: 'sit', cluster_name: 'cce', projects: 2 }],
+    units: { total: 3, managed: 3, deployed: 1 }, config: { enabled: 40, sensitive_pending: 2 }, resources: { total: 6 }, certificates: { total: 3 },
+    architecture: { units: 3, info_complete: 1, resources_complete: 0, failed_resources: 0, missing: { redis: 1, kafka: 3, elb: 0 } },
+    config_releases: [{ id: 9, status: 'success', created_at: '2026-12-01T10:00:00Z' }],
+  })
+  const view = await render()
+  const steps = view.findAll('.overview-step')
+  expect(steps.map(step => step.get('h2').text())).toEqual(['基础设施XAC 资源申请', '部署单元XAC 资源绑定', '配置XAC 系统配置', '发布XAC 配置生效'])
+  expect(steps[0]!.text()).toContain('已完成')
+  expect(steps[0]!.attributes('aria-current')).toBeUndefined()
+  expect(steps[1]!.attributes('aria-current')).toBe('step')
+  expect(steps[1]!.text()).toContain('待完善')
+  expect(steps[1]!.text()).toContain('1 / 3 已填写')
+  expect(steps[1]!.get('a').attributes('href')).toContain('panel=units')
+  expect(steps[2]!.text()).toContain('2 项待补')
+  expect(steps[2]!.get('a').attributes('href')).toContain('panel=sensitive')
+  expect(steps[3]!.text()).toContain('批次 #9')
+  expect(steps[3]!.text()).toContain('1 / 3')
+  const architecture = view.get('[aria-labelledby="architecture-title"]')
+  expect(architecture.findAll('[role="meter"]').map(meter => meter.attributes('aria-label'))).toEqual([
+    '部署单元信息 已填写 1 / 3 个部署单元', 'redis_cluster 已关联 2 / 3 个部署单元', 'kafka 已关联 0 / 3 个部署单元', 'ingress_elb 已关联 3 / 3 个部署单元'])
+  expect(architecture.get('a').attributes('href')).toContain('panel=units')
   view.unmount()
 })
 

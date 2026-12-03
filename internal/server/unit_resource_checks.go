@@ -3,6 +3,8 @@ package server
 import (
 	"fmt"
 	"strings"
+
+	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
 
@@ -23,14 +25,22 @@ func (s *Server) bindingCheckState(q *Request, svc store.Row, pins []store.Row) 
 		return e
 	}
 	latest := map[string]store.Row{}
+	keep := func(key string, c store.Row) {
+		if prev := latest[key]; prev == nil || store.Int(prev["id"]) < store.Int(c["id"]) {
+			latest[key] = c
+		}
+	}
 	for _, c := range rows {
 		kind, _, _ := strings.Cut(store.String(c["requirement"]), "/")
 		if kind == "unit" {
 			kind = store.String(c["requirement"])
 		}
-		key := kind + "/" + store.String(c["target_id"]) + "/" + store.String(c["target_version"])
-		if prev := latest[key]; prev == nil || store.Int(prev["id"]) < store.Int(c["id"]) {
-			latest[key] = c
+		version := store.String(c["target_id"]) + "/" + store.String(c["target_version"])
+		keep(kind+"/"+version, c)
+		// As in XAC a resource has one status: the newest check of this version from any unit, or from the
+		// environment's own selection of it (cluster and namespace selections number other objects).
+		if _, resourceType := delivery.ResourceTypes[kind]; resourceType || strings.HasPrefix(kind, "unit/") {
+			keep("any/"+version, c)
 		}
 	}
 	index := map[int64]store.Row{}
@@ -63,6 +73,9 @@ func (s *Server) bindingCheckState(q *Request, svc store.Row, pins []store.Row) 
 		if found == nil {
 			found = latest[store.String(r["type"])+"/"+id+"/"+version]
 		}
+		if found == nil {
+			found = latest["any/"+id+"/"+version]
+		}
 		if found != nil {
 			p["check_status"] = found["status"]
 			p["check_message"] = found["message"]
@@ -73,9 +86,13 @@ func (s *Server) bindingCheckState(q *Request, svc store.Row, pins []store.Row) 
 }
 func (s *Server) checkUnitBinding(q *Request) (any, error) {
 	sid := routeID(q, "unit")
-	svc, e := s.workspaceUnit(q, sid, true)
+	// A recorded binding of an image-only unit can be checked before takeover, like it can be maintained.
+	svc, e := s.workspaceUnit(q, sid, false)
 	if e != nil {
 		return nil, e
+	}
+	if !s.serviceAllowed(q, svc, "service.config") {
+		return nil, forbidden()
 	}
 	if e = s.allowEndpointCheck(q); e != nil {
 		return nil, e
@@ -95,7 +112,11 @@ func (s *Server) checkUnitBinding(q *Request) (any, error) {
 		}
 		v := store.Int(p["version"])
 		if v <= 0 || v != store.Int(m["version"]) {
-			return nil, conflict("资源绑定的固定版本已变化")
+			// A pinned binding changed its pin; a following binding saw the resource updated since the page loaded.
+			if store.Bool(p["pinned"]) {
+				return nil, conflict("资源绑定的固定版本已变化，请刷新后再检测")
+			}
+			return nil, conflict("资源已更新，请刷新后再检测")
 		}
 		r, e := s.resource(q.Context(), rid)
 		if e != nil {

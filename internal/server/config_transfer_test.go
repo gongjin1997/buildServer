@@ -499,6 +499,15 @@ func TestDeployArchitectureRoundTripsXACLayout(t *testing.T) {
 	if attrs := store.Object(state["own_attributes"]); attrs["appId"] != row["appId"] || attrs["opAccount"] != "op_hah" || attrs["templateRenterScope"] != row["templateRenterScope"] {
 		t.Fatal("部署单元信息未按 XAC 导入", attrs)
 	}
+	// XAC binds by name: imported bindings follow their resources, and importing the same sheet again changes nothing.
+	for _, raw := range store.Array(state["bindings"]) {
+		if b := store.Object(raw); store.Bool(b["pinned"]) {
+			t.Fatal("XAC 导入的绑定应跟随资源", b)
+		}
+	}
+	if code, again := uploadTestSheet(t, s, cookie, base+"/config-transfer/preview?view=bindings", data, ""); code != 200 || store.Bool(again["can_apply"]) {
+		t.Fatal("重复导入同一份部署架构不应产生变更", code, again)
+	}
 	exported := api("GET", base+"/config-transfer/export?view=bindings&format=xac", nil)
 	if store.String(exported["filename"]) != "xac-arch-deploy-arch.xlsx" {
 		t.Fatal(exported["filename"])

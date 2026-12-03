@@ -351,8 +351,8 @@ function namespacesUpdated() {
                 configDeliveryLabel,
               ].filter(Boolean).join(' · ')"
             >
-              <template v-if="env.code && env.code !== env.name">{{ env.code }} · </template>{{ platformName(env.platform) }} · {{ formatValue('tier', env.tier) }}
-              <template v-if="env.arch"> · {{ String(env.arch).toUpperCase() }}</template>
+              <template v-if="env.code && env.code !== env.name">{{ env.code }} · </template>{{ formatValue('tier', env.tier) }} · 平台类型 {{ platformName(env.platform) }}
+              <template v-if="env.arch"> · 系统类型 {{ String(env.arch).toUpperCase() }}</template>
 
             </p>
           </div>

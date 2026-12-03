@@ -502,7 +502,7 @@ function leave() {
               <el-option v-for="item in candidates" :key="item.id" :value="item.id" :label="item.name + ' · ' + item.type" />
             </el-select>
             <el-input v-model="binding.alias" :aria-label="'资源用途 ' + (index + 1)" placeholder="资源别名（可选）" maxlength="63" :disabled="busy" />
-            <span class="muted">{{ binding.version ? 'v' + binding.version : '—' }}</span>
+            <span class="muted" title="绑定跟随资源，资源更新后经配置生效下发">{{ binding.version ? '跟随 · v' + binding.version : '—' }}</span>
             <el-button link type="danger" :disabled="busy" @click="bindings.splice(index, 1)">移除</el-button>
           </div>
           <el-button link type="primary" :disabled="busy" @click="addBinding">新增资源绑定</el-button>

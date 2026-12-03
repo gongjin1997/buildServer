@@ -21,7 +21,8 @@ func scopePinText(r store.Row) string {
 	if scope := bindingScopes[store.String(r["scope_type"])]; scope != "" {
 		name = scope + "/" + name
 	}
-	if v := store.Int(r["version"]); v > 0 {
+	// Only a pinned binding names its version; others follow the resource, as in XAC.
+	if v := store.Int(r["version"]); v > 0 && (r["pinned"] == nil || store.Bool(r["pinned"])) {
 		name += "@" + store.String(v)
 	}
 	if a := store.String(r["alias"]); a != "" {
@@ -31,7 +32,7 @@ func scopePinText(r store.Row) string {
 }
 
 func (s *Server) sheetUnitPins(q *Request, unit int64) ([]store.Row, error) {
-	return s.DB.Query(q.Context(), `SELECT r.id AS resource_id,r.name,r.type,r.scope_type,r.scope_id,b.alias,b.resource_order,coalesce(b.pinned_version,v.number) AS version,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 ORDER BY b.resource_type,b.resource_order,r.id`, unit)
+	return s.DB.Query(q.Context(), `SELECT r.id AS resource_id,r.name,r.type,r.scope_type,r.scope_id,b.alias,b.resource_order,coalesce(b.pinned_version,v.number) AS version,(b.pinned_version IS NOT NULL) AS pinned,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 ORDER BY b.resource_type,b.resource_order,r.id`, unit)
 }
 func bindingTexts(pins []store.Row) string {
 	lines := make([]string, 0, len(pins))
@@ -119,7 +120,7 @@ func (s *Server) deployArchRows(q *Request) ([]map[string]string, error) {
 		}
 		row := map[string]string{"productName": store.String(unit["app_name"]), "duName": store.String(unit["name"]),
 			"appId": store.String(attrs["appId"]), "containerType": container, "opAccount": store.String(attrs["opAccount"]),
-			"templateRenterScope": store.String(attrs["templateRenterScope"]),
+			"templateRenterScope":         store.String(attrs["templateRenterScope"]),
 			"infrastructure::cce_cluster": store.String(unit["cluster_name"]), "application::namespace": store.String(unit["namespace_name"])}
 		for _, column := range configxlsx.DeployArchColumns {
 			_, key, ok := strings.Cut(column, "::")
@@ -260,7 +261,7 @@ func (s *Server) namedPins(q *Request, tx *sql.Tx, d bindingDirectory, nid int64
 			if found == nil {
 				return nil, invalid("目标环境缺少可绑定资源：" + kind + "/" + name)
 			}
-			raw = append(raw, store.Row{"resource_id": found["id"], "alias": alias, "version": version})
+			raw = append(raw, store.Row{"resource_id": found["id"], "alias": alias, "version": version, "follow": !hasVersion})
 		}
 	}
 	pins, err := s.validatedPins(q, tx, nid, raw)
@@ -500,7 +501,12 @@ func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c ma
 func sheetPinSignature(pins []store.Row) string {
 	rows := []store.Row{}
 	for _, p := range pins {
-		rows = append(rows, store.Row{"id": p["resource_id"], "version": p["version"], "alias": store.String(p["alias"]), "chain": store.Array(p["chain"])})
+		// A binding that follows its resource compares by resource alone (stored rows say pinned=false, new ones carry no version).
+		version, chain := store.Int(p["version"]), store.Array(p["chain"])
+		if p["pinned"] != nil && !store.Bool(p["pinned"]) || p["version"] == nil {
+			version, chain = 0, []any{}
+		}
+		rows = append(rows, store.Row{"id": p["resource_id"], "version": version, "alias": store.String(p["alias"]), "chain": chain})
 	}
 	return store.Digest(rows)
 }

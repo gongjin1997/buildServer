@@ -77,7 +77,7 @@ it('按项目、应用、部署单元排列，打开部署单元的 XAC 部署�
     expect(pane.text()).toContain('部署单元信息')
     expect(pane.text()).toContain('运行时容器类型')
     expect(pane.findAll('.deploy-arch-type > span').map(cell => cell.text())).toEqual(['redis_cluster', 'kafka', 'ingress_elb', 'gauss_cluster', 'etcd',
-      'elb_certificate', 'cce_cluster', 'namespace', 'kafka_app', 'gauss_user', 'gauss_schema', 'gauss_db'])
+      'elb_certificate', 'cce_cluster', 'namespace', 'image_secret', 'kafka_app', 'gauss_user', 'gauss_schema', 'gauss_db'])
     expect(pane.text()).not.toContain('应用关联资源')
     await wrapper.findAll('.unit-instance-actions button').find(button => button.text() === '单元详情')!.trigger('click')
     await flushPromises()
@@ -126,7 +126,7 @@ it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，�
     { id: 32, name: 'etcd-a', type: 'etcd', scope_type: 'environment', scope_id: 5, version: 1 },
   ]
   const detail = { ...unit, base_version: 7, permissions: { 'service.config': true }, own_attributes: { appId: 'A1', serviceCode: 'S1' }, attributes: { appId: 'A1', serviceCode: 'S1' },
-    bindings: [{ resource_id: 32, type: 'etcd', name: 'etcd-a', version: 1 }] }
+    image_pull_secret: 'default-secret', bindings: [{ resource_id: 32, type: 'etcd', name: 'etcd-a', version: 1, pinned: true }] }
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? { items: [], create: 0, creatable: 0, plan_hash: 'h' }
     : /\/units\/16$/.test(path) ? structuredClone(detail) : path === '/api/resource-types' ? { types: {} } : { ...catalog, resources, units: [unit] }) as typeof api.get)
   vi.mocked(api.put).mockResolvedValue({})
@@ -135,11 +135,16 @@ it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，�
   try {
     const rowOf = (key: string) => wrapper.findAll('.deploy-arch-table tbody tr').find(tr => tr.find('.deploy-arch-type > span').text() === key)!
     expect(rowOf('etcd').text()).toContain('etcd-a')
-    expect(rowOf('etcd').text()).toContain('已关联')
+    expect(rowOf('etcd').text()).toContain('固定 v1')
+    expect(rowOf('etcd').text()).toContain('未检测')
     expect(rowOf('redis_cluster').text()).toContain('待关联')
     expect(rowOf('cce_cluster').text()).toContain('cce-a')
     expect(rowOf('namespace').text()).toContain('qa')
     expect(rowOf('namespace').text()).not.toContain('编辑关联')
+    // XAC's 镜像鉴权密钥 comes with the namespace.
+    expect(rowOf('image_secret').text()).toContain('default-secret')
+    expect(rowOf('image_secret').text()).toContain('随命名空间')
+    expect(rowOf('image_secret').text()).not.toContain('编辑关联')
     const opAccount = wrapper.findAll('.deploy-arch-fields label').find(label => label.text().startsWith('OP账号'))!.get('input')
     await opAccount.setValue('op_audit')
     await wrapper.get('.deploy-arch-fields').trigger('submit')
@@ -153,9 +158,85 @@ it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，�
     await flushPromises()
     await rowOf('redis_cluster').findAll('button').find(button => button.text() === '保存')!.trigger('click')
     await flushPromises()
+    // The pinned etcd keeps its version; the newly chosen redis follows the resource, as XAC binds the resource itself.
     expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, bindings: [
-      { resource_id: 32, version: 1, alias: undefined }, { resource_id: 31, version: 2, alias: undefined },
+      { resource_id: 32, version: 1, alias: undefined }, { resource_id: 31, follow: true, alias: undefined },
     ] })
+  } finally { wrapper.unmount() }
+})
+
+it('应用资源跟随上级：候选只列已绑定上级下的实例，换绑上级时移除不匹配的下级；状态与异常日志来自资源检测，可逐行检测并复制到同应用单元', async () => {
+  const unit = { id: 16, name: '审计单元', mode: 'managed', lifecycle_mode: 'managed', project_id: 12, app_id: 14, namespace_id: 15, namespace_name: 'qa', cluster_name: 'cce-a', ready: true, missing: [], permissions: { 'service.config': true } }
+  const sibling = { ...unit, id: 17, name: '审计单元-b' }
+  const foreign = { ...unit, id: 18, name: '订单单元', app_id: 13 }
+  const resources = [
+    { id: 41, name: 'kafka-a', type: 'kafka', scope_type: 'environment', scope_id: 5, version: 1, check_status: 'success' },
+    { id: 42, name: 'kafka-b', type: 'kafka', scope_type: 'environment', scope_id: 5, version: 1 },
+    { id: 43, name: 'app-a', type: 'kafka_app', scope_type: 'environment', scope_id: 5, version: 1, parent_id: 41 },
+    { id: 44, name: 'app-b', type: 'kafka_app', scope_type: 'environment', scope_id: 5, version: 1, parent_id: 42 },
+    { id: 51, name: 'db-a', type: 'gauss_db', scope_type: 'environment', scope_id: 5, version: 1 },
+    { id: 52, name: 'schema-a', type: 'gauss_schema', scope_type: 'environment', scope_id: 5, version: 1, parent_id: 51 },
+    { id: 53, name: 'user-a', type: 'gauss_user', scope_type: 'environment', scope_id: 5, version: 3, parent_id: 52 },
+  ]
+  const detail = { ...unit, base_version: 7, own_attributes: {}, attributes: {}, bindings: [
+    { resource_id: 41, type: 'kafka', name: 'kafka-a', version: 1, check_status: 'untested', has_check_permission: true },
+    { resource_id: 43, type: 'kafka_app', name: 'app-a', version: 1, check_status: 'failed', check_message: 'topic 不存在', has_check_permission: true },
+    { resource_id: 53, type: 'gauss_user', name: 'user-a', version: 3, check_status: 'untested', has_check_permission: true },
+  ] }
+  vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? { items: [], create: 0, creatable: 0, plan_hash: 'h' }
+    : /\/units\/16$/.test(path) ? structuredClone(detail) : { ...catalog, resources, units: [unit, sibling, foreign] }) as typeof api.get)
+  vi.mocked(api.put).mockResolvedValue({})
+  const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
+  const { wrapper } = await setup(component, { tab: 'units', panel: 'units', unit_id: '16' }, ['service.config'])
+  try {
+    const rowOf = (key: string) => wrapper.findAll('.deploy-arch-table tbody tr').find(tr => tr.find('.deploy-arch-type > span').text() === key)!
+    // A following binding shows the ledger's check of the resource; a failed check brings its 异常日志.
+    expect(rowOf('kafka').text()).toContain('检测通过')
+    expect(rowOf('kafka_app').text()).toContain('检测失败')
+    expect(rowOf('kafka_app').text()).toContain('topic 不存在')
+    // gauss_user brings its schema and database along.
+    expect(rowOf('gauss_schema').text()).toContain('schema-a')
+    expect(rowOf('gauss_schema').text()).toContain('随下级带出')
+    expect(rowOf('gauss_db').text()).toContain('db-a')
+    // Only kafka_app under the bound kafka is offered.
+    await rowOf('kafka_app').findAll('button').find(button => button.text() === '编辑关联')!.trigger('click')
+    await flushPromises()
+    rowOf('kafka_app').get('.el-select__wrapper').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    const offered = [...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].map(item => item.textContent?.trim())
+    expect(offered).toContain('app-a')
+    expect(offered).not.toContain('app-b')
+    await rowOf('kafka_app').findAll('button').find(button => button.text() === '取消')!.trigger('click')
+    await flushPromises()
+    // Rebinding kafka drops the kafka_app that belongs to the old kafka.
+    await rowOf('kafka').findAll('button').find(button => button.text() === '编辑关联')!.trigger('click')
+    await flushPromises()
+    rowOf('kafka').get('.el-select__wrapper').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent?.trim() === 'kafka-a')!.click()
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent?.trim() === 'kafka-b')!.click()
+    await flushPromises()
+    await rowOf('kafka').findAll('button').find(button => button.text() === '保存')!.trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, bindings: [
+      { resource_id: 53, follow: true, alias: undefined }, { resource_id: 42, follow: true, alias: undefined },
+    ] })
+    // Per-row 检测 checks the bound resource at the version the unit renders.
+    vi.mocked(api.post).mockResolvedValueOnce({ status: 'success' })
+    await rowOf('gauss_user').findAll('button').find(button => button.text() === '检测')!.trigger('click')
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith(base + '/units/16/bindings/53/check', { version: 3 })
+    // Copy to the other units of the same application only.
+    await wrapper.findAll('.deploy-arch-info button').find(button => button.text().includes('复制到同应用单元'))!.trigger('click')
+    await flushPromises()
+    const dialog = document.body.querySelector<HTMLElement>('.el-dialog')!
+    expect(dialog.textContent).toContain('审计单元-b')
+    expect(dialog.textContent).not.toContain('订单单元')
+    vi.mocked(api.post).mockResolvedValueOnce({ updated: 1, skipped: [] })
+    ;[...dialog.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('复制到 1 个单元'))!.click()
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith(base + '/units/16/architecture/copy', { targets: [17], info: true, resources: true })
   } finally { wrapper.unmount() }
 })
 
@@ -203,7 +284,7 @@ function mountBindings() {
     { id: 34, name: '归档', type: 'endpoint', version: 4 },
   ]
   const bindings = [
-    { resource_id: 31, name: '数据库', version: 2, alias: 'DB', check_status: 'success', check_message: '数据库固定版本已连通', has_check_permission: true },
+    { resource_id: 31, name: '数据库', version: 2, pinned: true, alias: 'DB', check_status: 'success', check_message: '数据库固定版本已连通', has_check_permission: true },
     { resource_id: 32, name: '缓存', version: 5, alias: 'CACHE', check_status: 'untested', has_check_permission: true },
     { resource_id: 33, name: '入口', version: 1, alias: 'GATEWAY', architecture: true, check_status: 'failed', check_message: '入口固定版本不存在', has_check_permission: false },
     { resource_id: 34, name: '归档', version: 4, alias: 'ARCHIVE', architecture: true, check_status: 'untested', has_check_permission: true },
@@ -239,21 +320,24 @@ it('检测只提交固定资源版本并更新该行，保留其它未提交的�
     vi.mocked(api.put).mockResolvedValueOnce({ version: 8, bindings: [] })
     await wrapper.findAll('button').find((element) => element.text() === '保存绑定')!.trigger('click')
     await flushPromises()
+    // The pinned binding keeps its version; the other follows the resource.
     expect(api.put).toHaveBeenCalledWith(base + '/units/16', { base_version: 7, bindings: [
-      { resource_id: 31, alias: 'DB', version: 2 }, { resource_id: 32, alias: 'UNSAVED_CACHE', version: 5 },
+      { resource_id: 31, alias: 'DB', version: 2 }, { resource_id: 32, alias: 'UNSAVED_CACHE', follow: true },
     ] })
   } finally {
     wrapper.unmount()
   }
 })
 
-it('更改固定版本后，不向新版本展示异步到达的旧检测结果', async () => {
+it('固定的绑定改为跟随后，不向新版本展示异步到达的旧检测结果', async () => {
   let finish!: (result: LegacyFields) => void
   vi.mocked(api.post).mockReturnValue(new Promise((resolve) => { finish = resolve }))
   const { wrapper } = await mountBindings()
   try {
     await wrapper.get('button[aria-label="检测资源 数据库（v2）"]').trigger('click')
-    await wrapper.findAll('button').find((item) => item.text() === '更新版本')!.trigger('click')
+    expect(wrapper.text()).toContain('固定 v2')
+    expect(wrapper.text()).toContain('跟随 · v5')
+    await wrapper.findAll('button').find((item) => item.text() === '改为跟随')!.trigger('click')
     finish({ status: 'failed', message: '旧版本已失效' })
     await flushPromises()
     expect(wrapper.get('[aria-label="数据库 v3检测状态"]').text()).toContain('待保存')

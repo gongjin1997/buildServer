@@ -19,7 +19,7 @@ func (s *Server) serviceBindingPins(ctx context.Context, sid int64) ([]store.Row
 			rows = append(rows, store.Clone(pin))
 		}
 	} else {
-		rows, e = s.DB.Query(ctx, `SELECT b.resource_id,b.alias,b.resource_order,r.type,r.name,coalesce(b.pinned_version,v.number) AS version,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 AND r.deleted_at IS NULL ORDER BY b.resource_type,b.resource_order,b.resource_id`, sid)
+		rows, e = s.DB.Query(ctx, `SELECT b.resource_id,b.alias,b.resource_order,r.type,r.name,coalesce(b.pinned_version,v.number) AS version,(b.pinned_version IS NOT NULL) AS pinned,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 AND r.deleted_at IS NULL ORDER BY b.resource_type,b.resource_order,b.resource_id`, sid)
 		if e != nil {
 			return nil, e
 		}
@@ -58,7 +58,7 @@ func (s *Server) serviceBindingPins(ctx context.Context, sid int64) ([]store.Row
 				continue
 			}
 			used[id] = true
-			rows = append(rows, store.Row{"resource_id": id, "alias": b["alias"], "type": kind, "name": b["name"], "resource_order": len(rows), "version": b["version"], "chain": b["chain"], "architecture": true})
+			rows = append(rows, store.Row{"resource_id": id, "alias": b["alias"], "type": kind, "name": b["name"], "resource_order": len(rows), "version": b["version"], "pinned": store.Int(b["version"]) > 0, "chain": b["chain"], "architecture": true})
 		}
 	}
 	return rows, nil

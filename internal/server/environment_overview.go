@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
@@ -29,7 +30,7 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 	for _, raw := range store.Array(state["items"]) {
 		readiness = append(readiness, overviewRequirement(store.Object(raw), len(namespaces)))
 	}
-	units, err := s.DB.Query(ctx, `SELECT s.id,s.lifecycle_mode,s.active_deployment_id,r.spec_json,
+	units, err := s.DB.Query(ctx, `SELECT s.id,s.app_id,s.lifecycle_mode,s.active_deployment_id,r.spec_json,
 		(SELECT d.status FROM deployments d WHERE d.service_id=s.id ORDER BY d.id DESC LIMIT 1) AS last_status
 		FROM services s JOIN namespaces n ON n.id=s.namespace_id LEFT JOIN service_revisions r ON r.id=s.current_revision_id
 		WHERE n.environment_id=$1 AND s.deleted_at IS NULL AND n.deleted_at IS NULL`, env)
@@ -50,6 +51,10 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 		case status == "unknown" || status == "failed":
 			bump("attention")
 		}
+	}
+	architecture, err := s.architectureSummary(ctx, env, units)
+	if err != nil {
+		return nil, err
 	}
 	// "enabled" and "locked" count what the 全局配置 list shows with the same filter: environment-level,
 	// non-sensitive rows. Application presets and unit overrides are not environment configuration.
@@ -102,12 +107,82 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 		}
 	}
 	return store.Row{
-		"readiness": readiness, "namespaces": namespaces, "units": unitSummary,
+		"readiness": readiness, "namespaces": namespaces, "units": unitSummary, "architecture": architecture,
 		"config":          store.Row{"enabled": store.Int(config["enabled"]), "locked": store.Int(config["locked"]), "sensitive": store.Int(config["sensitive"]), "sensitive_pending": store.Int(config["sensitive_pending"])},
 		"resources":       store.Row{"total": store.Int(resources["total"]), "failed": store.Int(resources["failed"]), "unchecked": store.Int(resources["unchecked"])},
 		"certificates":    store.Row{"total": store.Int(certificates["total"]), "pending_common": store.Int(certificates["pending_common"]), "expiring": store.Int(certificates["expiring"])},
 		"config_releases": releases, "deployments": deployments,
 	}, nil
+}
+
+// architectureSummary measures the XAC 部署架构 of the environment's units: how many have their identity
+// attributes (项目ID, OP账号, 模板租户) and every XAC resource type bound, and which types are most often missing.
+func (s *Server) architectureSummary(ctx context.Context, env int64, units []store.Row) (store.Row, error) {
+	missing := store.Row{}
+	for _, typ := range xacArchitectureTypes {
+		missing[typ] = 0
+	}
+	infoComplete, resourcesComplete, failed := 0, 0, 0
+	// A bound application resource brings its parents along (gauss_user → gauss_schema → gauss_db, kafka_app → kafka),
+	// as the 资源绑定 page shows them.
+	parents := map[int64]store.Row{}
+	if len(units) > 0 {
+		rows, err := s.DB.Query(ctx, `SELECT id,type,parent_id FROM resources WHERE deleted_at IS NULL
+			AND (parent_id IS NOT NULL OR id IN (SELECT parent_id FROM resources WHERE deleted_at IS NULL AND parent_id IS NOT NULL))`)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			parents[store.Int(r["id"])] = r
+		}
+	}
+	for _, u := range units {
+		id := store.Int(u["id"])
+		attrs, err := s.deploymentAttributes(ctx, unitTarget{Environment: env, App: store.Int(u["app_id"]), Service: id})
+		if err != nil {
+			return nil, err
+		}
+		complete := true
+		for _, key := range xacArchitectureAttributes {
+			complete = complete && store.String(attrs[key]) != ""
+		}
+		if complete {
+			infoComplete++
+		}
+		pins, err := s.serviceBindingPins(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		bound := map[string]bool{}
+		for _, p := range pins {
+			bound[store.String(p["type"])] = true
+			seen := map[int64]bool{}
+			for pid := store.Int(parents[store.Int(p["resource_id"])]["parent_id"]); pid > 0 && !seen[pid] && parents[pid] != nil; pid = store.Int(parents[pid]["parent_id"]) {
+				seen[pid] = true
+				bound[store.String(parents[pid]["type"])] = true
+			}
+		}
+		all := true
+		for _, typ := range xacArchitectureTypes {
+			if !bound[typ] {
+				all = false
+				missing[typ] = store.Int(missing[typ]) + 1
+			}
+		}
+		if all {
+			resourcesComplete++
+		}
+	}
+	// Bound resources whose latest check failed, as XAC shows a bound resource's own status.
+	row, err := s.DB.One(ctx, `SELECT COUNT(DISTINCT r.id) AS n FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL
+		JOIN services sv ON sv.id=b.service_id AND sv.deleted_at IS NULL JOIN namespaces n ON n.id=sv.namespace_id AND n.deleted_at IS NULL
+		WHERE n.environment_id=$1 AND r.check_status='failed'`, env)
+	if err != nil {
+		return nil, err
+	}
+	failed = int(store.Int(row["n"]))
+	return store.Row{"units": len(units), "info_complete": infoComplete, "resources_complete": resourcesComplete,
+		"missing": missing, "types": xacArchitectureTypes, "failed_resources": failed}, nil
 }
 
 func (s *Server) visibleOverviewNamespaces(q *Request) ([]store.Row, error) {
