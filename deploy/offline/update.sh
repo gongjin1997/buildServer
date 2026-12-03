@@ -4,7 +4,7 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$HERE/common.sh"
 check=false
 if [[ ${1:-} == --check ]]; then check=true; shift; fi
-[[ $# == 1 && -f $1 ]] || fail '用法：sudo /opt/swr-v4/update.sh [--check] 代码包.tgz'
+[[ $# == 1 && -f $1 ]] || fail '用法：sudo /data/swr-build/update.sh [--check] 代码包.tgz'
 archive=$(realpath -- "$1")
 init_host "${SWR_ROOT:-$HERE}"
 [[ -f $ROOT/.swr-v4 ]] || fail '请使用已安装实例根目录下的 update.sh。'

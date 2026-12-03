@@ -67,10 +67,12 @@ it('密码框检测到大写锁定时提示，失焦后隐藏', async () => {
   await password.trigger('blur')
   expect(w.find('.login-caps').exists()).toBe(false)
 })
-it('展示后端配置的平台名称与版本号', async () => {
+it('只展示平台名称和登录表单，不显示版本与说明文字', async () => {
   vi.mocked(api.get).mockResolvedValue({site_name: '交付平台', version: '4.0.0-test'})
   const w = setup(); await flushPromises()
   expect(api.get).toHaveBeenCalledWith('/api/auth/config')
   expect(w.get('h1').text()).toBe('交付平台')
-  expect(w.get('.login-version').text()).toBe('版本 4.0.0-test')
+  expect(w.text()).not.toContain('4.0.0-test')
+  expect(w.text()).not.toContain('版本')
+  expect(w.findAll('input').map(input => input.attributes('aria-label'))).toEqual(['用户名', '密码'])
 })

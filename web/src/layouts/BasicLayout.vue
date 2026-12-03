@@ -135,7 +135,7 @@ async function command(value: string) {
 }
 
 onMounted(() => {
-  if (!session.loaded || !session.version) session.loadBrand().catch(() => {})
+  session.loadBrand().catch(() => {})
 })
 </script>
 <template>
@@ -165,8 +165,7 @@ onMounted(() => {
         </section>
       </nav>
       <div class="sider-foot">
-        <span v-if="!collapsed">{{ session.version || 'v4' }}</span
-        ><el-button
+        <el-button
           text
           circle
           :icon="collapsed ? Expand : Fold"
@@ -329,7 +328,7 @@ onMounted(() => {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   padding: 0 12px 0 20px;
   border-top: 1px solid var(--hi-border-light);
   font-size: 12px;

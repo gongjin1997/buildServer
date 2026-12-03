@@ -8,7 +8,7 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$HERE/common.sh"
 usage() {
     fail "用法：sudo bash ./reset.sh --confirm [--seed 铺底包目录 | --no-seed] [代码包.tgz]
-  在重置包目录内执行时默认使用包内的 code.tgz 与 seed/；安装根目录默认 /opt/swr-v4，可用 SWR_ROOT 指定。"
+  在重置包目录内执行时默认使用包内的 code.tgz 与 seed/；安装根目录默认 /data/swr-build，可用 SWR_ROOT 指定。"
 }
 confirm=false seed='' no_seed=false archive=''
 while (($#)); do
@@ -34,7 +34,7 @@ if [[ -n $seed ]]; then
     [[ -f $seed/site-seed.json ]] || fail "铺底包目录缺少 site-seed.json：$seed"
 fi
 if [[ -f $HERE/SHA256SUMS ]]; then (cd "$HERE" && sha256sum --quiet -c SHA256SUMS); fi
-init_host "${SWR_ROOT:-/opt/swr-v4}"
+init_host "${SWR_ROOT:-/data/swr-build}"
 [[ -f $ROOT/.swr-v4 ]] || fail "未找到已安装的实例 $ROOT；新服务器请使用首装包的 install.sh。"
 lock_root
 require_instance

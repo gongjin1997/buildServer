@@ -8,16 +8,14 @@ export const useSession = defineStore('swr-v4-session', () => {
   const user = ref<Session | null>(null), loaded = ref(false)
   const platformAdmin = computed(() => user.value?.platform_admin === true)
   const siteName = ref('SWR 镜像构建平台')
-  const version = ref('')
+  // Pages show the site name only; the release is reported by /healthz for operators, not on screen.
   async function loadBrand() {
-    const v = await api.get<{ site_name: string; version?: string }>('/api/auth/config')
+    const v = await api.get<{ site_name: string }>('/api/auth/config')
     if (v.site_name) siteName.value = v.site_name
-    if (v.version) version.value = v.version
   }
   let generation = 0
   function apply(value: Session) {
     if (value.site_name) siteName.value = value.site_name
-    if (value.version) version.value = value.version
     user.value = value
     loaded.value = true
   }
@@ -38,5 +36,5 @@ export const useSession = defineStore('swr-v4-session', () => {
     const production = tier === 'prod' || (!!id && user.value?.production_environments?.includes(id))
     return global(code) && (!production || !guard || global(guard))
   }
-  return { platformAdmin, siteName, version, loadBrand, user, loaded, apply, load, login, clear, logout, can, global, scoped, environment }
+  return { platformAdmin, siteName, loadBrand, user, loaded, apply, load, login, clear, logout, can, global, scoped, environment }
 })

@@ -10,7 +10,7 @@
 sudo -i
 set -eu
 umask 077
-root=/opt/swr-v4
+root=/data/swr-build
 base=$(readlink -f "$root/current")
 work=$(mktemp -d)
 release=4.0.0-dev.1-20261201.1    # 每次使用新的、递增的发布号
@@ -50,4 +50,4 @@ cp -a /media/patch/dist/. "$work/web/dist/"
 rm -rf -- "$work"
 ```
 
-进入维护窗口后运行 `sudo /opt/swr-v4/update.sh /路径/代码包.tgz`。目标程序在 `patch_scripts` 记录迁移组、文件名、内容摘要和执行时长。SQL 文件内的业务操作须符合 PostgreSQL 事务要求。SQL 执行顺序、回退点和首装命令见随首装包提供的安装与更新手册。
+进入维护窗口后运行 `sudo /data/swr-build/update.sh /路径/代码包.tgz`。目标程序在 `patch_scripts` 记录迁移组、文件名、内容摘要和执行时长。SQL 文件内的业务操作须符合 PostgreSQL 事务要求。SQL 执行顺序、回退点和首装命令见随首装包提供的安装与更新手册。

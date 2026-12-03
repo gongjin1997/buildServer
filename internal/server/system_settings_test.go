@@ -418,3 +418,12 @@ func TestAuditActionsHaveLabels(t *testing.T) {
 		t.Fatalf("expected to find the server's audit actions, found %d", len(seen))
 	}
 }
+
+// The sign-in page shows the site name only; the release stays on /healthz for operators.
+func TestAuthConfigShowsNoRelease(t *testing.T) {
+	s := testServer(t)
+	code, body, _ := call(t, s, "GET", "/api/auth/config", nil, nil, false)
+	if code != 200 || store.String(body["site_name"]) == "" || body["version"] != nil {
+		t.Fatal("登录页配置不应包含版本", code, body)
+	}
+}

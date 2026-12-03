@@ -28,11 +28,11 @@ Cookie 名 `swr_v4_session`。普通修改/重置仍执行默认最少 10 位策
 
 ## 打包与部署
 
-ARM64 离线现场使用端口 **18180**。完整包内的 `install.sh` 安装应用、Docker 和独立 PostgreSQL。后续用 `/opt/swr-v4/update.sh` 交付代码、前端和 DDL/DML，可用 `rollback.sh` 恢复升级前的数据库和文件。[ARM64 离线安装、更新与制包](docs/ARM64离线部署.md) · [现场使用包内工具制作差量](docs/ARM64现场制作差量包.md)
+ARM64 离线现场使用端口 **18180**。完整包内的 `install.sh` 安装应用、Docker 和独立 PostgreSQL。后续用 `/data/swr-build/update.sh` 交付代码、前端和 DDL/DML，可用 `rollback.sh` 恢复升级前的数据库和文件。[ARM64 离线安装、更新与制包](docs/ARM64离线部署.md) · [现场使用包内工具制作差量](docs/ARM64现场制作差量包.md)
 
 - `make test`：Go test/vet、前端 test/typecheck；race 和两种数据库集成命令及结果见验收报告。
 - `scripts/package.sh 4.0.0-dev.1 amd64`：前端须先构建，发布包包含 `bin/` 与 `web/dist/`，依赖契约来自 go.sum 与 package-lock.json。
-- `swrctl` 默认根目录 `/opt/swr-v4`，版本位于 `releases/`，`current` 指向活动版本；`deploy/swr-builder-v4.service` 使用该路径。部署前配置独立库和数据，配置文件仅服务用户可读。没有为本次 detached 实例安装或启用 systemd。
+- 安装根目录默认 `/data/swr-build`（`swrctl` 与离线脚本一致），版本位于 `releases/`，`current` 指向活动版本；`deploy/swr-builder-v4.service` 使用该路径。部署前配置独立库和数据，配置文件仅服务用户可读。没有为本次 detached 实例安装或启用 systemd。
 - Dockerfile 使用 npm，运行路径 `/opt/swr-v4/web/dist`、`/var/lib/swr-v4`、`/etc/swr-v4/config.yaml`，端口 12821。
 - 离线 builder 用 `/opt/npm-cache` 与 Go 模块缓存；`scripts/offline-build.sh` 禁止网络恢复依赖。缓存须事先按目标架构预热。此镜像用于在目标端从源码编译。18180 交付包直接使用预编译产物。
 

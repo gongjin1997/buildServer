@@ -2,8 +2,8 @@
 set -Eeuo pipefail
 HERE=$(cd -- "$(dirname -- "$0")" && pwd -P)
 source "$HERE/common.sh"
-[[ $# == 0 ]] || fail '用法：sudo bash ./install.sh，默认安装到 /opt/swr-v4。'
-init_host "${SWR_ROOT:-/opt/swr-v4}"
+[[ $# == 0 ]] || fail '用法：sudo bash ./install.sh，默认安装到 /data/swr-build。'
+init_host "${SWR_ROOT:-/data/swr-build}"
 for cmd in tar gzip sha256sum flock find diff realpath od; do
     command -v "$cmd" >/dev/null 2>&1 || fail "目标主机缺少必要命令：$cmd"
 done
@@ -32,8 +32,10 @@ ensure_engine() {
         mkdir -p /usr/local/bin /etc/docker
         ln -sfn "$ROOT/engine/bin/docker" /usr/local/bin/docker
         if [[ ! -f /etc/docker/daemon.json ]]; then
-            cat > /etc/docker/daemon.json <<'JSON'
+            # The bundled engine keeps its images and volumes (the database included) under the install root.
+            cat > /etc/docker/daemon.json <<JSON
 {
+  "data-root": "$ROOT/docker",
   "log-driver": "json-file",
   "log-opts": {
     "max-size": "50m",
@@ -142,8 +144,8 @@ stage_code "$HERE/code.tgz" ''
 [[ $VERSION == "$(<"$HERE/release-id")" ]] || fail '初始发布版本不匹配。'
 save_stage
 schema_upgrade "$VERSION"
-# A site seed bundle shipped with the installer is applied by the platform on its first start.
-if [[ -f $HERE/seed/site-seed.json ]]; then place_seed "$HERE/seed"; fi
+# A site seed bundle shipped with the installer is applied by the platform on its first start (SWR_SKIP_SEED=1 skips it).
+if [[ -f $HERE/seed/site-seed.json && ${SWR_SKIP_SEED:-} != 1 ]]; then place_seed "$HERE/seed"; fi
 launch "$VERSION"
 switch_current "$VERSION"
 note "安装完成，发布号 $VERSION，访问 http://服务器地址:18180/ 。"

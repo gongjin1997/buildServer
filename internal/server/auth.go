@@ -235,7 +235,8 @@ func (s *Server) sessionProfile(ctx context.Context, p *access.Principal) (store
 
 func (s *Server) authRoutes() {
 	s.Handle("GET", "/api/auth/config", "", true, false, func(q *Request) (any, error) {
-		return store.Row{"site_name": s.current().General.SiteName, "version": version.Version}, nil
+		// Shown before sign-in: the site name only, no release.
+		return store.Row{"site_name": s.current().General.SiteName}, nil
 	})
 	s.Handle("POST", "/api/auth/login", "", true, false, func(q *Request) (any, error) {
 		m, e := q.Body()

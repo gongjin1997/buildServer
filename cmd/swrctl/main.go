@@ -54,7 +54,7 @@ func run() error {
 		return nil
 	}
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
-	root := f.String("root", "/opt/swr-v4", "安装目录")
+	root := f.String("root", "/data/swr-build", "安装目录")
 	source := f.String("source", "", "发布源目录")
 	archive := f.String("archive", "", "发布归档")
 	out := f.String("out", "", "输出归档")

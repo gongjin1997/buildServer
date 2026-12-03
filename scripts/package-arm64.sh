@@ -8,8 +8,8 @@ out="$repo/artifacts/arm64"
 sql="$repo/deploy/offline/sql"
 pg=${SWR_PG_IMAGE:-swr-postgres:16.15-bookworm-arm64}
 cli=${SWR_CLI_IMAGE:-docker:28.5.2-cli}
-base='' docker_tgz='' netfilter='' full=false
-usage() { echo '用法：package-arm64.sh 发布号 [--out 目录] [--sql-dir 目录] [--base-manifest 文件] [--full --docker-tgz 文件 --netfilter-tgz 文件]' >&2; exit 2; }
+base='' docker_tgz='' netfilter='' seed='' full=false
+usage() { echo '用法：package-arm64.sh 发布号 [--out 目录] [--sql-dir 目录] [--base-manifest 文件] [--full --docker-tgz 文件 --netfilter-tgz 文件 [--seed-dir 铺底包目录]]' >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 version=$1; shift
 [[ $version =~ ^[a-z0-9][a-z0-9._-]{0,95}$ ]] || usage
@@ -21,10 +21,12 @@ while (($#)); do
         --base-manifest) base=$(realpath "$2"); shift 2;;
         --docker-tgz) docker_tgz=$(realpath "$2"); shift 2;;
         --netfilter-tgz) netfilter=$(realpath "$2"); shift 2;;
+        --seed-dir) seed=$(realpath "$2"); shift 2;;
         *) usage;;
     esac
 done
 if $full; then [[ -z $base && -s $docker_tgz && -s $netfilter ]] || usage; fi
+if [[ -n $seed ]]; then $full && [[ -s $seed/site-seed.json ]] || usage; fi
 mkdir -p "$out"
 kind=code
 if [[ -n $base ]]; then kind=delta; fi
@@ -106,9 +108,27 @@ PY
     cp "$docker_tgz" "$dir/tools/docker-arm64.tgz"
     cp "$netfilter" "$dir/tools/netfilter.tgz"
     cp "$work/$code" "$dir/code.tgz"
+    if [[ -n $seed ]]; then
+        # The site seed is site data: the manifest and the cluster snapshots it names, readable by root only.
+        files=$(python3 -I - "$seed/site-seed.json" <<'PY'
+import json, re, sys
+bundle = json.load(open(sys.argv[1], encoding='utf-8'))
+assert bundle.get('format') == 'swr-site-seed-v1', '铺底包格式须为 swr-site-seed-v1'
+names = ['site-seed.json']
+for env in bundle['environments']:
+    baseline = env.get('baseline') or {}
+    if baseline.get('file'):
+        assert re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json', baseline['file']), baseline['file']
+        names.append(baseline['file'])
+print('\n'.join(names))
+PY
+)
+        install -d -m 700 "$dir/seed"
+        while IFS= read -r f; do install -m 600 "$seed/$f" "$dir/seed/$f"; done <<< "$files"
+    fi
     printf '%s\n' "$version" > "$dir/release-id"
     (cd "$dir" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-    tar -cf - -C "$work" "$bundle" | gzip -1 > "$work/$bundle.tgz"
+    (umask 077 && tar -cf - -C "$work" "$bundle" | gzip -1 > "$work/$bundle.tgz")
     (cd "$work" && sha256sum "$bundle.tgz" > "$bundle.tgz.sha256")
     mv "$dir/images/platform-arm64.tar" "$work/$name-images.tar"
     (cd "$work" && sha256sum "$name-images.tar" > "$name-images.tar.sha256")

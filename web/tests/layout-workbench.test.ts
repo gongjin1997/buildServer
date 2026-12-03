@@ -35,7 +35,6 @@ async function mountLayout(initialPath: string) {
   setActivePinia(pinia)
   const session = useSession()
   session.loaded = true
-  session.version = 'v4-test'
   session.siteName = 'SWR'
   const perms = [
     'project.view', 'app.view', 'namespace.view', 'build.run', 'job.view',
@@ -95,6 +94,8 @@ it('工作台不再渲染快捷入口栏，主区首块直接为统计卡片', a
   const firstChild = layout.find('#main > div:first-child > div > div:first-child')
   expect(firstChild.exists()).toBe(true)
   expect(firstChild.classes()).toContain('metrics')
+  // The sidebar shows no release; only the collapse control sits in its footer.
+  expect(layout.get('.sider-foot').text()).toBe('')
 })
 
 it('镜像构建不渲染顶栏 family-links 导航，访问控制以一级页签切换账号、角色与授权', async () => {

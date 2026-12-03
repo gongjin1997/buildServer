@@ -342,8 +342,8 @@ flowchart LR
 
   | 形态 | 适用 | 生命周期命令 | 配置位置 | 迁移与回退 |
   | --- | --- | --- | --- | --- |
-  | 离线 ARM64（Docker，生产） | 现场交付 | 只用实例根目录下的 `install.sh` / `update.sh [--check]` / `rollback.sh --recover\|--confirm`，以及清空数据重新初始化的 `reset.sh --confirm`（随重置包或 `.20261202.2` 起的实例根目录提供）；`swrctl` 仅用 `pack`/`stage`/`verify`/`probe`/`doctor`，其 `install`/`upgrade`/`rollback` 在检测到 `.swr-v4` 时拒绝执行 | `<root>/config/config.yaml`、`runtime.env`、`host.env` | 更新前自动全量备份（库 + `config` + `data`）；`--check` 在当前库副本上演练迁移与 SQL，服务不停；回退恢复备份，并把回退前的库与文件归档到 `backups/*-displaced-*`（保留最近 3 份）；重置同样先全量备份，失败自动恢复，完成后 `rollback.sh --confirm` 可撤销重置 |
-  | systemd（单机） | 开发、测试机 | `swrctl install/upgrade/rollback [--restart] [--config]` | `/opt/swr-v4/config.yaml`、`runtime.env` | 单元设 `BUILDER_AUTO_MIGRATE=false`，启动只核对 schema；`swrctl upgrade --restart` 依次用旧程序 `db backup`、新程序 `db upgrade`、重启并按发布号探活 60 秒，失败回切程序指针并提示用备份恢复 |
+  | 离线 ARM64（Docker，生产） | 现场交付 | 只用实例根目录下的 `install.sh` / `update.sh [--check]` / `rollback.sh --recover\|--confirm`，以及清空数据重新初始化的 `reset.sh --confirm`（随重置包或 `.20261202.2` 起的实例根目录提供）；`swrctl` 仅用 `pack`/`stage`/`verify`/`probe`/`doctor`，其 `install`/`upgrade`/`rollback` 在检测到 `.swr-v4` 时拒绝执行 | `<root>/config/config.yaml`、`runtime.env`、`host.env`；`<root>` 默认 `/data/swr-build`，随包安装的 Docker 数据目录为 `<root>/docker` | 更新前自动全量备份（库 + `config` + `data`）；`--check` 在当前库副本上演练迁移与 SQL，服务不停；回退恢复备份，并把回退前的库与文件归档到 `backups/*-displaced-*`（保留最近 3 份）；重置同样先全量备份，失败自动恢复，完成后 `rollback.sh --confirm` 可撤销重置 |
+  | systemd（单机） | 开发、测试机 | `swrctl install/upgrade/rollback [--restart] [--config]` | `/data/swr-build/config.yaml`、`runtime.env` | 单元设 `BUILDER_AUTO_MIGRATE=false`，启动只核对 schema；`swrctl upgrade --restart` 依次用旧程序 `db backup`、新程序 `db upgrade`、重启并按发布号探活 60 秒，失败回切程序指针并提示用备份恢复 |
 
   - 离线实例的发布端口默认绑定 `0.0.0.0:18180`；同机 HTTPS 反代时在 `config/host.env` 设 `SWR_BIND_ADDR=127.0.0.1`，并在 `runtime.env` 设 `BUILDER_SECURE_COOKIE=true`、`server.trusted_proxies`。Docker 发布的端口绕过主机防火墙的 INPUT 链，需限制来源时使用 `DOCKER-USER` 链。应用容器挂载了 `docker.sock`，等同宿主机 root 权限：能登录平台并提交构建的人员属于同一信任边界。
   - 发布包的运行环境标识只描述宿主约定（离线 `linux-arm64-swr-v4-pg16-docker-v1`，systemd `linux-<arch>-swr-v4-systemd-v1`），依赖升级不改变它；旧版 systemd 包以依赖哈希作标识，首次跨越时须用全量代码包。
@@ -889,7 +889,7 @@ stateDiagram-v2
 - 中文名称对照与应用编辑、批量导入共用 `internal/appnames` 的解析规则：每行“应用名 [（别名）] 中文名称”，括号别名映射回应用名，不会混入显示名。
 - 原有名称、归属、配置值、空串、锁定、密文与资源属性均保留；只补缺或替换未编辑、未启用的系统初始结构值。跨项目、跨 namespace 或资源绑定歧义明确拒绝/保留待处理。
 - `environment_baselines` 保存来源摘要、计划及回执；写入与审计同事务，相同输入可重试。应用模板保存 `snapshot_observations`（含镜像），普通编辑保留此来源。快照中的工作负载登记为待核验部署单元（§3.5）：占用工作负载、不创建发布、不标记纳管成功；已登记（同名单元或同一工作负载目标）的保留，类型不是 `Deployment` / `DaemonSet`、应用未登记或项目未分配命名空间的列为待确认。
-- 单个环境的快照包由 `scripts/cce-xac-baseline.py` 生成并通过正常 API 导入。新装平台一次铺好全部环境改用现场铺底包（§10.10），它在启动时走同一套预览与确认。两种包都只在现场保存，不进入 Git 与通用安装包。真实快照的映射与验收见 `docs/CCE-XAC铺底与验收-20261127.md`。
+- 单个环境的快照包由 `scripts/cce-xac-baseline.py` 生成并通过正常 API 导入。新装平台一次铺好全部环境改用现场铺底包（§10.10），它在启动时走同一套预览与确认。两种包都只在现场保存，不进入 Git 与通用安装包；为现场制作的首装包可用 `package-arm64.sh --full --seed-dir` 带上铺底包（包权限 `0600`，安装时 `SWR_SKIP_SEED=1` 可跳过）。真实快照的映射与验收见 `docs/CCE-XAC铺底与验收-20261127.md`。
 - 应用自己的 custom 文件是该应用的配置制品：即使多个应用取值相同，也不提升为环境配置，只在各单元保留观测值（`.13` 起与本节规则一致，此前跨应用同值的 custom 属性会被提升）。
 
 ### 10.8 配置交付模式、部署单元标识与 XAC 派生（Schema 28）
@@ -959,7 +959,7 @@ stateDiagram-v2
   5. 资源项名称：仍是平台初始名（`<环境编码>-<类型>`）的改为包内的实例名。
 - **审计与操作者**：写入以「现场铺底」名义审计（`environment.site_seed.apply`、`environment.create`、`environment.cce_baseline.apply`），需要归属账号的记录挂在第一个启用的平台管理员名下。多副本同时启动时以事务级咨询锁排队，后到的副本直接看到回执。
 - **失败不影响启动**：包格式错误、摘要不符、集群连接缺失或级别冲突只记日志与该环境的错误，平台照常启动；修正包或环境后重启即可补做。
-- **现场使用**：离线部署的数据目录是宿主机的 `<安装根目录>/data`（默认 `/opt/swr-v4/data`，挂载到应用容器的 `/var/lib/swr-v4`）。首装包或重置包带有 `seed/` 时由 `install.sh` / `reset.sh` 放入 `data/seed/`；已运行的实例也可把包内文件复制到 `data/seed/` 后重启应用容器。重置包（`scripts/package-reset-arm64.sh` 组装：代码包、`reset.sh`、`common.sh`、`seed/`、手册与 `SHA256SUMS`）用于清空旧数据后重新初始化，见 `docs/ARM64离线部署.md`「清空数据重新初始化」。
+- **现场使用**：离线部署的数据目录是宿主机的 `<安装根目录>/data`（默认 `/data/swr-build/data`，挂载到应用容器的 `/var/lib/swr-v4`）。首装包或重置包带有 `seed/` 时由 `install.sh` / `reset.sh` 放入 `data/seed/`；已运行的实例也可把包内文件复制到 `data/seed/` 后重启应用容器。重置包（`scripts/package-reset-arm64.sh` 组装：代码包、`reset.sh`、`common.sh`、`seed/`、手册与 `SHA256SUMS`）用于清空旧数据后重新初始化，见 `docs/ARM64离线部署.md`「清空数据重新初始化」。
 - **Schema 42**：Schema 35 公共库中的 89 个键（APIG、CRM、LiveEvent、LiveFlow、租户网络等产品键）没有任何现网工作负载、ERP 配置制品或 XAC CCE 模板使用，退役：各环境里仍只继承空公共值、未改过的行随之删除；有值、锁定、绑定、改过版本或有单元覆盖的行保留为环境自己的配置（不再继承）。
 
 ## 11. 前端信息架构、交互与视觉规范
@@ -1032,10 +1032,10 @@ stateDiagram-v2
 - **其他控件**：分页当前页用 `light-9` 浅底；下拉菜单与下拉选项为内缩圆角项；空状态沿用 Element Plus 插画，填充改为蓝灰；带右侧按钮的数字输入框左对齐；保留原生下拉的位置（分页条数、渲染模板的单元与文件选择）使用 `.native-select`，外观与 Element Plus 输入框一致。
 - **操作列**：所有表格的操作列居中并在两侧留白。`DataTable` 的操作列（`.13` 起为 CSS Grid 固定列）、仍手写的 `el-table-column`（`class-name="operation-column"`）与 `.env-sheet` 表格的操作单元格共用一组规则；行内操作一律使用文字按钮，次要操作收进「更多」。状态一律用色标标签，不用纯文本。
 - **工作台指标卡**：图标按对象区分色调（项目蓝、应用靛、服务青、待审批橙），悬停时卡片上浮。
-- **登录页**（`Login.vue`）：
-  - 宽度 `≥ 860px` 时左右分栏：左侧为品牌渐变区（平台名称、一句定位、三项能力；高度不足 `660px` 时隐藏能力说明），右侧为登录表单。更窄时改为单列，品牌区收成顶部条。
+- **登录页**（`Login.vue`，`20261202.8` 起精简）：居中的单张卡片，只有品牌标识、平台名称、用户名、密码与「登录」按钮，不放定位语、能力介绍或帮助说明。
   - 提交时同时检查用户名（去空格）和密码，错误显示在各自字段下方；顶部告警只显示服务端返回的原因。
-  - 密码框检测到大写锁定时给出提示；表单下方显示版本号；`prefers-reduced-motion` 下取消入场动画。
+  - 密码框检测到大写锁定时给出提示；`prefers-reduced-motion` 下取消入场动画。
+  - 页面不显示版本号：登录页、侧栏底部都不展示；登录前的 `GET /api/auth/config` 只返回平台名称，发布号仍由 `/healthz` 供运维核对。
 
 ### 11.4 `StatusTag` 五态语义（`StatusTag.vue` + `format.ts`）
 

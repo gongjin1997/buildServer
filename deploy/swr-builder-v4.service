@@ -7,15 +7,15 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/swr-v4
-Environment=BUILDER_CONFIG=/opt/swr-v4/config.yaml
-Environment=BUILDER_WEB_DIR=/opt/swr-v4/current/web/dist
-Environment=BUILDER_DATA_DIR=/opt/swr-v4/data
+WorkingDirectory=/data/swr-build
+Environment=BUILDER_CONFIG=/data/swr-build/config.yaml
+Environment=BUILDER_WEB_DIR=/data/swr-build/current/web/dist
+Environment=BUILDER_DATA_DIR=/data/swr-build/data
 Environment=TZ=Asia/Shanghai
 # 启动时只核对 schema；迁移由 swrctl upgrade --restart 在备份后显式执行。
 Environment=BUILDER_AUTO_MIGRATE=false
-EnvironmentFile=-/opt/swr-v4/runtime.env
-ExecStart=/opt/swr-v4/current/bin/swr-builder
+EnvironmentFile=-/data/swr-build/runtime.env
+ExecStart=/data/swr-build/current/bin/swr-builder
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=45
