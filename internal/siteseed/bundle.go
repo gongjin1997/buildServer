@@ -20,7 +20,7 @@ const (
 	Manifest = "site-seed.json"
 
 	// GlobalFile and InfrastructureFile are the two property files of the shared configuration package.
-	// A value without a file is an input of the XAC templates that services created on the platform render with.
+	// A value without a file is an input of the standard templates that services created on the platform render with.
 	GlobalFile         = "application-global.properties"
 	InfrastructureFile = "application-iac.properties"
 
@@ -70,7 +70,7 @@ type File struct {
 	SHA256 string `json:"sha256"`
 }
 
-// Value is one shared property or XAC render input. A nil Value with Secret set
+// Value is one shared property or standard template render input. A nil Value with Secret set
 // declares a key whose value the site must enter itself; a bundle never carries credentials.
 type Value struct {
 	Key         string  `json:"key"`

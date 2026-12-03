@@ -11,9 +11,16 @@ export interface ReadinessItem {
   reason?: string
   target?: string | null
   namespace_count?: number
+  /** Associated namespaces whose latest check passed or failed. */
+  checked_namespace_count?: number
+  failed_namespace_count?: number
   prepared_namespace_count?: number
   default_target?: string
   default_check_status?: string
+  check_message?: string
+  checked_at?: string
+  /** Where the cluster's check came from: an environment check or the connection test of 集群连接. */
+  check_source?: 'environment' | 'connection'
 }
 export type EnvironmentPanelLink = (tab: string, panel: string, filters?: LocationQueryRaw) => RouteLocationRaw | undefined
 </script>
@@ -41,9 +48,11 @@ const summary = computed(() => {
 })
 function state(item: ReadinessItem) {
   if (item.key === 'namespace' && item.namespace_count !== undefined) {
-    if (!item.namespace_count) return { label: '待关联', tone: 'warning', icon: Warning }
-    const failed = item.default_check_status === 'failed'
-    return { label: `已关联 ${item.namespace_count} 个`, tone: failed ? 'danger' : 'neutral', icon: failed ? CircleClose : InfoFilled }
+    const total = item.namespace_count
+    if (!total) return { label: '待关联', tone: 'warning', icon: Warning }
+    if (item.check_status === 'failed') return { label: '检测失败', tone: 'danger', icon: CircleClose }
+    if (item.check_status === 'success') return { label: `${total} / ${total} 检测通过`, tone: 'success', icon: CircleCheck }
+    return { label: `已关联 ${total} 个 · ${item.checked_namespace_count ?? 0} / ${total} 已检测`, tone: 'neutral', icon: InfoFilled }
   }
   if (item.check_status === 'failed') return { label: '检测失败', tone: 'danger', icon: CircleClose }
   if (item.key === 'image_secret' && item.prepared_namespace_count !== undefined) {
@@ -60,10 +69,12 @@ function state(item: ReadinessItem) {
 function detail(item: ReadinessItem) {
   if (item.key === 'namespace' && item.namespace_count !== undefined) {
     if (!item.namespace_count) return '环境可以关联多个命名空间'
-    if (!item.default_target) return '暂无可用的默认检测目标'
-    const check = item.default_check_status === 'failed' ? '检测失败' : item.default_check_status === 'success' ? '检测通过' : '未验证'
-    return `默认目标 ${item.default_target}（${check}）`
+    if (item.check_status === 'failed') return item.check_message
+    if (item.check_status === 'success') return '每个命名空间均已通过集群 API 检测'
+    return ''
   }
+  if (item.check_status === 'failed' && item.check_message) return (item.target ? item.target + ' · ' : '') + item.check_message
+  if (item.check_source === 'connection' && item.check_status === 'success') return (item.target ? item.target + ' · ' : '') + '集群连接测试通过'
   return item.target || (['尚未选择可用资源', '按需选择'].includes(item.reason || '') ? '' : item.reason)
 }
 function action(item: ReadinessItem) {

@@ -85,7 +85,7 @@ func (s *Server) artifactValues(ctx context.Context, svc, config store.Row, pack
 			values[key] = value
 		}
 	}
-	// Like XAC's ConfigHandlers, derive resource and DU values only for keys the package references
+	// Like the reference platform's ConfigHandlers, derive resource and DU values only for keys the package references
 	// and the environment leaves unset (DATASOURCE_URL, REDIS_URL, KAFKA_SERVER, OBS_AK …).
 	inputs, err := s.boundResourceInputs(ctx, store.Int(svc["id"]))
 	if err != nil {
@@ -97,7 +97,7 @@ func (s *Server) artifactValues(ctx context.Context, svc, config store.Row, pack
 			existingPlain[k] = store.String(e["value"])
 		}
 	}
-	for _, d := range delivery.DeriveXACConfig(inputs, store.Object(svc["unit_attributes"]), existingPlain) {
+	for _, d := range delivery.DeriveResourceConfig(inputs, store.Object(svc["unit_attributes"]), existingPlain) {
 		if requested[d.Key] && values[d.Key] == nil {
 			values[d.Key] = derivedArtifactValue(d)
 		}
@@ -106,7 +106,7 @@ func (s *Server) artifactValues(ctx context.Context, svc, config store.Row, pack
 }
 
 // derivedArtifactValue keeps derived inputs deterministic: the release preview token hashes the
-// projected recipe, so a value XAC treats as sensitive but the resource stores in plain text (OBS_AK)
+// projected recipe, so a value the reference platform treats as sensitive but the resource stores in plain text (OBS_AK)
 // travels as a resource reference instead of a freshly encrypted ciphertext.
 func derivedArtifactValue(d delivery.DerivedConfigEntry) store.Row {
 	switch {
@@ -248,7 +248,7 @@ func (s *Server) materializeArtifact(ctx context.Context, recipe store.Row, prop
 	return configartifact.Text(vals), nil
 }
 
-// serviceDUIdentity resolves XAC's originDu and realDuName for a service: explicit service values first,
+// serviceDUIdentity resolves the reference platform's originDu and realDuName for a service: explicit service values first,
 // then the application's, then the DU name; realDuName maps the origin DU through standardDuToRealDuMap.
 func serviceDUIdentity(svc store.Row) (string, string) {
 	origin := delivery.ResolveOriginDU(store.String(svc["name"]), firstNonEmpty(store.String(svc["origin_du"]), store.String(svc["app_origin_du"])))
@@ -274,7 +274,7 @@ func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals s
 	originDU, realDU := serviceDUIdentity(svc)
 	put("DU_NAME", name, "部署单元")
 	put("ORIGIN_DU_NAME", originDU, "部署单元")
-	// XAC EMPTY (空值引用): ${EMPTY} renders as an empty string, e.g. com.huawei.erp.lock.password.
+	// The reference platform EMPTY (空值引用): ${EMPTY} renders as an empty string, e.g. com.huawei.erp.lock.password.
 	put("EMPTY", "", "空值引用")
 	put("ADS_GRAY", "pro", "CCE 共享配置包")
 	put("hae.config.enabled", "false", "CCE 共享配置包")
@@ -288,7 +288,7 @@ func (s *Server) applyArtifactRuntimeInputs(ctx context.Context, svc, ns, vals s
 			put(k, aid, "部署单元 · appId")
 		}
 	}
-	// XAC renders pcloud_subapp_name from realDuName (standardDuToRealDuMap of the origin DU).
+	// The reference platform renders pcloud_subapp_name from realDuName (standardDuToRealDuMap of the origin DU).
 	put("pcloud_subapp_name", realDU, "部署单元")
 	if startup, declared := pack.Global["spring_start_class"]; declared {
 		if _, private := pack.Secret["spring_start_class"]; !private {

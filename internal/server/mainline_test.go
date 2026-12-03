@@ -302,7 +302,7 @@ func TestTakeoverClassifiesSharedConfigAndCertSecretAsExternal(t *testing.T) {
 	}
 	// OLD-SVC-10: a business secret that merely ends in -key stays with the unit.
 	if siteSecretReference("Secret/api-key", "orders") || siteSecretReference("Secret/tls-key") || siteSecretReference("Secret/other-certs-secret", "orders") {
-		t.Fatal("only the workload's own XAC secrets are site secrets")
+		t.Fatal("only the workload's own per-unit secrets are site secrets")
 	}
 }
 
@@ -496,9 +496,9 @@ func TestConfigDeliveryProfileRendering(t *testing.T) {
 	if !files["log4j2-std.xml"] || strings.Count(env["JAVA_OPTS"], cceLogOption) != 1 {
 		t.Fatal("explicit logging switch not honored", files, env)
 	}
-	// pcloud_subapp_name is XAC's realDuName: standardDuToRealDuMap of the origin DU.
+	// pcloud_subapp_name is the reference platform's realDuName: standardDuToRealDuMap of the origin DU.
 	if _, env = project(delivery.ConfigProfileSpringSecret, "hprod-item"); env["pcloud_subapp_name"] != "S_ITEM" || env["ORIGIN_DU_NAME"] != "hprod-item" {
-		t.Fatalf("XAC DU identity not applied: %v", env)
+		t.Fatalf("DU identity not applied: %v", env)
 	}
 }
 
@@ -603,7 +603,7 @@ func TestRealUpgradeSchema26To28(t *testing.T) {
 		{"services_env_backfill", "SELECT count(*) AS n FROM services WHERE environment_id IS NOT NULL"},
 		{"srb_order_backfill", "SELECT count(*) AS n FROM service_resource_bindings WHERE resource_order >= 0"},
 		{"config_deprecations_table", "SELECT count(*) AS n FROM config_deprecations"},
-		{"cnnc_xac_template", "SELECT count(*) AS n FROM workload_templates WHERE name='CNNC/XAC 标准工作负载'"},
+		{"standard_template", "SELECT count(*) AS n FROM workload_templates WHERE builtin_key='standard'"},
 	} {
 		row, err := db.One(ctx, check.q)
 		if err != nil {

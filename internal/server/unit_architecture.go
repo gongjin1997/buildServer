@@ -10,18 +10,18 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// XAC 部署架构 per deployment unit: the identity attributes and the resource types of XAC's DeployArch sheet
+// 部署架构 per deployment unit: the identity attributes and the resource types of the DeployArch sheet
 // (redis_cluster, kafka, ingress_elb, gauss_cluster, etcd, elb_certificate and the application resources
 // kafka_app, gauss_user, gauss_schema, gauss_db as SWR resource types). The CCE cluster and namespace follow
 // where the unit runs.
 var (
-	xacArchitectureTypes      = []string{"redis", "kafka", "elb", "gauss_cluster", "etcd", "elb_certificate", "kafka_app", "gauss_user", "gauss_schema", "gauss_db"}
-	xacArchitectureAttributes = []string{"appId", "opAccount", "templateRenterScope"}
+	deployArchTypes      = []string{"redis", "kafka", "elb", "gauss_cluster", "etcd", "elb_certificate", "kafka_app", "gauss_user", "gauss_schema", "gauss_db"}
+	deployArchAttributes = []string{"appId", "opAccount"}
 )
 
-// copyUnitArchitecture copies one unit's 部署架构 to other units of the same application, as XAC seeds a new DU
+// copyUnitArchitecture copies one unit's 部署架构 to other units of the same application, as the reference platform seeds a new DU
 // from a sibling of its product. info copies the identity attributes; resources replaces the targets' bindings of
-// XAC's resource types and keeps their other bindings. Each target is checked, saved and audited on its own row,
+// the reference platform's resource types and keeps their other bindings. Each target is checked, saved and audited on its own row,
 // all in one transaction; a target that cannot take the copy is reported instead of failing the others.
 func (s *Server) copyUnitArchitecture(q *Request) (any, error) {
 	m, err := q.Body()
@@ -91,13 +91,13 @@ func (s *Server) copyUnitArchitecture(q *Request) (any, error) {
 				}
 				raw := []any{}
 				for _, p := range own {
-					if !slices.Contains(xacArchitectureTypes, store.String(p["type"])) {
+					if !slices.Contains(deployArchTypes, store.String(p["type"])) {
 						raw = append(raw, bindingInput(p))
 					}
 				}
 				for _, p := range pins {
 					// A namespace resource belongs to its own namespace only.
-					if !slices.Contains(xacArchitectureTypes, store.String(p["type"])) || p["scope_type"] == "namespace" && store.Int(p["scope_id"]) != ns {
+					if !slices.Contains(deployArchTypes, store.String(p["type"])) || p["scope_type"] == "namespace" && store.Int(p["scope_id"]) != ns {
 						continue
 					}
 					raw = append(raw, bindingInput(p))
@@ -109,7 +109,7 @@ func (s *Server) copyUnitArchitecture(q *Request) (any, error) {
 			}
 			if info {
 				merged := store.Object(target["unit_attributes"])
-				for _, key := range xacArchitectureAttributes {
+				for _, key := range deployArchAttributes {
 					if value := store.String(attrs[key]); value != "" {
 						merged[key] = value
 					} else {

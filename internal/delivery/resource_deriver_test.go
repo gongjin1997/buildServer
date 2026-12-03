@@ -6,7 +6,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-func TestDeriveXACConfigMultiSchemaAndMiddleware(t *testing.T) {
+func TestDeriveResourceConfigMultiSchemaAndMiddleware(t *testing.T) {
 	bindings := []BoundResourceInput{
 		{
 			ID: 1, Type: "gauss_user", Name: "db-primary", Order: 0,
@@ -42,7 +42,7 @@ func TestDeriveXACConfigMultiSchemaAndMiddleware(t *testing.T) {
 			},
 		},
 	}
-	derived := DeriveXACConfig(bindings, store.Row{"appId": "c0000000000000000000000000000055", "opAccount": "op_hzs"}, map[string]string{"TLS_ENABLE": "true"})
+	derived := DeriveResourceConfig(bindings, store.Row{"appId": "c0000000000000000000000000000055", "opAccount": "op_hzs"}, map[string]string{"TLS_ENABLE": "true"})
 	byKey := map[string]DerivedConfigEntry{}
 	for _, d := range derived {
 		byKey[d.Key] = d
@@ -76,10 +76,10 @@ func TestDeriveXACConfigMultiSchemaAndMiddleware(t *testing.T) {
 	}
 	for _, invented := range []string{"IAM_ACCOUNT", "ERP_MQ_DESTINATIONZONE", "serviceCode.to.appId", "KAFKA_INSTANCE_ID", "IAM_ENTERPRISE"} {
 		if _, ok := byKey[invented]; ok {
-			t.Fatalf("%s is not an XAC configuration key", invented)
+			t.Fatalf("%s is not a derived configuration key", invented)
 		}
 	}
-	if plain := DeriveXACConfig(nil, nil, map[string]string{}); len(plain) != 1 || plain[0].Key != "SERVER_PORT" || plain[0].Value != "8003" {
+	if plain := DeriveResourceConfig(nil, nil, map[string]string{}); len(plain) != 1 || plain[0].Key != "SERVER_PORT" || plain[0].Value != "8003" {
 		t.Fatalf("SERVER_PORT defaults to 8003 without TLS: %#v", plain)
 	}
 }

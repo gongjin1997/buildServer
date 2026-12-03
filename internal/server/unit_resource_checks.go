@@ -37,7 +37,7 @@ func (s *Server) bindingCheckState(q *Request, svc store.Row, pins []store.Row) 
 		}
 		version := store.String(c["target_id"]) + "/" + store.String(c["target_version"])
 		keep(kind+"/"+version, c)
-		// As in XAC a resource has one status: the newest check of this version from any unit, or from the
+		// A resource has one status: the newest check of this version from any unit, or from the
 		// environment's own selection of it (cluster and namespace selections number other objects).
 		if _, resourceType := delivery.ResourceTypes[kind]; resourceType || strings.HasPrefix(kind, "unit/") {
 			keep("any/"+version, c)

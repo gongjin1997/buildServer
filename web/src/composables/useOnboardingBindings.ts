@@ -13,7 +13,7 @@ export function useOnboardingBindings(catalog: Readonly<Ref<Catalog | undefined>
   const defaults = computed(() =>
     catalog.value?.defaults.find(item => item.namespace_id === selectedNamespace.value?.id)?.bindings || [],
   )
-  // A new unit binds the resource itself, as XAC binds a DU to a resource: resource updates reach it via 配置生效.
+  // A new unit binds the resource itself, as the reference platform binds a DU to a resource: resource updates reach it via 配置生效.
   function bindingValues(input: { resource_id?: number; alias?: string }) {
     return { resource_id: input.resource_id, alias: input.alias?.trim() || undefined }
   }

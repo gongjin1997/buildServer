@@ -143,7 +143,7 @@ func TestTierOrganizationsAndProjectRegistryOrgsAndCrossTierRelease(t *testing.T
 	}
 }
 
-func TestCrossEnvironmentConfigCopyAndControlView(t *testing.T) {
+func TestCrossEnvironmentConfigCopy(t *testing.T) {
 	s := testServer(t)
 	cookie := loginTest(t, s)
 
@@ -178,14 +178,10 @@ func TestCrossEnvironmentConfigCopyAndControlView(t *testing.T) {
 		t.Fatalf("create src secret field failed: %d", status)
 	}
 
-	// 验证 view=control 仅返回锁定项
-	status, ctrlList, _ := call(t, s, "GET", "/api/environments/"+srcID+"/system-config?view=control", nil, cookie, false)
-	if status != 200 {
-		t.Fatalf("get control view failed: %d %v", status, ctrlList)
-	}
-	ctrlItems := store.Array(ctrlList["items"])
-	if len(ctrlItems) != 1 || store.Object(ctrlItems[0])["key"] != "ENV_LOCKED_SWITCH" {
-		t.Fatalf("control view should return only locked item, got %v", ctrlItems)
+	// 配置不再有锁定（2026-12-03）：旧客户端提交的锁定标记被忽略，按全局配置保存。
+	status, global, _ := call(t, s, "GET", "/api/environments/"+srcID+"/system-config?view=global&key=ENV_LOCKED_SWITCH", nil, cookie, false)
+	if items := store.Array(global["items"]); status != 200 || len(items) != 1 || store.Bool(store.Object(items[0])["locked"]) {
+		t.Fatalf("the locked flag must be ignored: %d %v", status, global)
 	}
 
 	// 1. 预览并复制全局配置
@@ -206,9 +202,9 @@ func TestCrossEnvironmentConfigCopyAndControlView(t *testing.T) {
 	if status != 200 || store.Int(applied["applied"]) != 2 {
 		t.Fatalf("config-copy apply failed: %d %v", status, applied)
 	}
-	status, dstCtrl, _ := call(t, s, "GET", "/api/environments/"+dstID+"/system-config?view=control", nil, cookie, false)
-	if status != 200 || len(store.Array(dstCtrl["items"])) != 1 {
-		t.Fatalf("copied control item missing on target env: %d %v", status, dstCtrl)
+	status, dstCopied, _ := call(t, s, "GET", "/api/environments/"+dstID+"/system-config?view=global&key=ENV_LOCKED_SWITCH", nil, cookie, false)
+	if items := store.Array(dstCopied["items"]); status != 200 || len(items) != 1 || store.Bool(store.Object(items[0])["locked"]) {
+		t.Fatalf("copied item missing on target env or still locked: %d %v", status, dstCopied)
 	}
 
 	// 2. 敏感配置跨环境复制：预览绝不泄露明文，复制后在目标环境可解密

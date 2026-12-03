@@ -10,7 +10,7 @@ import (
 func layer(id int, scope, level, value string) store.Row {
 	return store.Row{"id": id, "scope_type": scope, "scope_id": id, "kind": "env", "level": level, "version": 1, "entries": []any{store.Row{"key": "VALUE", "value": value}}}
 }
-func TestXACPrecedence(t *testing.T) {
+func TestLevelsPrecedence(t *testing.T) {
 	sets := []store.Row{layer(1, "platform", "default", "default"), layer(2, "environment", "global", ""), layer(3, "service", "service", "service")}
 	r, e := Resolve(sets, false)
 	if e != nil {

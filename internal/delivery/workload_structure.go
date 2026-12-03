@@ -16,7 +16,7 @@ func (t *WorkloadTemplate) Structure() (map[string]string, error) {
 	const container = "swr-template-container"
 	mounts := []any{}
 	files := []any{}
-	// The file groups of XAC's k8s packages: <unit>-properties and <unit>-production-config (pkg/global/k8s),
+	// The file groups of the standard k8s packages: <unit>-properties and <unit>-production-config (pkg/global/k8s),
 	// <unit>-certs-secret (pkg/secret/k8s), and the platform's Secret for an artifact's private properties.
 	for _, group := range []struct {
 		name string
@@ -39,10 +39,10 @@ func (t *WorkloadTemplate) Structure() (map[string]string, error) {
 		}
 		files = append(files, store.Row{"name": group.name, "kind": group.kind, "entries": entries})
 	}
-	// The structure shows what a unit created now renders: XAC's layout.
+	// The structure shows what a unit created now renders: the standard layout.
 	input := RenderInput{Name: name, Namespace: namespace, Image: "__SWR_IMAGE__", PreStopAction: t.PreStopAction, Config: store.Row{
 		"env": []any{store.Row{"key": "RUNTIME_KEY", "value": "__SWR_EFFECTIVE__"}}, "secret_env": []any{store.Row{"key": "SECRET_KEY"}}, "files": files,
-	}, Spec: XACSpec(store.Row{"mounts": mounts, "ingress": store.Row{"enabled": true}, "container": store.Row{"name": container}}), Profile: XACProfile()}
+	}, Spec: StandardSpec(store.Row{"mounts": mounts, "ingress": store.Row{"enabled": true}, "container": store.Row{"name": container}}), Profile: StandardProfile()}
 	if t.PreStopAction == "exec" {
 		input.Spec["workload"] = store.Row{"pre_stop_seconds": 1}
 	}

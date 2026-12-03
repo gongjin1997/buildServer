@@ -202,7 +202,7 @@ async function unassign(row: LegacyFields) {
 }
 const appFacts = [
   { key: "display_name", title: "中文名称" },
-  { key: "origin_du", title: "XAC 标准部署单元" },
+  { key: "origin_du", title: "标准部署单元" },
   { key: "real_du_name", title: "实际部署单元名" },
   { key: "repository", title: "镜像仓库" },
   { key: "organization", title: "默认镜像组织" },
@@ -222,7 +222,7 @@ const erp = computed(() => record.value?.build_profile === 'erp')
 function factText(key: string) {
   const value = record.value?.[key]
   if (!value && key === 'origin_du') return '与应用名相同'
-  if (!value && key === 'real_du_name') return '按 XAC 标准映射表推导'
+  if (!value && key === 'real_du_name') return '按标准映射表推导'
   return formatValue(key, value)
 }
 const visibleAppFacts = computed(() => erp.value

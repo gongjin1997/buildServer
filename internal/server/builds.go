@@ -105,6 +105,10 @@ func (s *Server) buildRoutes() {
 		if !q.User.In("project", store.Int(r["project_id"]), "job.view") {
 			return nil, missing()
 		}
+		// A build for a production environment the account may not see stays hidden, as in the list.
+		if env := store.Int(r["environment_id"]); env > 0 && !q.User.SeesProduction("environment", env) && !q.User.In("project", store.Int(r["project_id"]), "production.build") {
+			return nil, missing()
+		}
 		r["can_cancel"] = buildPermission(q.User, r, "job.cancel") || (q.User.ID() == store.Int(r["created_by"]) && buildPermission(q.User, r, "job.cancel.own"))
 		r["can_reconcile"] = buildPermission(q.User, r, "build.run")
 		r["files"] = store.Array(r["files"])

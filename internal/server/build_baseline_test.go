@@ -70,7 +70,11 @@ func TestERPBaselineUsesRegistryVersionRulesAndCurrentTags(t *testing.T) {
 	}
 	env := hit("POST", "/api/environments", store.Row{"code": "baseline", "name": "基线环境", "tier": "test", "erp_base_image": registryHost(peer.URL) + "/sdk/java:8",
 		"selections": store.Row{"swr": reg["id"]}, "target_organization": "team"}, 200)
-	app := hit("POST", "/api/apps", store.Row{"name": "基线应用", "repository": "orders", "project_id": 1}, 200)
+	// New applications build in full by default; this one keeps incremental builds to exercise the baseline choice.
+	app := hit("POST", "/api/apps", store.Row{"name": "基线应用", "repository": "orders", "project_id": 1, "default_mode": "incremental"}, 200)
+	if app["default_mode"] != "incremental" {
+		t.Fatal("an explicit default build mode must be kept", app)
+	}
 	path := "/api/apps/" + store.String(app["id"])
 	preview := func(extra store.Row, status int) store.Row {
 		input := store.Row{"environment_id": env["id"]}

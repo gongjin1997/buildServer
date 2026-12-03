@@ -22,11 +22,12 @@ var ResourceTypes map[string]store.Row
 var Defaults struct {
 	Spec    store.Row `json:"spec"`
 	Profile store.Row `json:"profile"`
-	// XAC holds what a unit created with XAC's layout adds to the specification and to its namespace's profile.
-	XAC struct {
+	// Standard holds what a unit created with the standard layout adds to the specification and to its namespace's
+	// profile.
+	Standard struct {
 		Spec    store.Row `json:"spec"`
 		Profile store.Row `json:"profile"`
-	} `json:"xac"`
+	} `json:"standard"`
 }
 
 func init() {
@@ -40,6 +41,10 @@ func init() {
 		panic(e)
 	}
 }
+
+// ConfigPolicy names the configuration precedence rules (部署单元显式值 > 环境基础值; no lock since 2026-12-03) that environments and
+// release records follow; an environment whose older overrides still need review carries "review-required".
+const ConfigPolicy = "levels-v1"
 
 var ScopeOrder = map[string]int{"platform": 0, "project": 1, "environment": 2, "project_override": 3, "namespace": 3, "service": 5, "binding": 4, "application": 4}
 
@@ -127,7 +132,7 @@ func Resolve(sets []store.Row, legacy bool) (store.Row, error) {
 		}
 		return out
 	}
-	return store.Row{"env": flatten(env), "secret_env": flatten(secret), "files": flatten(files), "warnings": warnings, "policy": "xac-v1"}, nil
+	return store.Row{"env": flatten(env), "secret_env": flatten(secret), "files": flatten(files), "warnings": warnings, "policy": ConfigPolicy}, nil
 }
 func PublicEntry(e store.Row) store.Row {
 	out := store.Clone(e)

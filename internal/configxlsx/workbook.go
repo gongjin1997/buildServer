@@ -1,4 +1,4 @@
-// Package configxlsx exchanges editable environment configuration with Excel and XAC.
+// Package configxlsx exchanges editable environment configuration with Excel, including the reference platform's export sheets.
 package configxlsx
 
 import (
@@ -17,7 +17,7 @@ import (
 const MaxBytes = 10 << 20
 const maxExpanded = 64 << 20
 const maxRows = 5000
-const MaxAccountRows = 200
+const AccountRowsLimit = 200
 const Guide = "填写说明"
 const Reference = "字段参考"
 
@@ -29,7 +29,8 @@ type Row struct {
 type Sheet struct {
 	Name string
 	Rows []Row
-	XAC  bool
+	// Reference marks a sheet in the reference platform's export layout (配置、申请或部署架构导出表).
+	Reference bool
 }
 
 func Title(view string, unit bool) string {
@@ -50,7 +51,7 @@ func columns(view string, unit bool) []string {
 		return []string{"资源名称", "资源类型", "作用域", "命名空间", "集群", "说明", "上级类型", "上级名称", "依赖资源", "属性", "状态"}
 	}
 	if view == "bindings" {
-		return []string{"项目", "应用", "部署单元", "命名空间", "集群", "工作负载", "资源绑定", "appId", "opAccount", "templateRenterScope", "serviceCode", "containerType", "状态"}
+		return []string{"项目", "应用", "部署单元", "命名空间", "集群", "工作负载", "资源绑定", "appId", "opAccount", "serviceCode", "containerType", "状态"}
 	}
 	cols := []string{"配置键", "配置值", "启用", "用途"}
 	if unit {
@@ -58,8 +59,6 @@ func columns(view string, unit bool) []string {
 		if view == "sensitive" {
 			cols = append(cols, "引用")
 		}
-	} else if view != "request" {
-		cols = append(cols, "锁定")
 	}
 	cols = append(cols, "描述")
 	if view != "request" {
@@ -70,25 +69,25 @@ func columns(view string, unit bool) []string {
 
 func rowLimit(view string) int {
 	if view == "accounts" {
-		return MaxAccountRows
+		return AccountRowsLimit
 	}
 	return maxRows
 }
 
 var dropdowns = map[string][]string{
-	"启用": {"是", "否"}, "锁定": {"是", "否"}, "引用": {"是", "否"},
+	"启用": {"是", "否"}, "引用": {"是", "否"},
 	"单元策略": {"覆盖", "继承", "参考"}, "值状态": {"已填写", "未填写", "保留", "只读"},
 	"用途": {"环境变量", "配置文件", "敏感环境变量", "敏感文件"},
 }
 
 // Write all data as text. Excel must preserve leading zeroes, line breaks and literal '='.
-// DeployArchColumns are the columns of XAC's 部署架构 export (sheet DeployArch), in XAC's order.
-var DeployArchColumns = []string{"productName", "duName", "appId", "containerType", "opAccount", "templateRenterScope",
+// DeployArchColumns are the columns of the reference platform's 部署架构 export (sheet DeployArch), in that export's order.
+var DeployArchColumns = []string{"productName", "duName", "appId", "containerType", "opAccount",
 	"infrastructure::redis_cluster", "infrastructure::kafka", "infrastructure::ingress_elb", "infrastructure::gauss_cluster",
 	"infrastructure::etcd", "infrastructure::elb_certificate", "infrastructure::cce_cluster",
 	"application::namespace", "application::kafka_app", "application::gauss_user", "application::gauss_schema", "application::gauss_db"}
 
-// WriteDeployArch writes deployment units in XAC's DeployArch layout, so the file round-trips with XAC's 覆盖导入.
+// WriteDeployArch writes deployment units in the reference platform's DeployArch layout, so the file round-trips with the reference platform's 覆盖导入.
 func WriteDeployArch(records []map[string]string) ([]byte, error) {
 	if len(records) > rowLimit("bindings") {
 		return nil, fmt.Errorf("一次最多导出 %d 行，请缩小筛选范围", rowLimit("bindings"))
@@ -233,13 +232,13 @@ func Write(view string, unit bool, records []map[string]string, reference ...[]s
 		guide = append(guide, []string{"单元策略", "覆盖写入当前单元；继承可恢复目标的环境值；参考只展示继承结果。敏感引用可独立于私有值。"})
 	}
 	if view == "global" || view == "sensitive" {
-		guide = append(guide, []string{"文件配置", "用途选择配置文件或敏感文件，同时填写文件名和完整的绝对挂载路径。环境锁定用于防止部署单元覆盖。 "})
+		guide = append(guide, []string{"文件配置", "用途选择配置文件或敏感文件，同时填写文件名和完整的绝对挂载路径。"})
 	}
 	if view == "resources" {
 		guide = [][]string{{"项目", "填写方法"}, {"目标", "在目标环境维护资源台账。按作用域、资源类型和名称匹配，命名空间资源同时填写命名空间，可用集群消除同名歧义。"}, {"作用域", "环境或命名空间。平台共享资源只读。"}, {"属性", "输入 JSON 对象，属性名、必填字段和类型见台账中新建该类型资源的表单。示例端点 endpoint 的属性为 {\"name\":\"ORDERS\",\"url\":\"https://orders.example\"}。敏感属性在导出时隐藏。"}, {"依赖资源", "依赖格式为 JSON 数组，例如 [\"gauss_cluster/main\"]。引用平台资源使用 platform:类型/名称，上级类型也可填 platform:类型。可在同一工作簿登记上级和依赖。"}}
 	}
 	if view == "bindings" {
-		guide = [][]string{{"项目", "填写方法"}, {"目标", "每行登记或更新一个部署单元。填写产品树中的项目、应用、单元名称和目标环境内已分配给该项目的命名空间。可填写集群以消除同名歧义。"}, {"新单元", "工作负载可填 Deployment 或 DaemonSet，留空沿用应用模板。资源绑定留空沿用环境预置，缺少必需依赖时先登记待补。"}, {"已有单元", "资源绑定留空保留现有关系；填写时替换为表中各项。填写“清空”可明确移除本单元配置的资源绑定。镜像纳管单元需先整套接管。"}, {"资源绑定", "每行一个资源引用，格式为 作用域/类型/名称#用途别名。可省略作用域和#别名。绑定指向资源本身，资源更新后随配置生效下发。例如 环境/endpoint/orders#ORDERS。"}, {"架构属性", "appId、opAccount、templateRenterScope、serviceCode、containerType 留空保留目标值。新登记和现有变更均只写数据库，部署仍通过发布流程。"}, {"XAC 部署架构", "也可在本页预检原部署架构工作表。将产品、单元、集群、命名空间及基础设施名称匹配到 SWR 的实际登记。"}}
+		guide = [][]string{{"项目", "填写方法"}, {"目标", "每行登记或更新一个部署单元。填写产品树中的项目、应用、单元名称和目标环境内已分配给该项目的命名空间。可填写集群以消除同名歧义。"}, {"新单元", "工作负载可填 Deployment 或 DaemonSet，留空沿用应用模板。资源绑定留空沿用环境预置，缺少必需依赖时先登记待补。"}, {"已有单元", "资源绑定留空保留现有关系；填写时替换为表中各项。填写“清空”可明确移除本单元配置的资源绑定。镜像纳管单元需先整套接管。"}, {"资源绑定", "每行一个资源引用，格式为 作用域/类型/名称#用途别名。可省略作用域和#别名。绑定指向资源本身，资源更新后随配置生效下发。例如 环境/endpoint/orders#ORDERS。"}, {"架构属性", "appId、opAccount、serviceCode、containerType 留空保留目标值。新登记和现有变更均只写数据库，部署仍通过发布流程。"}, {"部署架构表", "也可在本页预检原部署架构工作表。将产品、单元、集群、命名空间及基础设施名称匹配到 SWR 的实际登记。"}}
 	}
 	if view == "certificates" {
 		guide = [][]string{{"项目", "填写方法"}, {"归属", "填写应用模板或部署单元。选定单元后可留空目标列，直接填写证书名称和挂载路径。"}, {"挂载", "每行一份证书，按目标环境内的证书名称定位，挂载证书的当前文件；证书重新上传后随配置生效下发。例：挂载路径 /etc/tls/server.pem。目标缺少证书时先到证书库上传，再重新预览。"}, {"操作", "挂载可新增或更改指定证书，卸载仅移除这一项。恢复模板将该单元所有证书挂载交回应用模板。参考行保留目标配置。"}, {"保密", "表中只交换引用。证书或私钥内容使用证书库的原文件上传和授权下载。"}}
@@ -402,7 +401,7 @@ func Read(data []byte, view string, unit bool) (Sheet, error) {
 	}
 	defer f.Close()
 	expected := Title(view, unit)
-	classifySheet := func(sheetName string, headers []string) (xac bool, matched bool, errMsg string) {
+	classifySheet := func(sheetName string, headers []string) (reference bool, matched bool, errMsg string) {
 		head := map[string]bool{}
 		for i, k := range headers {
 			k = strings.TrimSpace(k)
@@ -438,15 +437,15 @@ func Read(data []byte, view string, unit bool) (Sheet, error) {
 		case head["配置项"] && head["配置项值"] && view == "request":
 			return true, true, ""
 		case head["配置类型"] && head["配置名"] && head["配置值"] && (view == "global" || view == "unit" || view == "sensitive"):
-			// XAC RenterConfigExcelVO: 配置类型, 产品, 部署单元, 配置名, 配置值, 描述
+			// Reference export RenterConfigExcelVO: 配置类型, 产品, 部署单元, 配置名, 配置值, 描述
 			return true, true, ""
 		case head["键"] && head["值"] && head["业务流程类型"]:
-			// XAC CommonConfigExcelVO (6 cols), DuConfigExcelVO (8 cols), AppConfigExcelVO (9 cols, both sensitive & non-sensitive)
+			// Reference export CommonConfigExcelVO (6 cols), DuConfigExcelVO (8 cols), AppConfigExcelVO (9 cols, both sensitive & non-sensitive)
 			if view != "global" && view != "unit" && view != "sensitive" {
-				return false, false, fmt.Sprintf("XAC 工作表与当前「%s」不匹配", expected)
+				return false, false, fmt.Sprintf("导入表格的工作表与当前「%s」不匹配", expected)
 			}
 			if view == "sensitive" && !head["类型"] {
-				return false, false, fmt.Sprintf("XAC 工作表与当前「%s」不匹配", expected)
+				return false, false, fmt.Sprintf("导入表格的工作表与当前「%s」不匹配", expected)
 			}
 			if view != "sensitive" && !head["类型"] && head["部署单元"] != unit {
 				return false, false, "请在对应的全局或部署单元配置页导入此表"
@@ -489,12 +488,12 @@ func Read(data []byte, view string, unit bool) (Sheet, error) {
 			}
 			continue
 		}
-		xac, ok, msg := classifySheet(sheet, hdrs)
+		reference, ok, msg := classifySheet(sheet, hdrs)
 		if ok {
 			matchedCount++
 			if matchedCount == 1 {
 				out.Name = sheet
-				out.XAC = xac
+				out.Reference = reference
 				selectedHeaders = hdrs
 			}
 		} else if firstErr == "" {

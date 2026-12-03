@@ -23,7 +23,7 @@ const router = useRouter()
       <button type="button" :aria-current="sub === 'artifact' ? 'true' : undefined" @click="sub = 'artifact'">配置制品</button>
     </nav>
     <template v-if="sub === 'values' || sub === 'sensitive'">
-      <p class="muted section-hint">本单元的覆盖值优先于环境基础值，环境锁定的管控项不可覆盖。同一键在环境内的取值可在
+      <p class="muted section-hint">本单元的覆盖值优先于环境基础值。同一键在环境内的取值可在
         <RouterLink :to="{ path: '/environments/' + environmentId, query: { tab: 'config', panel: 'global' } }">环境配置</RouterLink> 中查看。</p>
       <EnvironmentSystemConfig :key="sub + '/' + id" :environment-id="environmentId" :view="sub === 'values' ? 'unit' : 'sensitive'" :fixed-unit="id" />
     </template>

@@ -29,7 +29,7 @@ var EnvironmentCatalog []store.Row
 
 type StructuralField struct{ Path, Type, Default string }
 
-// The defaults are those of XAC 1.6.4's k8s image package (pkg/image/k8s/values.mustache).
+// The defaults are those of the standard 1.6.4 k8s image package (pkg/image/k8s/values.mustache).
 var StructuralFields = map[string]StructuralField{
 	"image.deploy.replicas":                       {"replicas", "integer", "1"},
 	"image.deploy.requests.cpu":                   {"resources.cpu_request", "quantity", "1000m"},
@@ -135,7 +135,7 @@ func (f StructuralField) Applies(key, kind string) bool {
 	return kind == "Deployment" || key == "image.deploy.lifecycle.sleep" || key == "image.deploy.startupProbe.failureThreshold"
 }
 
-// PreviousDefaults are the defaults the parameters and structural keys had before XAC's layout became the default
+// PreviousDefaults are the defaults the parameters and structural keys had before the standard layout became the default
 // for new units. A row seeded with one of them is still an untouched platform value.
 var PreviousDefaults = map[string]string{
 	"hpa.cpu_utilization":                        "70",

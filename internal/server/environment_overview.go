@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
 
@@ -18,17 +19,13 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 	}
 	ctx := q.Context()
 	env := q.ID()
-	state, err := s.requestState(q)
-	if err != nil {
-		return nil, err
-	}
-	namespaces, err := s.visibleOverviewNamespaces(q)
+	state, namespaces, err := s.overviewState(q)
 	if err != nil {
 		return nil, err
 	}
 	readiness := []store.Row{}
 	for _, raw := range store.Array(state["items"]) {
-		readiness = append(readiness, overviewRequirement(store.Object(raw), len(namespaces)))
+		readiness = append(readiness, overviewRequirement(store.Object(raw), namespaces))
 	}
 	units, err := s.DB.Query(ctx, `SELECT s.id,s.app_id,s.lifecycle_mode,s.active_deployment_id,r.spec_json,
 		(SELECT d.status FROM deployments d WHERE d.service_id=s.id ORDER BY d.id DESC LIMIT 1) AS last_status
@@ -56,11 +53,10 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// "enabled" and "locked" count what the 全局配置 list shows with the same filter: environment-level,
+	// "enabled" counts what the 全局配置 list shows with the same filter: environment-level,
 	// non-sensitive rows. Application presets and unit overrides are not environment configuration.
 	config, err := s.DB.One(ctx, `SELECT
 		COUNT(CASE WHEN enabled=TRUE AND app_id=0 AND project_id=0 AND definition NOT LIKE '%"secret":true%' THEN 1 END) AS enabled,
-		COUNT(CASE WHEN enabled=TRUE AND locked=TRUE AND app_id=0 AND project_id=0 AND definition NOT LIKE '%"secret":true%' THEN 1 END) AS locked,
 		COUNT(CASE WHEN category='runtime' AND definition LIKE '%"secret":true%' THEN 1 END) AS sensitive,
 		COUNT(CASE WHEN category='runtime' AND enabled=TRUE AND definition LIKE '%"secret":true%' AND (ciphertext IS NULL OR ciphertext='') THEN 1 END) AS sensitive_pending
 		FROM environment_catalog WHERE environment_id=$1 AND deleted_at IS NULL AND category IN ('runtime','structure','deployment')`, env)
@@ -108,18 +104,18 @@ func (s *Server) environmentOverview(q *Request) (any, error) {
 	}
 	return store.Row{
 		"readiness": readiness, "namespaces": namespaces, "units": unitSummary, "architecture": architecture,
-		"config":          store.Row{"enabled": store.Int(config["enabled"]), "locked": store.Int(config["locked"]), "sensitive": store.Int(config["sensitive"]), "sensitive_pending": store.Int(config["sensitive_pending"])},
+		"config":          store.Row{"enabled": store.Int(config["enabled"]), "sensitive": store.Int(config["sensitive"]), "sensitive_pending": store.Int(config["sensitive_pending"])},
 		"resources":       store.Row{"total": store.Int(resources["total"]), "failed": store.Int(resources["failed"]), "unchecked": store.Int(resources["unchecked"])},
 		"certificates":    store.Row{"total": store.Int(certificates["total"]), "pending_common": store.Int(certificates["pending_common"]), "expiring": store.Int(certificates["expiring"])},
 		"config_releases": releases, "deployments": deployments,
 	}, nil
 }
 
-// architectureSummary measures the XAC 部署架构 of the environment's units: how many have their identity
-// attributes (项目ID, OP账号, 模板租户) and every XAC resource type bound, and which types are most often missing.
+// architectureSummary measures the 部署架构 of the environment's units: how many have their identity
+// attributes (项目ID, OP账号) and every deploy architecture resource type bound, and which types are most often missing.
 func (s *Server) architectureSummary(ctx context.Context, env int64, units []store.Row) (store.Row, error) {
 	missing := store.Row{}
-	for _, typ := range xacArchitectureTypes {
+	for _, typ := range deployArchTypes {
 		missing[typ] = 0
 	}
 	infoComplete, resourcesComplete, failed := 0, 0, 0
@@ -143,7 +139,7 @@ func (s *Server) architectureSummary(ctx context.Context, env int64, units []sto
 			return nil, err
 		}
 		complete := true
-		for _, key := range xacArchitectureAttributes {
+		for _, key := range deployArchAttributes {
 			complete = complete && store.String(attrs[key]) != ""
 		}
 		if complete {
@@ -163,7 +159,7 @@ func (s *Server) architectureSummary(ctx context.Context, env int64, units []sto
 			}
 		}
 		all := true
-		for _, typ := range xacArchitectureTypes {
+		for _, typ := range deployArchTypes {
 			if !bound[typ] {
 				all = false
 				missing[typ] = store.Int(missing[typ]) + 1
@@ -173,7 +169,7 @@ func (s *Server) architectureSummary(ctx context.Context, env int64, units []sto
 			resourcesComplete++
 		}
 	}
-	// Bound resources whose latest check failed, as XAC shows a bound resource's own status.
+	// Bound resources whose latest check failed, as the reference platform shows a bound resource's own status.
 	row, err := s.DB.One(ctx, `SELECT COUNT(DISTINCT r.id) AS n FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL
 		JOIN services sv ON sv.id=b.service_id AND sv.deleted_at IS NULL JOIN namespaces n ON n.id=sv.namespace_id AND n.deleted_at IS NULL
 		WHERE n.environment_id=$1 AND r.check_status='failed'`, env)
@@ -182,41 +178,129 @@ func (s *Server) architectureSummary(ctx context.Context, env int64, units []sto
 	}
 	failed = int(store.Int(row["n"]))
 	return store.Row{"units": len(units), "info_complete": infoComplete, "resources_complete": resourcesComplete,
-		"missing": missing, "types": xacArchitectureTypes, "failed_resources": failed}, nil
+		"missing": missing, "types": deployArchTypes, "failed_resources": failed}, nil
+}
+
+// overviewState loads what the overview and the resource slots describe: the requirement states and the environment's
+// visible namespaces, each with its latest check and release approval summary.
+func (s *Server) overviewState(q *Request) (store.Row, []store.Row, error) {
+	state, err := s.requestState(q)
+	if err != nil {
+		return nil, nil, err
+	}
+	namespaces, err := s.visibleOverviewNamespaces(q)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, raw := range store.Array(state["items"]) {
+		if item := store.Object(raw); item["key"] == "namespace" {
+			mergeDefaultNamespaceCheck(namespaces, item)
+		}
+	}
+	return state, namespaces, nil
 }
 
 func (s *Server) visibleOverviewNamespaces(q *Request) ([]store.Row, error) {
-	namespaces, err := s.DB.Query(q.Context(), `SELECT n.id,n.name,c.name AS cluster_name,
+	namespaces, err := s.DB.Query(q.Context(), `SELECT n.id,n.name,n.tier,n.cluster_id,n.policy_json,c.name AS cluster_name,c.version AS cluster_version,
 		(SELECT COUNT(*) FROM project_namespaces pn WHERE pn.namespace_id=n.id) AS projects
 		FROM namespaces n JOIN clusters c ON c.id=n.cluster_id WHERE n.environment_id=$1 AND n.deleted_at IS NULL ORDER BY n.name`, q.ID())
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(namespaces, func(n store.Row) bool {
+	namespaces = slices.DeleteFunc(namespaces, func(n store.Row) bool {
 		return !q.User.Can("environment.config") && !q.User.In("namespace", store.Int(n["id"]), "namespace.view")
-	}), nil
+	})
+	checks, err := s.DB.Query(q.Context(), `SELECT requirement,target_id,target_version,status,message,checked_at FROM environment_checks
+		WHERE id IN (SELECT MAX(id) FROM environment_checks WHERE environment_id=$1 AND requirement LIKE 'namespace:%' GROUP BY requirement)`, q.ID())
+	if err != nil {
+		return nil, err
+	}
+	latest := map[string]store.Row{}
+	for _, c := range checks {
+		latest[store.String(c["requirement"])] = c
+	}
+	for _, n := range namespaces {
+		id := store.Int(n["id"])
+		n["check_status"] = "untested"
+		if c := latest[namespaceCheckKey(id)]; c != nil && store.Int(c["target_id"]) == id && store.String(c["target_version"]) == namespaceCheckVersion(n) {
+			n["check_status"], n["check_message"], n["checked_at"] = c["status"], c["message"], c["checked_at"]
+		}
+		// What a release into the namespace needs: production always asks for approval (see delivery.RequiredApprovals).
+		policy := delivery.Policy(store.Object(n["policy_json"]))
+		n["approvals"] = delivery.RequiredApprovals(policy, store.String(n["tier"]))
+		n["admin_approval"] = store.Bool(policy["require_admin_approval"])
+		delete(n, "policy_json")
+		delete(n, "cluster_version")
+	}
+	return namespaces, nil
 }
 
-// The resource editor checks one default namespace. The overview describes the environment's entire association list.
-func overviewRequirement(item store.Row, namespaceCount int) store.Row {
+// mergeDefaultNamespaceCheck lets the latest check of the default namespace requirement (the resource ledger checks
+// that one namespace) count for its namespace when it is newer than the namespace's own check.
+func mergeDefaultNamespaceCheck(namespaces []store.Row, item store.Row) {
+	check, target := store.Object(item["check"]), store.Int(store.Object(item["target"])["id"])
+	if len(check) == 0 || target == 0 {
+		return
+	}
+	for _, n := range namespaces {
+		// Check times are RFC 3339 UTC texts and compare in order.
+		if store.Int(n["id"]) == target && store.String(n["checked_at"]) <= store.String(check["checked_at"]) {
+			n["check_status"], n["check_message"], n["checked_at"] = check["status"], check["message"], check["checked_at"]
+		}
+	}
+}
+
+// overviewRequirement describes a requirement for the overview and the resource ledger. The namespace requirement covers
+// every associated namespace and counts as checked only when each namespace's latest check succeeded; the cluster
+// requirement also takes the connection test of 集群连接 when no environment check is newer.
+func overviewRequirement(item store.Row, namespaces []store.Row) store.Row {
+	namespaceCount := len(namespaces)
 	target := store.Object(item["target"])
 	row := store.Row{"key": item["key"], "type": item["type"], "label": item["label"], "required": item["required"],
 		"status": item["status"], "reason": item["reason"], "check_status": item["check_status"], "target": target["name"]}
+	if check := store.Object(item["check"]); len(check) > 0 {
+		row["check_message"], row["checked_at"] = check["message"], check["checked_at"]
+	}
 	switch item["key"] {
 	case "namespace":
 		row["label"], row["target"], row["check_status"] = "环境命名空间", nil, "untested"
+		delete(row, "check_message")
+		delete(row, "checked_at")
 		row["namespace_count"] = namespaceCount
 		if namespaceCount == 0 {
 			row["status"], row["reason"] = "missing", "尚未关联命名空间"
 			break
 		}
-		row["status"], row["reason"] = "configured", fmt.Sprintf("已关联 %d 个", namespaceCount)
+		row["status"] = "configured"
 		if target["name"] != nil {
 			row["default_target"], row["default_check_status"] = target["name"], item["check_status"]
-			// Never present a single successful check as verification of every associated namespace.
-			if namespaceCount == 1 || item["check_status"] == "failed" {
-				row["check_status"] = item["check_status"]
+		}
+		checked, failed := 0, 0
+		for _, n := range namespaces {
+			switch n["check_status"] {
+			case "success":
+				checked++
+			case "failed":
+				if failed == 0 {
+					row["check_message"], row["checked_at"] = store.String(n["name"])+"："+store.String(n["check_message"]), n["checked_at"]
+				}
+				failed++
 			}
+		}
+		row["checked_namespace_count"], row["failed_namespace_count"] = checked, failed
+		switch {
+		case failed > 0:
+			row["check_status"] = "failed"
+			row["reason"] = fmt.Sprintf("已关联 %d 个，%d 个检测失败", namespaceCount, failed)
+		case checked == namespaceCount:
+			row["check_status"] = "success"
+			row["reason"] = fmt.Sprintf("已关联 %d 个，均已检测通过", namespaceCount)
+		default:
+			row["reason"] = fmt.Sprintf("已关联 %d 个，%d / %d 已检测", namespaceCount, checked, namespaceCount)
+		}
+	case "cluster":
+		if row["status"] == "configured" {
+			clusterConnectionCheck(row, item, target)
 		}
 	case "image_secret":
 		if namespaceCount > 1 {
@@ -235,4 +319,22 @@ func overviewRequirement(item store.Row, namespaceCount int) store.Row {
 		}
 	}
 	return row
+}
+
+// clusterConnectionCheck lets the connection test of 基础设施 → 集群连接 stand for the cluster requirement's check when no
+// environment check of the current connection is newer: a connected test counts as passed, a failed one as failed.
+func clusterConnectionCheck(row, item, target store.Row) {
+	check := store.Object(item["check"])
+	if len(check) > 0 {
+		row["check_source"] = "environment"
+	}
+	tested, testedAt := store.String(target["status"]), store.String(target["last_test_at"])
+	if (tested != "connected" && tested != "error") || testedAt == "" || len(check) > 0 && store.String(check["checked_at"]) >= testedAt {
+		return
+	}
+	row["check_status"], row["check_source"] = "failed", "connection"
+	if tested == "connected" {
+		row["check_status"] = "success"
+	}
+	row["checked_at"], row["check_message"] = target["last_test_at"], target["last_test_message"]
 }

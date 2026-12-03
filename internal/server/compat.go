@@ -134,6 +134,11 @@ func (s *Server) resourceLayers(ctx context.Context, serviceID int64, pins []any
 	return layers, nil
 }
 
+// levelsSnapshot reports whether a release record was rendered under the configuration levels. Every record written
+// since Schema 10 names the policy it followed (the name changed in 2026-12, so any name counts); only older records
+// need restoreLegacySnapshot.
+func levelsSnapshot(inputs store.Row) bool { return store.String(inputs["config_policy"]) != "" }
+
 // restoreLegacySnapshot 只读取历史版本，沿用原对象布局，不读取新默认配置。
 func (s *Server) restoreLegacySnapshot(ctx context.Context, objects []store.Row, inputs store.Row) ([]store.Row, error) {
 	sets := []store.Row{}
@@ -199,7 +204,7 @@ func (s *Server) restoreLegacySnapshot(ctx context.Context, objects []store.Row,
 }
 func checkNamespaceSpec(spec, profile, policy store.Row, nsNames ...string) error {
 	defaults := store.Row{"service_types": []any{"ClusterIP"}, "max_replicas": 10, "hpa_enabled": false, "require_readiness_probe": true, "resources": store.Row{"require_limits": true}, "ingress": store.Row{"enabled": false, "host_suffixes": []any{}}}
-	policy = delivery.Merge(defaults, xacPolicy(spec, policy))
+	policy = delivery.Merge(defaults, standardPolicy(spec, policy))
 	service := store.Object(spec["service"])
 	if store.Bool(service["enabled"]) {
 		found := false
@@ -281,10 +286,10 @@ func templateValue(attrs store.Row, pattern string) string {
 
 var _ = fmt.Sprint
 
-// xacPolicy admits what XAC's image package renders for an XAC unit, a NodePort Service, an ELB Ingress and an
+// standardPolicy admits what the standard image package renders for a standard-layout unit, a NodePort Service, an ELB Ingress and an
 // HPA, in a namespace whose policy says nothing about them. Settings the namespace policy states still decide.
-func xacPolicy(spec, policy store.Row) store.Row {
-	if !delivery.IsXAC(spec) {
+func standardPolicy(spec, policy store.Row) store.Row {
+	if !delivery.IsStandardLayout(spec) {
 		return policy
 	}
 	return delivery.Merge(store.Row{"service_types": []any{"ClusterIP", "NodePort"}, "hpa_enabled": true, "ingress": store.Row{"enabled": true}}, policy)

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import SearchForm from '@/components/SearchForm.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { Download, Upload, UploadFilled } from '@element-plus/icons-vue'
+import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
+import { Download, Search, Upload, UploadFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import type { UploadFile } from 'element-plus'
 import type { LegacyFields } from '@/api/legacy'
@@ -11,9 +11,10 @@ import { useSession } from '@/stores/session'
 import { useDraft } from '@/composables/workflow'
 import { recycleObject } from "@/composables/useRecycle"
 import { useListLocation } from '@/composables/useListLocation'
+import { useRowEditor } from '@/composables/list/useRowEditor'
 import { downloadFile, type DownloadFile } from '@/domain/download'
 import { errorMessage, formatBytes, formatValue } from '@/domain/format'
-import type { TableHandle } from '@/components/dataTable'
+import type { TableColumn, TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
 import EditorDialog from '@/components/EditorDialog.vue'
 import EnvironmentUnitPicker from '@/components/EnvironmentUnitPicker.vue'
@@ -39,6 +40,8 @@ interface CertificateRow {
   versions?: { number: number; filename: string; size: number; sha256?: string; note?: string; not_after?: string; created_at?: string }[]
   mounts?: { project_name?: string; app_name?: string; unit_name?: string; mount_path: string }[]
 }
+/** What a certificate row edits in the environment list: its description and group. */
+interface CertificateDraft { description: string; group: string }
 const props = withDefaults(defineProps<{
   environmentId?: number
   endpoint?: string
@@ -57,11 +60,13 @@ const filterKind = computed(() => list.value('kind'))
 const nameDraft = ref('')
 const kindDraft = ref('')
 const unitDraft = ref<number>()
-watch([filterQuery, filterKind, selectedUnit], ([name, kind, unit]) => {
-  nameDraft.value = name
-  kindDraft.value = kind
-  unitDraft.value = unit
-}, { immediate: true })
+/** Puts the filters back to what the URL applies; a keyword that only differs by spaces is still being typed. */
+function syncFilters() {
+  if (nameDraft.value.trim() !== filterQuery.value) nameDraft.value = filterQuery.value
+  kindDraft.value = filterKind.value
+  unitDraft.value = selectedUnit.value
+}
+watch([filterQuery, filterKind, selectedUnit], syncFilters, { immediate: true })
 const kinds = [
   { value: 'x509', label: 'X.509 证书' },
   { value: 'key', label: '私钥' },
@@ -69,12 +74,14 @@ const kinds = [
   { value: 'jks', label: 'JKS' },
   { value: 'file', label: '其他文件' },
 ]
-const columns = computed(() => props.embedded ? [
+const columns = computed<TableColumn<CertificateRow, CertificateDraft>[]>(() => props.embedded ? [
   { field: 'name', title: '配置键', minWidth: 159 },
   { field: 'file', title: '值', minWidth: 144 },
   { field: 'state', title: '状态', minWidth: 108 },
-  { field: 'description', title: '描述', minWidth: 144 },
-  { field: 'config_group', title: '分组', minWidth: 96 },
+  { field: 'description', title: '描述', minWidth: 144, editor: { type: 'text', label: '证书描述' } },
+  { field: 'config_group', title: '分组', minWidth: 96, editor: {
+    type: 'text', prop: 'group', label: '证书分组', placeholder: row => row.is_common ? '公共证书' : '按类型分组',
+  } },
 ] : [
   { field: 'name', title: '证书名称', minWidth: 168 },
   { field: 'kind', title: '证书类型', minWidth: 108 },
@@ -96,22 +103,28 @@ function expiryBadge(notAfter?: string): { text: string; type: 'danger' | 'warni
   if (diff <= 30 * 86400 * 1000) return { text: '即将到期', type: 'warning' }
   return undefined
 }
-function queryCertificates(reset = false) {
+/** Applies the filters as they change. Clearing them keeps the unit. */
+async function queryCertificates(reset = false) {
   if (reset) {
     nameDraft.value = ''
     kindDraft.value = ''
     unitDraft.value = selectedUnit.value
   }
-  const name = nameDraft.value.trim() || undefined
-  const kind = kindDraft.value || undefined
+  const name = nameDraft.value.trim()
+  const kind = kindDraft.value
+  const unit = props.embedded ? unitDraft.value : undefined
+  if (name === filterQuery.value && kind === filterKind.value && unit === selectedUnit.value) return
   if (!props.embedded) {
-    void list.filter({ q: name, kind })
+    void list.filter({ q: name || undefined, kind: kind || undefined })
     return
   }
-  const selected = props.units?.find(item => item.value === unitDraft.value)
-  void router.replace({ query: {
-    ...route.query, project_id: selected?.projectId || route.query.project_id, app_id: selected?.appId || route.query.app_id, certificates_q: name, certificates_kind: kind, certificates_page: undefined, unit_id: unitDraft.value,
+  const selected = props.units?.find(item => item.value === unit)
+  const failure = await router.replace({ query: {
+    ...route.query, project_id: selected?.projectId || route.query.project_id, app_id: selected?.appId || route.query.app_id,
+    certificates_q: name || undefined, certificates_kind: kind || undefined, certificates_page: undefined, unit_id: unit ? String(unit) : undefined,
   } })
+  // The user kept an unsaved row: the filters show what still applies.
+  if (failure && !isNavigationFailure(failure, NavigationFailureType.duplicated)) syncFilters()
 }
 const session = useSession()
 const managed = computed(() => props.canManage ?? session.can('certificate.manage'))
@@ -129,6 +142,22 @@ defineExpose({ reload })
 
 const picking = shallowRef(false)
 const checked = ref(new Map<number, CertificateRow>())
+// In the environment a row's description and group are edited in the list; picking rows for a group waits.
+const editor = useRowEditor<CertificateRow, CertificateDraft>({
+  editable: row => !!props.embedded && managed.value && !!row.id && !row.pending_upload && !picking.value,
+  draft: row => ({ description: row.description || '', group: row.config_group || '' }),
+  guardQuery: key => key.startsWith('certificates_'),
+  save: ({ row, draft }) => api.put(props.endpoint + '/batch', {
+    items: [{ id: row.id, metadata_version: row.metadata_version }], group: draft.group.trim(), description: draft.description.trim(),
+  }),
+  saved: () => ElMessage.success('证书信息已保存'),
+})
+const editingRow = editor.row
+async function togglePicking() {
+  if (!picking.value && !await editor.leave()) return
+  picking.value = !picking.value
+  checked.value.clear()
+}
 const pageRows = shallowRef<CertificateRow[]>([])
 const selectableRows = computed(() => pageRows.value.filter(row => !!row.id))
 const allOnPage = computed(() => !!selectableRows.value.length && selectableRows.value.every(row => checked.value.has(row.id!)))
@@ -190,7 +219,7 @@ async function download(row: CertificateRow) {
   }
 }
 async function remove(row: CertificateRow) {
-  if (!row.id || !managed.value || deleting.value) return
+  if (!row.id || !managed.value || deleting.value || !await editor.leave()) return
   const endpoint = props.endpoint
   deleting.value = row.id
   try {
@@ -198,6 +227,10 @@ async function remove(row: CertificateRow) {
   } finally {
     deleting.value = undefined
   }
+}
+/** 重新上传 from a row's editing state: the row is left first. */
+async function reupload(row: CertificateRow) {
+  if (await editor.leave()) open(row)
 }
 let fileTicket = 0
 const uploadFiles = ref<UploadFile[]>([])
@@ -295,7 +328,7 @@ async function openVersions(row: CertificateRow) {
 <template>
   <div class="stack" :class="{ 'collection-page': !embedded }">
     <PageHeader v-if="!embedded" title="证书管理" :refresh="reload" />
-    <!-- @vue-generic {CertificateRow} -->
+    <!-- @vue-generic {CertificateRow, CertificateDraft} -->
     <DataTable
       ref="table" :row-key="row => row.id || 'common-' + row.common_key"
       aria-label="证书列表"
@@ -306,18 +339,20 @@ async function openVersions(row: CertificateRow) {
       :hide-index="embedded"
       @loaded="pageRows = $event.items"
       :mobile-fields="embedded ? undefined : ['name', 'kind', 'not_after', 'description']"
-      :action-width="embedded ? 148 : managed && canDownload ? 216 : 140"
+      :action-width="embedded ? editingRow ? 200 : 136 : managed && canDownload ? 216 : 140"
       :actions="embedded || managed || canDownload"
       :current-page="list.page.value"
       :page-size="list.size.value"
       :inactive="embedded && !!selectedUnit && (unitsLoading || invalidUnit)"
+      :editor="embedded ? editor : undefined"
       @paginate="list.paginate"
     >
       <template #filters>
-        <SearchForm label="证书查询条件" @submit="queryCertificates()" @reset="queryCertificates(true)">
+        <SearchForm label="证书查询条件" :values="[nameDraft.trim(), kindDraft, unitDraft]"
+          :active="[nameDraft.trim(), kindDraft].filter(Boolean).length" @submit="queryCertificates()" @reset="queryCertificates(true)">
           <div class="search-keyword">
-            <label for="certificate-name">证书名称</label>
-            <el-input id="certificate-name" v-model="nameDraft" placeholder="名称、文件或分组" clearable />
+            <label for="certificate-name">关键词</label>
+            <el-input id="certificate-name" v-model="nameDraft" :prefix-icon="Search" placeholder="搜索名称、文件或分组" clearable />
           </div>
           <EnvironmentUnitPicker v-if="embedded" id="certificate-unit" :value="unitDraft" :units="units || []"
             :loading="unitsLoading" placeholder="查看整个环境" @change="unitDraft = $event" />
@@ -330,10 +365,11 @@ async function openVersions(row: CertificateRow) {
         </SearchForm>
         <div v-if="$slots['filter-status'] && !invalidUnit" class="certificate-filter-status"><slot name="filter-status" /></div>
       </template>
+      <!-- 上传证书 first, then the page's import and export, then the batch switch, as in the configuration lists. -->
       <template #operations>
         <el-button v-if="managed" type="primary" @click="open()">上传证书</el-button>
-        <el-button v-if="embedded && managed" @click="picking = !picking; checked.clear()">{{ picking ? '退出批量' : '批量修改' }}</el-button>
         <slot name="operations" />
+        <el-button v-if="embedded && managed" :disabled="!!editingRow" @click="togglePicking">{{ picking ? '退出批量' : '批量修改' }}</el-button>
       </template>
       <template v-if="invalidUnit" #empty><slot name="filter-status" /></template>
       <template #feedback v-if="picking">
@@ -361,6 +397,13 @@ async function openVersions(row: CertificateRow) {
         <el-tag v-if="expiryBadge(row.not_after)" :type="expiryBadge(row.not_after)!.type" size="small" class="expiry-tag">{{ expiryBadge(row.not_after)!.text }}</el-tag>
       </template>
       <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>
+      <template #editing-actions="{ row, busy: saving }">
+        <span class="certificate-row-extra">
+          <el-button link type="primary" :disabled="saving" @click="reupload(row)">重新上传</el-button>
+          <el-button v-if="canDownload" link type="primary" :loading="downloading === row.id"
+            :disabled="saving || !!downloading && downloading !== row.id" @click="download(row)">下载原文件</el-button>
+        </span>
+      </template>
       <template #cell-mounts="{ row }">
         <el-button v-if="row.mounts?.length" link type="primary" @click="mounts = row; mountsOpen = true">{{ row.mounts.length }} 处挂载</el-button>
         <span v-else class="muted">—</span>
@@ -369,16 +412,15 @@ async function openVersions(row: CertificateRow) {
         <template v-if="row.pending_upload">
           <el-button v-if="managed" link type="primary" :aria-label="'上传 ' + row.common_key" @click="open(row)">上传文件</el-button>
         </template>
+        <!-- In the environment: 编辑 and 删除 directly; 重新上传 and 下载原文件 wait in the row's editing state. -->
         <template v-else-if="embedded">
-          <el-button link type="primary" @click="managed ? editMetadata([row]) : openVersions(row)">{{ managed ? '编辑' : '上传记录' }}</el-button>
-          <el-dropdown v-if="managed || canDownload" trigger="click"><el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
-            <template #dropdown><el-dropdown-menu>
-              <el-dropdown-item @click="openVersions(row)">上传记录</el-dropdown-item>
-              <el-dropdown-item v-if="managed" @click="open(row)">重新上传</el-dropdown-item>
-              <el-dropdown-item v-if="canDownload" :disabled="!!downloading" @click="download(row)">下载原文件</el-dropdown-item>
-              <el-dropdown-item v-if="managed" divided class="danger-item" @click="remove(row)">删除证书</el-dropdown-item>
-            </el-dropdown-menu></template>
-          </el-dropdown>
+          <template v-if="managed">
+            <el-button link type="primary" :disabled="picking" @click="editor.open(row)">编辑</el-button>
+            <el-button link class="quiet-danger" :aria-label="'删除 ' + row.name" :disabled="!!deleting" @click="remove(row)">删除</el-button>
+          </template>
+          <el-button v-else-if="canDownload" link type="primary" :loading="downloading === row.id"
+            :disabled="!!downloading && downloading !== row.id" @click="download(row)">下载原文件</el-button>
+          <el-button v-else link type="primary" @click="openVersions(row)">上传记录</el-button>
         </template>
         <template v-else>
         <el-button v-if="managed" :icon="embedded ? Upload : undefined" link type="primary" title="重新上传"
@@ -456,6 +498,9 @@ async function openVersions(row: CertificateRow) {
 .cert-meta { display:block; color:var(--hi-text-2); }
 .cert-check { margin-right:6px; }
 .certificate-batch { margin-bottom:10px; }
+/* The editing row's other actions take their own line above 取消 and 保存. */
+.certificate-row-extra { display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: center; gap: 4px 8px; }
+.certificate-row-extra .el-button + .el-button { margin-left: 0; }
 .mount-list { margin: 0; padding: 0; list-style: none; }
 .mount-list li { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--hi-border-light); overflow-wrap: anywhere; }
 .certificate-filter-status { width: 100%; }

@@ -91,9 +91,9 @@
     "required_params": [],
     "required_resources": []
   },
-  "xac": {
+  "standard": {
     "spec": {
-      "layout": "xac",
+      "layout": "standard",
       "container": {
         "env": [
           {

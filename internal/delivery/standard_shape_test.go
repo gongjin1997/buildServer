@@ -13,10 +13,10 @@ import (
 
 var updateGolden = flag.Bool("update", false, "rewrite the golden manifests")
 
-// xacUnitInput describes a managed unit the way the server hands it to the renderer: the runtime ConfigMap keys,
-// one sensitive variable, the three file groups of XAC's config packages with one mount per file, an ELB entry
+// standardUnitInput describes a managed unit the way the server hands it to the renderer: the runtime ConfigMap keys,
+// one sensitive variable, the three file groups of the reference platform's config packages with one mount per file, an ELB entry
 // and a node pool. All values are placeholders.
-func xacUnitInput(tls bool) RenderInput {
+func standardUnitInput(tls bool) RenderInput {
 	file := func(name, kind string, dir string, keys ...string) (store.Row, []any) {
 		entries, mounts := []any{}, []any{}
 		for _, key := range keys {
@@ -35,11 +35,11 @@ func xacUnitInput(tls bool) RenderInput {
 	production, productionMounts := file("orders-production-config", "files", "/app/config", "application.properties", "application-global.properties", "log4j2-std.xml")
 	mounts := append(append(certMounts, productionMounts[:2]...), propertyMounts...)
 	mounts = append(mounts, productionMounts[2])
-	profile := Merge(XACProfile(), store.Row{
+	profile := Merge(StandardProfile(), store.Row{
 		"scheduling":    store.Row{"node_pool": "pool-a"},
 		"ingress_entry": store.Row{"elb_id": "elb-id-1", "elb_class": "performance", "ingress_class": "cce", "port": 443, "default_port": true, "certificate_ids": []any{"cert-id-1"}},
 	})
-	spec := Merge(Defaults.Spec, XACSpec(store.Row{"mounts": mounts, "hpa": store.Row{"enabled": true}, "workload": store.Row{"pre_stop_seconds": 30},
+	spec := Merge(Defaults.Spec, StandardSpec(store.Row{"mounts": mounts, "hpa": store.Row{"enabled": true}, "workload": store.Row{"pre_stop_seconds": 30},
 		"probes": store.Row{"startupProbe": store.Row{"failureThreshold": 15}}}))
 	return RenderInput{ServiceID: 7, RevisionID: 3, Name: "orders", Namespace: "erp-test", Image: "registry.example/team/orders@sha256:" + strings.Repeat("a", 64),
 		PreStopAction: "exec", AppID: "app-id-1", TLS: tls, Spec: spec, Profile: profile,
@@ -82,15 +82,15 @@ func manifestText(t *testing.T, objects []store.Row) string {
 	return out.String()
 }
 
-// The golden file is the object set of XAC 1.6.4's k8s packages for one DU, plus the platform's ownership labels
-// and the Secret that carries sensitive variables (XAC's ACC envelope is not reproduced).
-func TestManagedUnitFollowsXACPackages(t *testing.T) {
-	objects, err := Render(xacUnitInput(true))
+// The golden file is the object set of the standard 1.6.4 k8s packages for one DU, plus the platform's ownership labels
+// and the Secret that carries sensitive variables (the reference platform's ACC envelope is not reproduced).
+func TestManagedUnitFollowsStandardPackages(t *testing.T) {
+	objects, err := Render(standardUnitInput(true))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := manifestText(t, objects)
-	const path = "testdata/xac_managed_unit.golden.yaml"
+	const path = "testdata/standard_managed_unit.golden.yaml"
 	if *updateGolden {
 		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
@@ -101,7 +101,7 @@ func TestManagedUnitFollowsXACPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got != string(want) {
-		t.Fatalf("managed unit manifest differs from %s (run go test ./internal/delivery -run TestManagedUnitFollowsXACPackages -update after reviewing):\n%s", path, got)
+		t.Fatalf("managed unit manifest differs from %s (run go test ./internal/delivery -run TestManagedUnitFollowsStandardPackages -update after reviewing):\n%s", path, got)
 	}
 }
 
@@ -120,21 +120,21 @@ func podOf(workload store.Row) store.Row {
 	return store.Object(store.Object(store.Object(workload["spec"])["template"])["spec"])
 }
 
-// XAC names every object after the DU: no -app or -service suffix, and the host is <unit>.<namespace>.
-func TestXACNamingRules(t *testing.T) {
-	names := ObjectNames(RenderInput{Name: "orders", Namespace: "erp-test", Spec: XACSpec(store.Row{}), Profile: XACProfile()})
+// The reference platform names every object after the DU: no -app or -service suffix, and the host is <unit>.<namespace>.
+func TestStandardNamingRules(t *testing.T) {
+	names := ObjectNames(RenderInput{Name: "orders", Namespace: "erp-test", Spec: StandardSpec(store.Row{}), Profile: StandardProfile()})
 	want := store.Row{"deployment": "orders", "container": "orders", "service": "orders", "ingress": "orders-ingress", "hpa": "orders-hpa", "configmap": "orders-configmap",
 		"secret": "orders-secrets", "properties": "orders-properties", "production": "orders-production-config", "certs": "orders-certs-secret"}
 	if store.JSON(names) != store.JSON(want) {
 		t.Fatalf("names: %s", store.JSON(names))
 	}
 	// A unit keeps the names pinned in its own specification whatever the rules say.
-	pinned := XACSpec(store.Row{"names": store.Row{"deployment": "orders-app", "service": "orders-service", "hpa": "orders-app"}})
-	names = ObjectNames(RenderInput{Name: "orders", Namespace: "erp-test", Spec: pinned, Profile: XACProfile()})
+	pinned := StandardSpec(store.Row{"names": store.Row{"deployment": "orders-app", "service": "orders-service", "hpa": "orders-app"}})
+	names = ObjectNames(RenderInput{Name: "orders", Namespace: "erp-test", Spec: pinned, Profile: StandardProfile()})
 	if names["deployment"] != "orders-app" || names["service"] != "orders-service" || names["hpa"] != "orders-app" || names["configmap"] != "orders-configmap" {
 		t.Fatalf("pinned names: %v", names)
 	}
-	objects, err := Render(xacUnitInput(false))
+	objects, err := Render(standardUnitInput(false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,8 +146,8 @@ func TestXACNamingRules(t *testing.T) {
 }
 
 // One volume per configuration object, each file mounted with subPath and without readOnly, as in deployment.mustache.
-func TestConfigurationObjectsMountAsXACVolumes(t *testing.T) {
-	objects, err := Render(xacUnitInput(true))
+func TestConfigurationObjectsMountAsStandardVolumes(t *testing.T) {
+	objects, err := Render(standardUnitInput(true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestConfigurationObjectsMountAsXACVolumes(t *testing.T) {
 		case v["hostPath"] != nil:
 			volumes[name] = "hostPath:" + store.String(store.Object(v["hostPath"])["path"])
 			if store.Object(v["hostPath"])["type"] != nil {
-				t.Fatal("XAC's log volume has no hostPath type")
+				t.Fatal("the standard log volume has no hostPath type")
 			}
 		}
 	}
@@ -206,9 +206,9 @@ func TestConfigurationObjectsMountAsXACVolumes(t *testing.T) {
 	}
 }
 
-// ADS_GRAY is written on the container like XAC does; its value still comes from the effective configuration.
+// ADS_GRAY is written on the container like the reference platform does; its value still comes from the effective configuration.
 func TestLiteralContainerVariableLeavesTheConfigMap(t *testing.T) {
-	input := xacUnitInput(false)
+	input := standardUnitInput(false)
 	for _, raw := range store.Array(input.Config["env"]) {
 		if e := store.Object(raw); e["key"] == "ADS_GRAY" {
 			e["value"] = "gray"
@@ -230,8 +230,8 @@ func TestLiteralContainerVariableLeavesTheConfigMap(t *testing.T) {
 	if strings.Join(names, ",") != "ADS_GRAY,HOST_IP,POD_NAME,POD_NAMESPACE,POD_IP" || store.Object(env[0])["value"] != "gray" {
 		t.Fatalf("container env: %s", store.JSON(env))
 	}
-	// A unit created before XAC's layout keeps the variable in its ConfigMap.
-	input = xacUnitInput(false)
+	// A unit created before the standard layout keeps the variable in its ConfigMap.
+	input = standardUnitInput(false)
 	input.Spec = Merge(input.Spec, store.Row{"layout": "", "container": store.Row{"env": []any{}}})
 	if objects, err = Render(input); err != nil {
 		t.Fatal(err)
@@ -244,7 +244,7 @@ func TestLiteralContainerVariableLeavesTheConfigMap(t *testing.T) {
 // TLS_ENABLE is the one switch for the probe scheme, the https Service port and the ELB listener.
 func TestTLSSwitchDrivesProbesServiceAndIngress(t *testing.T) {
 	for _, tls := range []bool{false, true} {
-		objects, err := Render(xacUnitInput(tls))
+		objects, err := Render(standardUnitInput(tls))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +281,7 @@ func TestTLSSwitchDrivesProbesServiceAndIngress(t *testing.T) {
 		}
 	}
 	// An explicit probe scheme still overrides the switch.
-	input := xacUnitInput(true)
+	input := standardUnitInput(true)
 	input.Spec = Merge(input.Spec, store.Row{"probe": store.Row{"scheme": "HTTP"}})
 	objects, err := Render(input)
 	if err != nil {
@@ -295,7 +295,7 @@ func TestTLSSwitchDrivesProbesServiceAndIngress(t *testing.T) {
 
 // The optional site settings render only when set: a shared ELB listener and CCE's URL match mode.
 func TestIngressSiteAdditionsAreOptIn(t *testing.T) {
-	input := xacUnitInput(true)
+	input := standardUnitInput(true)
 	entry := store.Object(input.Profile["ingress_entry"])
 	entry["listener_master_ingress"], entry["url_match_mode"], entry["port"], entry["default_port"] = "shared-ns/shared-ingress", "STARTS_WITH", 8443, false
 	objects, err := Render(input)
@@ -312,9 +312,9 @@ func TestIngressSiteAdditionsAreOptIn(t *testing.T) {
 	}
 }
 
-// XAC's hpa.mustache: the HPA is named <unit>-hpa and scales with Pods and Percent policies in both directions.
-func TestHPAFollowsXACTemplate(t *testing.T) {
-	objects, err := Render(xacUnitInput(false))
+// the reference platform's hpa.mustache: the HPA is named <unit>-hpa and scales with Pods and Percent policies in both directions.
+func TestHPAFollowsStandardTemplate(t *testing.T) {
+	objects, err := Render(standardUnitInput(false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,8 +336,8 @@ func TestHPAFollowsXACTemplate(t *testing.T) {
 }
 
 // deployment.mustache: labels, strategy, probes, preStop, container flags and resources.
-func TestWorkloadFollowsXACDeploymentTemplate(t *testing.T) {
-	input := xacUnitInput(true)
+func TestWorkloadFollowsStandardDeploymentTemplate(t *testing.T) {
+	input := standardUnitInput(true)
 	input.Spec = Merge(input.Spec, store.Row{"hpa": store.Row{"enabled": false}})
 	objects, err := Render(input)
 	if err != nil {
@@ -387,7 +387,7 @@ func TestWorkloadFollowsXACDeploymentTemplate(t *testing.T) {
 	}
 }
 
-// A unit saved before XAC's layout renders exactly as before, whatever the new defaults are.
+// A unit saved before the standard layout renders exactly as before, whatever the new defaults are.
 func TestEarlierUnitKeepsItsLayout(t *testing.T) {
 	spec := Merge(Defaults.Spec, store.Row{"ingress": store.Row{"enabled": true}, "hpa": store.Row{"enabled": true}})
 	profile := Merge(Defaults.Profile, store.Row{"ingress_entry": store.Row{"elb_id": "elb-id-1", "port": 443, "default_port": true, "certificate_ids": []any{"cert-id-1"}}})
@@ -405,7 +405,7 @@ func TestEarlierUnitKeepsItsLayout(t *testing.T) {
 	workload := renderedObject(t, objects, "Deployment", "orders-app")
 	labels := store.Object(store.Object(workload["metadata"])["labels"])
 	if labels["app"] != nil || labels["hisappid"] != nil || store.Object(store.Object(workload["spec"])["strategy"])["rollingUpdate"] != nil {
-		t.Fatalf("earlier workload gained XAC fields: %s", store.JSON(workload["metadata"]))
+		t.Fatalf("earlier workload gained standard-layout fields: %s", store.JSON(workload["metadata"]))
 	}
 	c := store.Object(store.Array(podOf(workload)["containers"])[0])
 	if c["stdin"] != nil || store.Int(store.Object(c["livenessProbe"])["periodSeconds"]) != 15 || store.Int(store.Object(c["startupProbe"])["failureThreshold"]) != 30 || store.Object(c["livenessProbe"])["successThreshold"] != nil {
@@ -420,13 +420,13 @@ func TestEarlierUnitKeepsItsLayout(t *testing.T) {
 	}
 }
 
-// A profile saved before XAC units existed holds the earlier defaults; an XAC unit replaces exactly those values.
-func TestXACUnitUpgradesOnlyUntouchedProfileValues(t *testing.T) {
+// A profile saved before standard-layout units existed holds the earlier defaults; a standard-layout unit replaces exactly those values.
+func TestStandardUnitUpgradesOnlyUntouchedProfileValues(t *testing.T) {
 	saved := store.Clone(Defaults.Profile)
 	scheduling := store.Object(saved["scheduling"])
 	scheduling["anti_affinity"] = false
 	saved["image_pull_secret"] = "site-pull-secret"
-	profile := ProfileFor(XACSpec(store.Row{}), saved)
+	profile := ProfileFor(StandardSpec(store.Row{}), saved)
 	naming := store.Object(profile["naming"])
 	if naming["deployment"] != "{base}" || naming["hpa"] != "{base}-hpa" || profile["host"] != "{base}.{namespace}" {
 		t.Fatalf("naming: %v %v", naming, profile["host"])
@@ -445,7 +445,7 @@ func TestXACUnitUpgradesOnlyUntouchedProfileValues(t *testing.T) {
 
 // A file may name its configuration object by role (production, properties, certs) or by the object's name.
 func TestFileRolesAndNames(t *testing.T) {
-	input := xacUnitInput(true)
+	input := standardUnitInput(true)
 	files := store.Array(input.Config["files"])
 	renamed := map[string]string{"orders-certs-secret": "certs", "orders-properties": "properties", "orders-production-config": "production"}
 	for _, raw := range files {
@@ -460,7 +460,7 @@ func TestFileRolesAndNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byName, err := Render(xacUnitInput(true))
+	byName, err := Render(standardUnitInput(true))
 	if err != nil {
 		t.Fatal(err)
 	}

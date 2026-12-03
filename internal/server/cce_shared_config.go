@@ -39,8 +39,8 @@ func (c sharedCCEConfig) entries() []any {
 
 // Scope the shared package strictly to the environment and namespace. DU bindings,
 // sensitive attributes and per-unit values are projected into separate objects.
-// A unit created with XAC's layout does not mount this package; it reads these values as a source for the
-// references of its own application-global.properties (projectXACArtifact).
+// A unit created with the standard layout does not mount this package; it reads these values as a source for the
+// references of its own application-global.properties (projectStandardArtifact).
 func (s *Server) sharedCCEFiles(ctx context.Context, env, ns int64) (sharedCCEConfig, error) {
 	result := sharedCCEConfig{map[string]string{}, map[string]string{}}
 	if env == 0 {
@@ -93,7 +93,7 @@ func (s *Server) sharedCCEFiles(ctx context.Context, env, ns int64) (sharedCCECo
 		inputs = append(inputs, delivery.BoundResourceInput{ID: store.Int(r["id"]), Type: kind, Name: store.String(r["name"]), Order: i, Attrs: public})
 	}
 	// SERVER_PORT comes from the DU TLS switch, independently of environment infrastructure.
-	for _, d := range delivery.DeriveXACConfig(inputs, nil, map[string]string{"SERVER_PORT": ""}) {
+	for _, d := range delivery.DeriveResourceConfig(inputs, nil, map[string]string{"SERVER_PORT": ""}) {
 		if !d.Secret && !sensitiveCatalogKeys[d.Key] && strings.TrimSpace(d.Value) != "" {
 			result.Infrastructure[d.Key] = d.Value
 		}

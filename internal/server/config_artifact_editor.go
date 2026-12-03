@@ -73,6 +73,84 @@ func (s *Server) seedArtifactTemplate(ctx context.Context) error {
 	})
 }
 
+// retiredCommentName matches the retired product name that earlier releases wrote into the platform template's comments
+// ("按 <名称> 敏感键引用"). Editable copies — the platform template and the applications' drafts — get those comment lines
+// rewritten at startup; their properties do not change. Published artifacts are immutable and keep their text.
+var retiredCommentName = regexp.MustCompile(`按 [A-Z]{3} 敏感键引用`)
+
+// withoutRetiredName rewrites the comment lines of a package's sources that name the retired product.
+func withoutRetiredName(files map[string][]byte) (map[string][]byte, bool) {
+	out, changed := map[string][]byte{}, false
+	for group, content := range files {
+		lines := strings.Split(string(content), "\n")
+		for i, line := range lines {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") && retiredCommentName.MatchString(line) {
+				lines[i], changed = retiredCommentName.ReplaceAllString(line, "按敏感键引用"), true
+			}
+		}
+		out[group] = []byte(strings.Join(lines, "\n"))
+	}
+	return out, changed
+}
+
+// retireNameInArtifactCopies rewrites the retired product name in the comments of the platform template and of every
+// application's draft, auditing each rewrite.
+func (s *Server) retireNameInArtifactCopies(ctx context.Context) error {
+	rewrite := func(encrypted any) (string, bool, error) {
+		current, err := s.decodeDraftPack(encrypted)
+		if err != nil || current.Sources == nil {
+			return "", false, nil // An unreadable copy is left for an administrator to replace.
+		}
+		files, changed := withoutRetiredName(current.Sources)
+		if !changed {
+			return "", false, nil
+		}
+		version := current.GlobalVersion
+		if version == "" {
+			version = "template"
+		}
+		pack, err := configartifact.FromFiles(files, version)
+		if err != nil {
+			return "", false, nil
+		}
+		pack.PrivateGlobal = current.PrivateGlobal
+		cipher, err := s.Box.Encrypt(store.JSON(pack))
+		return cipher, err == nil, err
+	}
+	return s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		rows, err := store.Query(ctx, tx, "SELECT 0 AS app_id,content_encrypted FROM config_artifact_template WHERE id=1 UNION ALL SELECT app_id,content_encrypted FROM app_config_artifact_drafts")
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			cipher, changed, err := rewrite(row["content_encrypted"])
+			if err != nil {
+				return err
+			}
+			if !changed {
+				continue
+			}
+			app := store.Int(row["app_id"])
+			if app == 0 {
+				_, err = tx.ExecContext(ctx, "UPDATE config_artifact_template SET version=version+1,content_encrypted=$1 WHERE id=1", cipher)
+			} else {
+				_, err = tx.ExecContext(ctx, "UPDATE app_config_artifact_drafts SET version=version+1,content_encrypted=$1 WHERE app_id=$2", cipher, app)
+			}
+			if err != nil {
+				return err
+			}
+			action, target, fields := "artifact_template.upgrade", "1", store.Row{"from": "comment-wording"}
+			if app > 0 {
+				action, target, fields = "app.config_artifact.draft", strconv.FormatInt(app, 10), store.Row{"from": "comment-wording", "app_id": app}
+			}
+			if err = insertAudit(ctx, tx, nil, action, target, "", fields); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (s *Server) artifactEditorRoutes() {
 	for _, pair := range [][2]string{{platformArtifactTemplate, "config.manage"}, {appArtifactDraft, "app.manage"}} {
 		for _, method := range []string{"GET", "PUT"} {

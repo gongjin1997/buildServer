@@ -23,6 +23,7 @@ const EnvironmentSlotEditor = defineAsyncComponent(() => import('@/components/En
 const EnvironmentRequest = defineAsyncComponent(() => import('@/components/EnvironmentRequest.vue'))
 const EnvironmentNamespaces = defineAsyncComponent(() => import('@/components/EnvironmentNamespaces.vue'))
 const EnvironmentReleases = defineAsyncComponent(() => import('@/components/EnvironmentReleases.vue'))
+const EnvironmentApprovalPolicies = defineAsyncComponent(() => import('@/components/EnvironmentApprovalPolicies.vue'))
 const EnvironmentPreparations = defineAsyncComponent(() => import('@/components/EnvironmentPreparations.vue'))
 const EnvironmentApplicationResources = defineAsyncComponent(() => import('@/components/EnvironmentApplicationResources.vue'))
 const EnvironmentUnits = defineAsyncComponent(() => import('@/components/EnvironmentUnits.vue'))
@@ -53,8 +54,11 @@ const requests = ref<{ reload?: () => Promise<unknown> }>()
 const ledger = ref<{ reload?: () => Promise<unknown> }>()
 const applicationResources = ref<{ reload?: () => Promise<unknown> }>()
 const overview = ref<{ reload?: () => Promise<unknown> }>()
+const approvals = ref<{ reload?: () => Promise<unknown> }>()
 const profiles = computed(() => session.can('environment.config', 'config.manage', 'namespace.view', 'service.config'))
 const canPublish = computed(() => session.user?.deploy_enabled && session.can('deploy.view', 'environment.config'))
+// 发布审批 shows each namespace's approval policy: readable with namespace access, editable with cluster management.
+const canSeeApprovals = computed(() => !!session.user?.deploy_enabled && session.can('namespace.view', 'cluster.manage'))
 const canViewUnits = computed(() => session.can('namespace.view', 'app.view', 'service.create', 'service.config'))
 // The environment page follows the delivery main line: overview → infrastructure → deployment units →
 // configuration → release. Tools that are not part of daily work (CCE baseline, legacy config sets, catalog
@@ -91,7 +95,13 @@ const sections = computed(() =>
         { key: 'certificates', label: '证书配置', show: session.can('certificate.view') },
       ],
     },
-    { key: 'release', step: 4, label: '发布', panels: [{ key: 'releases', label: '配置生效', show: !!canPublish.value }] },
+    {
+      key: 'release', step: 4, label: '发布',
+      panels: [
+        { key: 'releases', label: '配置生效', show: !!canPublish.value },
+        { key: 'approvals', label: '发布审批', show: canSeeApprovals.value },
+      ],
+    },
   ]
     .map((s) => ({ ...s, panels: s.panels.filter((p) => p.show) }))
     .filter((s) => s.key === 'overview' || s.panels.length),
@@ -117,8 +127,8 @@ const visiblePanels = computed(() => {
 const currentPanel = computed(() => (section.value?.panels as Panel[] | undefined)?.find(p => p.key === panel.value))
 provide(editorReturnLabel, computed(() => toolPanel.value ? tools.value.find((t) => t.key === toolPanel.value)?.label || '环境'
   : section.value?.panels.find((item) => item.key === panel.value)?.label || section.value?.label || '环境'))
-const systemView = computed(() => ['global', 'control', 'unit', 'sensitive', 'certificates'].find((view) => view === panel.value) as
-  'global' | 'control' | 'unit' | 'sensitive' | 'certificates' | undefined)
+const systemView = computed(() => ['global', 'unit', 'sensitive', 'certificates'].find((view) => view === panel.value) as
+  'global' | 'unit' | 'sensitive' | 'certificates' | undefined)
 function destination(tab: string, panel?: string) {
   const query = { ...route.query, tab, panel, mode: undefined, slot: undefined, focus_slot: undefined, choose_resource: undefined, for_slot: undefined }
   return { path: '/environments/' + id.value, query, state: { environmentList } }
@@ -135,7 +145,7 @@ function openTool(key: string) {
 async function refreshWorkspace() {
   await Promise.all([
     load(), overview.value?.reload?.(), directory.value?.reload?.(), requests.value?.reload?.(), bindings.value?.reload?.(), system.value?.reload?.(),
-    applicationResources.value?.reload?.(),
+    applicationResources.value?.reload?.(), approvals.value?.reload?.(),
   ])
 }
 function focusSection(event: KeyboardEvent) {
@@ -352,6 +362,7 @@ function namespacesUpdated() {
         <EnvironmentRenderConfig v-else-if="panel === 'common' || panel === 'inputs'" :key="id + '/' + panel" ref="system" :environment-id="id" :view="panel" />
         <EnvironmentConfigGovernance v-else-if="panel === 'governance'" :key="id" :environment-id="id" />
         <EnvironmentReleases v-else-if="panel === 'releases'" :key="id" :environment-id="id" />
+        <EnvironmentApprovalPolicies v-else-if="panel === 'approvals'" :key="id" ref="approvals" :environment-id="id" />
         <CCEBaselinePanel v-else-if="panel === 'cce-baseline'" :key="id" :environment-id="id" @applied="workspace.invalidate(); refreshWorkspace()" />
         <Configurations v-else-if="panel === 'sets'" :environment-id="id" />
         <template v-if="panel === 'sources' || systemView === 'global' && env.config_policy === 'review-required'">

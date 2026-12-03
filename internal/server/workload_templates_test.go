@@ -217,9 +217,9 @@ func TestEnvironmentConfigurationBatchIsAtomic(t *testing.T) {
 	}
 	e := hit("POST", "/api/environments", store.Row{"name": "批量", "code": "cfg-batch", "tier": "test"}, 200)
 	base := "/api/environments/" + fmt.Sprint(e["id"]) + "/system-config"
-	m := store.Row{"items": []any{store.Row{"key": "ZZ_UNIT_CODE", "kind": "env", "enabled": true, "value": "0011", "locked": true}, store.Row{"key": "ZZ_UNIT_MODE", "kind": "env", "enabled": true, "value": "fast"}}}
+	m := store.Row{"items": []any{store.Row{"key": "ZZ_UNIT_CODE", "kind": "env", "enabled": true, "value": "0011"}, store.Row{"key": "ZZ_UNIT_MODE", "kind": "env", "enabled": true, "value": "fast"}}}
 	hit("PUT", base+"/batch", m, 200)
-	rows := store.Array(hit("GET", base+"?key=ZZ_UNIT&state=locked", nil, 200)["items"])
+	rows := store.Array(hit("GET", base+"?key=ZZ_UNIT_CODE", nil, 200)["items"])
 	if len(rows) != 1 || store.Object(rows[0])["key"] != "ZZ_UNIT_CODE" {
 		t.Fatal(rows)
 	}

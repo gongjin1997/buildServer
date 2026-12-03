@@ -46,7 +46,7 @@ const fieldGroups = computed(() => {
   const pick = (...keys: string[]) => keys.flatMap(key => basicFields.value.filter(field => field.key === key))
   return [
     { key: 'identity', title: '环境标识', hint: '名称与级别决定审批规则和镜像组织映射', fields: pick('code', 'name', 'tier', 'description') },
-    { key: 'runtime', title: '运行环境', hint: '对应 XAC 的架构、切片与 docker_env，用于部署单元命名和路径', fields: pick('arch', 'region', 'slice', 'docker_env') },
+    { key: 'runtime', title: '运行环境', hint: '架构、切片与 docker_env，用于部署单元命名和路径', fields: pick('arch', 'region', 'slice', 'docker_env') },
     { key: 'image', title: '构建基础镜像', hint: '构建 ERP 镜像使用的基础镜像，可在环境中随时调整', fields: [] },
   ]
 })

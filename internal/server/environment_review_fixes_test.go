@@ -59,7 +59,7 @@ func TestOverviewCountsFollowLedgerAndGlobalConfig(t *testing.T) {
 	}
 }
 
-// XAC preset descriptions and reference values reach the list, its search and the Excel sheet,
+// The reference platform preset descriptions and reference values reach the list, its search and the Excel sheet,
 // while a reference value never becomes an effective value by itself.
 func TestGlobalConfigCarriesPresetDescriptionAndReferenceValue(t *testing.T) {
 	s := testServer(t)

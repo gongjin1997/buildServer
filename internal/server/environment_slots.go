@@ -85,11 +85,7 @@ func (s *Server) resourceSlots(q *Request) (any, error) {
 }
 
 func (s *Server) environmentSlotRows(q *Request) ([]store.Row, error) {
-	state, e := s.requestState(q)
-	if e != nil {
-		return nil, e
-	}
-	namespaces, e := s.visibleOverviewNamespaces(q)
+	state, namespaces, e := s.overviewState(q)
 	if e != nil {
 		return nil, e
 	}
@@ -120,7 +116,7 @@ func (s *Server) environmentSlotRows(q *Request) ([]store.Row, error) {
 				status = "ready"
 			}
 		}
-		r["readiness"] = overviewRequirement(r, len(namespaces))
+		r["readiness"] = overviewRequirement(r, namespaces)
 		r["status"] = status
 		out = append(out, r)
 	}

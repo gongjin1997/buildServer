@@ -167,7 +167,7 @@ func (s *Server) planCertificateTransfer(q *Request, tx *sql.Tx, t transferTarge
 	if err != nil {
 		return p, err
 	}
-	// A row names the certificate, as XAC's 证书配置 does; a 版本 column in older sheets is ignored.
+	// A row names the certificate, as the reference platform's 证书配置 does; a 版本 column in older sheets is ignored.
 	library, err := s.DB.Query(q.Context(), "SELECT c.id,c.name FROM certificates c WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND c.current_version_id IS NOT NULL", q.ID())
 	if err != nil {
 		return p, err

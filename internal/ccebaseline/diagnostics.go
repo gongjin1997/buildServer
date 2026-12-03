@@ -160,7 +160,7 @@ func (a *analyzer) diagnose(s *snapshot) {
 				fmt.Sprintf("端点配置 %s 的值疑似为相对路径或缺少主机地址", f.Key),
 				"请核对环境配置并替换为完整的协议与主机端口地址")
 		}
-		// Discover middleware candidates from well-known non-secret XAC runtime keys.
+		// Discover middleware candidates from well-known non-secret runtime keys of the standard template.
 		if cand, ok := detectMiddlewareCandidate(f.Key, val, f.Source); ok {
 			if _, exists := middlewareMap[cand.Key]; !exists {
 				middlewareMap[cand.Key] = cand

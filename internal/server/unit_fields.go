@@ -52,8 +52,8 @@ func (s *Server) fieldTarget(ctx context.Context, env, sid int64) (unitTarget, e
 			t.ArtifactRefs["image.additional.java.opts"] = true
 		}
 	}
-	if delivery.IsXAC(store.Object(r["spec_json"])) {
-		t.ArtifactRefs = xacUnitRefs(t.ArtifactRefs)
+	if delivery.IsStandardLayout(store.Object(r["spec_json"])) {
+		t.ArtifactRefs = standardUnitRefs(t.ArtifactRefs)
 	}
 	t.Bound = store.Bool(r["environment_bound"])
 	t.Native = store.Bool(store.Object(r["spec_json"])["native_origin"])
@@ -120,7 +120,6 @@ func projectField(r store.Row, t unitTarget) store.Row {
 	d := store.Object(r["definition"])
 	secret := store.Bool(d["secret"])
 	own := r["override_id"] != nil
-	locked := store.Bool(r["locked"]) && store.Bool(r["enabled"])
 	used := t.ArtifactRefs[store.String(r["key_name"])] || store.Bool(r["referenced"]) || requiredKeys(t.Profile, t.App, "required_params")[store.String(r["key_name"])] || requiredKeys(t.Profile, t.App, "secret_refs")[store.String(r["key_name"])]
 	source := "环境基础值"
 	if store.Bool(r["uses_common"]) {
@@ -138,10 +137,7 @@ func projectField(r store.Row, t unitTarget) store.Row {
 			used = true
 		}
 	}
-	if locked {
-		source = "环境锁定"
-	}
-	if own && !locked {
+	if own {
 		if r["unit_value"] != nil || r["unit_cipher"] != nil || !store.Bool(r["unit_enabled"]) {
 			r["value_text"] = r["unit_value"]
 			r["ciphertext"] = r["unit_cipher"]
@@ -161,7 +157,8 @@ func projectField(r store.Row, t unitTarget) store.Row {
 	r["source"] = source
 	r["overridden"] = own
 	r["referenced"] = used
-	r["locked"] = locked
+	// Configuration has no lock (2026-12-03): a unit's own value always overrides the environment's.
+	r["locked"] = false
 	return r
 }
 func (s *Server) resolvedFields(ctx context.Context, env, sid int64, category string) ([]store.Row, error) {
@@ -294,7 +291,7 @@ func (s *Server) certificateLayers(ctx context.Context, t unitTarget) ([]store.R
 	return out, nil
 }
 
-// A mount names the certificate, as in XAC's 证书配置: it always carries the certificate's current file.
+// A mount names the certificate,'s 证书配置: it always carries the certificate's current file.
 func (s *Server) unitCertificateRows(ctx context.Context, sid int64) ([]store.Row, error) {
 	return s.DB.Query(ctx, `SELECT u.certificate_id,c.current_version_id AS version_id,u.mount_path,c.name,v.number AS version,v.filename
  FROM unit_certificates u JOIN certificates c ON c.id=u.certificate_id JOIN certificate_versions v ON v.id=c.current_version_id WHERE u.service_id=$1 ORDER BY c.id`, sid)

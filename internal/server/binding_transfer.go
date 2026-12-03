@@ -20,7 +20,7 @@ func scopePinText(r store.Row) string {
 	if scope := bindingScopes[store.String(r["scope_type"])]; scope != "" {
 		name = scope + "/" + name
 	}
-	// A binding names the resource, as in XAC; there is no version to write.
+	// A binding names the resource; there is no version to write.
 	if a := store.String(r["alias"]); a != "" {
 		name += "#" + a
 	}
@@ -66,7 +66,7 @@ func (s *Server) bindingTransferRows(q *Request, t transferTarget) ([]map[string
 		}
 		attrs := store.Object(unit["unit_attributes"])
 		row := map[string]string{"项目": store.String(unit["project_name"]), "应用": store.String(unit["app_name"]), "部署单元": store.String(unit["name"]), "命名空间": store.String(unit["namespace_name"]), "集群": store.String(unit["cluster_name"]), "工作负载": delivery.WorkloadKind(spec), "资源绑定": bindingTexts(pins), "状态": status}
-		for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
+		for _, k := range []string{"appId", "opAccount", "serviceCode", "containerType"} {
 			row[k] = store.String(attrs[k])
 		}
 		out = append(out, row)
@@ -74,8 +74,8 @@ func (s *Server) bindingTransferRows(q *Request, t transferTarget) ([]map[string
 	return out, nil
 }
 
-// deployArchRows lists the environment's deployment units in XAC's DeployArch layout: the unit's identity fields and,
-// for each XAC resource type, the instances the unit uses (its own bindings, then inherited application ones). The
+// deployArchRows lists the environment's deployment units in the reference platform's DeployArch layout: the unit's identity fields and,
+// for each deploy architecture resource type, the instances the unit uses (its own bindings, then inherited application ones). The
 // CCE cluster and namespace come from where the unit runs.
 func (s *Server) deployArchRows(q *Request) ([]map[string]string, error) {
 	ctx := q.Context()
@@ -116,7 +116,6 @@ func (s *Server) deployArchRows(q *Request) ([]map[string]string, error) {
 		}
 		row := map[string]string{"productName": store.String(unit["app_name"]), "duName": store.String(unit["name"]),
 			"appId": store.String(attrs["appId"]), "containerType": container, "opAccount": store.String(attrs["opAccount"]),
-			"templateRenterScope":         store.String(attrs["templateRenterScope"]),
 			"infrastructure::cce_cluster": store.String(unit["cluster_name"]), "application::namespace": store.String(unit["namespace_name"])}
 		for _, column := range configxlsx.DeployArchColumns {
 			_, key, ok := strings.Cut(column, "::")
@@ -157,7 +156,7 @@ func (s *Server) sheetDirectory(q *Request) (bindingDirectory, error) {
 }
 func nativeArchitectureCells(c map[string]string) (map[string]string, error) {
 	result := map[string]string{"应用": c["productName"], "部署单元": c["duName"], "命名空间": c["application::namespace"], "集群": c["infrastructure::cce_cluster"]}
-	for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
+	for _, k := range []string{"appId", "opAccount", "serviceCode", "containerType"} {
 		result[k] = c[k]
 	}
 	if _, err := cceContainerType(c["containerType"]); err != nil {
@@ -183,7 +182,7 @@ func nativeArchitectureCells(c map[string]string) (map[string]string, error) {
 			continue
 		}
 		if delivery.ResourceTypes[k] == nil {
-			return result, invalid("无法匹配 XAC 资源类型 " + k)
+			return result, invalid("无法匹配部署架构表的资源类型 " + k)
 		}
 		for _, n := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ';' || r == '\n' }) {
 			if trimmed := strings.TrimSpace(n); trimmed != "" {
@@ -194,7 +193,7 @@ func nativeArchitectureCells(c map[string]string) (map[string]string, error) {
 	result["资源绑定"] = strings.Join(pins, "\n")
 	return result, nil
 }
-func (d bindingDirectory) assignment(c map[string]string, xac bool) (store.Row, error) {
+func (d bindingDirectory) assignment(c map[string]string, reference bool) (store.Row, error) {
 	project, app, nid, cluster := strings.TrimSpace(c["项目"]), strings.TrimSpace(c["应用"]), strings.TrimSpace(c["命名空间"]), strings.TrimSpace(c["集群"])
 	if app == "" || nid == "" {
 		return nil, invalid("请填写应用和命名空间")
@@ -204,7 +203,7 @@ func (d bindingDirectory) assignment(c map[string]string, xac bool) (store.Row, 
 		if a["namespace_name"] != nid || cluster != "" && a["cluster_name"] != cluster || project != "" && project != a["project_name"] && project != a["slug"] {
 			continue
 		}
-		if a["app_name"] != app && !(xac && (a["project_name"] == app || a["slug"] == app) && a["app_name"] == c["部署单元"]) {
+		if a["app_name"] != app && !(reference && (a["project_name"] == app || a["slug"] == app) && a["app_name"] == c["部署单元"]) {
 			continue
 		}
 		if hit != nil {
@@ -280,8 +279,8 @@ func (s *Server) planBindingTransfer(q *Request, tx *sql.Tx, t transferTarget, b
 	}
 	seen := map[string]bool{}
 	rowsToPlan := book.Rows
-	if book.XAC {
-		// Merge XAC multi-schema duplicate (namespace, duName) rows cleanly by combining their resource bindings.
+	if book.Reference {
+		// Merge multi-schema duplicate (namespace, duName) rows cleanly by combining their resource bindings.
 		type mergedRow struct {
 			number int
 			cells  map[string]string
@@ -299,7 +298,7 @@ func (s *Server) planBindingTransfer(q *Request, tx *sql.Tx, t transferTarget, b
 				continue
 			}
 			if prev, exists := byKey[key]; exists {
-				// Preserve exact Excel arrival order across multi-schema rows so schema #0/#1/#2 indices match XAC.
+				// Preserve exact Excel arrival order across multi-schema rows so schema #0/#1/#2 indices match the export.
 				seenPins := map[string]bool{}
 				mergedPins := []string{}
 				for _, linePin := range strings.Split(prev.cells["资源绑定"]+"\n"+c["资源绑定"], "\n") {
@@ -309,7 +308,7 @@ func (s *Server) planBindingTransfer(q *Request, tx *sql.Tx, t transferTarget, b
 					}
 				}
 				prev.cells["资源绑定"] = strings.Join(mergedPins, "\n")
-				for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
+				for _, k := range []string{"appId", "opAccount", "serviceCode", "containerType"} {
 					if prev.cells[k] == "" && c[k] != "" {
 						prev.cells[k] = c[k]
 					}
@@ -339,7 +338,7 @@ func (s *Server) planBindingTransfer(q *Request, tx *sql.Tx, t transferTarget, b
 		var effect func() error
 		var version string
 		if er == nil {
-			effect, version, er = s.planBindingRow(q, tx, directory, c, book.XAC, r, seen)
+			effect, version, er = s.planBindingRow(q, tx, directory, c, book.Reference, r, seen)
 		}
 		if er != nil {
 			var problem *APIError
@@ -357,7 +356,7 @@ func (s *Server) planBindingTransfer(q *Request, tx *sql.Tx, t transferTarget, b
 	}
 	return p, nil
 }
-func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c map[string]string, xac bool, out store.Row, seen map[string]bool) (func() error, string, error) {
+func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c map[string]string, reference bool, out store.Row, seen map[string]bool) (func() error, string, error) {
 	containerType, err := cceContainerType(c["containerType"])
 	if err != nil {
 		return nil, "", err
@@ -369,7 +368,7 @@ func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c ma
 		out["action"], out["message"] = "skip", "在原服务纳管或授权范围内维护"
 		return nil, "", nil
 	}
-	a, err := d.assignment(c, xac)
+	a, err := d.assignment(c, reference)
 	if err != nil {
 		return nil, "", err
 	}
@@ -420,7 +419,7 @@ func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c ma
 		return nil, "", forbidden()
 	}
 	attrsBefore := store.JSON(attrs)
-	for _, k := range []string{"appId", "opAccount", "templateRenterScope", "serviceCode", "containerType"} {
+	for _, k := range []string{"appId", "opAccount", "serviceCode", "containerType"} {
 		if c[k] != "" {
 			if len(c[k]) > 128 {
 				return nil, "", invalid(k + " 最多 128 字节")

@@ -38,7 +38,7 @@ func immutableImageReference(ref string) (string, string) {
 
 // imageIdentity splits an image reference into its repository and the version it pins: the digest when there is one,
 // otherwise the tag. Releases since .20261202.3 reference the version (registry/org/repo:tag) like the site workloads
-// and XAC; older release records reference the digest.
+// and the reference platform's releases; older release records reference the digest.
 func imageIdentity(ref string) (repo, version string) {
 	repo, digest := immutableImageReference(ref)
 	if digest != "" {

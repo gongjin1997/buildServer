@@ -28,14 +28,19 @@ func (s *Server) get(ctx context.Context, table string, id int64) (store.Row, er
 	}
 	return s.DB.One(ctx, query, id)
 }
-func globalEnvironmentVisible(p *access.Principal) bool {
-	return p.Can("namespace.view") || p.Can("environment.config") || p.Can("config.manage")
+
+// globalEnvironmentVisible reports whether an account sees every environment of a tier without a grant on it. A
+// production environment also needs production.view platform-wide.
+func globalEnvironmentVisible(p *access.Principal, tier any) bool {
+	all := p.Can("namespace.view") || p.Can("environment.config") || p.Can("config.manage")
+	return all && (tier != "prod" || p.Can("production.view"))
 }
 func (s *Server) envVisible(ctx context.Context, p *access.Principal, id int64) bool {
-	if _, err := s.get(ctx, "environments", id); err != nil {
+	env, err := s.get(ctx, "environments", id)
+	if err != nil || !p.SeesProduction("environment", id) {
 		return false
 	}
-	if globalEnvironmentVisible(p) {
+	if globalEnvironmentVisible(p, env["tier"]) {
 		return true
 	}
 	rows, e := s.DB.Query(ctx, "SELECT id FROM namespaces WHERE environment_id=$1 AND deleted_at IS NULL", id)
@@ -84,7 +89,8 @@ func (s *Server) scopeAllowed(ctx context.Context, p *access.Principal, scope st
 		if write {
 			return p.In("namespace", store.Int(r["namespace_id"]), "service.config")
 		}
-		return p.In("namespace", store.Int(r["namespace_id"]), "namespace.view") || p.In("project", store.Int(r["project_id"]), "app.view")
+		nid := store.Int(r["namespace_id"])
+		return p.SeesProduction("namespace", nid) && (p.In("namespace", nid, "namespace.view") || p.In("project", store.Int(r["project_id"]), "app.view"))
 	}
 	return false
 }
@@ -317,18 +323,20 @@ func (s *Server) catalogRoutes() {
 					if !validTier(tier) && !(tier == "staging" && old != nil && old["tier"] == tier) {
 						return nil, invalid("环境级别无效")
 					}
-					if err := clusterTier(q.Context(), s.DB.SQL, cid, tier); err != nil {
-						return nil, err
-					}
 					fields["cluster_id"] = cid
 					fields["tier"] = tier
+					fields["environment_id"] = nullable(m["environment_id"])
+					if !keepsNamespaceRegistration(old, fields) {
+						if err := clusterTier(q.Context(), s.DB.SQL, cid, tier); err != nil {
+							return nil, err
+						}
+					}
 					if _, present := m["policy"]; present || old == nil {
 						if err := delivery.ValidatePolicy(store.Object(m["policy"])); err != nil {
 							return nil, invalid(err.Error())
 						}
 						fields["policy_json"] = store.JSON(store.Object(m["policy"]))
 					}
-					fields["environment_id"] = nullable(m["environment_id"])
 				case "clusters":
 					if !q.User.Can(manage) {
 						return nil, forbidden()
@@ -457,6 +465,14 @@ func lockServiceParents(ctx context.Context, tx *sql.Tx, project, app, namespace
 	return err
 }
 
+// keepsNamespaceRegistration reports whether an update leaves the registration itself (name, cluster, environment and
+// level) as it was and only changes the namespace's own settings, such as its release policy (发布审批). Those settings
+// do not need a usable cluster connection: the release checks the cluster when it runs.
+func keepsNamespaceRegistration(old, fields store.Row) bool {
+	return old != nil && store.String(fields["name"]) == store.String(old["name"]) && store.Int(fields["cluster_id"]) == store.Int(old["cluster_id"]) &&
+		store.Int(fields["environment_id"]) == store.Int(old["environment_id"]) && store.String(fields["tier"]) == store.String(old["tier"])
+}
+
 func (s *Server) saveNamespaceRegistration(q *Request, method string, previous, fields store.Row) (int64, error) {
 	ctx, id := q.Context(), q.ID()
 	oldEnv, newEnv := store.Int(previous["environment_id"]), store.Int(fields["environment_id"])
@@ -492,8 +508,10 @@ func (s *Server) saveNamespaceRegistration(q *Request, method string, previous, 
 		if _, err := store.One(ctx, tx, "SELECT id FROM clusters WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", fields["cluster_id"]); err != nil {
 			return err
 		}
-		if err := clusterTier(ctx, tx, fields["cluster_id"], store.String(fields["tier"])); err != nil {
-			return err
+		if method == "POST" || !keepsNamespaceRegistration(previous, fields) {
+			if err := clusterTier(ctx, tx, fields["cluster_id"], store.String(fields["tier"])); err != nil {
+				return err
+			}
 		}
 		if method == "POST" {
 			id, err = store.Insert(ctx, tx, "namespaces", fields)

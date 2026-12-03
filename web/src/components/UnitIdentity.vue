@@ -11,10 +11,9 @@ type IdentityRecord = Pick<DeploymentUnit, 'id' | 'name'> & Partial<DeploymentUn
 const props = defineProps<{ environmentId: number; unit: IdentityRecord; writable: boolean }>()
 const emit = defineEmits<{ saved: [record: IdentityRecord] }>()
 const attributes = [
-  { key: 'appId', label: '应用标识', help: 'XAC appId，例如项目的 his_app_id' },
+  { key: 'appId', label: '应用标识', help: 'appId，例如项目的 his_app_id' },
   { key: 'opAccount', label: '运维账号' },
   { key: 'serviceCode', label: '服务编码' },
-  { key: 'templateRenterScope', label: '模板租户范围' },
 ]
 const editing = ref(false)
 const busy = ref(false)
@@ -88,7 +87,7 @@ async function save() {
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <dl v-if="!editing" class="identity-grid">
       <div><dt>部署单元名</dt><dd>{{ unit.name }}</dd></div>
-      <div><dt>XAC 标准部署单元</dt><dd>{{ unit.origin_du || '—' }}<small v-if="!unit.own_origin_du" class="muted">按应用推导</small></dd></div>
+      <div><dt>标准部署单元</dt><dd>{{ unit.origin_du || '—' }}<small v-if="!unit.own_origin_du" class="muted">按应用推导</small></dd></div>
       <div><dt>实际部署单元名</dt><dd>{{ unit.real_du_name || '—' }}<small v-if="!unit.own_real_du_name" class="muted">按映射推导</small></dd></div>
       <div><dt>运行平台</dt><dd>CCE</dd></div>
       <div><dt>配置交付模式</dt><dd>{{ configDeliveryLabel }}</dd></div>
@@ -98,8 +97,8 @@ async function save() {
       </div>
     </dl>
     <el-form v-else label-position="top" class="identity-form" :disabled="busy" @submit.prevent>
-      <el-form-item label="XAC 标准部署单元">
-        <el-input v-model="draft.origin_du" :placeholder="unit.own_origin_du ? '' : unit.origin_du || '沿用应用'" maxlength="128" aria-label="XAC 标准部署单元" />
+      <el-form-item label="标准部署单元">
+        <el-input v-model="draft.origin_du" :placeholder="unit.own_origin_du ? '' : unit.origin_du || '沿用应用'" maxlength="128" aria-label="标准部署单元" />
       </el-form-item>
       <el-form-item label="实际部署单元名">
         <el-input v-model="draft.real_du_name" :placeholder="unit.own_real_du_name ? '' : unit.real_du_name || '按映射推导'" maxlength="128" aria-label="实际部署单元名" />

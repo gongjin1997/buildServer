@@ -10,7 +10,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// Keep SWR deployment settings that have no equivalent in the imported XAC dictionary.
+// Keep SWR deployment settings that have no equivalent in the imported dictionary.
 func seedWorkspaceSpecs(ctx context.Context, tx *sql.Tx, env int64) error {
 	existing, err := store.Query(ctx, tx, "SELECT key_name FROM environment_catalog WHERE environment_id=$1 AND category='deployment'", env)
 	if err != nil {

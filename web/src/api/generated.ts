@@ -28,11 +28,14 @@ export type ArtifactSelectionWrite = { "base_version": number; "config_artifact_
 export type BindingBatch = { "action": string; "days"?: number; "expires_at"?: string | null; "ids": Array<number> };
 export type BindingBatchResult = { "skipped": Array<BindingBatchSkipped>; "updated": number };
 export type BindingBatchSkipped = { "id": number; "reason": string };
+export type BindingChange = { "field": string; "from": string | null; "to": string | null };
 export type BindingCheckWrite = { "version": number };
 export type BindingCreated = { "created": number; "id": number; "ids": Array<number>; "preview"?: boolean; "skipped": Array<BindingSkipped> };
-export type BindingSkipped = { "scope_id": number; "scope_name": string; "subject_id": number; "username": string };
-export type BindingUpdate = { "expires_at"?: string | null; "note"?: string | null };
-export type BindingWrite = { "expires_at"?: string; "limits"?: GrantLimits | null; "note"?: string; "preview"?: boolean; "role": string; "scope_id": number; "scope_ids"?: Array<number>; "scope_type": string; "subject_id"?: number; "subject_ids"?: Array<number> };
+export type BindingGrant = { "limits"?: GrantLimits | null; "role": string; "scope_id"?: number; "scope_ids"?: Array<number>; "scope_type": string };
+export type BindingSkipped = { "role": string; "role_name": string; "scope_id": number; "scope_name": string; "scope_type": string; "subject_id": number; "username": string };
+export type BindingUpdate = { "expires_at"?: string | null; "limits"?: GrantLimits | null; "note"?: string | null; "preview"?: boolean; "role"?: string | null; "scope_id"?: number | null; "scope_type"?: string | null };
+export type BindingUpdated = { "changes": Array<BindingChange>; "id": number; "preview"?: boolean; "replaced_id"?: number };
+export type BindingWrite = { "expires_at"?: string; "grants"?: Array<BindingGrant>; "limits"?: GrantLimits | null; "note"?: string; "preview"?: boolean; "role"?: string; "scope_id"?: number; "scope_ids"?: Array<number>; "scope_type"?: string; "subject_id"?: number; "subject_ids"?: Array<number> };
 export type BuildApplication = { "build_config_version": string; "build_profile": string; "id": number; "name": string; "project_id": number; "repository"?: string };
 export type BuildArtifact = { "digest"?: string; "name": string; "size": number };
 export type BuildBaseline = { "id"?: number | null; "tag": string };
@@ -99,6 +102,8 @@ export type ERPBaseConnection = { "endpoint"?: string; "id": number; "name": str
 export type ERPBaseConnections = { "items": Array<ERPBaseConnection> };
 export type EnqueuedBuild = { "id": number };
 export type Environment = { "arch"?: string; "catalog_version"?: number; "code": string; "config_delivery_profile"?: string; "config_policy": string; "created_at"?: string; "description": string; "docker_env"?: string; "draft_unit_count"?: number; "erp_base_image": string; "erp_base_registry_id": number | null; "erp_base_registry_version": number | null; "id": number; "isolation_message"?: string; "isolation_status"?: string; "last_release_at"?: string | null; "name": string; "namespace_count"?: number; "namespaces"?: Array<EnvironmentNamespace>; "platform": string; "preset_id": number | null; "preset_version": number | null; "region": string; "slice"?: string; "tier": string; "unit_count"?: number; "updated_at"?: string; "version": number };
+export type EnvironmentCheckItem = { "key": string; "label": string; "message": string; "namespace_id"?: number; "status": "success" | "failed" | "skipped"; "target": string; "type": string };
+export type EnvironmentCheckRun = { "failed": number; "items": Array<EnvironmentCheckItem>; "skipped": number; "success": number };
 export type EnvironmentCreate = { "catalog_version"?: number; "code": string; "description"?: string; "entries"?: Array<RequestParameter>; "erp_base_image"?: string; "erp_base_registry_id"?: number | null; "erp_base_registry_version"?: number | null; "name": string; "platform"?: string; "region"?: string; "selections"?: Record<string, number>; "target_organization"?: string; "tier": string };
 export type EnvironmentFieldWrite = { "base_version"?: unknown; "description"?: string; "enabled"?: boolean | null; "filename"?: string; "inherit"?: boolean; "inherit_common"?: boolean; "key"?: string; "kind"?: string; "locked"?: boolean | null; "mount_path"?: string; "referenced"?: boolean | null; "unit_id"?: number; "value"?: string | null };
 export type EnvironmentNamespace = { "cluster_id": number; "id": number; "name": string; "tier": string };
@@ -256,6 +261,7 @@ export interface ApiEndpointResponses {
     [path: `/api/environments/${number}/app-bindings/preview`]: AppBindingPreview
     [path: `/api/environments/${number}/cce-baseline/apply`]: CCEBaselineResult
     [path: `/api/environments/${number}/cce-baseline/preview`]: CCEBaselinePreview
+    [path: `/api/environments/${number}/checks/run`]: EnvironmentCheckRun
     [path: `/api/environments/${number}/config-copy`]: ConfigCopyResult
     [path: `/api/environments/${number}/config-copy/preview`]: ConfigCopyPreview
     [path: `/api/environments/${number}/config-transfer/apply`]: ConfigImportResult
@@ -287,6 +293,7 @@ export interface ApiEndpointResponses {
   put: {
     [path: `/api/apps/${number}`]: BuildApplication
     [path: `/api/apps/${number}/config-artifact-draft`]: ArtifactEditor
+    [path: `/api/bindings/${number}`]: BindingUpdated
     [path: `/api/clusters/${number}`]: Connection
     "/api/config-artifact-template": ArtifactEditor
     [path: `/api/environments/${number}`]: Environment

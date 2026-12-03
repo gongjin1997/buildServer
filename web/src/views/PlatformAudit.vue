@@ -42,7 +42,7 @@ const labels: Record<string, string> = {
   name: '名称', username: '账号', display_name: '显示名称', email: '邮箱', enabled: '启用状态', note: '说明', expires_at: '有效期',
   platform_admin: '平台管理员身份', password: '口令', pull_password: '拉取口令', kubeconfig: '集群凭据',
   server: '连接地址', organization: '默认组织', insecure: '非 TLS 连接', pull_username: '拉取账号', tiers: '适用环境级别',
-  auth_type: '认证类型', permissions: '权限', description: '说明',
+  auth_type: '认证类型', permissions: '权限', description: '说明', role: '角色', scope: '授权范围', limits: '限定范围',
   'general.site_name': '平台名称', 'general.deploy_enabled': '应用发布开关',
   'build.max_concurrent': '最大并发', 'build.max_upload_mb': '上传上限（MiB）', 'build.timeout_seconds': '构建超时（秒）',
   'security.password_min_length': '密码最少长度', 'security.session_hours': '会话有效期（小时）', 'security.remember_hours': '记住登录有效期（小时）', 'security.initial_password_hours': '初始密码有效期（小时）', 'security.initial_password': '默认初始密码',
@@ -155,7 +155,7 @@ function scopeText(d: AuditDetail) {
   return `${label} · ${d.scope_name || (d.scope_id ? '#' + d.scope_id : '—')}`
 }
 function changeValue(field: string, value: unknown) {
-  if (value === null || value === undefined || value === '') return field === 'expires_at' ? '长期有效' : '（空）'
+  if (value === null || value === undefined || value === '') return field === 'expires_at' ? '长期有效' : field === 'limits' ? '不限定' : '（空）'
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (field === 'expires_at') return formatValue('expires_at', value)
   return String(value)
@@ -174,6 +174,9 @@ function related(row: AuditEvent): { text: string; to?: RouteLocationRaw }[] {
       user_id: row.detail?.user_id, role: row.detail?.role,
       scope_type: row.detail?.scope_type, scope_id: row.detail?.scope_id,
     } } })
+    // An edit that took over an earlier grant of the account links the two grants.
+    if (row.detail?.replaced_by) links.push({ text: '由授权 #' + row.detail.replaced_by + ' 接续', to: { path: '/bindings', query: { binding_id: String(row.detail.replaced_by) } } })
+    if (row.detail?.replaces) links.push({ text: '原授权 #' + row.detail.replaces + ' 的审计', to: { path: '/audit', query: { object_type: 'binding', object_id: String(row.detail.replaces) } } })
   }
   if (row.object_type === 'account' && row.detail?.object_name && session.global('user.manage')) {
     links.push({ text: '查看账号', to: { path: '/users', query: { q: row.detail.object_name } } })

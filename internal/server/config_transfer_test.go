@@ -412,7 +412,7 @@ func TestExcelScopeAndLegacyRequestDirectory(t *testing.T) {
 	}
 }
 
-// A catalog entry bound to a resource names the resource, as in XAC: there is no version to advance. A resource
+// A catalog entry bound to a resource names the resource: there is no version to advance. A resource
 // update re-derives the entry's value (and bumps the entry, so 配置生效 sees it); older clients' version and keep
 // are ignored.
 func TestCatalogReferenceFollowsTheResource(t *testing.T) {
@@ -460,9 +460,9 @@ func TestCatalogReferenceFollowsTheResource(t *testing.T) {
 	}
 }
 
-// 部署架构 follows XAC: a DeployArch sheet (productName, duName, identity fields and one column per XAC resource
+// 部署架构 follows the DeployArch sheet (productName, duName, identity fields and one column per deploy architecture resource
 // type) is imported per deployment unit and exported back in the same layout.
-func TestDeployArchitectureRoundTripsXACLayout(t *testing.T) {
+func TestDeployArchitectureRoundTripsSheetLayout(t *testing.T) {
 	s, old, _, cookie, _ := deploymentFixture(t, false)
 	api := func(method, path string, body store.Row) store.Row {
 		t.Helper()
@@ -476,7 +476,7 @@ func TestDeployArchitectureRoundTripsXACLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := api("POST", "/api/environments", store.Row{"code": "xac-arch", "name": "部署架构", "tier": "test"})["id"]
+	env := api("POST", "/api/environments", store.Row{"code": "arch-sheet", "name": "部署架构", "tier": "test"})["id"]
 	if _, err = s.DB.Exec(t.Context(), "UPDATE namespaces SET environment_id=$1 WHERE id=$2", env, unit["namespace_id"]); err != nil {
 		t.Fatal(err)
 	}
@@ -492,32 +492,32 @@ func TestDeployArchitectureRoundTripsXACLayout(t *testing.T) {
 	}
 	code, preview := uploadTestSheet(t, s, cookie, base+"/config-transfer/preview?view=bindings", data, "")
 	if code != 200 || store.Int(store.Object(preview["counts"])["error"]) != 0 || !store.Bool(preview["can_apply"]) {
-		t.Fatal("XAC 部署架构应可直接导入", code, preview)
+		t.Fatal("部署架构表应可直接导入", code, preview)
 	}
 	if code, result := uploadTestSheet(t, s, cookie, base+"/config-transfer/apply?view=bindings", data, store.String(preview["token"])); code != 200 {
 		t.Fatal(code, result)
 	}
 	state := api("GET", fmt.Sprintf("%s/units/%v", base, old), nil)
-	if attrs := store.Object(state["own_attributes"]); attrs["appId"] != row["appId"] || attrs["opAccount"] != "op_hah" || attrs["templateRenterScope"] != row["templateRenterScope"] {
-		t.Fatal("部署单元信息未按 XAC 导入", attrs)
+	if attrs := store.Object(state["own_attributes"]); attrs["appId"] != row["appId"] || attrs["opAccount"] != "op_hah" || attrs["templateRenterScope"] != nil {
+		t.Fatal("部署单元信息未按部署架构表导入", attrs)
 	}
-	// XAC binds by name: imported bindings follow their resources, and importing the same sheet again changes nothing.
+	// The reference platform binds by name: imported bindings follow their resources, and importing the same sheet again changes nothing.
 	for _, raw := range store.Array(state["bindings"]) {
 		if b := store.Object(raw); store.Bool(b["pinned"]) {
-			t.Fatal("XAC 导入的绑定应跟随资源", b)
+			t.Fatal("部署架构表导入的绑定应跟随资源", b)
 		}
 	}
 	if code, again := uploadTestSheet(t, s, cookie, base+"/config-transfer/preview?view=bindings", data, ""); code != 200 || store.Bool(again["can_apply"]) {
 		t.Fatal("重复导入同一份部署架构不应产生变更", code, again)
 	}
-	exported := api("GET", base+"/config-transfer/export?view=bindings&format=xac", nil)
-	if store.String(exported["filename"]) != "xac-arch-deploy-arch.xlsx" {
+	exported := api("GET", base+"/config-transfer/export?view=bindings&format=deploy-arch", nil)
+	if store.String(exported["filename"]) != "arch-sheet-deploy-arch.xlsx" {
 		t.Fatal(exported["filename"])
 	}
 	raw, _ := base64.StdEncoding.DecodeString(store.String(exported["content_base64"]))
 	sheet, err := configxlsx.Read(raw, "bindings", false)
-	if err != nil || !sheet.XAC || len(sheet.Rows) != 1 {
-		t.Fatal("导出的部署架构应是 XAC 的 DeployArch 表", err, sheet.XAC, len(sheet.Rows))
+	if err != nil || !sheet.Reference || len(sheet.Rows) != 1 {
+		t.Fatal("导出的部署架构应是 DeployArch 表", err, sheet.Reference, len(sheet.Rows))
 	}
 	got := sheet.Rows[0].Cells
 	for _, column := range configxlsx.DeployArchColumns {

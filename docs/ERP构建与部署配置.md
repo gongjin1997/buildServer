@@ -31,19 +31,19 @@ CMD ["-jar","/app/cnnc-erp-app.jar"]
 
 内置 v2 给生成对象加上 `app.kubernetes.io/part-of: erp` 标签。当前平台默认的 **ERP标准工作负载 v3** 继承这套对象。新单元按应用、环境的显式版本或平台默认值选取模板。已登记单元继续使用修订中固定的版本。要让已有单元使用 v3，可在「环境 → 应用资源 → 对象预览 → 切换模板版本」比较清单，再应用版本并发布。
 
-## XAC 的 HelmValues 与 SWR 的渲染
+## 参考平台的 HelmValues 与 SWR 的渲染
 
-XAC 旧版先用 Velocity 渲染业务部署单元的输入和 DuDefaultValue，再合入 DefaultValue、GlobalValue。外层对象列表按位置配对，嵌套映射中的数组有追加语义。最终由 Unified 模板分别生成七种 Kubernetes 对象。XAC 新版镜像包走另一条路径，先把配置和镜像参数填入 `values.mustache`，再按 `manifest.yaml` 的对象顺序调用 Mustache。SWR 使用 Go 版资源渲染器与不可变的工作负载模板，发布走 Kubernetes API。SWR 模板使用原生 YAML 片段和类型化参数，任意 Helm Chart 的安装、依赖和 hooks 属于另一套制品协议。[XAC 值合并与原类观察](/data/xac/xac-recovered/docs/go-rewrite/backend/70-legacy-helm-merge-and-codec-variants.md) · [Unified 资源模板](/data/xac/xac-recovered/docs/go-rewrite/backend/72-legacy-unified-resource-templates.md) · [镜像包的模板和字段](/data/xac/xac-recovered/docs/go-rewrite/artifacts/02-k8s-workload-template-contract.md)
+参考平台旧版先用 Velocity 渲染业务部署单元的输入和 DuDefaultValue，再合入 DefaultValue、GlobalValue。外层对象列表按位置配对，嵌套映射中的数组有追加语义。最终由 Unified 模板分别生成七种 Kubernetes 对象。参考平台新版镜像包走另一条路径，先把配置和镜像参数填入 `values.mustache`，再按 `manifest.yaml` 的对象顺序调用 Mustache。SWR 使用 Go 版资源渲染器与不可变的工作负载模板，发布走 Kubernetes API。SWR 模板使用原生 YAML 片段和类型化参数，任意 Helm Chart 的安装、依赖和 hooks 属于另一套制品协议。依据：参考平台源码分析（值合并与原类观察、Unified 资源模板、镜像包的模板和字段）。
 
-| 环节 | XAC 与现场样本 | SWR 的处理 |
+| 环节 | 参考平台与现场样本 | SWR 的处理 |
 | --- | --- | --- |
 | 模板与部署单元 | 旧版的值层和新版包各有自己的合并规则。 | 模板结构预览与实际渲染共用列表合并逻辑。旧模板按位置合并，声明按标识合并的模板按容器名、挂载路径等匹配。文件挂载预览使用实际渲染的字段。 |
-| 工作负载退出 | 现场 Deployment 及 XAC 模板在容器内执行等待。现场的 HTTPS 探针和端口来自该应用的部署设置。 | v3 的 `image.deploy.lifecycle.sleep` 大于零时生成 `lifecycle.preStop.exec`，零表示省略钩子。等待秒数受终止宽限期约束。v1、v2 保留原生 sleep 的渲染方式。ERP 的 HTTP、8080 等基线可按环境和单元配置。 |
-| 制品和运行配置 | 普通与敏感制品提供两个 properties 输入。XAC 镜像客户端还会把 JVM 参数表达式用到的有效输入放进运行 ConfigMap。 | 在选用应用配置制品的 v3 单元中，公开 `JAVA_OPTS` 保留表达式，已有普通值和绑定属性按引用递归投影到运行 ConfigMap。全局属性文件与敏感属性文件各有独立来源和挂载。敏感 JVM 选项可通过敏感配置 `JAVA_OPTS` 交付。普通表达式引用敏感键或形成循环会返回键名。 |
-| 服务和入口 | XAC 镜像包给 Service 和 Pod 配套的标签，Ingress 指向服务端口；现场镜像和旧 HelmValues 可定义不同的端口。 | 最终 YAML 合并后校验本单元主 Service 的选择器、命名目标端口，以及 Ingress 默认后端和各条路径的 Service 名称与端口。错误显示对象名和字段路径，数字目标端口可以直接使用。 |
-| 弹性伸缩 | XAC 的 HPA 受开关和指标控制，工作负载模板可能同时写副本数。 | 对象预览展示 Service、Ingress、HPA 的实际生成状态和开关来源。启用 HPA 后由其管理 Deployment 副本，命名空间上限按 HPA 最大副本检查。多个 HPA 控制同一单元时必须先修正模板。 |
+| 工作负载退出 | 现场 Deployment 及参考平台模板在容器内执行等待。现场的 HTTPS 探针和端口来自该应用的部署设置。 | v3 的 `image.deploy.lifecycle.sleep` 大于零时生成 `lifecycle.preStop.exec`，零表示省略钩子。等待秒数受终止宽限期约束。v1、v2 保留原生 sleep 的渲染方式。ERP 的 HTTP、8080 等基线可按环境和单元配置。 |
+| 制品和运行配置 | 普通与敏感制品提供两个 properties 输入。参考平台的镜像客户端还会把 JVM 参数表达式用到的有效输入放进运行 ConfigMap。 | 在选用应用配置制品的 v3 单元中，公开 `JAVA_OPTS` 保留表达式，已有普通值和绑定属性按引用递归投影到运行 ConfigMap。全局属性文件与敏感属性文件各有独立来源和挂载。敏感 JVM 选项可通过敏感配置 `JAVA_OPTS` 交付。普通表达式引用敏感键或形成循环会返回键名。 |
+| 服务和入口 | 参考平台镜像包给 Service 和 Pod 配套的标签，Ingress 指向服务端口；现场镜像和旧 HelmValues 可定义不同的端口。 | 最终 YAML 合并后校验本单元主 Service 的选择器、命名目标端口，以及 Ingress 默认后端和各条路径的 Service 名称与端口。错误显示对象名和字段路径，数字目标端口可以直接使用。 |
+| 弹性伸缩 | 参考平台的 HPA 受开关和指标控制，工作负载模板可能同时写副本数。 | 对象预览展示 Service、Ingress、HPA 的实际生成状态和开关来源。启用 HPA 后由其管理 Deployment 副本，命名空间上限按 HPA 最大副本检查。多个 HPA 控制同一单元时必须先修正模板。 |
 
-在对象预览里展开「对象生成条件」可核对模板固定值、条件参数和单元生效配置。展开对象的「字段来源」可核对具体输入。仅纳管镜像的单元继续使用登记的工作负载和容器。预览、集群预检和发布按相同的渲染链生成清单，提交时固定输入和镜像摘要。[XAC JVM 参数处理](/data/xac/xac-recovered/docs/go-rewrite/backend/59-image-deployment-configmap-client-contract.md) · [现场制品与对象对应关系](应用配置制品与华为Stack交付.md)
+在对象预览里展开「对象生成条件」可核对模板固定值、条件参数和单元生效配置。展开对象的「字段来源」可核对具体输入。仅纳管镜像的单元继续使用登记的工作负载和容器。预览、集群预检和发布按相同的渲染链生成清单，提交时固定输入和镜像摘要。依据：参考平台源码分析（JVM 参数处理） · [现场制品与对象对应关系](应用配置制品与华为Stack交付.md)
 
 v3 在隔离 K3s v1.32.4 上完成了从 JAR 构建到 Pod 就绪的验证。Java 应用从挂载的全局属性文件读取环境值，从运行 ConfigMap 读取 JVM 引用。派生模板增加命名端口的 Ingress 默认后端和 CPU HPA，集群中可查到对应对象，Service 能访问应用，HPA 上报了 CPU 利用率。切回标准模板并完成清理审批后，Ingress 与 HPA 已移除，Deployment 的固定副本数恢复为 1。本次集群验收覆盖 Kubernetes 对象与 Service 流量，华为 Stack 的 ELB 入口仍需现场验证。[ERP 工作负载 v3 验收回执](全站交互专项/ERP工作负载v3验收.json)
 

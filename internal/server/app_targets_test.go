@@ -389,7 +389,7 @@ func TestConfigCopyBlocksSensitiveDowngradeAndKeepsLockedTargets(t *testing.T) {
 			t.Fatal(status, body)
 		}
 	}
-	if status, body, _ := call(t, s, "POST", "/api/environments/"+devID+"/system-config", store.Row{"key": "SHARED_SWITCH", "kind": "env", "value": "dev-locked", "enabled": true, "locked": true}, cookie, true); status != 200 {
+	if status, body, _ := call(t, s, "POST", "/api/environments/"+devID+"/system-config", store.Row{"key": "SHARED_SWITCH", "kind": "env", "value": "dev-value", "enabled": true, "locked": true}, cookie, true); status != 200 {
 		t.Fatal(status, body)
 	}
 	status, denied, _ := call(t, s, "POST", "/api/environments/"+devID+"/config-copy/preview", store.Row{"source_environment_id": prod["id"], "view": "sensitive"}, cookie, true)
@@ -400,9 +400,10 @@ func TestConfigCopyBlocksSensitiveDowngradeAndKeepsLockedTargets(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status, preview)
 	}
+	// Configuration has no lock (2026-12-03): an older client's locked flag is ignored, so overwrite mode replaces the value.
 	for _, raw := range store.Array(preview["items"]) {
-		if item := store.Object(raw); item["key"] == "SHARED_SWITCH" && item["action"] != "skip" {
-			t.Fatalf("locked target must not be overwritten: %v", item)
+		if item := store.Object(raw); item["key"] == "SHARED_SWITCH" && (item["action"] != "update" || store.Bool(item["locked"])) {
+			t.Fatalf("an unlocked target is overwritten: %v", item)
 		}
 	}
 }

@@ -88,7 +88,7 @@ function canMove(index: number, direction: number) {
 const checkScope = computed(() => base.value + '/bindings/')
 const checking = computed(() => [...pendingChecks.value].some((key) => key.startsWith(checkScope.value)))
 
-// A binding names the resource, as in XAC: no version is kept or shown.
+// A binding names the resource: no version is kept or shown.
 function stored(source: DeploymentUnit) {
   return (source.bindings || []).filter((row: UnitBinding) => !row.architecture)
     .map(({ resource_id, alias }: UnitBinding) => ({ resource_id, alias }))
@@ -154,7 +154,7 @@ async function check(binding: UnitBinding) {
     pendingChecks.value.delete(key)
   }
 }
-// Probes every saved binding in turn, as XAC's resource check does for a unit in one action.
+// Probes every saved binding in turn, as the reference platform's resource check does for a unit in one action.
 const checkable = computed(() => rows.value.filter((binding) => canCheck(binding)))
 async function checkAll() {
   if (busy.value || checking.value) return

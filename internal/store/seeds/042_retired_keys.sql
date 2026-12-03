@@ -1,5 +1,5 @@
 -- Keys from the Schema 35 library that no CCE workload of the site, no ERP configuration artifact and no input of
--- XAC's CCE templates uses (APIG, CRM, LiveEvent, LiveFlow, renter and similar product keys).
+-- the standard CCE templates uses (APIG, CRM, LiveEvent, LiveFlow, renter and similar product keys).
 -- Environment rows that still only inherit an empty common value go with them; rows with a value, a lock,
 -- a binding, a version or a unit override stay as the environment's own configuration.
 DELETE FROM environment_catalog WHERE category='runtime' AND app_id=0 AND project_id=0 AND level='default' AND deleted_at IS NULL

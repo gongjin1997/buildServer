@@ -160,7 +160,7 @@ func (s *Server) catalogRows(q *Request, all bool) (store.Row, error) {
 
 var architectureTypes = map[string]string{"cce_cluster": "cluster", "ingress_elb": "elb", "redis_cluster": "redis", "iam": "iam_endpoint"}
 
-// A catalog entry bound to a resource or certificate names the object, as in XAC: there is no version to choose.
+// A catalog entry bound to a resource or certificate names the object: there is no version to choose.
 // The entry's value is derived from the object as it is now and re-derived whenever the object changes
 // (refreshCatalogReferences), so an update reaches the configuration through 配置生效 like a binding's does.
 func (s *Server) catalogBindings(q *Request, tx *sql.Tx, env int64, d store.Row, raw any) ([]any, any, any, error) {
@@ -595,14 +595,8 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 				return invalid(err.Error())
 			}
 		}
-		locked := store.Bool(r["locked"])
-		if v, hasLocked := m["locked"]; hasLocked {
-			locked = store.Bool(v)
-			if locked && r["category"] == "request" {
-				return invalid("申请参数不能锁定")
-			}
-		}
-		changes := store.Row{"value_text": value, "ciphertext": cipher, "bindings": bindings, "enabled": enabled, "usage_scoped": r["usage_scoped"], "locked": enabled && locked, "version": store.Int(r["version"]) + 1, "updated_at": now()}
+		// Configuration has no lock (2026-12-03); an older client's locked flag is ignored.
+		changes := store.Row{"value_text": value, "ciphertext": cipher, "bindings": bindings, "enabled": enabled, "usage_scoped": r["usage_scoped"], "locked": false, "version": store.Int(r["version"]) + 1, "updated_at": now()}
 		if rename || explain || classify {
 			changes["key_name"], changes["definition"] = r["key_name"], r["definition"]
 		}

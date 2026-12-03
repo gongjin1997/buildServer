@@ -250,7 +250,8 @@
         "namespace"
       ],
       "implies": [],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.view"
     },
     "namespace.member.manage": {
       "code": "namespace.member.manage",
@@ -381,7 +382,8 @@
       "implies": [
         "namespace.view"
       ],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.view"
     },
     "deploy.view": {
       "code": "deploy.view",
@@ -393,7 +395,8 @@
         "namespace"
       ],
       "implies": [],
-      "grantable": true
+      "grantable": true,
+      "production_guard": "production.view"
     },
     "deploy.approve": {
       "code": "deploy.approve",
@@ -465,7 +468,8 @@
       ],
       "implies": [],
       "grantable": false,
-      "admin_only": true
+      "admin_only": true,
+      "production_guard": "production.view"
     },
     "certificate.manage": {
       "code": "certificate.manage",
@@ -491,7 +495,8 @@
       ],
       "implies": [],
       "grantable": false,
-      "admin_only": true
+      "admin_only": true,
+      "production_guard": "production.view"
     },
     "resource.manage": {
       "code": "resource.manage",
@@ -547,7 +552,9 @@
         "global",
         "namespace"
       ],
-      "implies": [],
+      "implies": [
+        "production.view"
+      ],
       "grantable": true
     },
     "production.secret": {
@@ -558,7 +565,9 @@
         "global",
         "namespace"
       ],
-      "implies": [],
+      "implies": [
+        "production.view"
+      ],
       "grantable": false,
       "admin_only": true
     },
@@ -570,7 +579,9 @@
         "global",
         "namespace"
       ],
-      "implies": [],
+      "implies": [
+        "production.view"
+      ],
       "grantable": true
     },
     "production.operate": {
@@ -581,12 +592,27 @@
         "global",
         "namespace"
       ],
-      "implies": [],
+      "implies": [
+        "production.view"
+      ],
       "grantable": true
     },
     "production.rollback": {
       "code": "production.rollback",
       "label": "回滚生产发布",
+      "group": "production",
+      "scopes": [
+        "global",
+        "namespace"
+      ],
+      "implies": [
+        "production.view"
+      ],
+      "grantable": true
+    },
+    "production.view": {
+      "code": "production.view",
+      "label": "查看生产环境（环境、部署单元、发布与配置）",
       "group": "production",
       "scopes": [
         "global",
@@ -603,7 +629,9 @@
         "global",
         "namespace"
       ],
-      "implies": [],
+      "implies": [
+        "production.view"
+      ],
       "grantable": true
     }
   },
@@ -630,7 +658,23 @@
         "namespace.view",
         "project.view"
       ],
-      "description": "只读查看全部项目的应用与构建记录，以及全部环境的部署单元与发布记录；不含配置、审计与系统设置",
+      "description": "只读查看全部项目的应用与构建记录，以及全部非生产环境的部署单元与发布记录；看不到生产环境，需要时另授「全局只读（含生产）」；不含配置、审计与系统设置",
+      "builtin": true,
+      "enabled": true
+    },
+    "production_auditor": {
+      "code": "production_auditor",
+      "name": "全局只读（含生产）",
+      "scope": "global",
+      "permissions": [
+        "app.view",
+        "deploy.view",
+        "job.view",
+        "namespace.view",
+        "production.view",
+        "project.view"
+      ],
+      "description": "在「全局只读」之上还能查看生产环境的部署单元、发布记录与构建记录；不含任何操作权限",
       "builtin": true,
       "enabled": true
     },
@@ -643,7 +687,7 @@
         "deploy.view",
         "namespace.view"
       ],
-      "description": "审批全部环境的非生产发布。生产发布审批需另授「生产发布审批员」",
+      "description": "审批全部非生产环境的发布。生产环境不可见；生产发布审批需另授「生产发布审批员」",
       "builtin": true,
       "enabled": true
     },

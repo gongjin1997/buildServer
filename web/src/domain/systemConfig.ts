@@ -1,7 +1,7 @@
 // Environment / unit configuration rows (GET /api/environments/{id}/system-config) and the pure rules the
 // configuration page applies to them.
 
-export type SystemConfigView = 'global' | 'control' | 'unit' | 'sensitive' | 'certificates'
+export type SystemConfigView = 'global' | 'unit' | 'sensitive' | 'certificates'
 export type ConfigKind = 'env' | 'file' | 'secret_env' | 'secret_file'
 
 export interface ValueChoice { label: string; value: string }
@@ -19,7 +19,6 @@ export interface SystemConfigRow {
   value?: unknown
   choices?: Array<string | ValueChoice>
   enabled?: boolean
-  locked?: boolean
   referenced?: boolean
   required?: boolean
   overridden?: boolean
@@ -35,7 +34,7 @@ export interface SystemConfigRow {
   source_url?: string
   inherits_common?: boolean
   has_common?: boolean
-  /** XAC preset value offered while the key is empty; never rendered by itself. */
+  /** Preset value offered while the key is empty; never rendered by itself. */
   preset_value?: string | null
   /** Value observed in the cluster snapshot and not confirmed yet. */
   observed?: boolean
@@ -54,7 +53,6 @@ export interface SystemConfigWrite {
   description?: string
   value?: unknown
   enabled?: boolean
-  locked?: boolean
   referenced?: boolean
   inherit?: boolean
   groups?: string[]
@@ -63,20 +61,28 @@ export interface SystemConfigWrite {
   mount_path?: string
 }
 
-/** Editor state of one row or of a new item. */
+/** Editor state of one row of the list. */
 export interface SystemConfigDraft {
-  key: string
-  kind: string
   description: string
   groupsText: string
-  flowsText: string
   valueMode: 'keep' | 'replace'
   value: string
   enabled: boolean
-  locked: boolean
   referenced: boolean
+}
+
+/** One line of the add panel: a configuration item to create. `id` only tells the lines apart. */
+export interface SystemConfigNewItem {
+  id: number
+  key: string
+  kind: string
+  value: string
+  description: string
+  groupsText: string
   filename: string
   mount_path: string
+  /** Why the item was not saved; it stays in the panel until it is. */
+  error?: string
 }
 
 export const configCategories = [
@@ -89,22 +95,33 @@ export const configKinds: { value: ConfigKind; label: string }[] = [
   { value: 'secret_env', label: '敏感环境变量' },
   { value: 'secret_file', label: '敏感文件' },
 ]
+/** Status filter of the lists. 已覆盖 and 必需项 only mean something for a deployment unit's rows. */
 export const configStateChoices = [
-  { value: 'locked', label: '管控项' }, { value: 'enabled', label: '已启用' }, { value: 'disabled', label: '未启用' },
-  { value: 'pending', label: '待配置' }, { value: 'required', label: '必需项' },
-  { value: 'overridden', label: '已覆盖' },
+  { value: 'pending', label: '待填写' }, { value: 'enabled', label: '已启用' }, { value: 'disabled', label: '未启用' },
+  { value: 'overridden', label: '已覆盖', unit: true }, { value: 'required', label: '必需项', unit: true },
 ]
 export const configFilterKeys = ['q', 'category', 'kind', 'flow', 'group', 'key', 'description', 'value', 'state'] as const
 export type ConfigFilterKey = typeof configFilterKeys[number]
-export const configTextFilters = [
-  { key: 'flow', label: '业务流程类型' },
+/**
+ * Conditions the filter row has no field for. Links from other pages set them (a key to fill in, the structure
+ * parameters of a unit); the list shows each one as a tag that removes it.
+ */
+export const configLinkedFilters: ReadonlyArray<{ key: ConfigFilterKey; label: string }> = [
+  { key: 'key', label: '配置键' },
+  { key: 'category', label: '配置分类' },
+  { key: 'kind', label: '类型' },
   { key: 'group', label: '分组' },
-  { key: 'key', label: '键' },
-  { key: 'value', label: '值' },
+  { key: 'flow', label: '业务流程类型' },
   { key: 'description', label: '描述' },
-] as const
+  { key: 'value', label: '值' },
+]
+/** How a linked condition reads on its tag. */
+export function linkedFilterValue(key: ConfigFilterKey, value: string) {
+  const named: ReadonlyArray<{ value: string; label: string }> = key === 'category' ? configCategories : key === 'kind' ? configKinds : []
+  return named.find((item) => item.value === value)?.label || value
+}
 
-export const isUnitScopedView = (view: SystemConfigView) => view !== 'global' && view !== 'control'
+export const isUnitScopedView = (view: SystemConfigView) => view !== 'global'
 
 export function kindLabel(row: SystemConfigRow) {
   if (row.category === 'structure') return '部署结构'
@@ -126,11 +143,10 @@ export function valueLabel(view: SystemConfigView, row: SystemConfigRow) {
 }
 const sourceLabels: Record<string, string> = {
   unit: '部署单元', override: '部署单元覆盖', environment: '环境值',
-  global: '环境值', default: '环境默认', locked: '环境锁定',
+  global: '环境值', default: '环境默认',
   preset: '环境预置', resource: '资源引用', inherited: '环境默认',
 }
 export function sourceLabel(row: SystemConfigRow, unitId?: number) {
-  if (row.locked) return '环境锁定'
   return (row.source && sourceLabels[row.source]) || row.source || (row.overridden ? '部署单元覆盖' : unitId ? '环境默认' : '环境值')
 }
 export function choiceOptions(row?: SystemConfigRow): ValueChoice[] {
@@ -149,16 +165,27 @@ export const versionFor = (row: SystemConfigRow) => row.base_version ?? row.vers
 export const unitSecretOverride = (row: SystemConfigRow) => row.source === '部署单元' || row.source === 'unit'
 export const isFileKind = (kind?: string) => kind === 'file' || kind === 'secret_file'
 
-export function blankDraft(kind = 'env', locked = false, key = ''): SystemConfigDraft {
-  return {
-    key, kind, description: '', groupsText: '', flowsText: '', valueMode: 'replace', value: '',
-    enabled: true, locked, referenced: false, filename: '', mount_path: '',
-  }
-}
 export function rowDraft(view: SystemConfigView, row: SystemConfigRow): SystemConfigDraft {
   return {
-    ...blankDraft(row.kind, !!row.locked, row.key),
-    valueMode: 'keep', value: initialRowValue(view, row), enabled: !!row.enabled, referenced: !!row.referenced,
-    description: row.description || '', groupsText: (row.groups || []).join('、'), flowsText: (row.flows || []).join('、'),
+    description: row.description || '', groupsText: (row.groups || []).join('、'), valueMode: 'keep',
+    value: initialRowValue(view, row), enabled: !!row.enabled, referenced: !!row.referenced,
   }
 }
+export function newItem(id: number, kind = 'env', key = ''): SystemConfigNewItem {
+  return { id, key, kind, value: '', description: '', groupsText: '', filename: '', mount_path: '' }
+}
+/** A new item copied from a row: its value, description, groups and file settings under the row's key plus _COPY. */
+export function copiedItem(id: number, row: SystemConfigRow): SystemConfigNewItem {
+  const value = row.has_value && row.value != null ? row.value : ''
+  return {
+    ...newItem(id, row.kind, row.key + '_COPY'),
+    value: typeof value === 'object' ? JSON.stringify(value) : String(value),
+    description: row.description || '', groupsText: (row.groups || []).join('、'),
+    filename: row.filename || '', mount_path: row.mount_path || '',
+  }
+}
+/** A line the user never typed into; saving skips it. */
+export const untouchedItem = (item: SystemConfigNewItem) =>
+  ![item.key, item.value, item.description, item.groupsText, item.filename, item.mount_path].some((text) => text.trim())
+/** Same rule as the server: a letter or underscore first, then letters, digits, `_`, `.` or `-`, 128 at most. */
+export const configKeyPattern = /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/

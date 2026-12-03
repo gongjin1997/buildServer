@@ -27,7 +27,8 @@ export function useBuildSubmission(catalog: ReturnType<typeof useBuildCatalog>) 
   const { app, appId, erp, environmentId, projectId, registryTarget, versionPlan, canBuild, scopeEdited } = catalog
   const draft = ref(emptyDraft())
   const { clean, allowed } = useDraft(draft)
-  const mode = computed<BuildMode>(() => draft.value.mode ?? (app.value?.default_mode === 'full' ? 'full' : 'incremental'))
+  // Full builds unless the application asks for incremental ones.
+  const mode = computed<BuildMode>(() => draft.value.mode ?? (app.value?.default_mode === 'incremental' ? 'incremental' : 'full'))
   const fileList = ref<UploadUserFile[]>([])
   const files = computed(() => fileList.value.flatMap(file => file.raw ? [file.raw] : []))
   const totalSize = computed(() => formatBytes(files.value.reduce((count, file) => count + file.size, 0)))

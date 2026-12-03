@@ -36,7 +36,7 @@ func TestWorkbookPreservesLongAndLiteralExcelValues(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer f.Close()
-	for sheet, want := range map[string]string{"全局配置": "A1:N4", Reference: "A1:B2"} {
+	for sheet, want := range map[string]string{"全局配置": "A1:M4", Reference: "A1:B2"} {
 		if got, err := f.GetSheetDimension(sheet); err != nil || got != want {
 			t.Fatalf("%s dimensions %s: %v", sheet, got, err)
 		}
@@ -56,7 +56,7 @@ func TestWorkbookPreservesLongAndLiteralExcelValues(t *testing.T) {
 	}
 }
 
-func TestReadRoutesMultiSheetAndXACFormats(t *testing.T) {
+func TestReadRoutesMultiSheetAndReferenceFormats(t *testing.T) {
 	f := excelize.NewFile()
 	defer f.Close()
 	_ = f.SetSheetName("Sheet1", "通用配置")
@@ -96,7 +96,7 @@ func TestReadRoutesMultiSheetAndXACFormats(t *testing.T) {
 		t.Fatal(err)
 	}
 	rsheet, err := Read(rbuf.Bytes(), "unit", true)
-	if err != nil || !rsheet.XAC || len(rsheet.Rows) != 1 || rsheet.Rows[0].Cells["配置名"] != "TENANT_CODE" {
+	if err != nil || !rsheet.Reference || len(rsheet.Rows) != 1 || rsheet.Rows[0].Cells["配置名"] != "TENANT_CODE" {
 		t.Fatalf("RenterConfigExcelVO should parse cleanly: sheet=%+v err=%v", rsheet, err)
 	}
 
@@ -122,11 +122,11 @@ func TestReadRoutesMultiSheetAndXACFormats(t *testing.T) {
 		t.Fatal(err)
 	}
 	reqSheet, err := Read(mbuf.Bytes(), "request", false)
-	if err != nil || !reqSheet.XAC || reqSheet.Name != "申请表" || len(reqSheet.Rows) != 1 {
+	if err != nil || !reqSheet.Reference || reqSheet.Name != "申请表" || len(reqSheet.Rows) != 1 {
 		t.Fatalf("multi-sheet routing to request failed: sheet=%+v err=%v", reqSheet, err)
 	}
 	secSheet, err := Read(mbuf.Bytes(), "sensitive", false)
-	if err != nil || !secSheet.XAC || secSheet.Name != "应用敏感配置" || len(secSheet.Rows) != 1 {
+	if err != nil || !secSheet.Reference || secSheet.Name != "应用敏感配置" || len(secSheet.Rows) != 1 {
 		t.Fatalf("multi-sheet routing to sensitive failed: sheet=%+v err=%v", secSheet, err)
 	}
 }

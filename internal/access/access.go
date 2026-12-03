@@ -182,6 +182,8 @@ type Principal struct {
 	ProductionEnvironments map[int64]bool
 	ProductionRegistries   map[int64]bool
 	productionConnections  map[string]map[int64]bool
+	// productionEnvironmentNamespaces lists the namespaces of each production environment.
+	productionEnvironmentNamespaces map[int64][]int64
 }
 
 func (p *Principal) ID() int64            { return store.Int(p.User["id"]) }
@@ -202,6 +204,43 @@ func (p *Principal) InTier(scope string, id int64, code string, tier any) bool {
 }
 func (p *Principal) In(scope string, id int64, code string) bool {
 	return p.InTier(scope, id, code, "")
+}
+
+// SeesProduction reports whether the principal may see a namespace or an environment at all. A production target is
+// visible only with production.view: granted platform-wide, by any grant bound on that production environment or
+// namespace, or by a production role. Everything else is visible as far as the other permissions allow.
+func (p *Principal) SeesProduction(scope string, id int64) bool {
+	switch scope {
+	case "namespace":
+		return !p.ProductionNamespaces[id] || p.Has("namespace", id, "production.view")
+	case "environment":
+		if !p.ProductionEnvironments[id] || p.Can("production.view") || p.Environments[id]["production.view"] {
+			return true
+		}
+		for _, nid := range p.productionEnvironmentNamespaces[id] {
+			if p.Namespaces[nid]["production.view"] {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// HiddenProduction lists, in order, the production namespaces or environments the principal may not see.
+func (p *Principal) HiddenProduction(scope string) []int64 {
+	targets := p.ProductionNamespaces
+	if scope == "environment" {
+		targets = p.ProductionEnvironments
+	}
+	out := []int64{}
+	for id := range targets {
+		if !p.SeesProduction(scope, id) {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // ForApp checks a permission on a deployment unit of an application in a namespace: a namespace-wide grant, or a
@@ -324,7 +363,7 @@ func Load(ctx context.Context, db *store.DB, user store.Row) (*Principal, error)
 	return LoadFrom(ctx, db.SQL, user)
 }
 func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal, error) {
-	p := &Principal{User: user, Global: map[string]bool{}, Projects: map[int64]map[string]bool{}, Environments: map[int64]map[string]bool{}, Namespaces: map[int64]map[string]bool{}, Limited: map[int64][]limitedGrant{}, ProductionNamespaces: map[int64]bool{}, ProductionEnvironments: map[int64]bool{}, ProductionRegistries: map[int64]bool{}, productionConnections: map[string]map[int64]bool{"cluster": {}, "registry": {}}}
+	p := &Principal{User: user, Global: map[string]bool{}, Projects: map[int64]map[string]bool{}, Environments: map[int64]map[string]bool{}, Namespaces: map[int64]map[string]bool{}, Limited: map[int64][]limitedGrant{}, ProductionNamespaces: map[int64]bool{}, ProductionEnvironments: map[int64]bool{}, ProductionRegistries: map[int64]bool{}, productionConnections: map[string]map[int64]bool{"cluster": {}, "registry": {}}, productionEnvironmentNamespaces: map[int64][]int64{}}
 	if !store.Bool(user["enabled"]) || user["deleted_at"] != nil {
 		return p, nil
 	}
@@ -343,16 +382,16 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 		return nil, e
 	}
 	// Keep the two ID spaces separate. Recycle checks also need the tier of archived objects.
-	targets, e := store.Query(ctx, db, `SELECT id,'environment' AS scope FROM environments WHERE tier='prod'
-        UNION ALL SELECT n.id,'namespace' AS scope FROM namespaces n LEFT JOIN environments e ON e.id=n.environment_id
+	targets, e := store.Query(ctx, db, `SELECT id,'environment' AS scope,0 AS environment_id FROM environments WHERE tier='prod'
+        UNION ALL SELECT n.id,'namespace' AS scope,COALESCE(n.environment_id,0) FROM namespaces n LEFT JOIN environments e ON e.id=n.environment_id
         WHERE n.tier='prod' OR e.tier='prod'
-        UNION ALL SELECT r.id,'build_registry' FROM resources r LEFT JOIN registry_connections rc ON rc.resource_id=r.id
+        UNION ALL SELECT r.id,'build_registry',0 FROM resources r LEFT JOIN registry_connections rc ON rc.resource_id=r.id
         LEFT JOIN environments e ON r.scope_type='environment' AND e.id=r.scope_id
         WHERE r.type='swr' AND (e.tier='prod' OR CAST(rc.tiers AS JSONB)='["prod"]'::jsonb)
-        UNION ALL SELECT c.id,'cluster' FROM clusters c WHERE (c.tiers IS NULL OR CAST(c.tiers AS JSONB) @> '["prod"]'::jsonb)
+        UNION ALL SELECT c.id,'cluster',0 FROM clusters c WHERE (c.tiers IS NULL OR CAST(c.tiers AS JSONB) @> '["prod"]'::jsonb)
             OR EXISTS (SELECT 1 FROM namespaces n LEFT JOIN environments e ON e.id=n.environment_id WHERE n.cluster_id=c.id AND n.deleted_at IS NULL AND (n.tier='prod' OR e.tier='prod'))
             OR EXISTS (SELECT 1 FROM environment_selections s JOIN environments e ON e.id=s.environment_id WHERE s.target_type='cluster' AND s.target_id=c.id AND e.tier='prod')
-        UNION ALL SELECT rc.resource_id,'registry' FROM registry_connections rc WHERE (rc.tiers IS NULL OR CAST(rc.tiers AS JSONB) @> '["prod"]'::jsonb)
+        UNION ALL SELECT rc.resource_id,'registry',0 FROM registry_connections rc WHERE (rc.tiers IS NULL OR CAST(rc.tiers AS JSONB) @> '["prod"]'::jsonb)
             OR EXISTS (SELECT 1 FROM environment_selections s JOIN environments e ON e.id=s.environment_id WHERE s.target_type='swr' AND s.target_id=rc.resource_id AND e.tier='prod')`)
 	if e != nil {
 		return nil, e
@@ -366,6 +405,9 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 			p.ProductionRegistries[store.Int(target["id"])] = true
 		} else {
 			p.ProductionNamespaces[store.Int(target["id"])] = true
+			if env := store.Int(target["environment_id"]); env > 0 {
+				p.productionEnvironmentNamespaces[env] = append(p.productionEnvironmentNamespaces[env], store.Int(target["id"]))
+			}
 		}
 	}
 	var limited []pendingLimit
@@ -398,9 +440,15 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 		if role.ProductionNamespaceOnly() && !production {
 			continue
 		}
+		codes := role.EffectivePermissions()
+		// A grant bound on a production environment or namespace is a production grant: it also shows that production
+		// target, whatever the role.
+		if production && (scope == "environment" || scope == "namespace") {
+			codes["production.view"] = true
+		}
 		// A limited grant applies namespace by namespace once the environment's namespaces are known.
 		if limits := ParseLimits(b["limits"]); !limits.Empty() && (scope == "environment" || scope == "namespace") {
-			limited = append(limited, pendingLimit{scope: scope, id: id, limits: limits, codes: role.EffectivePermissions()})
+			limited = append(limited, pendingLimit{scope: scope, id: id, limits: limits, codes: codes})
 			continue
 		}
 		var target map[string]bool
@@ -416,7 +464,7 @@ func LoadFrom(ctx context.Context, db store.Queryer, user store.Row) (*Principal
 		default:
 			continue
 		}
-		for k := range role.EffectivePermissions() {
+		for k := range codes {
 			target[k] = true
 		}
 	}

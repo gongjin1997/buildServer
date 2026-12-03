@@ -141,7 +141,7 @@ func TestDUMappingAndDeliveryProfiles(t *testing.T) {
 	if !ValidConfigDeliveryProfile(ConfigProfileSpringSecret) || !ValidConfigDeliveryProfile(ConfigProfileCNNCShared) {
 		t.Fatal("standard delivery profiles must be valid")
 	}
-	if ValidConfigDeliveryProfile("unknown-profile") || ValidConfigDeliveryProfile("xac-v2-j2c") {
+	if ValidConfigDeliveryProfile("unknown-profile") || ValidConfigDeliveryProfile("v2-j2c") {
 		t.Fatal("unsupported delivery profiles must be rejected")
 	}
 

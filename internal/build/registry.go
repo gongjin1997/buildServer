@@ -732,7 +732,7 @@ func planRankedTags(r *Registry, app store.Row, repo, mode, tag string, tags, re
 		mode = store.String(app["default_mode"])
 	}
 	if mode == "" {
-		mode = "incremental"
+		mode = "full"
 	}
 	if mode != "full" && mode != "incremental" {
 		return nil, fmt.Errorf("构建方式只能为 full 或 incremental")

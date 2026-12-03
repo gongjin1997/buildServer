@@ -101,8 +101,8 @@ func (s *Server) configTransferRoutes() {
 			if err != nil {
 				return nil, err
 			}
-			// 部署架构 in XAC's own layout: one DeployArch row per deployment unit.
-			if action == "export" && t.view == "bindings" && q.R.URL.Query().Get("format") == "xac" {
+			// 部署架构 in the reference platform's own layout: one DeployArch row per deployment unit.
+			if action == "export" && t.view == "bindings" && q.R.URL.Query().Get("format") == "deploy-arch" {
 				records, err := s.deployArchRows(q)
 				if err != nil {
 					return nil, err
@@ -480,7 +480,7 @@ func transferReadOnly(t transferTarget, r store.Row) string {
 }
 func transferCells(t transferTarget, r store.Row) map[string]string {
 	d := store.Object(r["definition"])
-	c := map[string]string{"配置键": store.String(r["key_name"]), "用途": kindNames[fieldKind(d)], "分类": categoryNames[store.String(r["category"])], "定义层级": transferLevel(r), "文件名": store.String(d["filename"]), "挂载路径": store.String(d["mount_path"]), "描述": fieldDescription(r, d), "启用": yesNo(r["enabled"]), "锁定": yesNo(r["locked"]), "来源": "环境配置"}
+	c := map[string]string{"配置键": store.String(r["key_name"]), "用途": kindNames[fieldKind(d)], "分类": categoryNames[store.String(r["category"])], "定义层级": transferLevel(r), "文件名": store.String(d["filename"]), "挂载路径": store.String(d["mount_path"]), "描述": fieldDescription(r, d), "启用": yesNo(r["enabled"]), "来源": "环境配置"}
 	val := r["value_text"]
 	secret := store.Bool(d["secret"])
 	if store.Bool(r["read_only_source"]) {

@@ -6,7 +6,7 @@
 - 前端在 web/src，npm 锁文件；禁止 Vben、Ant Design Vue、VXE。产物 web/dist。
 - API / 业务 / Store / 外部适配分层；PostgreSQL 与 openGauss 公共 SQL。
 - Cookie 会话 swr_v4_session、CSRF、范围权限、幂等、审批分离与 fencing 不得省略。
-- 环境锁定项优先于部署单元显式值，再取环境基础值。旧配置集的 global 代表强制层级。托管预览和发布共用解析器。
+- 部署单元显式值优先于环境基础值；配置没有锁定（2026-12-03 起取消）。旧配置集的 global 代表强制层级。托管预览和发布共用解析器。
 - 独立数据库、数据目录、worker；禁止写入 v3。凭据仅忽略的 0600 本地配置。
 - 用真实接口与隔离测试证明完成，不用样例冒充数据。
 - 验证 Go test/race/vet、前端 test/typecheck/build 与本地隔离浏览器。

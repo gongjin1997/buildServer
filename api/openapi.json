@@ -916,6 +916,27 @@
         ],
         "type": "object"
       },
+      "BindingChange": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "from": {
+            "nullable": true,
+            "type": "string"
+          },
+          "to": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
       "BindingCheckWrite": {
         "properties": {
           "version": {
@@ -963,13 +984,52 @@
         ],
         "type": "object"
       },
+      "BindingGrant": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/GrantLimits",
+            "nullable": true
+          },
+          "role": {
+            "type": "string"
+          },
+          "scope_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "scope_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "scope_type"
+        ],
+        "type": "object"
+      },
       "BindingSkipped": {
         "properties": {
+          "role": {
+            "type": "string"
+          },
+          "role_name": {
+            "type": "string"
+          },
           "scope_id": {
             "format": "int64",
             "type": "integer"
           },
           "scope_name": {
+            "type": "string"
+          },
+          "scope_type": {
             "type": "string"
           },
           "subject_id": {
@@ -983,6 +1043,9 @@
         "required": [
           "subject_id",
           "username",
+          "role",
+          "role_name",
+          "scope_type",
           "scope_id",
           "scope_name"
         ],
@@ -996,7 +1059,28 @@
             "nullable": true,
             "type": "string"
           },
+          "limits": {
+            "$ref": "#/components/schemas/GrantLimits",
+            "description": "省略表示不变；null 或空对象表示不限定",
+            "nullable": true
+          },
           "note": {
+            "nullable": true,
+            "type": "string"
+          },
+          "preview": {
+            "type": "boolean"
+          },
+          "role": {
+            "nullable": true,
+            "type": "string"
+          },
+          "scope_id": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "scope_type": {
             "nullable": true,
             "type": "string"
           }
@@ -1004,10 +1088,44 @@
         "required": [],
         "type": "object"
       },
+      "BindingUpdated": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/BindingChange"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "preview": {
+            "type": "boolean"
+          },
+          "replaced_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "changes"
+        ],
+        "type": "object"
+      },
       "BindingWrite": {
         "properties": {
           "expires_at": {
             "type": "string"
+          },
+          "grants": {
+            "description": "一次授予多个角色，账号、有效期与说明共用；与 role、scope_type、scope_id、scope_ids、limits 二选一",
+            "items": {
+              "$ref": "#/components/schemas/BindingGrant"
+            },
+            "maxItems": 20,
+            "type": "array"
           },
           "limits": {
             "$ref": "#/components/schemas/GrantLimits",
@@ -1049,11 +1167,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "role",
-          "scope_type",
-          "scope_id"
-        ],
+        "required": [],
         "type": "object"
       },
       "BuildApplication": {
@@ -3473,6 +3587,75 @@
           "erp_base_image",
           "erp_base_registry_id",
           "erp_base_registry_version"
+        ],
+        "type": "object"
+      },
+      "EnvironmentCheckItem": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "namespace_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "success",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "label",
+          "target",
+          "status",
+          "message"
+        ],
+        "type": "object"
+      },
+      "EnvironmentCheckRun": {
+        "properties": {
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentCheckItem"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "success": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "success",
+          "failed",
+          "skipped"
         ],
         "type": "object"
       },
@@ -8085,6 +8268,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingUpdated"
+                }
+              }
+            },
             "description": "操作成功"
           },
           "400": {
@@ -11169,6 +11359,52 @@
           }
         ],
         "summary": "/api/environments/{id}/checks",
+        "x-permission": "platform.admin"
+      }
+    },
+    "/api/environments/{id}/checks/run": {
+      "post": {
+        "operationId": "POST_api_environments_id_checks_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentCheckRun"
+                }
+              }
+            },
+            "description": "操作成功"
+          },
+          "400": {
+            "description": "参数错误"
+          },
+          "401": {
+            "description": "需要登录"
+          },
+          "403": {
+            "description": "权限不足"
+          },
+          "409": {
+            "description": "版本或资源冲突"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "/api/environments/{id}/checks/run",
         "x-permission": "platform.admin"
       }
     },

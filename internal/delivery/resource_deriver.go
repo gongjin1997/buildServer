@@ -8,7 +8,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// DerivedConfigEntry represents one XAC-style resource-derived parameter.
+// DerivedConfigEntry represents one resource-derived parameter.
 type DerivedConfigEntry struct {
 	Key        string
 	Value      string
@@ -27,9 +27,9 @@ type BoundResourceInput struct {
 	Attrs store.Row // key -> {"value": ..., "secret": bool}
 }
 
-// DeriveXACConfig computes XAC-aligned dynamic config keys from ordered service resource bindings
+// DeriveResourceConfig computes the dynamic config keys of ordered service resource bindings
 // and unit attributes without overwriting explicitly configured keys.
-func DeriveXACConfig(bindings []BoundResourceInput, unitAttrs store.Row, existing map[string]string) []DerivedConfigEntry {
+func DeriveResourceConfig(bindings []BoundResourceInput, unitAttrs store.Row, existing map[string]string) []DerivedConfigEntry {
 	out := []DerivedConfigEntry{}
 	seen := map[string]bool{}
 	add := func(e DerivedConfigEntry) {
@@ -81,11 +81,11 @@ func DeriveXACConfig(bindings []BoundResourceInput, unitAttrs store.Row, existin
 		}
 		return ""
 	}
-	// Keys and sources follow XAC's ConfigValue handlers and HistoryConfigAdapter
+	// Keys and sources follow the reference platform's ConfigValue handlers and HistoryConfigAdapter
 	// (DEPRECATED_KEY_TO_RESOURCE_ATTR_MAP / DEPRECATED_KEY_TO_DU_ATTR_MAP).
 	gaussIndex := 0
 	for _, b := range bindings {
-		src := fmt.Sprintf("XAC推导 · %s/%s", b.Type, b.Name)
+		src := fmt.Sprintf("资源推导 · %s/%s", b.Type, b.Name)
 		switch b.Type {
 		case "gauss_user", "gauss_schema", "gauss_db", "gauss_cluster":
 			servers := hostPort(b.Attrs, "5432")
@@ -151,7 +151,7 @@ func DeriveXACConfig(bindings []BoundResourceInput, unitAttrs store.Row, existin
 
 		case "obs":
 			add(DerivedConfigEntry{Key: "OBS_ENDPOINT", Value: getStr(b.Attrs, "endpoint"), Source: src})
-			// XAC treats OBS_AK as sensitive even though the resource stores the AccessKey in plain text.
+			// OBS_AK is treated as sensitive even though the resource stores the AccessKey in plain text.
 			if ak := getSecretCipher(b.Attrs, "access_key"); ak != "" {
 				add(DerivedConfigEntry{Key: "OBS_AK", Secret: true, Ciphertext: ak, Source: src})
 			} else if ak := getStr(b.Attrs, "access_key"); ak != "" {
@@ -170,25 +170,25 @@ func DeriveXACConfig(bindings []BoundResourceInput, unitAttrs store.Row, existin
 
 	// DU attributes: APP_ID and PROJECT_ID come from appId, IAM_OP_ACCOUNT from opAccount.
 	if appID := strings.TrimSpace(store.String(unitAttrs["appId"])); appID != "" {
-		add(DerivedConfigEntry{Key: "APP_ID", Value: appID, Source: "XAC推导 · 部署单元 appId"})
-		add(DerivedConfigEntry{Key: "PROJECT_ID", Value: appID, Source: "XAC推导 · 部署单元 appId"})
+		add(DerivedConfigEntry{Key: "APP_ID", Value: appID, Source: "资源推导 · 部署单元 appId"})
+		add(DerivedConfigEntry{Key: "PROJECT_ID", Value: appID, Source: "资源推导 · 部署单元 appId"})
 	}
 	if opAccount := strings.TrimSpace(store.String(unitAttrs["opAccount"])); opAccount != "" {
-		add(DerivedConfigEntry{Key: "IAM_OP_ACCOUNT", Value: opAccount, Source: "XAC推导 · 部署单元 opAccount"})
+		add(DerivedConfigEntry{Key: "IAM_OP_ACCOUNT", Value: opAccount, Source: "资源推导 · 部署单元 opAccount"})
 	}
-	// SERVER_PORT follows XAC's TLS switch: 8443 with TLS_ENABLE=true, otherwise 8003.
+	// SERVER_PORT follows the TLS switch: 8443 with TLS_ENABLE=true, otherwise 8003.
 	if _, hasPort := existing["SERVER_PORT"]; !hasPort {
 		port := "8003"
 		if strings.EqualFold(strings.TrimSpace(existing["TLS_ENABLE"]), "true") {
 			port = "8443"
 		}
-		add(DerivedConfigEntry{Key: "SERVER_PORT", Value: port, Source: "XAC推导 · TLS_ENABLE"})
+		add(DerivedConfigEntry{Key: "SERVER_PORT", Value: port, Source: "资源推导 · TLS_ENABLE"})
 	}
 
 	return out
 }
 
-// ExtractIAMOpSecret resolves an optional JSON secret blob by appId or opAccount (XAC JsonPath semantics).
+// ExtractIAMOpSecret resolves an optional JSON secret blob by appId or opAccount (JsonPath semantics).
 func ExtractIAMOpSecret(raw, appID, opAccount string) string {
 	trimmed := strings.TrimSpace(raw)
 	if !strings.HasPrefix(trimmed, "{") {

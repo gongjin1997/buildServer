@@ -70,10 +70,11 @@ func parseProbePort(kind string, raw any) (any, error) {
 	return nil, fmt.Errorf("%s 端口无效", kind)
 }
 
-// renderProbes keeps the earlier timings for existing units. An XAC unit follows XAC's deployment template:
+// renderProbes keeps the earlier timings for existing units. A standard-layout unit follows the standard deployment
+// template:
 // startup every 6 s (15 failures), readiness every 15 s and liveness every 30 s (3 failures), 5 s timeout, one
 // success; an HTTP probe without an explicit scheme follows TLS_ENABLE.
-func renderProbes(spec, container store.Row, tls, xac bool) error {
+func renderProbes(spec, container store.Row, tls, standard bool) error {
 	base := store.Object(spec["probe"])
 	overrides := store.Object(spec["probes"])
 	for _, kind := range []string{"startupProbe", "readinessProbe", "livenessProbe"} {
@@ -94,7 +95,7 @@ func renderProbes(spec, container store.Row, tls, xac bool) error {
 			scheme := store.String(p["scheme"])
 			if scheme == "" {
 				scheme = "HTTP"
-				if xac && tls {
+				if standard && tls {
 					scheme = "HTTPS"
 				}
 			}
@@ -124,17 +125,17 @@ func renderProbes(spec, container store.Row, tls, xac bool) error {
 		period, threshold := 15, 3
 		if kind == "startupProbe" {
 			period, threshold = 6, 30
-			if xac {
+			if standard {
 				threshold = 15
 			}
 		}
-		if xac && kind == "livenessProbe" {
+		if standard && kind == "livenessProbe" {
 			period = 30
 		}
 		out["periodSeconds"] = period
 		out["timeoutSeconds"] = 5
 		out["failureThreshold"] = threshold
-		if xac {
+		if standard {
 			out["successThreshold"] = 1
 		}
 		for _, k := range []string{"periodSeconds", "timeoutSeconds", "failureThreshold", "initialDelaySeconds", "successThreshold"} {

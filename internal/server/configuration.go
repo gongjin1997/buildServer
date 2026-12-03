@@ -620,7 +620,7 @@ func (s *Server) migrationRoutes() {
 			if _, e := store.Insert(q.Context(), tx, "migration_reviews", store.Row{"environment_id": q.ID(), "report": store.JSON(r), "checksum": r["checksum"], "confirmed_by": q.User.ID(), "confirmed_at": now(), "created_at": now()}); e != nil {
 				return e
 			}
-			return store.Update(q.Context(), tx, "environments", q.ID(), store.Row{"config_policy": "xac-v1", "updated_at": now()})
+			return store.Update(q.Context(), tx, "environments", q.ID(), store.Row{"config_policy": delivery.ConfigPolicy, "updated_at": now()})
 		})
 		if e != nil {
 			return nil, e
@@ -676,6 +676,8 @@ func (s *Server) parameterRoutes() {
 				return nil, invalid("未知或重复的结构参数: " + key)
 			}
 			seen[key] = true
+			// Parameters have no lock (2026-12-03): a lower scope can always override.
+			delete(entry, "locked")
 			kind := store.String(field["type"])
 			value := entry["value"]
 			if kind == "boolean" {

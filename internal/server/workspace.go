@@ -167,6 +167,28 @@ func workspaceScopeSQL(q *Request, scope, column, permission string, arg func(an
 	return column + " IN (" + strings.Join(params, ",") + ")"
 }
 
+// productionVisibleSQL keeps out the rows of production namespaces (or environments) the account may not see; a row
+// without a namespace (or environment) stays.
+func productionVisibleSQL(q *Request, scope, column string, arg func(any) string) string {
+	hidden := q.User.HiddenProduction(scope)
+	if len(hidden) == 0 {
+		return "TRUE"
+	}
+	params := make([]string, 0, len(hidden))
+	for _, id := range hidden {
+		params = append(params, arg(id))
+	}
+	return "(" + column + " IS NULL OR " + column + " NOT IN (" + strings.Join(params, ",") + "))"
+}
+
+// releaseVisible reports whether an account may see one release: a release view grant on its namespace or project,
+// and the namespace is not a production one the account may not see.
+func releaseVisible(q *Request, r store.Row) bool {
+	nid := store.Int(r["namespace_id"])
+	return q.User.SeesProduction("namespace", nid) &&
+		(q.User.In("namespace", nid, "deploy.view") || q.User.In("project", store.Int(r["project_id"]), "deploy.view"))
+}
+
 // releaseScopeSQL extends workspaceScopeSQL over the releases themselves: a grant limited to some applications or
 // projects in a namespace covers that namespace's releases of those applications only (Principal.ForApp).
 func releaseScopeSQL(q *Request, permission string, arg func(any) string) string {
@@ -254,6 +276,11 @@ func (s *Server) visibleJobs(q *Request, paginated bool) ([]store.Row, int64, er
 		return "$" + fmt.Sprint(len(args))
 	}
 	where = append(where, workspaceScopeSQL(q, "project", "j.project_id", "job.view", arg))
+	// Builds for a production environment the account may not see stay hidden, except from those who build production
+	// images for the project.
+	if clause := productionVisibleSQL(q, "environment", "j.environment_id", arg); clause != "TRUE" {
+		where = append(where, "("+clause+" OR "+workspaceScopeSQL(q, "project", "j.project_id", "production.build", arg)+")")
+	}
 	if id := q.Int("project_id"); id > 0 {
 		where = append(where, "j.project_id="+arg(id))
 	}
@@ -281,7 +308,8 @@ func (s *Server) visibleJobs(q *Request, paginated bool) ([]store.Row, int64, er
 		// Same active relationships as serviceSelect, and the same OR as
 		// serviceAllowed(view). EXISTS avoids duplicates for apps with many services.
 		serviceWhere := []string{"s.deleted_at IS NULL", "s.app_id=j.app_id",
-			"(" + workspaceScopeSQL(q, "namespace", "s.namespace_id", "namespace.view", arg) + " OR " + workspaceScopeSQL(q, "project", "s.project_id", "app.view", arg) + ")"}
+			"(" + workspaceScopeSQL(q, "namespace", "s.namespace_id", "namespace.view", arg) + " OR " + workspaceScopeSQL(q, "project", "s.project_id", "app.view", arg) + ")",
+			productionVisibleSQL(q, "namespace", "s.namespace_id", arg)}
 		for _, filter := range []struct{ key, column string }{
 			{"project_id", "s.project_id"}, {"app_id", "s.app_id"}, {"namespace_id", "s.namespace_id"}, {"service_id", "s.id"}, {"environment_id", "n.environment_id"},
 		} {
@@ -360,7 +388,8 @@ func (s *Server) visibleDeployments(q *Request, paginated bool) ([]store.Row, in
 		args = append(args, v)
 		return "$" + fmt.Sprint(len(args))
 	}
-	where = append(where, "("+workspaceScopeSQL(q, "namespace", "d.namespace_id", "deploy.view", arg)+" OR "+workspaceScopeSQL(q, "project", "d.project_id", "deploy.view", arg)+")")
+	where = append(where, "("+workspaceScopeSQL(q, "namespace", "d.namespace_id", "deploy.view", arg)+" OR "+workspaceScopeSQL(q, "project", "d.project_id", "deploy.view", arg)+")",
+		productionVisibleSQL(q, "namespace", "d.namespace_id", arg))
 	if id := q.Int("project_id"); id > 0 {
 		where = append(where, "d.project_id="+arg(id))
 	}
@@ -418,9 +447,11 @@ func (s *Server) visibleDeployments(q *Request, paginated bool) ([]store.Row, in
 func (s *Server) workspaceContext(q *Request) (store.Row, error) {
 	out := store.Row{}
 	envHasVisibleNamespace := map[int64]bool{}
-	allEnvsVisible := globalEnvironmentVisible(q.User)
 	for _, kind := range []string{"projects", "apps", "namespaces", "environments"} {
 		query := "SELECT id,name FROM " + kind + " WHERE deleted_at IS NULL ORDER BY name,id"
+		if kind == "environments" {
+			query = "SELECT id,name,tier FROM environments WHERE deleted_at IS NULL ORDER BY name,id"
+		}
 		if kind == "apps" {
 			query = "SELECT id,name,project_id,data FROM apps WHERE deleted_at IS NULL ORDER BY name,id"
 		}
@@ -445,7 +476,9 @@ func (s *Server) workspaceContext(q *Request) (store.Row, error) {
 					envHasVisibleNamespace[store.Int(r["environment_id"])] = true
 				}
 			case "environments":
-				visible = allEnvsVisible || envHasVisibleNamespace[store.Int(r["id"])]
+				id := store.Int(r["id"])
+				visible = q.User.SeesProduction("environment", id) && (globalEnvironmentVisible(q.User, r["tier"]) || envHasVisibleNamespace[id])
+				delete(r, "tier")
 			}
 			if visible {
 				if kind == "apps" {

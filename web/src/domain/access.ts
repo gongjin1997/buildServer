@@ -91,6 +91,25 @@ export interface GrantLimits { namespace_ids?: number[]; project_ids?: number[];
 /** Whether a role can still be granted. The administrator identity is maintained on the account. */
 export const grantableRole = (role: RoleRecord) => role.enabled && !role.retired && role.code !== 'platform_admin'
 
+/**
+ * How the grant form asks where a role applies: nowhere (the whole platform), on projects, on environments or
+ * namespaces, or only on production environments or namespaces. Roles of one kind share their targets.
+ */
+export type GrantKind = 'global' | 'project' | 'release' | 'production'
+export const grantKinds: { key: GrantKind; title: string }[] = [
+  { key: 'global', title: '全局角色' },
+  { key: 'project', title: '按项目授权' },
+  { key: 'release', title: '按环境或命名空间授权' },
+  { key: 'production', title: '生产授权' },
+]
+export function grantKind(role: { scope_type: string; production_only?: boolean }): GrantKind {
+  if (role.scope_type === 'global') return 'global'
+  if (role.scope_type === 'project') return 'project'
+  return role.production_only ? 'production' : 'release'
+}
+/** Field names of a grant edit (BindingChange.field). */
+export const grantChangeLabels: Record<string, string> = { role: '角色', scope: '授权范围', limits: '限定范围', expires_at: '有效期', note: '说明' }
+
 /** "环境 · SIT15（2 个命名空间）", "命名空间 · cce-a / apps（SIT15）", "项目 · 结算" or "全平台". */
 export function grantScopeText(grant: { scope_type: string; scope_name?: string; scope_id?: number; cluster_name?: string; environment_name?: string; namespace_count?: number }) {
   if (grant.scope_type === 'global') return scopeLabels.global

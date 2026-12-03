@@ -69,7 +69,7 @@ func fieldPublic(r, unit store.Row, t unitTarget) store.Row {
 	out := store.Row{"id": r["id"], "key": r["key_name"], "kind": fieldKind(d), "category": r["category"], "secret": store.Bool(d["secret"]), "support": d["support"], "groups": store.Strings(d["groups"]), "description": fieldDescription(r, d), "has_value": has, "filename": d["filename"], "mount_path": d["mount_path"], "source": r["source"], "version": r["version"], "base_version": fieldVersion(r, unit), "enabled": r["enabled"], "locked": r["locked"], "overridden": r["overridden"], "referenced": r["referenced"], "app_id": r["app_id"], "required": requiredKeys(t.Profile, t.App, "required_params")[store.String(r["key_name"])] || requiredKeys(t.Profile, t.App, "secret_refs")[store.String(r["key_name"])]}
 	if !store.Bool(d["secret"]) {
 		out["value"] = r["value_text"]
-		// The XAC preset value is a suggestion for an empty key. It never takes part in rendering.
+		// The preset value is a suggestion for an empty key. It never takes part in rendering.
 		if r["common_preset"] != nil {
 			out["preset_value"] = r["common_preset"]
 		}
@@ -136,7 +136,7 @@ func (s *Server) revealSystemField(q *Request) (any, error) {
 		return nil, forbidden()
 	}
 	rawCipher := store.String(r["ciphertext"])
-	if sid > 0 && store.String(r["unit_cipher"]) != "" && !(store.Bool(r["locked"]) && store.Bool(r["enabled"])) {
+	if sid > 0 && store.String(r["unit_cipher"]) != "" {
 		rawCipher = store.String(r["unit_cipher"])
 	}
 	if rawCipher == "" {
@@ -157,8 +157,7 @@ func unitConsumesField(r store.Row, t unitTarget, sid int64) bool {
 	if owner := store.Int(d["owner_unit"]); sid == 0 || owner > 0 && owner != sid {
 		return false
 	}
-	locked := store.Bool(r["locked"]) && store.Bool(r["enabled"])
-	if r["override_id"] != nil && !locked && store.String(r["unit_cipher"]) != "" {
+	if r["override_id"] != nil && store.String(r["unit_cipher"]) != "" {
 		return true
 	}
 	projected := projectField(store.Clone(r), t)
@@ -234,7 +233,6 @@ func (s *Server) systemFields(q *Request) (any, error) {
 	if view == "unit" && sid == 0 {
 		return store.Row{"items": []any{}, "total": 0}, nil
 	}
-	controlOnly := view == "control"
 	t, err := s.fieldTarget(q.Context(), q.ID(), sid)
 	if err != nil {
 		return nil, err
@@ -267,7 +265,8 @@ func (s *Server) systemFields(q *Request) (any, error) {
 		item := fieldPublic(r, unit, t)
 		if !store.Bool(item["required"]) && !protected {
 			owner := store.Int(d["owner_unit"])
-			allowed := owner == 0 && q.User.In("environment", q.ID(), "environment.config") && (!store.Bool(d["secret"]) || q.User.In("environment", q.ID(), "secret.manage"))
+			// A unit's list only deletes the unit's own items; environment-wide items are deleted from the environment's list.
+			allowed := owner == 0 && unit == nil && q.User.In("environment", q.ID(), "environment.config") && (!store.Bool(d["secret"]) || q.User.In("environment", q.ID(), "secret.manage"))
 			if owner > 0 && unit != nil && owner == sid {
 				nid := store.Int(unit["namespace_id"])
 				allowed = q.User.In("namespace", nid, "service.config") && (!store.Bool(d["secret"]) || q.User.In("namespace", nid, "secret.manage"))
@@ -285,9 +284,6 @@ func (s *Server) systemFields(q *Request) (any, error) {
 	}
 	filtered := out[:0]
 	for _, r := range out {
-		if controlOnly && !store.Bool(r["locked"]) {
-			continue
-		}
 		if q.R.URL.Query().Get("scope_view") == "local" && store.Bool(r["inherits_common"]) {
 			continue
 		}
@@ -535,12 +531,6 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 	if secret && (sid == 0 || m["value"] != nil || fresh) && !(q.User.In("environment", q.ID(), "secret.manage") || sid > 0 && q.User.In("namespace", store.Int(unit["namespace_id"]), "secret.manage")) {
 		return forbidden()
 	}
-	if sid > 0 && store.Bool(r["locked"]) && store.Bool(r["enabled"]) && (m["value"] != nil || m["enabled"] != nil) {
-		return conflict("环境已锁定此配置")
-	}
-	if sid > 0 && m["locked"] != nil {
-		return invalid("只有环境可以锁定配置")
-	}
 	value, cipher, enabled, ref := r["value_text"], r["ciphertext"], store.Bool(r["enabled"]), false
 	if sid > 0 {
 		value, cipher = r["unit_value"], r["unit_cipher"]
@@ -639,10 +629,6 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 		if defUpdated {
 			r["definition"] = store.JSON(d)
 		}
-		lock := store.Bool(r["locked"])
-		if v, ok := m["locked"]; ok {
-			lock = store.Bool(v)
-		}
 		if d["support"] == "inventory" && enabled {
 			return invalid("该字段仅供登记")
 		}
@@ -652,7 +638,7 @@ func (s *Server) writeWorkspaceField(q *Request, tx *sql.Tx, unit, r, m store.Ro
 		if err = ensureField(); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE environment_catalog SET inherit_common=FALSE,value_text=$1,ciphertext=$2,enabled=$3,locked=$4,usage_scoped=TRUE,version=version+1,updated_at=CURRENT_TIMESTAMP,definition=$6 WHERE id=$5", value, cipher, enabled, lock, field, r["definition"])
+		_, err = tx.ExecContext(ctx, "UPDATE environment_catalog SET inherit_common=FALSE,value_text=$1,ciphertext=$2,enabled=$3,locked=FALSE,usage_scoped=TRUE,version=version+1,updated_at=CURRENT_TIMESTAMP,definition=$5 WHERE id=$4", value, cipher, enabled, field, r["definition"])
 		if err == nil && r["category"] == "request" {
 			r["value_text"] = value
 			r["ciphertext"] = cipher

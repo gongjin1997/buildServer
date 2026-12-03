@@ -253,7 +253,7 @@ func recycleProtected(object recycleObject) string {
 		}
 	case "config_field":
 		if protectedRecycleField(object.row) {
-			return "系统必需或已锁定的配置项不可回收"
+			return "系统必需的配置项不可回收"
 		}
 	case "role":
 		if _, builtin := access.Catalog.Roles[store.String(object.row["code"])]; builtin {
@@ -266,7 +266,7 @@ func recycleProtected(object recycleObject) string {
 func protectedRecycleField(row store.Row) bool {
 	d := store.Object(row["definition"])
 	_, structural := delivery.StructuralFields[store.String(row["key_name"])]
-	return store.Bool(d["required"]) || store.Bool(row["locked"]) || structural && row["category"] == "structure" || row["category"] == "deployment"
+	return store.Bool(d["required"]) || structural && row["category"] == "structure" || row["category"] == "deployment"
 }
 
 func sortRecycleTargets(targets []contracts.RecycleTarget) {

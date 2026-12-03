@@ -16,6 +16,13 @@ it('区分零值与缺失，并安全显示无效时间', () => {
   expect(formatValue('action', 'rollback')).toBe('回滚发布')
 })
 
+it('构建方式默认按全量显示', () => {
+  expect(formatValue('default_mode', undefined)).toBe('全量构建')
+  expect(formatValue('default_mode', '')).toBe('全量构建')
+  expect(formatValue('default_mode', 'full')).toBe('全量构建')
+  expect(formatValue('default_mode', 'incremental')).toBe('累加构建')
+})
+
 it('正确格式化字节大小与错误详情提示', () => {
   expect(formatBytes(null)).toBe('—')
   expect(formatBytes(128)).toBe('128 字节')

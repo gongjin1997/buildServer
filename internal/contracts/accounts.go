@@ -155,19 +155,32 @@ type AccessSummary struct {
 	Grants        []AccessGrant `json:"grants"`
 }
 
+// BindingWrite grants roles to one or more accounts. It names either one role (role, scope_type, scope_id or scope_ids,
+// limits) or several roles in grants; accounts, expiry and note are shared by all of them.
 type BindingWrite struct {
 	SubjectID  int64   `json:"subject_id,omitempty"`
 	SubjectIDs []int64 `json:"subject_ids,omitempty"`
-	Role       string  `json:"role"`
-	ScopeType  string  `json:"scope_type"`
-	ScopeID    int64   `json:"scope_id"`
+	Role       string  `json:"role,omitempty"`
+	ScopeType  string  `json:"scope_type,omitempty"`
+	ScopeID    int64   `json:"scope_id,omitempty"`
 	ScopeIDs   []int64 `json:"scope_ids,omitempty"`
-	ExpiresAt  string  `json:"expires_at,omitempty"`
-	Note       string  `json:"note,omitempty"`
-	Preview    bool    `json:"preview,omitempty"`
+	// Grants gives several roles at once, each on its own scope type, targets and limits.
+	Grants    []BindingGrant `json:"grants,omitempty"`
+	ExpiresAt string         `json:"expires_at,omitempty"`
+	Note      string         `json:"note,omitempty"`
+	Preview   bool           `json:"preview,omitempty"`
 	// Limits narrows an environment or namespace grant: some namespaces of the environment, and for releasing,
 	// rolling back, operating and approving, some applications or projects.
 	Limits *GrantLimits `json:"limits,omitempty"`
+}
+
+// BindingGrant is one role of a multi-role grant: the role and where it applies.
+type BindingGrant struct {
+	Role      string       `json:"role"`
+	ScopeType string       `json:"scope_type"`
+	ScopeID   int64        `json:"scope_id,omitempty"`
+	ScopeIDs  []int64      `json:"scope_ids,omitempty"`
+	Limits    *GrantLimits `json:"limits,omitempty"`
 }
 
 type GrantLimits struct {
@@ -176,9 +189,13 @@ type GrantLimits struct {
 	AppIDs       []int64 `json:"app_ids,omitempty"`
 }
 
+// BindingSkipped is an account, role and target combination the account already holds.
 type BindingSkipped struct {
 	SubjectID int64  `json:"subject_id"`
 	Username  string `json:"username"`
+	Role      string `json:"role"`
+	RoleName  string `json:"role_name"`
+	ScopeType string `json:"scope_type"`
 	ScopeID   int64  `json:"scope_id"`
 	ScopeName string `json:"scope_name"`
 }
@@ -209,7 +226,30 @@ type BindingBatchResult struct {
 	Skipped []BindingBatchSkipped `json:"skipped"`
 }
 
+// BindingUpdate edits one grant; omitted fields keep their values. The account cannot change.
 type BindingUpdate struct {
-	ExpiresAt *string `json:"expires_at,omitempty"`
-	Note      *string `json:"note,omitempty"`
+	ExpiresAt *string      `json:"expires_at,omitempty"`
+	Note      *string      `json:"note,omitempty"`
+	Role      *string      `json:"role,omitempty"`
+	ScopeType *string      `json:"scope_type,omitempty"`
+	ScopeID   *int64       `json:"scope_id,omitempty"`
+	Limits    *GrantLimits `json:"limits,omitempty"`
+	Preview   bool         `json:"preview,omitempty"`
+}
+
+// BindingChange is one edited field of a grant with readable values: the role name, where it applies
+// ("项目 · 结算"), the limits text, the expiry (null: long-term) or the note.
+type BindingChange struct {
+	Field string  `json:"field"`
+	From  *string `json:"from"`
+	To    *string `json:"to"`
+}
+
+// BindingUpdated reports an edit. When the edited grant equals an earlier revoked or expired grant of the account,
+// that grant (ID) is active again with the edited values and the edited grant (ReplacedID) is revoked.
+type BindingUpdated struct {
+	ID         int64           `json:"id"`
+	ReplacedID int64           `json:"replaced_id,omitempty"`
+	Changes    []BindingChange `json:"changes"`
+	Preview    bool            `json:"preview,omitempty"`
 }

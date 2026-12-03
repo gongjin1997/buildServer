@@ -31,8 +31,8 @@ export const entities: Record<string, Entity> = {
     fields: [
       name,
       { key: "display_name", label: "中文名称" },
-      { key: "origin_du", label: "XAC 标准部署单元", help: "XAC 基线中的 DU 名，例如 hprod-item；留空时与应用名相同。" },
-      { key: "real_du_name", label: "实际部署单元名", help: "即 pcloud_subapp_name，决定日志与根密钥路径；留空时按 XAC 标准映射表推导，例如 hprod-item → S_ITEM。" },
+      { key: "origin_du", label: "标准部署单元", help: "基线中的 DU 名，例如 hprod-item；留空时与应用名相同。" },
+      { key: "real_du_name", label: "实际部署单元名", help: "即 pcloud_subapp_name，决定日志与根密钥路径；留空时按标准映射表推导，例如 hprod-item → S_ITEM。" },
       { key: "project_id", label: "所属项目", type: "select", required: true },
       { key: "repository", label: "镜像仓库名称", required: true, help: "组织内的仓库路径，不含域名和组织。" },
       { key: "organization", label: "默认镜像组织", help: "未按环境级别单独配置时使用。" },
@@ -42,8 +42,8 @@ export const entities: Record<string, Entity> = {
         label: "默认构建方式",
         type: "select",
         options: [
-          { label: "累加构建", value: "incremental" },
           { label: "全量构建", value: "full" },
+          { label: "累加构建", value: "incremental" },
         ],
       },
       {

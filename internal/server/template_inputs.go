@@ -36,7 +36,7 @@ func (s *Server) environmentTemplateInputs(q *Request) (any, error) {
 		i := byName[file]
 		files[i].Inputs = append(files[i].Inputs, input)
 	}
-	// XAC's config packages per unit: <unit>-production-config, <unit>-properties and <unit>-certs-secret.
+	// The standard config packages per unit: <unit>-production-config, <unit>-properties and <unit>-certs-secret.
 	for _, file := range []string{"application.properties", "application-global.properties", "log4j2-std.xml"} {
 		register(file, "部署单元 ConfigMap · production-config")
 	}
@@ -45,7 +45,7 @@ func (s *Server) environmentTemplateInputs(q *Request) (any, error) {
 	register("application-secret.properties", "部署单元 Secret")
 	register("运行变量 ConfigMap", "容器 envFrom")
 	register("证书挂载", "部署单元 Secret · certs-secret")
-	add("application.properties", contracts.TemplateInput{Key: "spring.profiles.include", Source: "XAC 配置包生成", Path: "iac,global,custom"})
+	add("application.properties", contracts.TemplateInput{Key: "spring.profiles.include", Source: "标准配置包生成", Path: "iac,global,custom"})
 	rows, e := s.DB.Query(ctx, "SELECT key_name,output_file,target_path FROM common_render_keys ORDER BY output_file,key_name")
 	if e != nil {
 		return nil, e

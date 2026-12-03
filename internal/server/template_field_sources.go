@@ -413,5 +413,5 @@ func baseObjectSwitches(i delivery.RenderInput, out []store.Row) map[string]bool
 	return active
 }
 
-// platformLogVolume names the log directory volume: ekslog for an XAC unit, logs for a unit created earlier.
+// platformLogVolume names the log directory volume: ekslog for a standard-layout unit, logs for a unit created earlier.
 func platformLogVolume(name any) bool { return name == delivery.LogVolume || name == "logs" }

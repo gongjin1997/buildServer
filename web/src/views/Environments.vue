@@ -107,7 +107,7 @@ async function remove(id: number) {
           <header class="env-card-head">
             <div class="env-card-name">
               <h2><RouterLink :to="environmentLink(env.id)" :aria-label="'打开环境 · ' + env.name">{{ env.name }}</RouterLink></h2>
-              <span class="env-card-code">{{ env.code }}<template v-if="env.slice"> · 切片 {{ env.slice }}</template><template v-if="env.arch"> · {{ String(env.arch).toUpperCase() }}</template> · {{ formatValue('updated_at', env.updated_at).split(' ')[0] }} 更新</span>
+              <span class="env-card-code">{{ env.code }} · {{ formatValue('updated_at', env.updated_at).split(' ')[0] }} 更新</span>
             </div>
             <span class="env-tier" :data-tier="env.tier">{{ formatValue('tier', env.tier) }}</span>
             <el-dropdown v-if="session.environment(env.id, 'environment.config', env.tier)" trigger="click" class="env-card-more">

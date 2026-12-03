@@ -2,7 +2,7 @@ package delivery
 
 import "strings"
 
-// StandardDuToRealDu is XAC's standardDuToRealDuMap (xac-deploy-config SecretExportConstants):
+// StandardDuToRealDu is the reference platform's standardDuToRealDuMap (deploy-config SecretExportConstants):
 // the baseline (standard) DU name mapped to the runtime DU name used for pcloud_subapp_name.
 var StandardDuToRealDu = map[string]string{
 	"hah-ae-entryagent":               "ae-entry-agent",
@@ -101,7 +101,7 @@ func ResolveOriginDU(duName, explicit string) string {
 	return strings.TrimSpace(duName)
 }
 
-// ResolveRealDU returns the explicit runtime DU name, otherwise XAC's
+// ResolveRealDU returns the explicit runtime DU name, otherwise the mapping's
 // standardDuToRealDuMap.getOrDefault(originDu, originDu).
 func ResolveRealDU(originDU, explicit string) string {
 	if s := strings.TrimSpace(explicit); s != "" {

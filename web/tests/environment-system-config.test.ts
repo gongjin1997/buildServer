@@ -51,7 +51,8 @@ afterEach(() => {
 it('edits a sparse unit override without copying the inherited value and restores the override', async () => {
   const rows = [
     { id: 1, key: 'EDITABLE', kind: 'env', source: 'default', has_value: true, value: 'inherited', enabled: true, base_version: '5:3' },
-    { id: 2, key: 'LOCKED', kind: 'env', locked: true, has_value: true, value: 'locked-value', enabled: true, base_version: 2 },
+    // An older server may still flag a row as locked; configuration has no lock any more, so the unit can override it.
+    { id: 2, key: 'SHARED', kind: 'env', locked: true, has_value: true, value: 'shared-value', enabled: true, base_version: 2 },
     { id: 3, key: 'OVERRIDDEN', kind: 'env', overridden: true, value: 'unit-value', has_value: true, enabled: true, base_version: 8 },
   ]
   vi.mocked(api.get).mockImplementation((async (path: string) =>
@@ -62,8 +63,8 @@ it('edits a sparse unit override without copying the inherited value and restore
   const wrapper = await render(component, { unit_id: 5 })
   try {
     const rowFor = (key: string) => wrapper.findAll('tbody tr').find((row) => row.text().includes(key))!
-    expect(rowFor('LOCKED').text()).toContain('环境已锁定')
-    expect(rowFor('LOCKED').find('button').exists()).toBe(false)
+    expect(rowFor('SHARED').text()).not.toContain('锁定')
+    expect(rowFor('SHARED').findAll('button').some((button) => button.text() === '编辑')).toBe(true)
 
     const originalRow = rowFor('EDITABLE').element
     await rowFor('EDITABLE').get('button').trigger('click')
@@ -72,9 +73,8 @@ it('edits a sparse unit override without copying the inherited value and restore
     expect(rowFor('EDITABLE').element).toBe(originalRow)
     expect(wrapper.findAll('tbody tr')).toHaveLength(3)
     expect(editor.get('textarea[aria-label="配置值"]').element.closest('tr')).toBe(originalRow)
-    expect(editor.findAll('td').at(-1)?.text()).toBe('取消保存')
+    expect(editor.findAll('td').at(-1)?.text()).toBe('复制为新配置项取消保存')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    expect(rowFor('LOCKED').text()).toContain('环境已锁定')
     expect(editor.get<HTMLTextAreaElement>('textarea[aria-label="配置值"]').element.value).toBe('inherited')
     await editor.get('[aria-label="启用"]').trigger('click')
     await editor.findAll('button').find((button) => button.text() === '保存')!.trigger('click')
@@ -127,7 +127,6 @@ it('行内保存失败保留草稿，拒绝离开确认后继续编辑', async (
   const wrapper = await render(component)
   try {
     const filters = wrapper.get('form[aria-label="配置查询条件"]')
-    await filters.get('button[aria-expanded=false]').trigger('click')
     await wrapper.findAll('tbody button').find((button) => button.text() === '编辑')!.trigger('click')
     await flushPromises()
     const editor = wrapper.get('tbody tr')
@@ -138,18 +137,21 @@ it('行内保存失败保留草稿，拒绝离开确认后继续编辑', async (
     expect(editor.get('[aria-label="启用"]').attributes('aria-checked')).toBe('false')
     expect(api.put).toHaveBeenCalledWith(environmentConfigPath + '/20', { unit_id: undefined, base_version: 8, enabled: false })
 
-    await filters.get('input#config-key').setValue('OTHER')
+    await filters.get('input#config-q').setValue('OTHER')
     await filters.trigger('submit')
     await flushPromises()
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(wrapper.find('tbody tr textarea[aria-label="配置值"]').exists()).toBe(true)
     expect(api.get).toHaveBeenCalledTimes(1)
+    // The row stays, so the keyword shows what still applies.
+    expect(filters.get<HTMLInputElement>('input#config-q').element.value).toBe('')
 
+    await filters.get('input#config-q').setValue('OTHER')
     await filters.trigger('submit')
     await flushPromises()
     expect(confirm).toHaveBeenCalledTimes(2)
     expect(wrapper.find('tbody tr textarea[aria-label="配置值"]').exists()).toBe(false)
-    expect(api.get).toHaveBeenLastCalledWith(environmentConfigPath, expect.objectContaining({ key: 'OTHER' }), expect.any(AbortSignal))
+    expect(api.get).toHaveBeenLastCalledWith(environmentConfigPath, expect.objectContaining({ q: 'OTHER' }), expect.any(AbortSignal))
   } finally {
     wrapper.unmount()
   }
@@ -264,7 +266,7 @@ it('names the certificate when changing only its mount path, without any version
   const component = defineComponent({ render: () => h(EnvironmentCertificateReferences, { environmentId: 7, unitId: 5, writable: true }) })
   const wrapper = await render(component)
   try {
-    // A mount carries the certificate's current file, as XAC's 证书配置 does: no version is shown or chosen.
+    // A mount carries the certificate's current file: no version is shown or chosen.
     expect(wrapper.text()).not.toMatch(/v2|版本/)
     expect(wrapper.text()).toContain('环境公共')
     await wrapper.findAll('tbody button').find((button) => button.text() === '编辑')!.trigger('click')
@@ -292,45 +294,55 @@ it('offers certificate mount Excel import to unit maintainers without exposing t
   const wrapper = await render(component, { unit_id: 5 }, ['service.config', 'certificate.view'])
   try {
     const tools = wrapper.get('[role="group"][aria-label="证书挂载导入导出"]')
-    expect(tools.findAll('button').map(item => item.text().trim())).toEqual(['更多操作'])
-    await tools.get('button').trigger('click')
-    await flushPromises()
-    const menu = [...document.body.querySelectorAll('.el-dropdown-menu__item')].map(item => item.textContent?.trim())
-    expect(menu).toEqual(expect.arrayContaining(['导入', '导出']))
-    expect(wrapper.find('[aria-label="下载原文件"]').exists()).toBe(false)
-    expect(wrapper.find('[aria-label="删除证书"]').exists()).toBe(false)
+    expect(tools.findAll('button').map(item => item.text().trim())).toEqual(['导入', '导出'])
+    expect(wrapper.findAll('button').map(item => item.text().trim())).not.toContain('更多操作')
+    const actions = wrapper.get('tbody tr').findAll('button').map(item => item.text().trim())
+    expect(actions).toEqual(['环境证书', '上传记录'])
+    expect(actions).not.toContain('下载原文件')
   } finally {
     wrapper.unmount()
   }
 })
 
-it('详细筛选在提交时生效，清空筛选清除普通配置的详细条件', async () => {
+it('关键词与状态即时生效；链接带入的条件显示为标签，可逐个移除，清空筛选一并清除', async () => {
   vi.mocked(api.get).mockResolvedValue({ items: [], total: 0 })
   const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'global' }) })
-  const wrapper = await render(component, { system_global_page: '3' })
+  const wrapper = await render(component, { system_global_key: 'TIMEOUT', system_global_category: 'structure', system_global_page: '3' })
   try {
     const form = wrapper.get('form[aria-label="配置查询条件"]')
-    expect(form.find('input#config-key').exists()).toBe(false)
-    await form.get('button[aria-expanded=false]').trigger('click')
-    const callsBeforeTyping = vi.mocked(api.get).mock.calls.length
-    await form.get('input#config-key').setValue('TIMEOUT')
-    await form.get('input#config-value').setValue('180')
-    expect(api.get).toHaveBeenCalledTimes(callsBeforeTyping)
-    await form.trigger('submit')
+    // Only keyword and status, as on 基础设施配置项: no 分类, no 更多条件, no 查询 / 重置.
+    expect(form.findAll('input').map(input => input.attributes('id'))).toEqual(['config-q', 'config-state'])
+    expect(form.find('button[aria-expanded]').exists()).toBe(false)
+    expect(form.findAll('button').map(button => button.text())).not.toContain('查询')
+    expect(api.get).toHaveBeenCalledWith(environmentConfigPath,
+      expect.objectContaining({ key: 'TIMEOUT', category: 'structure', offset: 40 }), expect.any(AbortSignal))
+    const tags = () => wrapper.find('[role="group"][aria-label="链接带入的筛选条件"]')
+    expect(tags().text()).toContain('配置键：TIMEOUT')
+    expect(tags().text()).toContain('配置分类：部署结构')
+
+    await tags().get('button[aria-label="移除筛选条件 配置分类：部署结构"]').trigger('click')
     await flushPromises()
     expect(api.get).toHaveBeenLastCalledWith(environmentConfigPath,
-      expect.objectContaining({ key: 'TIMEOUT', value: '180', offset: 0 }), expect.any(AbortSignal))
+      expect.objectContaining({ key: 'TIMEOUT', category: undefined, offset: 0 }), expect.any(AbortSignal))
+
+    await form.get('input#config-q').setValue('PORT')
+    await new Promise(resolve => setTimeout(resolve, 350))
+    await flushPromises()
+    expect(api.get).toHaveBeenLastCalledWith(environmentConfigPath,
+      expect.objectContaining({ q: 'PORT', key: 'TIMEOUT' }), expect.any(AbortSignal))
+
     await form.findAll('button').find((button) => button.text() === '清空筛选')!.trigger('click')
     await flushPromises()
     expect(api.get).toHaveBeenLastCalledWith(environmentConfigPath,
-      expect.objectContaining({ key: undefined, value: undefined, offset: 0 }), expect.any(AbortSignal))
-    expect(form.get<HTMLInputElement>('input#config-key').element.value).toBe('')
+      expect.objectContaining({ q: undefined, key: undefined, offset: 0 }), expect.any(AbortSignal))
+    expect(form.get<HTMLInputElement>('input#config-q').element.value).toBe('')
+    expect(tags().exists()).toBe(false)
   } finally {
     wrapper.unmount()
   }
 })
 
-it('证书列表按当前名称、类型和部署单元请求，重置时保留当前部署单元', async () => {
+it('证书列表按当前关键词、类型和部署单元即时请求，清空筛选时保留当前部署单元', async () => {
   const path = '/api/environments/7/certificates'
   vi.mocked(api.get).mockImplementation((async (url: string) => {
     if (url.endsWith('/app-bindings')) return { projects, apps, units, namespaces }
@@ -344,11 +356,12 @@ it('证书列表按当前名称、类型和部署单元请求，重置时保留�
     const certificateCalls = () => vi.mocked(api.get).mock.calls.filter(([url]) => url === path)
     expect(certificateCalls()[0]?.[1]).toEqual(expect.objectContaining({ unit_id: 5, kind: 'x509', offset: 20 }))
     expect(certificateCalls().at(-1)?.[1]).toEqual(expect.objectContaining({offset: 0}))
+    expect(form.findAll('button').map(button => button.text())).not.toContain('查询')
     await form.get('input#certificate-name').setValue(' CA ')
-    await form.trigger('submit')
+    await new Promise(resolve => setTimeout(resolve, 350))
     await flushPromises()
     expect(certificateCalls().at(-1)?.[1]).toEqual(expect.objectContaining({ unit_id: 5, kind: 'x509', q: 'CA', offset: 0 }))
-    await form.findAll('button').find((button) => button.text() === '重置')!.trigger('click')
+    await form.findAll('button').find((button) => button.text() === '清空筛选')!.trigger('click')
     await flushPromises()
     expect(certificateCalls().at(-1)?.[1]).toEqual(expect.objectContaining({ unit_id: 5, kind: undefined, q: undefined }))
   } finally {
@@ -367,10 +380,10 @@ it('先暂存普通配置修改，再提交带版本的批次', async () => {
   const button = (name: string) => wrapper.findAll('button').find((item) => item.text() === name)!
   try {
     await wrapper.get('#config-state').trigger('click')
-    await wrapper.findAllComponents({ name: 'ElOption' }).find(option => option.props('value') === 'locked')!.trigger('click')
+    await wrapper.findAllComponents({ name: 'ElOption' }).find(option => option.props('value') === 'enabled')!.trigger('click')
     await wrapper.get('form[aria-label="配置查询条件"]').trigger('submit')
     await flushPromises()
-    expect(api.get).toHaveBeenCalledWith(environmentConfigPath, expect.objectContaining({ state: 'locked' }), expect.any(AbortSignal))
+    expect(api.get).toHaveBeenCalledWith(environmentConfigPath, expect.objectContaining({ state: 'enabled' }), expect.any(AbortSignal))
     await button('批量修改').trigger('click')
     await flushPromises()
     const bar = wrapper.get('[role="region"][aria-label="批量修改"]')
@@ -445,7 +458,7 @@ it('敏感配置明文 60 秒后自动隐藏，切到后台立即隐藏', async 
   vi.useRealTimers()
 })
 
-it('行内编辑：开关写明启用与锁定，Ctrl+回车保存，Esc 取消', async () => {
+it('行内编辑：开关写明启用、没有锁定，Ctrl+回车保存，Esc 取消', async () => {
   const row = { id: 31, key: 'TIMEOUT', kind: 'env', has_value: true, value: '30', enabled: true, base_version: 4 }
   vi.mocked(api.get).mockResolvedValue({ items: [row], total: 1 })
   vi.mocked(api.put).mockResolvedValue({})
@@ -459,7 +472,7 @@ it('行内编辑：开关写明启用与锁定，Ctrl+回车保存，Esc 取消'
     }
     let editor = await openEdit()
     expect(editor.get('[aria-label="启用"]').element.closest('.el-switch')?.textContent).toContain('启用')
-    expect(editor.get('[aria-label="锁定环境值"]').element.closest('.el-switch')?.textContent).toContain('未锁')
+    expect(editor.find('[aria-label="锁定环境值"]').exists()).toBe(false)
     await editor.get('textarea[aria-label="配置值"]').trigger('keydown', { key: 'Escape' })
     await flushPromises()
     expect(wrapper.findAll('tbody button').some((button) => button.text() === '保存')).toBe(false)
@@ -489,6 +502,256 @@ it('没有值的敏感键打开编辑时直接显示新值输入框', async () =
     expect(editor.find('input[type="password"]').exists()).toBe(true)
     expect(editor.find('[aria-label="值操作"]').exists()).toBe(false)
     expect(editor.find('[aria-label="分组"]').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('新增配置项：工具栏平铺，列表上方逐行填写，逐项保存，失败的项连同原因留在面板', async () => {
+  const rows = [{ id: 40, key: 'EXISTING', kind: 'env', value: 'a', has_value: true, enabled: true, base_version: 2 }]
+  vi.mocked(api.get).mockResolvedValue({ items: rows, total: 1 })
+  vi.mocked(api.post).mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('该配置键已存在，请修改现有配置'))
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'global' }) })
+  const wrapper = await render(component)
+  const button = (name: string) => wrapper.findAll('button').find((item) => item.text().trim() === name)!
+  try {
+    expect(wrapper.get('.table-actions').findAll('button').map(item => item.text().trim()))
+      .toEqual(['新增配置项', '跨环境复制', '导入', '导出', '批量修改'])
+    await button('新增配置项').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    const panel = wrapper.get('section[aria-label="新增配置项"]')
+    const lines = () => panel.findAll('.config-add-item')
+    expect(lines()).toHaveLength(1)
+    // Every line: 配置键, 用途 (two kinds here), 值, 描述, 分组; the lock and the switch stay in the row editor.
+    expect(lines()[0]!.findAll('[aria-label]').map(item => item.attributes('aria-label')))
+      .toEqual(expect.arrayContaining(['配置键', '用途', '配置值', '描述', '分组']))
+    expect(panel.find('[aria-label="锁定环境值"]').exists()).toBe(false)
+    expect(button('保存').attributes('disabled')).toBeDefined()
+
+    await lines()[0]!.get('input[aria-label="配置键"]').setValue(' NEW_ONE ')
+    await lines()[0]!.get('textarea[aria-label="配置值"]').setValue('v1')
+    await lines()[0]!.get('input[aria-label="描述"]').setValue('说明')
+    await lines()[0]!.get('input[aria-label="分组"]').setValue('网关, 公共')
+    await button('再添加一项').trigger('click')
+    await lines()[1]!.get('input[aria-label="配置键"]').setValue('EXISTING')
+    await lines()[1]!.get('textarea[aria-label="配置值"]').setValue('v2')
+    await button('再添加一项').trigger('click')
+    expect(lines()).toHaveLength(3)
+    // Rows wait while the panel is open.
+    expect(wrapper.findAll('tbody button').find(item => item.text() === '编辑')!.attributes('disabled')).toBeDefined()
+
+    const listCalls = vi.mocked(api.get).mock.calls.length
+    await panel.get('form').trigger('submit')
+    await flushPromises()
+    // One request per item, in order; the untouched third line is skipped.
+    expect(api.post).toHaveBeenCalledTimes(2)
+    expect(api.post).toHaveBeenNthCalledWith(1, environmentConfigPath, {
+      unit_id: undefined, key: 'NEW_ONE', kind: 'env', description: '说明', value: 'v1', enabled: true, groups: ['网关', '公共'],
+    })
+    expect(api.post).toHaveBeenNthCalledWith(2, environmentConfigPath, {
+      unit_id: undefined, key: 'EXISTING', kind: 'env', description: '', value: 'v2', enabled: true,
+    })
+    // The saved item reloaded the list; the failed one stays with the reason.
+    expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThan(listCalls)
+    expect(lines()).toHaveLength(1)
+    expect(lines()[0]!.get<HTMLInputElement>('input[aria-label="配置键"]').element.value).toBe('EXISTING')
+    expect(lines()[0]!.get('[role="alert"]').text()).toContain('该配置键已存在')
+    expect(panel.text()).toContain('已保存 1 项')
+
+    vi.mocked(api.post).mockResolvedValueOnce({})
+    await panel.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledTimes(3)
+    expect(wrapper.find('section[aria-label="新增配置项"]').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('新增面板先检查每一行：缺键、键格式、重复键与文件项的挂载路径', async () => {
+  vi.mocked(api.get).mockResolvedValue({ items: [], total: 0 })
+  vi.mocked(api.post).mockResolvedValue({})
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'global' }) })
+  const wrapper = await render(component)
+  const button = (name: string) => wrapper.findAll('button').find((item) => item.text().trim() === name)!
+  try {
+    await button('新增配置项').trigger('click')
+    await flushPromises()
+    const panel = wrapper.get('section[aria-label="新增配置项"]')
+    const lines = () => panel.findAll('.config-add-item')
+    await lines()[0]!.get('input[aria-label="配置键"]').setValue('9_BAD')
+    await button('再添加一项').trigger('click')
+    await lines()[1]!.get('input[aria-label="配置键"]').setValue('APP_CONF')
+    await button('再添加一项').trigger('click')
+    await lines()[2]!.get('input[aria-label="配置键"]').setValue('APP_CONF')
+    // A file item gets its file name and mount path on a second line.
+    expect(lines()[1]!.find('input[aria-label="文件名"]').exists()).toBe(false)
+    await lines()[1]!.get('input[aria-label="用途"]').trigger('click')
+    await flushPromises()
+    const fileOptions = wrapper.findAllComponents({ name: 'ElOption' }).filter(option => option.props('value') === 'file')
+    await fileOptions[1]!.trigger('click')
+    await flushPromises()
+    expect(lines()[1]!.find('input[aria-label="文件名"]').exists()).toBe(true)
+    await lines()[1]!.get('input[aria-label="挂载路径"]').setValue('etc/app')
+    await panel.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.post).not.toHaveBeenCalled()
+    expect(lines().map(line => line.find('[role="alert"]').text())).toEqual([
+      expect.stringContaining('配置键需以字母或下划线开头'), '请填写文件名和绝对挂载路径', '与上面的配置键重复',
+    ])
+
+    await lines()[0]!.get('input[aria-label="配置键"]').setValue('GOOD_KEY')
+    await lines()[1]!.get('input[aria-label="文件名"]').setValue('app.conf')
+    await lines()[1]!.get('input[aria-label="挂载路径"]').setValue('/etc/app')
+    await lines()[2]!.get('input[aria-label="配置键"]').setValue('')
+    await panel.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledTimes(2)
+    expect(api.post).toHaveBeenLastCalledWith(environmentConfigPath, {
+      unit_id: undefined, key: 'APP_CONF', kind: 'file', description: '', value: '', enabled: true,
+      filename: 'app.conf', mount_path: '/etc/app',
+    })
+    expect(wrapper.find('section[aria-label="新增配置项"]').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('行操作直接给出编辑与删除；恢复公共默认与复制为新配置项在编辑状态里，打开新增先离开编辑行', async () => {
+  const rows = [
+    { id: 41, key: 'ADS_GRAY', kind: 'env', value: 'pro', has_value: true, enabled: true, base_version: 3, description: '灰度发布标识',
+      groups: ['灰度'], has_common: true, inherits_common: false, can_recycle: true },
+    { id: 42, key: 'PLAIN', kind: 'env', value: 'x', has_value: true, enabled: true, base_version: 1 },
+  ]
+  vi.mocked(api.get).mockResolvedValue({ items: rows, total: rows.length })
+  vi.mocked(api.put).mockResolvedValue({})
+  vi.mocked(api.post).mockResolvedValue({})
+  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel')
+    .mockResolvedValue('confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>)
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'global' }) })
+  const wrapper = await render(component)
+  const rowFor = (key: string) => wrapper.findAll('tbody tr').find((row) => row.text().includes(key))!
+  const actionsOf = (key: string) => rowFor(key).findAll('td').at(-1)!.findAll('button').map(item => item.text().trim())
+  const button = (name: string) => wrapper.findAll('button').find((item) => item.text().trim() === name)!
+  try {
+    expect(actionsOf('ADS_GRAY')).toEqual(['编辑', '删除'])
+    expect(actionsOf('PLAIN')).toEqual(['编辑'])
+    expect(wrapper.findAll('tbody button').map(item => item.text())).not.toContain('更多')
+
+    await rowFor('ADS_GRAY').findAll('button').find(item => item.text() === '编辑')!.trigger('click')
+    await flushPromises()
+    expect(actionsOf('ADS_GRAY')).toEqual(['恢复公共默认', '复制为新配置项', '取消', '保存'])
+    await rowFor('ADS_GRAY').get('textarea[aria-label="配置值"]').setValue('changed')
+    // 新增 leaves the changed row first; keeping it keeps the panel closed.
+    await button('新增配置项').trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('section[aria-label="新增配置项"]').exists()).toBe(false)
+    expect(rowFor('ADS_GRAY').find('textarea[aria-label="配置值"]').exists()).toBe(true)
+    await button('新增配置项').trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(rowFor('ADS_GRAY').find('textarea[aria-label="配置值"]').exists()).toBe(false)
+    expect(wrapper.find('section[aria-label="新增配置项"]').exists()).toBe(true)
+    await button('取消').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('section[aria-label="新增配置项"]').exists()).toBe(false)
+
+    await rowFor('ADS_GRAY').findAll('button').find(item => item.text() === '编辑')!.trigger('click')
+    await flushPromises()
+    await button('恢复公共默认').trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith(environmentConfigPath + '/41', { base_version: 3, inherit_common: true })
+    expect(rowFor('ADS_GRAY').find('textarea[aria-label="配置值"]').exists()).toBe(false)
+
+    // A copy opens the panel on the row's settings under a new key.
+    await rowFor('ADS_GRAY').findAll('button').find(item => item.text() === '编辑')!.trigger('click')
+    await flushPromises()
+    await button('复制为新配置项').trigger('click')
+    await flushPromises()
+    const line = wrapper.get('section[aria-label="新增配置项"] .config-add-item')
+    expect(line.get<HTMLInputElement>('input[aria-label="配置键"]').element.value).toBe('ADS_GRAY_COPY')
+    expect(button('保存').attributes('disabled')).toBeUndefined()
+    await wrapper.get('section[aria-label="新增配置项"] form').trigger('submit')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith(environmentConfigPath, {
+      unit_id: undefined, key: 'ADS_GRAY_COPY', kind: 'env', description: '灰度发布标识', value: 'pro', enabled: true, groups: ['灰度'],
+    })
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('部署单元的敏感配置新增：密码输入、无分组，引用随值写入', async () => {
+  vi.mocked(api.get).mockImplementation((async (path: string) =>
+    path.endsWith('/app-bindings') ? { projects, apps, units, namespaces } : { items: [], total: 0 }
+  ) as typeof api.get)
+  vi.mocked(api.post).mockResolvedValue({})
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'sensitive' }) })
+  const wrapper = await render(component, { unit_id: 5 }, ['service.config', 'secret.manage'])
+  const button = (name: string) => wrapper.findAll('button').find((item) => item.text().trim() === name)!
+  try {
+    expect(wrapper.find('#config-unit').exists()).toBe(true)
+    await button('新增配置项').trigger('click')
+    await flushPromises()
+    const line = wrapper.get('section[aria-label="新增配置项"] .config-add-item')
+    expect(line.get('input[aria-label="敏感值"]').attributes('type')).toBe('password')
+    expect(line.find('[aria-label="分组"]').exists()).toBe(false)
+    await line.get('input[aria-label="配置键"]').setValue('UNIT_TOKEN')
+    await wrapper.get('section[aria-label="新增配置项"] form').trigger('submit')
+    await flushPromises()
+    expect(api.post).not.toHaveBeenCalled()
+    expect(line.get('[role="alert"]').text()).toBe('请填写敏感值')
+    await line.get('input[aria-label="敏感值"]').setValue('s3cret')
+    await wrapper.get('section[aria-label="新增配置项"] form').trigger('submit')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith(environmentConfigPath, {
+      unit_id: 5, key: 'UNIT_TOKEN', kind: 'secret_env', description: '', value: 's3cret', enabled: true, referenced: true,
+    })
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('证书配置：上传证书、导入、导出、批量修改平铺；行内编辑描述与分组，重新上传在编辑状态里', async () => {
+  const certificates = [
+    { id: 4, name: 'tls.pem', kind: 'x509', metadata_version: 2, description: '入口证书', config_group: '入口', filename: 'tls.pem', size: 10 },
+    { common_key: 'ca.pem', name: 'ca.pem', kind: 'file', is_common: true, pending_upload: true, metadata_version: 0 },
+  ]
+  vi.mocked(api.get).mockImplementation((async (path: string) =>
+    path.endsWith('/app-bindings') ? { projects, apps, units, namespaces } : { items: certificates, total: certificates.length }
+  ) as typeof api.get)
+  vi.mocked(api.put).mockResolvedValue({})
+  const component = defineComponent({ render: () => h(EnvironmentSystemConfig, { environmentId: 7, view: 'certificates' }) })
+  const wrapper = await render(component, {}, ['environment.config', 'certificate.view', 'certificate.manage', 'secret.view'])
+  const rowFor = (name: string) => wrapper.findAll('tbody tr').find((row) => row.text().includes(name))!
+  const actionsOf = (name: string) => rowFor(name).findAll('td').at(-1)!.findAll('button').map(item => item.text().trim())
+  const button = (name: string) => wrapper.findAll('button').find((item) => item.text().trim() === name)!
+  try {
+    expect(wrapper.get('.table-actions').findAll('button').map(item => item.text().trim())).toEqual(['上传证书', '导入', '导出', '批量修改'])
+    expect(actionsOf('tls.pem')).toEqual(['编辑', '删除'])
+    expect(actionsOf('ca.pem')).toEqual(['上传文件'])
+    expect(wrapper.findAll('button').map(item => item.text().trim())).not.toContain('更多')
+
+    await rowFor('tls.pem').findAll('button').find(item => item.text() === '编辑')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(actionsOf('tls.pem')).toEqual(['重新上传', '下载原文件', '取消', '保存'])
+    await rowFor('tls.pem').get('input[aria-label="证书描述"]').setValue('新的说明')
+    await rowFor('tls.pem').get('input[aria-label="证书分组"]').setValue('网关')
+    await button('保存').trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith('/api/environments/7/certificates/batch', {
+      items: [{ id: 4, metadata_version: 2 }], group: '网关', description: '新的说明',
+    })
+
+    await rowFor('tls.pem').findAll('button').find(item => item.text() === '编辑')!.trigger('click')
+    await flushPromises()
+    await button('重新上传').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="dialog"]').attributes('aria-label')).toBe('重新上传证书')
+    expect(rowFor('tls.pem').find('input[aria-label="证书描述"]').exists()).toBe(false)
   } finally {
     wrapper.unmount()
   }

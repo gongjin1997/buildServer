@@ -1,4 +1,4 @@
--- Descriptions and reference values of the XAC global presets (xac_app_config_t: sys-global-config.csv and
+-- Descriptions and reference values of the global presets (the application config presets sys-global-config.csv and
 -- sys-extend-global-config.csv) for keys already in common_render_keys. A reference value is offered while an
 -- administrator fills the key in and is never rendered on its own.
 UPDATE common_render_keys SET
@@ -309,7 +309,6 @@ UPDATE common_render_keys SET
   WHEN 'guomi.gmtls.enabled' THEN 'false'
   WHEN 'guomi.hmac.enabled' THEN 'false'
   WHEN 'his.platform.endpoint' THEN 'https://example.com/'
-  WHEN 'his.platform.iam.account' THEN 'xac'
   WHEN 'liveEvent.deliver.attr' THEN 'x-renter-id'
   WHEN 'liveEvent.deliver.enabled' THEN 'true'
   WHEN 'liveEvent.enabled' THEN 'true'

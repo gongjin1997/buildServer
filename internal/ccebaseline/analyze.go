@@ -357,7 +357,7 @@ func (a *analyzer) promote() {
 			a.plan.Fields = append(a.plan.Fields, promoteFields(fs, ScopeEnvironment))
 			continue
 		}
-		// 共享配置文件（global/iac）的属性：挂载该文件且采集完整的 DU 全部同值时按环境级登记一次（XAC 全局配置），
+		// 共享配置文件（global/iac）的属性：挂载该文件且采集完整的 DU 全部同值时按环境级登记一次（全局配置），
 		// 不在每个应用下重复登记。采集不完整的 DU 可能被 custom 覆盖，仍按 DU 保留待确认。
 		if len(families[semanticKey]) == 1 && sharedFileFamily(family) {
 			confirmed, pending := []Field{}, []Field{}

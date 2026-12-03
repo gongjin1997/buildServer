@@ -103,6 +103,10 @@ func (s *Server) OpenAPI() store.Row {
 			}
 		case "/api/bindings/batch":
 			responseType = "BindingBatchResult"
+		case "/api/bindings/{id}":
+			if r.Method == "PUT" {
+				responseType = "BindingUpdated"
+			}
 		case "/api/users/initial-password":
 			responseType = "AccountPasswordStatus"
 		case accountImportBase + "template", "/api/audit/export":
@@ -150,6 +154,8 @@ func (s *Server) OpenAPI() store.Row {
 			}
 		case "/api/environments/{id}/resource-slots/{slot}":
 			responseType = "ResourceSlotChange"
+		case "/api/environments/{id}/checks/run":
+			responseType = "EnvironmentCheckRun"
 		case "/api/environments/{id}/system-config/batch", "/api/environments/{env}/certificates/batch":
 			responseType = "SystemFieldsSaved"
 		}

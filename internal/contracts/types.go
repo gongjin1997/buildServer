@@ -50,7 +50,7 @@ type Environment struct {
 	ERPBaseImage           string `json:"erp_base_image"`
 	ERPBaseRegistryID      *int64 `json:"erp_base_registry_id"`
 	ERPBaseRegistryVersion *int64 `json:"erp_base_registry_version"`
-	// XAC identity of the environment (D-15): architecture, slice and docker env feed DU naming and paths.
+	// Delivery identity of the environment (D-15): architecture, slice and docker env feed DU naming and paths.
 	Arch                  string `json:"arch,omitempty"`
 	Slice                 string `json:"slice,omitempty"`
 	DockerEnv             string `json:"docker_env,omitempty"`
@@ -146,7 +146,7 @@ type ConfigSet struct {
 	Entries   []ConfigEntry `json:"entries"`
 }
 
-// CatalogBinding names the bound object, as in XAC: there is no version (older clients' version and keep are ignored).
+// CatalogBinding names the bound object: there is no version (older clients' version and keep are ignored).
 type CatalogBinding struct {
 	ID    int64  `json:"id"`
 	Type  string `json:"type"`
@@ -231,6 +231,8 @@ func Schemas() map[string]any {
 	types = append(types, ReleasePlan{}, ManifestDependency{}, ManifestDiagnostic{}, ReleaseStep{}, RollbackPreview{}, RollbackDeployment{}, ReleaseDetail{}, ApprovalRecord{}, ApprovalDecisionResult{}, RenderManifestRequest{}, RenderManifestResult{}, DeploymentResume{}, DeploymentResolve{})
 	types = append(types, AccountPasswordStatus{}, AccountImportRow{}, AccountImportPreview{}, ImportedAccount{}, AccountImportResult{}, AccountCreate{}, AccountRecord{}, LiveSettingsView{}, LiveSecuritySettingsView{}, LiveSecuritySettingsUpdate{})
 	types = append(types, AccountSummary{}, AccountListItem{}, AccountPage{}, AccountPasswordReset{}, AccountPasswordResetResult{}, BindingWrite{}, GrantLimits{}, BindingSkipped{}, BindingCreated{}, BindingUpdate{}, AccessGrant{}, AccessSummary{}, BindingBatch{}, BindingBatchSkipped{}, BindingBatchResult{})
+	types = append(types, BindingGrant{}, BindingChange{}, BindingUpdated{})
+	types = append(types, EnvironmentCheckItem{}, EnvironmentCheckRun{})
 	types = append(types, RecycleTarget{}, RecycleRequest{}, RecycleObject{}, RecycleCandidate{}, RecycleBlocker{}, RecyclePreview{}, RecycleTypeCount{}, RecycleRecord{}, RecyclePage{}, RecycleResult{}, RestoreRequest{}, RestorePreview{}, RestoreTargetCheck{})
 	for _, v := range types {
 		t := reflect.TypeOf(v)
@@ -247,9 +249,12 @@ func Schemas() map[string]any {
 	out["AccountPasswordResetResult"].(map[string]any)["properties"].(map[string]any)["mode"] = map[string]any{"type": "string", "enum": []string{"generate", "default", "manual"}}
 	out["AccountPasswordResetResult"].(map[string]any)["properties"].(map[string]any)["password"] = map[string]any{"type": "string", "format": "password", "description": "仅 generate 方式返回一次"}
 	out["BindingWrite"].(map[string]any)["properties"].(map[string]any)["subject_ids"] = map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "maxItems": 100, "description": "批量授权；已有同一授权的账号会跳过"}
+	out["BindingWrite"].(map[string]any)["properties"].(map[string]any)["grants"] = map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/BindingGrant"}, "maxItems": 20, "description": "一次授予多个角色，账号、有效期与说明共用；与 role、scope_type、scope_id、scope_ids、limits 二选一"}
 	out["BindingUpdate"].(map[string]any)["properties"].(map[string]any)["expires_at"] = map[string]any{"type": "string", "format": "date-time", "nullable": true, "description": "空串或 null 表示长期有效"}
+	out["BindingUpdate"].(map[string]any)["properties"].(map[string]any)["limits"] = map[string]any{"$ref": "#/components/schemas/GrantLimits", "nullable": true, "description": "省略表示不变；null 或空对象表示不限定"}
 	out["NamespaceCandidate"].(map[string]any)["properties"].(map[string]any)["kind"] = map[string]any{"type": "string", "enum": []string{"associated", "associate", "register"}}
 	out["EnvironmentNamespaceRegistrationWrite"].(map[string]any)["properties"].(map[string]any)["mode"] = map[string]any{"type": "string", "enum": []string{"discover", "manual"}}
+	out["EnvironmentCheckItem"].(map[string]any)["properties"].(map[string]any)["status"] = map[string]any{"type": "string", "enum": []string{"success", "failed", "skipped"}}
 	return out
 }
 func schema(t reflect.Type, root bool) map[string]any {

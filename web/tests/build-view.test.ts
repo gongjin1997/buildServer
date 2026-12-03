@@ -116,7 +116,7 @@ it('版本读取失败时显示错误信息，不展示冗余版本与连接提�
   // With nothing chosen yet the page asks the server to locate the organization holding the image; when that read
   // fails the default stays selected.
   expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('locate=1') && path.includes('environment_id=3'))).toBe(true)
-  expect(view.get('[aria-label="推送仓库与组织"]').element.closest('.el-select')?.textContent).toContain('开发仓库 / team（默认）')
+  expect(view.get('[aria-label="推送仓库与组织"]').element.closest('.el-select')?.textContent).toBe('开发仓库 / team')
 })
 
 it('ERP 单环境首次加载 build-targets 复用随附目标，不发起二次往返', async () => {
@@ -173,8 +173,44 @@ it('默认组织没有应用镜像时自动选用有镜像的组织并说明，�
   await hint.get('button').trigger('click')
   await flushPromises()
   expect(view.find('.locate-hint').exists()).toBe(false)
-  expect(view.get('[aria-label="推送仓库与组织"]').element.closest('.el-select')?.textContent).toContain('开发仓库 / team（默认）')
+  expect(view.get('[aria-label="推送仓库与组织"]').element.closest('.el-select')?.textContent).toBe('开发仓库 / team')
   expect(vi.mocked(request).mock.calls.some(([path]) => path.includes('organization=team') && path.includes('registry_version=5'))).toBe(true)
+})
+
+it('推送仓库与组织只列出仓库和组织，未设置默认方式的应用按全量构建，全量排在累加之前', async () => {
+  query.project_id = '1'
+  query.app_id = '2'
+  query.environment_id = '3'
+  const environment = { id: 3, name: '测试环境', tier: 'test', erp_base_image: 'registry.example/sdk/base:8' }
+  const items = [
+    { id: 4, name: '开发仓库', organization: 'team', version: 5, default: true, endpoint: 'https://registry.example' },
+    { id: 4, name: '开发仓库', organization: 'beta', version: 5, endpoint: 'https://registry.example' },
+  ]
+  const { default_mode: _, ...unset } = app
+  vi.mocked(api.get).mockImplementation(async (path, params) => {
+    if (path === '/api/apps') return page([{ ...unset, build_profile: 'erp' }])
+    if (path.endsWith('/build-targets')) return { environment, items }
+    return catalog(path, params)
+  })
+  vi.mocked(request).mockImplementation(async path => {
+    if (path.endsWith('/build-targets')) return { environments: [environment] }
+    if (path.includes('locate=1')) return { ...plan, tags: ['1.2.0'], latest: '1.2.0', new_tag: '1.2.1', registry_id: 4, registry_version: 5,
+      organization: 'beta', organization_source: 'located', default_organization: 'team',
+      searched_organizations: [{ organization: 'team', status: 'empty' }, { organization: 'beta', status: 'found', latest: '1.2.0' }] }
+    return { ...plan, mode: 'full', requested_mode: 'full', tags: [], latest: '', new_tag: '1.0.0' }
+  })
+  await start()
+  expect(selector('推送仓库与组织').findAllComponents({ name: 'ElOption' }).map(option => option.props('label'))).toEqual(['开发仓库 / team', '开发仓库 / beta'])
+  expect(view.get('[aria-label="推送仓库与组织"]').element.closest('.el-select')?.textContent).toBe('开发仓库 / beta')
+  expect(view.text()).not.toMatch(/（默认）|有此镜像/)
+  expect(view.get('.locate-hint').text()).toContain('已自动选择 beta')
+  expect(view.findAll('.build-modes .el-radio-button').map(option => option.text())).toEqual(['全量构建', '累加构建'])
+  expect(view.get<HTMLInputElement>('input[type="radio"][value="full"]').element.checked).toBe(true)
+  expect(view.find('[aria-label="指定基线"]').exists()).toBe(false)
+  selectFiles({ name: 'orders.jar', contents: 'app' })
+  await button('预览计划').trigger('click')
+  await flushPromises()
+  expect(vi.mocked(request).mock.lastCall?.[1]?.data).toMatchObject({ mode: 'full', organization: 'beta' })
 })
 
 it('基础镜像连接正常时精简展示，缺失时阻止预览并保留环境配置入口', async () => {

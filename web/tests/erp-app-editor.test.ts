@@ -52,6 +52,8 @@ it('按三个步骤创建 ERP 应用，并在确认前显示项目、仓库和�
     expect((view.get('input[placeholder="请输入镜像仓库名称"]').element as HTMLInputElement).value).toBe('orders')
     await button('下一步').trigger('click')
     expect(view.get('h2').text()).toBe('确认创建')
+    expect(view.text()).toContain('全量构建')
+    expect(view.text()).not.toContain('累加构建')
     expect(view.text()).toContain('结算项目')
     expect(view.text()).toContain('orders')
     expect(view.text()).toContain('ARM64')
@@ -68,7 +70,7 @@ it('按三个步骤创建 ERP 应用，并在确认前显示项目、仓库和�
     await button('确认创建').trigger('click')
     await flushPromises()
     expect(api.post).toHaveBeenCalledWith('/api/apps', expect.objectContaining({
-      name: '结算应用', project_id: 1, repository: 'orders', platform: 'linux/arm64',
+      name: '结算应用', project_id: 1, repository: 'orders', platform: 'linux/arm64', default_mode: 'full',
     }), { 'Idempotency-Key': expect.any(String) })
     expect(vi.mocked(api.post).mock.lastCall?.[1]).not.toHaveProperty('base_image')
     expect(replace).toHaveBeenCalledWith('/apps/7')

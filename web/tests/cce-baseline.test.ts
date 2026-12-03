@@ -392,7 +392,7 @@ it('父页面只在“更多”菜单显示铺底入口，真实点击进入并�
   const { view, router } = await renderEnvironment(['platform.admin', 'environment.config'], undefined, 'global')
   expect(router.currentRoute.value.query).toMatchObject({ tab: 'config', panel: 'global' })
   expect(view.find('input[type=file]').exists()).toBe(false)
-  expect(view.get('[aria-label="环境交付主线"]').text()).not.toContain('CCE / XAC')
+  expect(view.get('[aria-label="环境交付主线"]').text()).not.toContain('CCE 基线')
   await view.get('button[aria-label="更多环境操作"]').trigger('click')
   await flushPromises()
   const menu = new DOMWrapper(document.body)

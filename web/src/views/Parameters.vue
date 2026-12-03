@@ -106,7 +106,7 @@ async function select(value: LegacyFields) {
 }
 function add() {
   const f = field(selected.value || '')
-  if (f.key) draft.value.entries.push({ key: f.key, value: f.default, locked: false })
+  if (f.key) draft.value.entries.push({ key: f.key, value: f.default })
   selected.value = undefined
 }
 async function save() {
@@ -188,12 +188,6 @@ async function remove() {
             aria-label="参数值"
           />
           <el-input v-else v-model="entry.value" :maxlength="field(entry.key).constraints?.max_length" :disabled="!canSave || busy" aria-label="参数值" />
-          <el-switch
-            v-model="entry.locked"
-            :disabled="!canSave || busy"
-            active-text="锁定"
-            inactive-text="可覆盖"
-          />
           <el-button
             v-if="canSave"
             :disabled="busy"

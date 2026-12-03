@@ -430,7 +430,7 @@ function toggleSources(key: string) {
       <div class="panel-heading"><h3>已导入基线</h3><el-button :loading="loading" :disabled="busy === 'apply'" @click="loadBaseline">刷新基线</el-button></div>
       <p v-if="loadError" role="alert" class="text-danger">{{ loadError }}</p>
       <p v-if="loading" role="status">正在加载基线…</p>
-      <p v-else-if="loaded && !baseline">当前环境尚未导入 CCE / XAC 基线。</p>
+      <p v-else-if="loaded && !baseline">当前环境尚未导入 CCE 基线。</p>
       <template v-if="baseline && plan">
         <dl class="baseline-metadata">
           <div><dt>基线记录</dt><dd>#{{ baseline.id }}</dd></div>

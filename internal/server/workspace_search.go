@@ -30,11 +30,13 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 		id = 0
 	}
 
-	allEnvironments := globalEnvironmentVisible(q.User)
-	environmentQuery := "SELECT e.id,e.name,e.code FROM environments e"
+	// Every environment, production included, without a per-namespace check; otherwise environments are matched
+	// through their namespaces, and production ones need production.view.
+	allEnvironments := globalEnvironmentVisible(q.User, "prod")
+	environmentQuery := "SELECT e.id,e.name,e.code,e.tier FROM environments e"
 	if !allEnvironments {
-		environmentQuery = `SELECT e.id,e.name,e.code,n.id AS namespace_id FROM environments e
-			JOIN namespaces n ON n.environment_id=e.id AND n.deleted_at IS NULL`
+		environmentQuery = `SELECT e.id,e.name,e.code,e.tier,n.id AS namespace_id FROM environments e
+			LEFT JOIN namespaces n ON n.environment_id=e.id AND n.deleted_at IS NULL`
 	}
 	environmentQuery += ` WHERE e.deleted_at IS NULL AND (e.id=$1 OR e.name ILIKE $2 ESCAPE '!' OR e.code ILIKE $2 ESCAPE '!') ORDER BY CASE WHEN e.id=$1 THEN 0 ELSE 1 END, LOWER(e.name), e.id LIMIT 200 OFFSET $3`
 
@@ -54,7 +56,12 @@ func (s *Server) workspaceSearch(q *Request) (any, error) {
 			func(r store.Row) bool { return q.User.In("project", store.Int(r["project_id"]), "app.view") }},
 		{contracts.WorkspaceSearchEnvironment, environmentQuery,
 			func(r store.Row) bool {
-				return allEnvironments || q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view")
+				if allEnvironments {
+					return true
+				}
+				id := store.Int(r["id"])
+				return q.User.SeesProduction("environment", id) && (globalEnvironmentVisible(q.User, r["tier"]) ||
+					r["namespace_id"] != nil && q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view"))
 			}},
 		{contracts.WorkspaceSearchService, `SELECT s.id,s.name,s.project_id,s.namespace_id,
 			p.name AS project_name,n.name AS namespace_name,e.id AS environment_id,e.name AS environment_name

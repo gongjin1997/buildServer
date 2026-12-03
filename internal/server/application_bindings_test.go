@@ -84,12 +84,12 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 			t.Fatal(r["missing"])
 		}
 	}
-	// A unit follows XAC's image package, whose Ingress needs the environment's ELB: until one is selected the unit
+	// A unit follows the reference platform's image package, whose Ingress needs the environment's ELB: until one is selected the unit
 	// reports the entry as missing.
 	unit := hit("GET", url(primary), nil, 200)
 	gap := hit("PUT", url(primary), store.Row{"base_version": unit["version"], "bindings": []any{store.Row{"resource_id": resource["id"], "alias": "MAIN"}}}, 200)
 	if store.Bool(gap["ready"]) || !strings.Contains(store.JSON(gap["missing"]), "ELB") {
-		t.Fatal("an XAC unit without an ELB must report its missing ingress entry", gap["missing"])
+		t.Fatal("a standard-layout unit without an ELB must report its missing ingress entry", gap["missing"])
 	}
 	elb := hit("POST", "/api/resources", store.Row{"type": "elb", "scope_type": "environment", "scope_id": env, "name": "entry", "attributes": store.Row{"instance_id": "elb-id-1", "elb_class": "performance", "ingress_class": "cce", "port": 443}}, 200)
 	request := hit("GET", base+"/resource-request", nil, 200)
@@ -157,7 +157,7 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 		return store.JSON(redactObjects(os))
 	}
 	hit("POST", fields, store.Row{"key": "TEAM_FLAG", "kind": "env", "value": "env-only", "enabled": true}, 200)
-	// Following XAC, a configuration key reaches the container when the unit's artifact references it or, as here,
+	// Following the reference platform, a configuration key reaches the container when the unit's artifact references it or, as here,
 	// when the application template declares it as a runtime parameter.
 	appTemplate := hit("GET", base+"/app-bindings/"+store.String(aid)+"/template", nil, 200)
 	hit("PUT", base+"/app-bindings/"+store.String(aid)+"/template", store.Row{"base_version": appTemplate["version"], "workload_kind": "Deployment", "required_resources": []string{"endpoint"}, "required_params": []string{"TEAM_FLAG"}, "secret_refs": []string{}, "certificate_refs": []any{}}, 200)
@@ -166,12 +166,12 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 	if strings.Contains(objects(primary), "env-only") || !strings.Contains(objects(worker), "env-only") {
 		t.Fatal("显式空值或环境继承")
 	}
+	// Configuration has no lock (2026-12-03): the environment cannot stop a unit's own value, and a locked flag is ignored.
 	set("TEAM_FLAG", 0, "global", store.Row{"locked": true}, 200)
-	if !strings.Contains(objects(primary), "env-only") {
-		t.Fatal("锁定未生效")
+	set("TEAM_FLAG", primary, "unit", store.Row{"value": "unit-own"}, 200)
+	if !strings.Contains(objects(primary), "unit-own") || !strings.Contains(objects(worker), "env-only") {
+		t.Fatal("部署单元的值应覆盖环境值")
 	}
-	set("TEAM_FLAG", primary, "unit", store.Row{"value": "incorrect"}, 409)
-	set("TEAM_FLAG", 0, "global", store.Row{"locked": false}, 200)
 	set("TEAM_FLAG", primary, "unit", store.Row{"inherit": true}, 200)
 	// A service created with the old inheritance flag can move one field into the new unit editor.
 	if _, err = store.Insert(ctx, s.DB.SQL, "parameter_sets", store.Row{"scope_type": "service", "scope_id": primary, "entries": store.JSON([]any{store.Row{"key": "replicas", "value": 2}}), "version": 1, "inherit_enabled": true, "updated_at": now()}); err != nil {
@@ -179,7 +179,7 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 	}
 	hit("POST", fields, store.Row{"key": "image.deploy.replicas", "unit_id": primary, "kind": "env", "value": "0", "enabled": true}, 200)
 	hit("POST", fields, store.Row{"key": "service.enabled", "unit_id": primary, "kind": "env", "value": "false", "enabled": true}, 200)
-	// XAC's Ingress routes to the unit's Service, so a unit without a Service also switches its Ingress off.
+	// the reference platform's Ingress routes to the unit's Service, so a unit without a Service also switches its Ingress off.
 	hit("POST", fields, store.Row{"key": "ingress.enabled", "unit_id": primary, "kind": "env", "value": "false", "enabled": true}, 200)
 	if !strings.Contains(objects(primary), `"replicas":0`) || strings.Contains(objects(primary), `"kind":"Service"`) || strings.Contains(objects(primary), `"kind":"Ingress"`) {
 		t.Fatal("零副本与禁用 Service 应进入渲染")
@@ -204,7 +204,7 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 	}
 	hit("GET", otherURL+"/certificates/"+store.String(cert["id"]), nil, 404)
 	hit("GET", "/api/certificates/"+store.String(cert["id"]), nil, 404)
-	// A mount names the certificate, as XAC's 证书配置 does: after a re-upload it carries the new file.
+	// A mount names the certificate, as the reference platform's 证书配置 does: after a re-upload it carries the new file.
 	first := hit("GET", url(primary), nil, 200)
 	if store.Int(store.Object(store.Array(first["certificates"])[0])["version"]) != 2 {
 		t.Fatal("证书挂载应使用证书当前文件", first["certificates"])

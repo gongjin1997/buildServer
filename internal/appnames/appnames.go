@@ -1,4 +1,4 @@
-// Package appnames 解析“应用名 [（别名）] 中文名称”对照文本。应用编辑、批量导入与 CCE/XAC 铺底共用同一解析规则。
+// Package appnames 解析“应用名 [（别名）] 中文名称”对照文本。应用编辑、批量导入与 CCE 铺底共用同一解析规则。
 package appnames
 
 import (

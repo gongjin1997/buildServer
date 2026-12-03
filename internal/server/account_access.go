@@ -100,6 +100,10 @@ func (s *Server) accessSummary(q *Request, user store.Row) (contracts.AccessSumm
 			continue
 		}
 		set := limitedPermissions(role.EffectivePermissions(), parsed[i])
+		// A grant bound on a production environment or namespace also shows that production target (access.LoadFrom).
+		if grant.Production && (scope == "environment" || scope == "namespace") {
+			set["production.view"] = true
+		}
 		grant.Capabilities = permissionLabels(set)
 		if grant.Production {
 			blocked := map[string]bool{}

@@ -3,9 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"log/slog"
-	"net/url"
 	"regexp"
 	"strings"
 
@@ -85,7 +83,7 @@ func requirements(raw any, platform string) []requirement {
 		index[key] = len(result)
 		result = append(result, requirement{Key: key, Type: typ, Name: name, Label: label, Required: required, Hint: hints[typ], Actions: resourceActions(typ)})
 	}
-	// Platform presets follow XAC's resource types: there is no image pull secret item. Workloads reference the
+	// Platform presets follow the reference platform's resource types: there is no image pull secret item. Workloads reference the
 	// secret named by the deployment parameter image.pull_secret (default-secret, which CCE creates in every
 	// namespace); an environment can still declare image_secret explicitly.
 	for _, t := range []string{"cluster", "namespace", "swr", "elb", "elb_certificate", "nginx", "gauss_cluster", "gauss_db", "redis", "etcd", "kafka", "mqs", "obs", "iam_endpoint"} {
@@ -127,7 +125,7 @@ func (s *Server) requirementCandidates(q *Request, env int64) (map[string][]stor
 		visibleClusters[store.Int(n["cluster_id"])] = true
 		out["namespace"] = append(out["namespace"], n)
 	}
-	clusters, e := s.DB.Query(ctx, "SELECT id,name,status,version,tiers,enabled FROM clusters WHERE deleted_at IS NULL AND enabled=TRUE AND status<>'draft' ORDER BY name,id")
+	clusters, e := s.DB.Query(ctx, "SELECT id,name,status,version,tiers,enabled,last_test_at,last_test_message FROM clusters WHERE deleted_at IS NULL AND enabled=TRUE AND status<>'draft' ORDER BY name,id")
 	if e != nil {
 		return nil, e
 	}
@@ -695,67 +693,19 @@ func (s *Server) requestRoutes() {
 			if target["id"] == nil {
 				return nil, invalid("请先选择资源")
 			}
-			status, msg := "success", "已核对登记的类型、作用域与版本"
-			typ := store.String(r["type"])
-			if typ == "cluster" || typ == "namespace" || typ == "image_secret" {
-				cid := store.Int(target["cluster_id"])
-				path := "/version"
-				if typ == "cluster" {
-					cid = store.Int(target["id"])
-				} else if typ == "namespace" {
-					path = "/api/v1/namespaces/" + url.PathEscape(store.String(target["name"]))
-				} else {
-					ns, err := s.get(q.Context(), "namespaces", store.Int(target["namespace_id"]))
-					if err != nil {
-						return nil, err
-					}
-					cid = store.Int(ns["cluster_id"])
-					path = "/api/v1/namespaces/" + url.PathEscape(store.String(ns["name"])) + "/secrets/" + url.PathEscape(store.String(target["name"]))
-				}
-				connection, err := s.DB.One(q.Context(), effectiveClusterConnection+" AND c.enabled=TRUE AND c.status<>'draft'", cid)
-				var client *delivery.KubeClient
-				if err == nil {
-					client, err = s.kubeForClusterCredential(q.Context(), store.String(connection["server"]), store.String(connection["credential"]), false)
-				}
-				if err == nil {
-					var live store.Row
-					live, err = client.Do(q.Context(), "GET", path, nil)
-					if err != nil && typ == "cluster" && kubeAPIUnavailable(err) {
-						live, err = client.Do(q.Context(), "GET", "/api/v1", nil)
-					}
-					if err == nil && typ == "image_secret" && !delivery.PullSecretValid(live) {
-						err = fmt.Errorf("对象类型或拉取配置不正确")
-					}
-				}
-				if err != nil {
-					status, msg = "failed", err.Error()
-				} else {
-					msg = "集群 API 已确认目标"
-				}
+			probe := &requirementProbe{key: store.String(r["key"]), typ: store.String(r["type"]), target: target, version: store.String(target["version"])}
+			if err := s.runRequirementProbe(q.Context(), q, probe, nil); err != nil {
+				return nil, err
 			}
-			effectiveVersion := store.String(target["version"])
-			if typ != "cluster" && typ != "namespace" && typ != "image_secret" {
-				ver := store.Int(effectiveVersion)
-				if ver <= 0 {
-					ver = store.Int(target["version"])
-				}
-				row, err := s.DB.One(q.Context(), "SELECT r.*,v.attributes FROM resource_versions v JOIN resources r ON r.id=v.resource_id WHERE r.id=$1 AND v.number=$2 AND r.deleted_at IS NULL", target["id"], ver)
-				if err != nil {
-					return nil, err
-				}
-				status, msg, _ = s.verifyRegisteredResource(q.Context(), row, ver, store.Object(row["attributes"]), nil, func(x store.Row) bool { return s.resourceAllowed(q, x, false) })
-				_, _ = s.DB.Exec(q.Context(), "UPDATE resources SET check_status=$1 WHERE id=$2 AND deleted_at IS NULL", status, target["id"])
+			if err := s.recordEnvironmentCheck(q, probe.key, target["id"], probe.version, probe.status, probe.message); err != nil {
+				return nil, err
 			}
-			_, e := store.Insert(q.Context(), s.DB.SQL, "environment_checks", store.Row{"environment_id": q.ID(), "requirement": r["key"], "target_id": target["id"], "target_version": effectiveVersion, "status": status, "message": msg, "checked_by": q.User.ID(), "checked_at": now()})
-			if e != nil {
-				return nil, e
-			}
-			s.pruneEnvironmentChecks(q.Context(), q.ID(), store.String(r["key"]))
 			q.Audit("environment.resource.check", q.ID())
-			return store.Row{"status": status, "message": msg}, nil
+			return store.Row{"status": probe.status, "message": probe.message}, nil
 		}
 		return nil, invalid("选择的资源要求不存在")
 	})
+	s.Handle("POST", "/api/environments/{id}/checks/run", "environment.config", false, false, s.runEnvironmentChecks)
 }
 
 // pruneEnvironmentChecks keeps the latest 20 checks of a requirement; older history has no reader.

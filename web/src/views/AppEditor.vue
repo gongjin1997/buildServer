@@ -31,7 +31,7 @@ const draft = ref<LegacyFields>({
   organization: '',
   tier_organizations: { dev: '', test: '', prod: '' },
   tier_repositories: { dev: '', test: '', prod: '' },
-  default_mode: 'incremental',
+  default_mode: 'full',
   initial_tag: '1.0.0',
   max_layers: 100,
   platform: 'linux/arm64',

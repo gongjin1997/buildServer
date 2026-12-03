@@ -184,7 +184,7 @@ func (s *Server) prepareImageRelease(ctx context.Context, service, jobID int64, 
 		artifact["source_image"] = image
 	}
 	var objects []store.Row
-	inputs := store.Row{"config_policy": "xac-v1", "service_id": svc["id"], "revision_id": svc["current_revision_id"]}
+	inputs := store.Row{"config_policy": delivery.ConfigPolicy, "service_id": svc["id"], "revision_id": svc["current_revision_id"]}
 	if spec["mode"] == "image_only" {
 		objects = []store.Row{imageOnlyObject(svc, ns, store.Object(spec["target"]), image)}
 	} else {
@@ -240,7 +240,7 @@ func (s *Server) readReleaseManifest(ctx context.Context, deployment int64) ([]s
 	if store.Int(inputs["release_plan_version"]) > 0 && r["checksum"] != releaseChecksum(objects, inputs) {
 		return nil, nil, conflict("固定发布快照校验失败")
 	}
-	if inputs["config_policy"] != "xac-v1" {
+	if !levelsSnapshot(inputs) {
 		objects, err = s.restoreLegacySnapshot(ctx, objects, inputs)
 	}
 	return objects, inputs, err

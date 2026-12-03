@@ -14,13 +14,14 @@ import (
 	"strings"
 	"testing"
 
+	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
 
-// A unit created in an environment renders XAC 1.6.4's k8s packages: its own production-config with only the
+// A unit created in an environment renders the standard 1.6.4 k8s packages: its own production-config with only the
 // parameters its artifact references, its properties, the runtime ConfigMap of configmap.mustache, a NodePort
 // Service with the https port under TLS_ENABLE and an ELB Ingress. The namespace-shared package is not used.
-func TestXACUnitRendersXACPackages(t *testing.T) {
+func TestStandardUnitRendersStandardPackages(t *testing.T) {
 	s, old, _, cookie, _ := deploymentFixture(t, false)
 	ctx := context.Background()
 	legacy, err := s.service(ctx, old)
@@ -35,7 +36,7 @@ func TestXACUnitRendersXACPackages(t *testing.T) {
 		}
 		return r
 	}
-	env := hit("POST", "/api/environments", store.Row{"name": "XAC 渲染", "code": "xac-render", "tier": "test"}, 200)["id"]
+	env := hit("POST", "/api/environments", store.Row{"name": "标准渲染", "code": "std-render", "tier": "test"}, 200)["id"]
 	base := "/api/environments/" + store.String(env)
 	nid, pid, aid := legacy["namespace_id"], legacy["project_id"], legacy["app_id"]
 	if _, err = s.DB.Exec(ctx, "UPDATE namespaces SET environment_id=$1 WHERE id=$2", env, nid); err != nil {
@@ -97,16 +98,16 @@ func TestXACUnitRendersXACPackages(t *testing.T) {
 		hit("PUT", fields+"/"+store.String(secret["id"]), store.Row{"base_version": secret["base_version"], "value": value, "enabled": true}, 200)
 	}
 
-	unit := store.Row{"name": "orders-xac", "project_id": pid, "app_id": aid, "namespace_id": nid}
+	unit := store.Row{"name": "orders-std", "project_id": pid, "app_id": aid, "namespace_id": nid}
 	preview := hit("POST", base+"/app-bindings/preview", unit, 200)
 	if !store.Bool(preview["ready"]) {
-		t.Fatal("XAC unit not ready", preview["missing"])
+		t.Fatal("standard-layout unit not ready", preview["missing"])
 	}
 	unit["preview_token"] = preview["preview_token"]
 	r = httptest.NewRequest("POST", base+"/app-bindings", bytes.NewBufferString(store.JSON(unit)))
 	r.AddCookie(cookie)
 	r.Header.Set("X-Requested-With", "XMLHttpRequest")
-	r.Header.Set("Idempotency-Key", "xac-render-unit")
+	r.Header.Set("Idempotency-Key", "std-render-unit")
 	w = httptest.NewRecorder()
 	s.ServeHTTP(w, r)
 	if w.Code != 200 {
@@ -118,8 +119,8 @@ func TestXACUnitRendersXACPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if store.Object(svc["spec"])["layout"] != "xac" {
-		t.Fatalf("a new unit must carry XAC's layout: %v", svc["spec"])
+	if store.Object(svc["spec"])["layout"] != delivery.LayoutStandard {
+		t.Fatalf("a new unit must carry the standard layout: %v", svc["spec"])
 	}
 	objects, _, err := s.render(ctx, svc, "registry.test/team/orders@sha256:"+strings.Repeat("a", 64), 0)
 	if err != nil {
@@ -131,45 +132,45 @@ func TestXACUnitRendersXACPackages(t *testing.T) {
 		byKey[objectKey(o)] = o
 		keys = append(keys, objectKey(o))
 	}
-	for _, want := range []string{"ConfigMap/orders-xac-configmap", "Secret/orders-xac-secrets", "ConfigMap/orders-xac-properties", "ConfigMap/orders-xac-production-config",
-		"Secret/orders-xac-secret-properties", "Service/orders-xac", "Deployment/orders-xac", "Ingress/orders-xac-ingress"} {
+	for _, want := range []string{"ConfigMap/orders-std-configmap", "Secret/orders-std-secrets", "ConfigMap/orders-std-properties", "ConfigMap/orders-std-production-config",
+		"Secret/orders-std-secret-properties", "Service/orders-std", "Deployment/orders-std", "Ingress/orders-std-ingress"} {
 		if byKey[want] == nil {
 			t.Fatalf("missing %s in %v", want, keys)
 		}
 	}
 	if byKey["ConfigMap/production-deploy-config"] != nil {
-		t.Fatal("an XAC unit must not use the namespace-shared package")
+		t.Fatal("a standard-layout unit must not use the namespace-shared package")
 	}
 	data := func(key, file string) string { return store.String(store.Object(byKey[key]["data"])[file]) }
-	if got := data("ConfigMap/orders-xac-production-config", "application.properties"); got != "spring.profiles.include=iac,global,custom,secret\n" {
+	if got := data("ConfigMap/orders-std-production-config", "application.properties"); got != "spring.profiles.include=iac,global,custom,secret\n" {
 		t.Fatalf("profiles: %q", got)
 	}
-	global := data("ConfigMap/orders-xac-production-config", "application-global.properties")
+	global := data("ConfigMap/orders-std-production-config", "application-global.properties")
 	if !strings.Contains(global, "ORDERS_ENDPOINT=https://orders.example.test") || strings.Contains(global, "EMPTY") || strings.Contains(global, "DU_NAME") ||
-		strings.Contains(global, "UNREFERENCED_FLAG") || strings.Contains(global, "private-fixture") || data("ConfigMap/orders-xac-production-config", "log4j2-std.xml") == "" {
+		strings.Contains(global, "UNREFERENCED_FLAG") || strings.Contains(global, "private-fixture") || data("ConfigMap/orders-std-production-config", "log4j2-std.xml") == "" {
 		t.Fatalf("application-global.properties holds only referenced parameters:\n%s", global)
 	}
-	custom := data("ConfigMap/orders-xac-properties", "application-custom.properties")
-	// EMPTY is sensitive in the catalog (XAC's secret configuration lists it), so a property using it is private.
+	custom := data("ConfigMap/orders-std-properties", "application-custom.properties")
+	// EMPTY is sensitive in the catalog (the reference platform's secret configuration lists it), so a property using it is private.
 	if !strings.Contains(custom, "orders.endpoint=${ORDERS_ENDPOINT}") || strings.Contains(custom, "db.password") || strings.Contains(custom, "lock=") {
 		t.Fatalf("application-custom.properties keeps the artifact as written:\n%s", custom)
 	}
-	runtime := store.Object(byKey["ConfigMap/orders-xac-configmap"]["data"])
-	if runtime["DU_NAME"] != "orders-xac" || runtime["SERVER_SCHEMA"] != "https" || runtime["spring.profiles.active"] != "uat" || runtime["slice_id"] == nil ||
+	runtime := store.Object(byKey["ConfigMap/orders-std-configmap"]["data"])
+	if runtime["DU_NAME"] != "orders-std" || runtime["SERVER_SCHEMA"] != "https" || runtime["spring.profiles.active"] != "uat" || runtime["slice_id"] == nil ||
 		runtime["ADS_GRAY"] != nil || runtime["UNREFERENCED_FLAG"] != nil || runtime["ORDERS_ENDPOINT"] != nil || !strings.Contains(store.String(runtime["JAVA_OPTS"]), "-Dapollo.bootstrap.enabled=false") {
 		t.Fatalf("runtime ConfigMap: %v", runtime)
 	}
-	// The Secret carries what the unit uses: artifact references and XAC's runtime inputs (RASP_SECRET), not every
+	// The Secret carries what the unit uses: artifact references and the reference platform's runtime inputs (RASP_SECRET), not every
 	// sensitive value of the environment.
-	entries := store.Object(byKey["Secret/orders-xac-secrets"]["x-swr-secret-entries"])
+	entries := store.Object(byKey["Secret/orders-std-secrets"]["x-swr-secret-entries"])
 	if entries["DB_PWD"] == nil || entries["RASP_SECRET"] == nil || entries["UNUSED_SECRET"] != nil || strings.Contains(store.JSON(redactObjects(objects)), "private-fixture") {
 		t.Fatalf("the unit's sensitive variables travel in its Secret and never in the preview: %v", slices.Sorted(maps.Keys(entries)))
 	}
-	workload := byKey["Deployment/orders-xac"]
+	workload := byKey["Deployment/orders-std"]
 	pod := podSpec(workload)
 	container := store.Object(store.Array(pod["containers"])[0])
 	env0 := store.Object(store.Array(container["env"])[0])
-	if container["name"] != "orders-xac" || env0["name"] != "ADS_GRAY" || env0["value"] != "pro" || container["imagePullPolicy"] != "Always" ||
+	if container["name"] != "orders-std" || env0["name"] != "ADS_GRAY" || env0["value"] != "pro" || container["imagePullPolicy"] != "Always" ||
 		store.Object(store.Object(container["readinessProbe"])["httpGet"])["scheme"] != "HTTPS" || store.Int(pod["terminationGracePeriodSeconds"]) != 180 {
 		t.Fatalf("workload: %s", store.JSON(container))
 	}
@@ -180,13 +181,13 @@ func TestXACUnitRendersXACPackages(t *testing.T) {
 	if !volumes["production-deploy-v"] || !volumes["app-configmap"] || !volumes["ekslog"] || len(volumes) != 4 {
 		t.Fatalf("volumes: %v", volumes)
 	}
-	ports := store.JSON(store.Object(byKey["Service/orders-xac"]["spec"])["ports"])
-	if store.Object(byKey["Service/orders-xac"]["spec"])["type"] != "NodePort" || !strings.Contains(ports, `"port":8003`) || !strings.Contains(ports, `"port":8443`) {
+	ports := store.JSON(store.Object(byKey["Service/orders-std"]["spec"])["ports"])
+	if store.Object(byKey["Service/orders-std"]["spec"])["type"] != "NodePort" || !strings.Contains(ports, `"port":8003`) || !strings.Contains(ports, `"port":8443`) {
 		t.Fatalf("service: %s", ports)
 	}
-	ingress := byKey["Ingress/orders-xac-ingress"]
+	ingress := byKey["Ingress/orders-std-ingress"]
 	annotations := store.Object(store.Object(ingress["metadata"])["annotations"])
-	if annotations["kubernetes.io/elb.id"] != "elb-id-1" || annotations["kubernetes.io/elb.port"] != "443" || !strings.Contains(store.JSON(ingress["spec"]), `"host":"orders-xac.orders-test"`) {
+	if annotations["kubernetes.io/elb.id"] != "elb-id-1" || annotations["kubernetes.io/elb.port"] != "443" || !strings.Contains(store.JSON(ingress["spec"]), `"host":"orders-std.orders-test"`) {
 		t.Fatalf("ingress: %s", store.JSON(ingress))
 	}
 }

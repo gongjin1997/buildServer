@@ -74,7 +74,9 @@ func (s *Server) service(ctx context.Context, id int64) (store.Row, error) {
 }
 func (s *Server) serviceAllowed(q *Request, r store.Row, permission string) bool {
 	if permission == "view" {
-		return q.User.In("namespace", store.Int(r["namespace_id"]), "namespace.view") || q.User.In("project", store.Int(r["project_id"]), "app.view")
+		// Project grants show an application's units everywhere except in production namespaces the account may not see.
+		nid := store.Int(r["namespace_id"])
+		return q.User.SeesProduction("namespace", nid) && (q.User.In("namespace", nid, "namespace.view") || q.User.In("project", store.Int(r["project_id"]), "app.view"))
 	}
 	// Releasing, rolling back, operating and approving can be granted for some applications only.
 	return q.User.ForApp(store.Int(r["namespace_id"]), store.Int(r["app_id"]), store.Int(r["project_id"]), permission, "")
@@ -562,8 +564,8 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		t.ArtifactRefs["JAVA_OPTS"] = true
 		t.ArtifactRefs["image.additional.java.opts"] = true
 	}
-	if delivery.IsXAC(store.Object(svc["spec"])) {
-		t.ArtifactRefs = xacUnitRefs(t.ArtifactRefs)
+	if delivery.IsStandardLayout(store.Object(svc["spec"])) {
+		t.ArtifactRefs = standardUnitRefs(t.ArtifactRefs)
 	}
 	ctx = context.WithValue(ctx, unitTargetKey{}, t)
 	config, e := s.effective(ctx, store.Int(ns["id"]), store.Int(svc["project_id"]), store.Int(svc["id"]), false)
@@ -580,22 +582,22 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		return nil, nil, err
 	}
 	specInput := store.Object(svc["spec"])
-	// A unit created with XAC's layout renders XAC's config packages, with or without an artifact (an empty one).
+	// A unit created with the standard layout renders the standard config packages, with or without an artifact (an empty one).
 	// A unit created earlier keeps its projection: the artifact with the namespace-shared package, or the shared
-	// package alone. XAC's switches are read before the projection narrows the configuration.
-	xacUnit := delivery.IsXAC(specInput) && specInput["mode"] != "image_only" && !t.Native
+	// package alone. The standard template's switches are read before the projection narrows the configuration.
+	standardUnit := delivery.IsStandardLayout(specInput) && specInput["mode"] != "image_only" && !t.Native
 	var tlsEnabled bool
 	var appID string
-	if xacUnit {
+	if standardUnit {
 		tlsEnabled, appID = unitTLS(config), unitAppID(svc, config)
 	}
 	var artifactTrace delivery.WorkloadSources
 	var artifactMissing []store.Row
-	if xacUnit || configPack != nil {
+	if standardUnit || configPack != nil {
 		project := s.projectArtifact
 		pack := configPack
-		if xacUnit {
-			project = s.projectXACArtifact
+		if standardUnit {
+			project = s.projectStandardArtifact
 			if pack == nil {
 				pack = &configartifact.Package{Global: map[string]string{}, Secret: map[string]string{}}
 			}
@@ -690,7 +692,7 @@ func (s *Server) render(ctx context.Context, svc store.Row, image string, deploy
 		}
 		finalizeFieldSources(trace, objects)
 	}
-	inputs := store.Row{"service_id": svc["id"], "revision_id": svc["current_revision_id"], "profile_version": p["version"], "config_policy": "xac-v1", "config_hash": store.Digest(config), "ingress_resources": ingressPins}
+	inputs := store.Row{"service_id": svc["id"], "revision_id": svc["current_revision_id"], "profile_version": p["version"], "config_policy": delivery.ConfigPolicy, "config_hash": store.Digest(config), "ingress_resources": ingressPins}
 	if len(configWarnings) > 0 {
 		inputs["config_warnings"] = configWarnings
 	}

@@ -64,11 +64,10 @@ func (s *Server) environmentRoutes() {
 		}
 		nsByEnv := map[int64][]store.Row{}
 		envHasVisibleNS := map[int64]bool{}
-		allVisible := globalEnvironmentVisible(q.User)
 		for _, n := range allNamespaces {
 			eid := store.Int(n["environment_id"])
 			nsByEnv[eid] = append(nsByEnv[eid], n)
-			if !allVisible && q.User.In("namespace", store.Int(n["id"]), "namespace.view") {
+			if q.User.In("namespace", store.Int(n["id"]), "namespace.view") {
 				envHasVisibleNS[eid] = true
 			}
 		}
@@ -99,7 +98,8 @@ func (s *Server) environmentRoutes() {
 		tier := q.R.URL.Query().Get("tier")
 		for _, r := range rows {
 			eid := store.Int(r["id"])
-			if !allVisible && !envHasVisibleNS[eid] {
+			// Production environments stay out of sight without a production grant.
+			if !q.User.SeesProduction("environment", eid) || !globalEnvironmentVisible(q.User, r["tier"]) && !envHasVisibleNS[eid] {
 				continue
 			}
 			if needle != "" && !strings.Contains(strings.ToLower(store.String(r["name"])+store.String(r["code"])), needle) {
@@ -476,7 +476,7 @@ func (s *Server) environmentPlan(q *Request, m store.Row) (store.Row, error) {
 	if e != nil {
 		return nil, e
 	}
-	fields := store.Row{"code": code, "name": name, "tier": tier, "description": store.String(m["description"]), "platform": platform, "region": store.String(m["region"]), "arch": arch, "slice": slice, "docker_env": dockerEnv, "config_delivery_profile": deliveryProfile, "config_policy": "xac-v1"}
+	fields := store.Row{"code": code, "name": name, "tier": tier, "description": store.String(m["description"]), "platform": platform, "region": store.String(m["region"]), "arch": arch, "slice": slice, "docker_env": dockerEnv, "config_delivery_profile": deliveryProfile, "config_policy": delivery.ConfigPolicy}
 	if e = s.environmentERPFields(ctx, s.DB.SQL, fields, m, nil); e != nil {
 		return nil, e
 	}
@@ -579,8 +579,8 @@ func initialProfileFrom(ctx context.Context, db store.Queryer, nid int64) (store
 	if store.Int(ns["environment_id"]) == 0 {
 		return profile, nil
 	}
-	// An environment namespace hosts units with XAC's layout.
-	profile = delivery.XACProfile()
+	// An environment namespace hosts units with the standard layout.
+	profile = delivery.StandardProfile()
 	env, e := store.One(ctx, db, "SELECT preset_id,preset_version,platform FROM environments WHERE id=$1 AND deleted_at IS NULL", ns["environment_id"])
 	if e != nil {
 		return nil, e
@@ -617,8 +617,8 @@ var _ = fmt.Sprintf
 var environmentSlice = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 var environmentDockerEnv = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,64}$`)
 
-// environmentDeliveryFields reads the XAC delivery identity of an environment. Omitted fields keep the
-// stored value on update and take XAC's defaults on create (arm64, slice 000, docker_env from the tier).
+// environmentDeliveryFields reads the delivery identity of an environment. Omitted fields keep the
+// stored value on update and take the delivery defaults on create (arm64, slice 000, docker_env from the tier).
 // environmentProfileFields applies a partial update: omitted fields keep their stored values, and the
 // Older platform profiles retain their recorded scheduling defaults.
 func environmentProfileFields(m, old store.Row) (string, string, string, error) {

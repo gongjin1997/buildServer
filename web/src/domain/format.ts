@@ -67,7 +67,7 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[idx]}`;
 }
 export function formatValue(field: string, value: unknown): string {
-  if (field === "default_mode") return value === "full" ? "全量构建" : value && value !== "incremental" ? String(value) : "累加构建";
+  if (field === "default_mode") return value === "incremental" ? "累加构建" : value && value !== "full" ? String(value) : "全量构建";
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "是" : "否";
   if (field.endsWith("_at") || field === "not_after") {

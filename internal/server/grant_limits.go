@@ -15,6 +15,15 @@ import (
 // namespaces, and a role's application-scoped permissions (release, rollback, operate, approve) may be limited to
 // some applications or projects. Views stay namespace-wide; the role's other permissions are not granted.
 func (s *Server) grantLimits(ctx context.Context, db store.Queryer, raw any, scope string, targets []int64, role access.Role) (access.Limits, error) {
+	limits, err := readLimits(raw)
+	if err != nil {
+		return limits, err
+	}
+	return limits, checkLimits(ctx, db, limits, scope, targets, role)
+}
+
+// readLimits parses limits into their stored form: positive ids, each once, sorted, so equal limits have one key.
+func readLimits(raw any) (access.Limits, error) {
 	var limits access.Limits
 	if raw == nil {
 		return limits, nil
@@ -51,16 +60,24 @@ func (s *Server) grantLimits(ctx context.Context, db store.Queryer, raw any, sco
 	if limits.Empty() {
 		return access.Limits{}, nil
 	}
+	return limits, nil
+}
+
+// checkLimits checks read limits against the grant they narrow: its scope type, targets and role.
+func checkLimits(ctx context.Context, db store.Queryer, limits access.Limits, scope string, targets []int64, role access.Role) error {
+	if limits.Empty() {
+		return nil
+	}
 	if scope != "environment" && scope != "namespace" {
-		return limits, invalid("只有环境或命名空间授权可以限定范围")
+		return invalid("只有环境或命名空间授权可以限定范围")
 	}
 	if len(limits.Namespaces) > 0 {
 		if scope != "environment" || len(targets) != 1 {
-			return limits, invalid("限定命名空间时请只选择一个环境")
+			return invalid("限定命名空间时请只选择一个环境")
 		}
 		rows, err := store.Query(ctx, db, "SELECT id FROM namespaces WHERE environment_id=$1 AND deleted_at IS NULL", targets[0])
 		if err != nil {
-			return limits, err
+			return err
 		}
 		inEnvironment := map[int64]bool{}
 		for _, row := range rows {
@@ -68,23 +85,23 @@ func (s *Server) grantLimits(ctx context.Context, db store.Queryer, raw any, sco
 		}
 		for _, id := range limits.Namespaces {
 			if !inEnvironment[id] {
-				return limits, invalid("所选命名空间不属于该环境，请刷新后重试")
+				return invalid("所选命名空间不属于该环境，请刷新后重试")
 			}
 		}
 	}
 	if limits.ByApp() {
 		if !slices.ContainsFunc(access.Sorted(role.EffectivePermissions()), func(code string) bool { return access.AppScoped[code] }) {
-			return limits, invalid("「" + role.Name + "」没有可按应用限定的权限（发布、回滚、运维或审批）")
+			return invalid("「" + role.Name + "」没有可按应用限定的权限（发布、回滚、运维或审批）")
 		}
 		for table, ids := range map[string][]int64{"apps": limits.Apps, "projects": limits.Projects} {
 			for _, id := range ids {
 				if _, err := store.One(ctx, db, "SELECT id FROM "+table+" WHERE id=$1 AND deleted_at IS NULL", id); err != nil {
-					return limits, invalid("所选应用或项目不存在，请刷新后重试")
+					return invalid("所选应用或项目不存在，请刷新后重试")
 				}
 			}
 		}
 	}
-	return limits, nil
+	return nil
 }
 
 // limitsKey tells grants of one role on one target apart by their limits ("" for an unlimited grant).
@@ -97,6 +114,11 @@ func limitsKey(limits access.Limits) string {
 
 // limitNames resolves the names the limits of listed grants refer to, in one query per kind.
 func (s *Server) limitNames(ctx context.Context, all []access.Limits) (map[string]map[int64]string, error) {
+	return limitNamesFrom(ctx, s.DB.Reader(ctx), all)
+}
+
+// limitNamesFrom is limitNames reading through db, e.g. a transaction.
+func limitNamesFrom(ctx context.Context, db store.Queryer, all []access.Limits) (map[string]map[int64]string, error) {
 	ids := map[string][]any{}
 	for _, l := range all {
 		for _, id := range l.Namespaces {
@@ -119,7 +141,7 @@ func (s *Server) limitNames(ctx context.Context, all []access.Limits) (map[strin
 		if table == "apps" {
 			column = "COALESCE(NULLIF(display_name,''),name)"
 		}
-		rows, err := s.DB.Query(ctx, "SELECT id,"+column+" AS name FROM "+table+" WHERE id IN ("+strings.Join(marks, ",")+")", list...)
+		rows, err := store.Query(ctx, db, "SELECT id,"+column+" AS name FROM "+table+" WHERE id IN ("+strings.Join(marks, ",")+")", list...)
 		if err != nil {
 			return nil, err
 		}

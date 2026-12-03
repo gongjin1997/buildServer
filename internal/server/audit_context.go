@@ -104,7 +104,7 @@ func auditContext(fields store.Row) store.Row {
 	if scope := store.String(fields["scope_type"]); slices.Contains([]string{"global", "platform", "project", "environment", "namespace", "service"}, scope) {
 		out["scope_type"] = scope
 	}
-	for _, key := range []string{"scope_id", "user_id", "actor_id", "project_id", "app_id", "environment_id", "namespace_id", "build_id", "deployment_id", "config_release_id", "recycle_batch_id", "base_version", "version", "count"} {
+	for _, key := range []string{"scope_id", "user_id", "actor_id", "project_id", "app_id", "environment_id", "namespace_id", "build_id", "deployment_id", "config_release_id", "recycle_batch_id", "base_version", "version", "count", "replaces", "replaced_by"} {
 		if n := store.Int(fields[key]); n > 0 {
 			out[key] = n
 		}

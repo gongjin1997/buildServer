@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare and explicitly import site-owned CCE/XAC baselines; never call CCE.
+"""Prepare and explicitly import site-owned CCE baselines; never call CCE.
 
 Source snapshots and generated bundles contain site configuration. Keep them out
 of Git and use a protected directory. Authentication comes from a password file.
@@ -142,7 +142,7 @@ def import_bundle(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='CCE 快照到 SWR/XAC 铺底现场包；默认只预览，--apply 才写入平台')
+    parser = argparse.ArgumentParser(description='CCE 快照到 SWR 铺底现场包；默认只预览，--apply 才写入平台')
     commands = parser.add_subparsers(dest='command', required=True)
     prepare = commands.add_parser('bundle')
     prepare.add_argument('--snapshots', required=True)

@@ -181,7 +181,7 @@
   },
   {
     "version": 10,
-    "name": "v3-xac-config-levels-environment-metadata",
+    "name": "v3-config-levels-environment-metadata",
     "sql": [
       "ALTER TABLE config_sets ADD COLUMN level TEXT NOT NULL DEFAULT 'default'",
       "UPDATE config_sets SET level = CASE WHEN scope_type='environment' THEN 'global' WHEN scope_type='service' THEN 'service' ELSE 'default' END",
@@ -191,7 +191,7 @@
       "ALTER TABLE environments ADD COLUMN platform TEXT NOT NULL DEFAULT 'kubernetes'",
       "ALTER TABLE environments ADD COLUMN region TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE environments ADD COLUMN preset_version INTEGER",
-      "ALTER TABLE environments ADD COLUMN config_policy TEXT NOT NULL DEFAULT 'xac-v1'",
+      "ALTER TABLE environments ADD COLUMN config_policy TEXT NOT NULL DEFAULT 'levels-v1'",
       "CREATE TABLE migration_reviews(id BIGSERIAL PRIMARY KEY,environment_id BIGINT REFERENCES environments(id),report TEXT NOT NULL,checksum TEXT NOT NULL,confirmed_by BIGINT REFERENCES users(id),confirmed_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL)",
       "CREATE TABLE preset_versions(id BIGSERIAL PRIMARY KEY,preset_id BIGINT REFERENCES environment_presets(id),number INTEGER NOT NULL,snapshot TEXT NOT NULL,created_by BIGINT,created_at TIMESTAMPTZ NOT NULL,CONSTRAINT uq_preset_versions UNIQUE(preset_id,number))"
     ]
@@ -481,7 +481,7 @@
   },
   {
     "version": 27,
-    "name": "cce_xac_baseline_provenance",
+    "name": "cce_baseline_provenance",
     "sql": [
       "CREATE TABLE environment_baselines (id BIGSERIAL PRIMARY KEY, environment_id BIGINT NOT NULL, source_digest TEXT NOT NULL, plan_json TEXT NOT NULL, result_json TEXT NOT NULL, created_by BIGINT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(environment_id,source_digest))",
       "CREATE INDEX environment_baselines_latest ON environment_baselines(environment_id,id DESC)"
@@ -489,7 +489,7 @@
   },
   {
     "version": 28,
-    "name": "xac_mainline_convergence_and_seeding",
+    "name": "mainline_convergence_and_seeding",
     "sql": [
       "ALTER TABLE environments ADD COLUMN arch TEXT NOT NULL DEFAULT 'arm64'",
       "ALTER TABLE environments ADD COLUMN slice TEXT NOT NULL DEFAULT '000'",
@@ -524,8 +524,8 @@
       "CREATE UNIQUE INDEX uq_environment_catalog_active ON environment_catalog(environment_id,category,key_name,level,project_id,app_id) WHERE deleted_at IS NULL",
       "CREATE TABLE config_deprecations (id BIGSERIAL PRIMARY KEY, environment_id BIGINT NOT NULL REFERENCES environments(id) ON DELETE CASCADE, key_name TEXT NOT NULL, ddl_time TIMESTAMPTZ, prompt TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', created_by BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(environment_id,key_name))",
       "CREATE INDEX idx_config_deprecations_env ON config_deprecations(environment_id,status)",
-      "INSERT INTO workload_templates(name,builtin,draft,version) VALUES ('CNNC/XAC 标准工作负载',TRUE,'{\"pre_stop_action\":\"exec\",\"java_opts_refs\":true,\"list_merge\":\"identity\",\"parameters\":[],\"objects\":[{\"key\":\"configmap\",\"base\":\"configmap\",\"yaml\":\"apiVersion: v1\\nkind: ConfigMap\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"secret\",\"base\":\"secret\",\"yaml\":\"apiVersion: v1\\nkind: Secret\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"files\",\"base\":\"files\",\"yaml\":\"metadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"service\",\"base\":\"service\",\"yaml\":\"apiVersion: v1\\nkind: Service\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"workload\",\"base\":\"workload\",\"yaml\":\"apiVersion: apps/v1\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"ingress\",\"base\":\"ingress\",\"yaml\":\"apiVersion: networking.k8s.io/v1\\nkind: Ingress\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"hpa\",\"base\":\"hpa\",\"yaml\":\"apiVersion: autoscaling/v2\\nkind: HorizontalPodAutoscaler\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"}]}',1)",
-      "INSERT INTO workload_template_versions(template_id,number,definition) SELECT id,1,draft FROM workload_templates WHERE builtin=TRUE AND name='CNNC/XAC 标准工作负载'"
+      "INSERT INTO workload_templates(name,builtin,draft,version) VALUES ('标准工作负载',TRUE,'{\"pre_stop_action\":\"exec\",\"java_opts_refs\":true,\"list_merge\":\"identity\",\"parameters\":[],\"objects\":[{\"key\":\"configmap\",\"base\":\"configmap\",\"yaml\":\"apiVersion: v1\\nkind: ConfigMap\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"secret\",\"base\":\"secret\",\"yaml\":\"apiVersion: v1\\nkind: Secret\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"files\",\"base\":\"files\",\"yaml\":\"metadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"service\",\"base\":\"service\",\"yaml\":\"apiVersion: v1\\nkind: Service\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"workload\",\"base\":\"workload\",\"yaml\":\"apiVersion: apps/v1\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"ingress\",\"base\":\"ingress\",\"yaml\":\"apiVersion: networking.k8s.io/v1\\nkind: Ingress\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"},{\"key\":\"hpa\",\"base\":\"hpa\",\"yaml\":\"apiVersion: autoscaling/v2\\nkind: HorizontalPodAutoscaler\\nmetadata:\\n  labels:\\n    app.kubernetes.io/part-of: erp\\n\"}]}',1)",
+      "INSERT INTO workload_template_versions(template_id,number,definition) SELECT id,1,draft FROM workload_templates WHERE builtin=TRUE AND name='标准工作负载'"
     ]
   },
   {
@@ -577,7 +577,7 @@
   },
   {
     "version": 34,
-    "name": "xac-unit-resource-requirements-and-infrastructure-keys",
+    "name": "unit-resource-requirements-and-infrastructure-keys",
     "sql": [
       "ALTER TABLE services ADD COLUMN unit_resource_requirements TEXT NOT NULL DEFAULT '[]'",
       "CREATE TABLE infrastructure_config_keys (resource_type TEXT NOT NULL, key_name TEXT NOT NULL, source_fields TEXT NOT NULL, output_file TEXT NOT NULL, description TEXT NOT NULL, sensitive BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY(resource_type,key_name))",
@@ -588,7 +588,7 @@
   },
   {
     "version": 35,
-    "name": "xac-cce-global-keys",
+    "name": "cce-global-keys",
     "sql": [
       "ALTER TABLE common_render_keys ADD COLUMN seed_group TEXT NOT NULL DEFAULT 'CCE 共享配置'",
       "@035_global_keys.sql",
@@ -616,10 +616,10 @@
   },
   {
     "version": 38,
-    "name": "xac-preset-descriptions",
+    "name": "global-preset-descriptions",
     "sql": [
       "ALTER TABLE common_render_keys ADD COLUMN preset_value TEXT",
-      "@038_xac_presets.sql"
+      "@038_global_presets.sql"
     ]
   },
   {
@@ -659,7 +659,7 @@
   },
   {
     "version": 43,
-    "name": "xac-deployment-defaults",
+    "name": "standard-deployment-defaults",
     "sql": [
       "UPDATE common_render_keys SET default_value=CASE key_name WHEN 'probe.scheme' THEN '' WHEN 'probe.port' THEN '9080' WHEN 'service.type' THEN 'NodePort' WHEN 'service.port' THEN '8003' WHEN 'service.target_port' THEN '8003' WHEN 'ingress.enabled' THEN 'true' WHEN 'ingress.host' THEN '{base}.{namespace}' WHEN 'image.pull_policy' THEN 'Always' WHEN 'termination_seconds' THEN '180' WHEN 'log.enabled' THEN 'true' WHEN 'log.host_path' THEN '/data01/log/ekslog' WHEN 'log.mount_path' THEN '/applog' WHEN 'log.sub_path_expr' THEN '$(his_app_id)/$(docker_env)/erp/$(POD_NAMESPACE)/$(pcloud_subapp_name)/$(POD_NAME)' END,initial_value=CASE key_name WHEN 'probe.scheme' THEN '' WHEN 'probe.port' THEN '9080' WHEN 'service.type' THEN 'NodePort' WHEN 'service.port' THEN '8003' WHEN 'service.target_port' THEN '8003' WHEN 'ingress.enabled' THEN 'true' WHEN 'ingress.host' THEN '{base}.{namespace}' WHEN 'image.pull_policy' THEN 'Always' WHEN 'termination_seconds' THEN '180' WHEN 'log.enabled' THEN 'true' WHEN 'log.host_path' THEN '/data01/log/ekslog' WHEN 'log.mount_path' THEN '/applog' WHEN 'log.sub_path_expr' THEN '$(his_app_id)/$(docker_env)/erp/$(POD_NAMESPACE)/$(pcloud_subapp_name)/$(POD_NAME)' END WHERE category='deployment' AND version=1 AND key_name IN ('probe.scheme','probe.port','service.type','service.port','service.target_port','ingress.enabled','ingress.host','image.pull_policy','termination_seconds','log.enabled','log.host_path','log.mount_path','log.sub_path_expr')"
     ]
@@ -698,12 +698,48 @@
     "sql": [
       "ALTER TABLE workload_templates ADD COLUMN builtin_key TEXT NOT NULL DEFAULT ''",
       "UPDATE workload_templates SET builtin_key='erp' WHERE id=1 AND builtin=TRUE",
-      "UPDATE workload_templates SET builtin_key='standard',name='标准工作负载' WHERE builtin=TRUE AND name='CNNC/XAC 标准工作负载'",
+      "UPDATE workload_templates SET builtin_key='standard',name='标准工作负载' WHERE builtin=TRUE AND id<>1 AND (name='标准工作负载' OR name LIKE 'CNNC/%标准工作负载')",
       "ALTER TABLE apps ADD COLUMN config_artifact_id BIGINT",
       "UPDATE apps SET config_artifact_id=(SELECT MAX(a.id) FROM app_config_artifacts a WHERE a.app_id=apps.id) WHERE EXISTS (SELECT 1 FROM app_config_artifacts a WHERE a.app_id=apps.id)",
       "ALTER TABLE app_config_artifacts ADD COLUMN service_id BIGINT",
       "ALTER TABLE services ADD COLUMN config_artifact_own BOOLEAN NOT NULL DEFAULT FALSE",
       "UPDATE services SET config_artifact_own=TRUE WHERE config_artifact_version_id IS DISTINCT FROM (SELECT a.config_artifact_id FROM apps a WHERE a.id=services.app_id)"
+    ]
+  },
+  {
+    "version": 48,
+    "name": "remove-reference-platform-names",
+    "sql": [
+      "UPDATE environments SET config_policy='levels-v1' WHERE config_policy<>'review-required' AND config_policy<>'levels-v1'",
+      "ALTER TABLE environments ALTER COLUMN config_policy SET DEFAULT 'levels-v1'",
+      "UPDATE service_revisions SET spec_json=REGEXP_REPLACE(spec_json,'\"layout\":\"[^\"]+\"','\"layout\":\"standard\"') WHERE spec_json LIKE '%\"layout\":\"%' AND spec_json NOT LIKE '%\"layout\":\"standard\"%'",
+      "UPDATE service_takeovers SET spec=REGEXP_REPLACE(spec,'\"layout\":\"[^\"]+\"','\"layout\":\"standard\"') WHERE spec LIKE '%\"layout\":\"%' AND spec NOT LIKE '%\"layout\":\"standard\"%'",
+      "UPDATE environment_app_templates SET spec=REGEXP_REPLACE(spec,'\"layout\":\"[^\"]+\"','\"layout\":\"standard\"') WHERE spec LIKE '%\"layout\":\"%' AND spec NOT LIKE '%\"layout\":\"standard\"%'",
+      "UPDATE apps SET data=REGEXP_REPLACE(data,'\"layout\":\"[^\"]+\"','\"layout\":\"standard\"') WHERE data LIKE '%\"layout\":\"%' AND data NOT LIKE '%\"layout\":\"standard\"%'",
+      "UPDATE recycle_items SET relation_data=REGEXP_REPLACE(relation_data,'\"layout\":\"[^\"]+\"','\"layout\":\"standard\"') WHERE relation_data LIKE '%\"layout\":\"%' AND relation_data NOT LIKE '%\"layout\":\"standard\"%'",
+      "UPDATE environment_catalog SET definition=REGEXP_REPLACE(REGEXP_REPLACE(definition,'CCE / [A-Z]{3} 铺底','CCE 铺底','g'),'\"[A-Z]{3} log4j2[.]content','\"log4j2.content','g') WHERE definition LIKE '%CCE / %铺底%' OR definition LIKE '%log4j2.content%'",
+      "UPDATE environment_baselines SET plan_json=REGEXP_REPLACE(REGEXP_REPLACE(plan_json,'CCE / [A-Z]{3} 铺底','CCE 铺底','g'),'\"[A-Z]{3} log4j2[.]content','\"log4j2.content','g') WHERE plan_json LIKE '%CCE / %铺底%' OR plan_json LIKE '%log4j2.content%'",
+      "UPDATE environment_baselines SET result_json=REGEXP_REPLACE(REGEXP_REPLACE(result_json,'CCE / [A-Z]{3} 铺底','CCE 铺底','g'),'\"[A-Z]{3} log4j2[.]content','\"log4j2.content','g') WHERE result_json LIKE '%CCE / %铺底%' OR result_json LIKE '%log4j2.content%'",
+      "UPDATE environment_inherited SET payload=REGEXP_REPLACE(REGEXP_REPLACE(payload,'CCE / [A-Z]{3} 铺底','CCE 铺底','g'),'\"[A-Z]{3} log4j2[.]content','\"log4j2.content','g') WHERE payload LIKE '%CCE / %铺底%' OR payload LIKE '%log4j2.content%'",
+      "UPDATE recycle_items SET relation_data=REGEXP_REPLACE(REGEXP_REPLACE(relation_data,'CCE / [A-Z]{3} 铺底','CCE 铺底','g'),'\"[A-Z]{3} log4j2[.]content','\"log4j2.content','g') WHERE relation_data LIKE '%CCE / %铺底%' OR relation_data LIKE '%log4j2.content%'",
+      "UPDATE site_seed_receipts SET result_json=REGEXP_REPLACE(REGEXP_REPLACE(result_json,'CCE / [A-Z]{3} 铺底','CCE 铺底','g'),'\"[A-Z]{3} log4j2[.]content','\"log4j2.content','g') WHERE result_json LIKE '%CCE / %铺底%' OR result_json LIKE '%log4j2.content%'",
+      "UPDATE config_release_items SET snapshot=REGEXP_REPLACE(REGEXP_REPLACE(snapshot,'CCE / [A-Z]{3} 铺底','CCE 铺底','g'),'\"[A-Z]{3} log4j2[.]content','\"log4j2.content','g') WHERE snapshot LIKE '%CCE / %铺底%' OR snapshot LIKE '%log4j2.content%'",
+      "UPDATE preset_versions SET snapshot=REGEXP_REPLACE(REGEXP_REPLACE(snapshot,'CCE / [A-Z]{3} 铺底','CCE 铺底','g'),'\"[A-Z]{3} log4j2[.]content','\"log4j2.content','g') WHERE snapshot LIKE '%CCE / %铺底%' OR snapshot LIKE '%log4j2.content%'"
+    ]
+  },
+  {
+    "version": 49,
+    "name": "full-build-by-default",
+    "sql": [
+      "UPDATE apps SET data=REPLACE(data,'\"default_mode\":\"incremental\"','\"default_mode\":\"full\"') WHERE data LIKE '%\"default_mode\":\"incremental\"%'"
+    ]
+  },
+  {
+    "version": 50,
+    "name": "configuration-without-locks",
+    "sql": [
+      "UPDATE environment_catalog SET locked=FALSE WHERE locked=TRUE",
+      "UPDATE parameter_sets SET entries=REPLACE(entries,'\"locked\":true','\"locked\":false') WHERE entries LIKE '%\"locked\":true%'"
     ]
   }
 ]

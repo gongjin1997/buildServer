@@ -240,7 +240,7 @@ func resolveTemplateParameter(p TemplateParameter, entry, overrides store.Row) (
 		v = entry["value"]
 		src = entrySource(entry)
 	}
-	if own, ok := overrides[p.Name]; ok && store.Object(entry["origin"])["level"] != "global" && !store.Bool(entry["locked"]) {
+	if own, ok := overrides[p.Name]; ok && store.Object(entry["origin"])["level"] != "global" {
 		v = own
 		src = store.Row{"key": p.Name, "source": "部署单元模板参数"}
 	}

@@ -9,7 +9,7 @@ import EditorDialog from './EditorDialog.vue'
 const props = defineProps<{
   modelValue: boolean
   environmentId: number
-  view: 'global' | 'control' | 'sensitive' | 'request'
+  view: 'global' | 'sensitive' | 'request'
 }>()
 const emit = defineEmits<{
   'update:modelValue': [boolean]
@@ -27,7 +27,6 @@ const error = ref('')
 
 const viewLabels: Record<string, string> = {
   global: '全局配置',
-  control: '控制配置（锁定）',
   sensitive: '敏感配置',
   request: '申请参数',
 }

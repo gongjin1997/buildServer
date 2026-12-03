@@ -91,7 +91,7 @@ func TestConfigCopyRequiresCurrentScopedPreview(t *testing.T) {
 	}
 }
 
-func TestConfigCopyProtectsEmptyLocksAndSensitiveRequestParameters(t *testing.T) {
+func TestConfigCopyProtectsSensitiveRequestParameters(t *testing.T) {
 	s := testServer(t)
 	cookie := loginTest(t, s)
 	ctx := context.Background()
@@ -121,8 +121,6 @@ func TestConfigCopyProtectsEmptyLocksAndSensitiveRequestParameters(t *testing.T)
 		}
 		return id
 	}
-	insert(src, "EMPTY_LOCK", "runtime", false, false, "must-not-copy")
-	lockedID := insert(dst, "EMPTY_LOCK", "runtime", false, true, nil)
 	insert(src, "COPY_SENSITIVE_REQUEST", "request", true, false, "prod-secret-test")
 	insert(src, "COPY_TYPE_MISMATCH", "runtime", false, false, "ordinary")
 	insert(dst, "COPY_TYPE_MISMATCH", "runtime", true, false, "keep-secret-test")
@@ -136,7 +134,7 @@ func TestConfigCopyProtectsEmptyLocksAndSensitiveRequestParameters(t *testing.T)
 		found := 0
 		for _, raw := range store.Array(preview["items"]) {
 			item := store.Object(raw)
-			if item["key"] == "EMPTY_LOCK" || item["key"] == "COPY_SENSITIVE_REQUEST" || item["key"] == "COPY_TYPE_MISMATCH" {
+			if item["key"] == "COPY_SENSITIVE_REQUEST" || item["key"] == "COPY_TYPE_MISMATCH" {
 				found++
 				if item["action"] != "skip" {
 					t.Fatalf("protected key must be skipped: %v", item)
@@ -146,18 +144,14 @@ func TestConfigCopyProtectsEmptyLocksAndSensitiveRequestParameters(t *testing.T)
 		if found == 0 || strings.Contains(store.JSON(preview), "prod-secret-test") || strings.Contains(store.JSON(preview), "keep-secret-test") {
 			t.Fatal("missing protection or leaked secret in preview")
 		}
-		body["keys"] = []string{"EMPTY_LOCK", "COPY_SENSITIVE_REQUEST", "COPY_TYPE_MISMATCH"}
+		body["keys"] = []string{"COPY_SENSITIVE_REQUEST", "COPY_TYPE_MISMATCH"}
 		body["preview_token"] = preview["preview_token"]
 		status, result, _ := call(t, s, "POST", path, body, cookie, true)
 		if status != 200 || store.Int(result["applied"]) != 0 {
 			t.Fatalf("protected keys must not be copied: %d %v", status, result)
 		}
 	}
-	row, err := s.DB.One(ctx, "SELECT value_text,locked FROM environment_catalog WHERE id=$1", lockedID)
-	if err != nil || row["value_text"] != nil || !store.Bool(row["locked"]) {
-		t.Fatalf("empty lock changed: %v %v", row, err)
-	}
-	row, err = s.DB.One(ctx, "SELECT COUNT(*) AS n FROM environment_catalog WHERE environment_id=$1 AND key_name='COPY_SENSITIVE_REQUEST'", dst)
+	row, err := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM environment_catalog WHERE environment_id=$1 AND key_name='COPY_SENSITIVE_REQUEST'", dst)
 	if err != nil || store.Int(row["n"]) != 0 {
 		t.Fatalf("sensitive request copied down: %v %v", row, err)
 	}

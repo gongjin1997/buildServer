@@ -65,7 +65,7 @@ func (s *Server) deploymentRoutes() {
 		if e != nil {
 			return nil, e
 		}
-		if !q.User.In("namespace", store.Int(r["namespace_id"]), "deploy.view") && !q.User.In("project", store.Int(r["project_id"]), "deploy.view") {
+		if !releaseVisible(q, r) {
 			return nil, missing()
 		}
 		a, e := s.DB.Query(q.Context(), "SELECT a.*,u.display_name FROM approvals a JOIN users u ON u.id=a.approver_id WHERE a.deployment_id=$1 ORDER BY a.id", q.ID())
@@ -99,7 +99,7 @@ func (s *Server) deploymentRoutes() {
 		if e != nil {
 			return nil, e
 		}
-		if !q.User.In("namespace", store.Int(r["namespace_id"]), "deploy.view") && !q.User.In("project", store.Int(r["project_id"]), "deploy.view") {
+		if !releaseVisible(q, r) {
 			return nil, missing()
 		}
 		return readLog(filepath.Join(s.Config.DataDir, "deployments", fmt.Sprint(q.ID())+".log"), q.Int("offset"))
@@ -244,7 +244,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		if env["tier"] == "prod" {
 			releaseTier = "prod"
 		}
-		if env["config_policy"] != "xac-v1" {
+		if env["config_policy"] != delivery.ConfigPolicy {
 			return nil, conflict("环境尚未完成配置迁移确认")
 		}
 	}
@@ -297,7 +297,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		pins := store.Object(stage["live_pins"])
 		artifact = store.Row{"image": stage["target_image"], "digest": stage["digest"], "app_name": svc["app_name"], "registry_id": store.Object(pins["_takeover"])["registry_id"], "registry_version": store.Object(pins["_takeover"])["registry_version"]}
 		objects, _ = takeoverObjects(store.Array(store.Object(clear)["original"]), svc["id"])
-		inputs = store.Row{"takeover_pins": pins, "base_revision": stage["base_revision"], "takeover_hash": stage["plan_hash"], "config_policy": "xac-v1", "service_id": svc["id"], "revision_id": revision}
+		inputs = store.Row{"takeover_pins": pins, "base_revision": stage["base_revision"], "takeover_hash": stage["plan_hash"], "config_policy": delivery.ConfigPolicy, "service_id": svc["id"], "revision_id": revision}
 
 	} else {
 		var previous store.Row
@@ -375,7 +375,7 @@ func (s *Server) submitPinnedDeployment(q *Request, svc store.Row, kind string, 
 		return nil, invalid("固定发布计划未生成对象")
 	}
 	orderReleaseObjects(objects)
-	inputs["config_policy"] = "xac-v1"
+	inputs["config_policy"] = delivery.ConfigPolicy
 	inputs["release_plan_version"] = releasePlanVersion
 	inputs["dependencies"] = releaseDependencies(objects)
 	if inputs["object_fingerprints"] == nil || kind == "adopt" {

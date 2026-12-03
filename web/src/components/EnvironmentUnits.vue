@@ -109,7 +109,7 @@ function readiness(unit: CatalogUnit) {
   if (unit.ready === false) return { label: '待补 ' + new Set(unit.missing || []).size + ' 项', type: 'danger' as const, title: [...new Set(unit.missing || [])].join('、') }
   return { label: '就绪', type: 'success' as const, title: '' }
 }
-// The tree follows XAC's 部署配置 tree: 项目 → 应用 (XAC 产品) → 部署单元.
+// The tree follows the 部署配置 tree: 项目 → 应用 (产品) → 部署单元.
 interface BindingNode {
   id: string
   label: string
@@ -236,7 +236,7 @@ function canVerify(unit: CatalogUnit) {
           <el-button v-if="canRegister" @click="registerOpen = true">登记快照工作负载（{{ snapshot?.creatable }}）</el-button>
           <el-button v-else-if="pendingSnapshot.length" link type="primary" @click="registerOpen = true">快照工作负载待确认（{{ pendingSnapshot.length }}）</el-button>
           <div class="env-tool-group">
-            <EnvironmentConfigTransfer :environment-id="environmentId" view="bindings" target="部署架构（XAC DeployArch）" export-format="xac"
+            <EnvironmentConfigTransfer :environment-id="environmentId" view="bindings" target="部署架构表（DeployArch）" export-format="deploy-arch"
               :writable="session.can('service.config', 'service.create')" @applied="reload" />
           </div>
         </div>

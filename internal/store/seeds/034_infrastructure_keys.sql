@@ -1,4 +1,4 @@
--- Public XAC request definitions and resource-to-renderer mappings. Instance values stay in their environment.
+-- Public request definitions and resource-to-renderer mappings. Instance values stay in their environment.
 INSERT INTO infrastructure_config_keys (resource_type,key_name,source_fields,output_file,description,sensitive) VALUES
   ('environment', 'ENVIRONMENT', '环境', '资源申请参数', '资源申请使用的环境标识', FALSE),
   ('environment', 'ENVIRONMENT_UPPER', '环境', '资源申请参数', '大写环境标识', FALSE),

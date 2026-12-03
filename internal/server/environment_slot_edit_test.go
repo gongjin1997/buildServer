@@ -30,7 +30,7 @@ func TestEnvironmentBaselineItemLifecycle(t *testing.T) {
 		return out
 	}
 	builtins := slots()
-	// Like XAC, the platform presets no image pull secret item.
+	// Like the reference platform, the platform presets no image pull secret item.
 	if len(builtins) != 14 || builtins["image_secret"] != nil || builtins["nginx"]["required"] != false || store.Object(builtins["nginx"]["readiness"])["status"] != "optional" || builtins["cluster"]["source"] != "平台预置" {
 		t.Fatal(builtins)
 	}

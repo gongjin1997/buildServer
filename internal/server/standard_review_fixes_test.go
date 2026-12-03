@@ -14,7 +14,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// Regression tests for the review of the XAC mainline change set (DESIGN §14.2 XAC-R*).
+// Regression tests for the review of the mainline change set (DESIGN §14.2 REF-R*).
 
 func TestConfigReferencesMatchExactKeysOnly(t *testing.T) {
 	s := testServer(t)
@@ -81,13 +81,13 @@ func TestEnvironmentDeliveryIdentityDefaultsAndValidation(t *testing.T) {
 	cookie := loginTest(t, s)
 	status, env, _ := call(t, s, "POST", "/api/environments", store.Row{"name": "交付身份", "code": "id-env", "tier": "test"}, cookie, true)
 	if status != 200 || env["arch"] != "arm64" || env["slice"] != "000" || env["config_delivery_profile"] != "cce-cnnc-shared" {
-		t.Fatalf("XAC defaults expected (arm64, slice 000, default profile): %d %v", status, env)
+		t.Fatalf("delivery defaults expected (arm64, slice 000, default profile): %d %v", status, env)
 	}
 	for _, bad := range []store.Row{
 		{"name": "x", "code": "bad-arch", "tier": "test", "arch": "hcs_arm64"},
 		{"name": "x", "code": "bad-slice", "tier": "test", "slice": "a b"},
 		{"name": "x", "code": "bad-env", "tier": "test", "docker_env": "cnnc/ua02"},
-		{"name": "x", "code": "bad-profile", "tier": "test", "config_delivery_profile": "xac-v2-j2c"},
+		{"name": "x", "code": "bad-profile", "tier": "test", "config_delivery_profile": "v2-j2c"},
 	} {
 		if status, body, _ := call(t, s, "POST", "/api/environments", bad, cookie, true); status != 400 {
 			t.Fatalf("%v must be rejected, got %d %v", bad, status, body)

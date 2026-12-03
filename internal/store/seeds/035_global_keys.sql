@@ -1,4 +1,4 @@
--- XAC PUBLIC/TP global definitions and generic keys from mounted CCE shared files. Values belong to the environment.
+-- PUBLIC/TP global definitions and generic keys from mounted CCE shared files. Values belong to the environment.
 INSERT INTO common_render_keys (key_name,category,level,value_type,default_value,output_file,target_path,label,seed_group) VALUES
   ('APM2_BACKEND_SERVICE', 'runtime', 'default', 'string', NULL, '运行变量 ConfigMap', 'APM2_BACKEND_SERVICE', 'APM2_BACKEND_SERVICE', 'apm'),
   ('APM2_ENABLED', 'runtime', 'default', 'string', NULL, '运行变量 ConfigMap', 'APM2_ENABLED', 'APM2_ENABLED', 'apm'),

@@ -32,9 +32,6 @@ const {
   catalogError, loadingProjects, loadingApps, refreshing, refreshCatalog, selectProject, selectApp,
   chooseEnvironment, chooseRegistry, applyProject, loadVersions,
 } = catalog
-// Organizations found holding this app's image while locating it.
-const imageOrganizations = computed(() => new Set((located.value?.searched_organizations || [])
-  .filter(row => row.status === 'found').map(row => row.organization)))
 // Says where the build will push when the page picked the organization holding the image itself.
 const locateHint = computed(() => {
   const found = located.value
@@ -137,7 +134,7 @@ function buildFinished(job: BuildJob) {
                 </el-select>
               </el-form-item>
               <el-form-item v-if="app && registryOptions.length" label="推送仓库与组织"><el-select :model-value="targetKey || undefined" aria-label="推送仓库与组织" placeholder="选择推送仓库与组织" @update:model-value="chooseRegistry">
-                <el-option v-for="o in registryOptions" :key="optionKey(o)" :value="optionKey(o)" :label="`${o.name} / ${o.organization}${o.default ? '（默认）' : ''}${imageOrganizations.has(o.organization) ? ' · 有此镜像' : ''}`"/>
+                <el-option v-for="o in registryOptions" :key="optionKey(o)" :value="optionKey(o)" :label="`${o.name} / ${o.organization}`"/>
               </el-select>
                 <p v-if="locateHint" class="field-help locate-hint" :class="locateHint.tone" role="status">{{ locateHint.text }}
                   <el-button v-if="locateHint.defaultKey" link type="primary" @click="chooseRegistry(locateHint.defaultKey)">改用默认组织</el-button></p>
@@ -162,8 +159,8 @@ function buildFinished(job: BuildJob) {
               <div class="form-grid build-parameter-grid">
                 <el-form-item label="构建方式" class="mode-field">
                   <el-radio-group :model-value="mode" class="build-modes" aria-label="构建方式" :disabled="!canBuild" @change="setMode($event as BuildMode)">
-                    <el-radio-button value="incremental">累加构建</el-radio-button>
                     <el-radio-button value="full">全量构建</el-radio-button>
+                    <el-radio-button value="incremental">累加构建</el-radio-button>
                   </el-radio-group>
                 </el-form-item>
                 <el-form-item label="目标版本" :error="tagError">

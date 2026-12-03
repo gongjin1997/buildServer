@@ -10,7 +10,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// XAC binds a deployment unit to the resource itself: there are no versions, and a resource update reaches every
+// The reference platform binds a deployment unit to the resource itself: there are no versions, and a resource update reaches every
 // unit that binds it. A unit's 部署架构 can be copied to the other units of its application, and the overview counts
 // how complete the environment's 部署架构 is.
 func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
@@ -112,7 +112,7 @@ func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
 	slices.Sort(types)
 	if attrs := store.Object(after["own_attributes"]); attrs["appId"] != "0505" || attrs["opAccount"] != "op_orders" || attrs["containerType"] != "cce" ||
 		strings.Join(types, ",") != "endpoint,etcd,redis" {
-		t.Fatal("同应用单元应得到部署单元信息与 XAC 关联资源，并保留自身的其他绑定", attrs, types)
+		t.Fatal("同应用单元应得到部署单元信息与部署架构关联资源，并保留自身的其他绑定", attrs, types)
 	}
 	if b := binding(sibling, "etcd"); store.Int(b["version"]) != 2 {
 		t.Fatal("复制的绑定同样指向资源本身", b)

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Build a site seed bundle from CCE snapshots and XAC exports.
+"""Build a site seed bundle from CCE snapshots and the configuration exports of the earlier platform.
 
 The bundle (swr-site-seed-v1) describes the environments of one site. A platform that
 finds it in its seed directory applies it once per environment. Only keys that are really
 used are included: the properties of the shared configuration package
-(production-deploy-config) that the site's workloads mount, and the inputs of XAC's CCE
+(production-deploy-config) that the site's workloads mount, and the inputs of the standard CCE
 templates, which services created on the platform render with. Values come from the
-workloads; XAC exports supply the XAC inputs, descriptions, groups and instance names.
-Keys of other XAC products (AP and the like) are left out.
+workloads; the exports supply the template inputs, descriptions, groups and instance names.
+Keys of other products in the exports (AP and the like) are left out.
 
 Inputs and the bundle hold site configuration. Keep them out of Git, in a directory
 only the operator can read. Sensitive values are never written: snapshots already hide
@@ -27,26 +27,26 @@ from xml.etree import ElementTree
 FORMAT = 'swr-site-seed-v1'
 SHARED_PACKAGE = 'production-deploy-config'
 SHARED_FILES = ('application-global.properties', 'application-iac.properties')
-# Inputs of XAC's CCE templates (pkg/{image,global,secret}/k8s/values.mustache and the deploy clients' @Config fields).
-# Services created on the platform render the XAC way, so an environment needs these values as XAC configured them.
-XAC_INPUTS = ('TLS_ENABLE', 'config.tenantid', 'configcenter.url', 'configcenter.region', 'docker.env', 'docker.version',
+# Inputs of the standard CCE templates (pkg/{image,global,secret}/k8s/values.mustache and the deploy clients' @Config fields).
+# Services created on the platform render with these templates, so an environment needs these values as the site configured them.
+TEMPLATE_INPUTS = ('TLS_ENABLE', 'config.tenantid', 'configcenter.url', 'configcenter.region', 'docker.env', 'docker.version',
               'hwenvironment', 'slice_id', 'schema.suffix', 'RASP_ENABLED', 'RASP_BACKEDN_URL', 'APM2_ENABLED',
               'APM2_BACKEND_SERVICE', 'APM2_KAFKA', 'SW_CONFIG', 'KMS_SERVICEBASE_URL', 'IAM_ENDPOINT',
               'guomi.encrypt.sm4.enabled', 'guomi.hmac.enabled', 'guomi.gmtls.enabled', 'ROCKETMQ_CLIENT_LOGUSESLF4J',
               'business.rocketmq.client.logUseSlf4j', 'business.starling.metadata.loader.init-async',
               'business.starling.service.mqs.start-before-ready.enabled', 'image.additional.java.opts',
               'image.additional.mount.cert.list', 'image.pull.secret.enabled', 'log4j2.content')
-XAC_INPUT_PREFIXES = ('image.deploy.', 'image.hpa.')
-# The platform keeps some XAC inputs under its own name.
+TEMPLATE_INPUT_PREFIXES = ('image.deploy.', 'image.hpa.')
+# The platform keeps some template inputs under its own name.
 PLATFORM_NAMES = {'log4j2.content': 'log4j2-std.xml'}
-# Without an XAC export value, a value every workload of the environment loads stands in for the input.
+# Without an export value, a value every workload of the environment loads stands in for the input.
 RUNTIME_FALLBACK = ('APM2_ENABLED', 'APM2_BACKEND_SERVICE', 'APM2_KAFKA', 'SW_CONFIG', 'RASP_ENABLED', 'RASP_BACKEDN_URL',
                     'hwenvironment', 'slice_id')
 HIDDEN = '〈敏感值已隐藏〉'
 CREDENTIAL = re.compile(r'(?i)(pass(word|wd)?$|pass(word|wd)?[._-]|secret|token$|(^|[._])(ak|sk)($|[._])|access[._]?key|private[._-]?key|credential|signkey)')
 SHEET_NS = {'m': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 REL_NS = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
-# XAC deploy architecture column -> resource requirement of an environment.
+# Deploy architecture sheet column -> resource requirement of an environment.
 ARCHITECTURE_SLOTS = {'infrastructure::cce_cluster': 'cluster', 'infrastructure::redis_cluster': 'redis', 'infrastructure::kafka': 'kafka',
                       'infrastructure::ingress_elb': 'elb', 'infrastructure::gauss_cluster': 'gauss_cluster', 'infrastructure::etcd': 'etcd',
                       'infrastructure::elb_certificate': 'elb_certificate', 'application::gauss_db': 'gauss_db'}
@@ -124,8 +124,8 @@ def looks_secret(key):
     return bool(CREDENTIAL.search(key))
 
 
-def xac_global(folder, prefix):
-    """XAC 全局配置 export: key -> {value, description, group, flow}."""
+def export_global(folder, prefix):
+    """全局配置 export: key -> {value, description, group, flow}."""
     out = {}
     for path in sorted(Path(folder).glob(prefix + '-global-config-*.xlsx')):
         rows = next(iter(read_workbook(path).values()))
@@ -139,8 +139,8 @@ def xac_global(folder, prefix):
     return out
 
 
-def xac_architecture(folder, prefix):
-    """XAC DeployArch export: the instance each resource type uses most, by requirement."""
+def deploy_architecture(folder, prefix):
+    """DeployArch export: the instance each resource type uses most, by requirement."""
     slots = {}
     for path in sorted(Path(folder).glob(prefix + '-deploy-arch-*.xlsx')):
         rows = read_workbook(path).get('DeployArch') or []
@@ -234,9 +234,9 @@ def shared_values(observed, meta):
 
 
 def render_inputs(observed, meta, taken):
-    """XAC render inputs of the environment, from its XAC export or, failing that, its workloads."""
+    """Template inputs of the environment, from its export or, failing that, its workloads."""
     inputs = []
-    keys = set(XAC_INPUTS) | {key for key in meta if key.startswith(XAC_INPUT_PREFIXES)}
+    keys = set(TEMPLATE_INPUTS) | {key for key in meta if key.startswith(TEMPLATE_INPUT_PREFIXES)}
     variables = observed['runtime']
     for key in sorted(keys):
         name = PLATFORM_NAMES.get(key, key)
@@ -253,7 +253,7 @@ def render_inputs(observed, meta, taken):
             continue
         item = entry(name, '', value, {name: meta.get(key) or {}})
         if name != key:
-            item['description'] = ('XAC %s。' % key + item.get('description', '')).rstrip('。') + '。'
+            item['description'] = ('%s。' % key + item.get('description', '')).rstrip('。') + '。'
         inputs.append(item)
     return inputs
 
@@ -279,8 +279,8 @@ def build(args):
             raise ValueError('同一级别存在多份快照：' + tiers[0])
         snapshots[tiers[0]] = data
         sources.append({'name': path.name, 'sha256': hashlib.sha256(raw).hexdigest()})
-    if args.xac:
-        for path in sorted(Path(args.xac).glob('*.xlsx')):
+    if args.exports:
+        for path in sorted(Path(args.exports).glob('*.xlsx')):
             sources.append({'name': path.name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()})
     environments, report = [], []
     for definition in site['environments']:
@@ -288,7 +288,7 @@ def build(args):
         snapshot = snapshots.get(definition.get('snapshot') or tier)
         if snapshot is None:
             raise ValueError('缺少环境 %s 的快照' % definition['code'])
-        meta = xac_global(args.xac, definition['xac']) if args.xac and definition.get('xac') else {}
+        meta = export_global(args.exports, definition['export_prefix']) if args.exports and definition.get('export_prefix') else {}
         observed = snapshot_environment(snapshot)
         base, overrides, skipped = shared_values(observed, meta)
         taken = {item['key'] for item in base} | {item['key'] for items in overrides.values() for item in items}
@@ -305,7 +305,7 @@ def build(args):
         environment['baseline'] = {'file': baseline, 'sha256': hashlib.sha256((out / baseline).read_bytes()).hexdigest()}
         environment['shared'] = base
         environment['projects'] = [{'project': project, 'name': projects.get(project, ''), 'shared': items} for project, items in sorted(overrides.items())]
-        slots = xac_architecture(args.xac, definition['xac']) if args.xac and definition.get('xac') else {}
+        slots = deploy_architecture(args.exports, definition['export_prefix']) if args.exports and definition.get('export_prefix') else {}
         if slots:
             environment['slots'] = slots
         environments.append(environment)
@@ -316,8 +316,8 @@ def build(args):
                        'environment_values': len(base) - len(inputs), 'render_inputs': len(inputs),
                        'project_overrides': {project: len(items) for project, items in sorted(overrides.items())},
                        'secret_without_value': sorted(item['key'] for item in base if item.get('secret')),
-                       'xac_keys': len(meta), 'xac_keys_used': len(used & set(meta)), 'xac_keys_unused': len(set(meta) - used),
-                       'xac_same_value': same, 'skipped': skipped, 'slots': slots})
+                       'export_keys': len(meta), 'export_keys_used': len(used & set(meta)), 'export_keys_unused': len(set(meta) - used),
+                       'export_same_value': same, 'skipped': skipped, 'slots': slots})
     bundle = {'format': FORMAT, 'name': site.get('name') or 'site', 'sources': sources, 'environments': environments}
     private_write(out / 'site-seed.json', bundle)
     private_write(out / 'report.json', report)
@@ -326,9 +326,9 @@ def build(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--site', required=True, help='站点定义 JSON：environments[].code/name/tier/snapshot/xac/cluster')
+    parser.add_argument('--site', required=True, help='站点定义 JSON：environments[].code/name/tier/snapshot/export_prefix/cluster')
     parser.add_argument('--snapshots', required=True, help='swr-cce-snapshot-v1 快照目录')
-    parser.add_argument('--xac', help='XAC 导出目录（<前缀>-global-config-*.xlsx、<前缀>-deploy-arch-*.xlsx）')
+    parser.add_argument('--exports', help='配置导出表目录（<前缀>-global-config-*.xlsx、<前缀>-deploy-arch-*.xlsx）')
     parser.add_argument('--names', help='应用中文名称对照')
     parser.add_argument('--aliases', help='镜像仓库别名 JSON')
     parser.add_argument('--projects', help='项目名称 JSON')

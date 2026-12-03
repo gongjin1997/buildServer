@@ -10,10 +10,10 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-func fromXAC(c map[string]string, t transferTarget, sheetName string) (map[string]string, string) {
+func fromReferenceSheet(c map[string]string, t transferTarget, sheetName string) (map[string]string, string) {
 	r := map[string]string{"配置键": c["键"], "配置值": c["值"], "描述": c["描述"]}
 	if c["配置名"] != "" && r["配置键"] == "" {
-		// XAC RenterConfigExcelVO: 配置类型, 产品, 部署单元, 配置名, 配置值, 描述
+		// Reference export RenterConfigExcelVO: 配置类型, 产品, 部署单元, 配置名, 配置值, 描述
 		r["配置键"], r["配置值"] = c["配置名"], c["配置值"]
 	}
 	if t.view == "request" {
@@ -56,7 +56,7 @@ func fromXAC(c map[string]string, t transferTarget, sheetName string) (map[strin
 		return r, "该行属于环境敏感配置"
 	}
 	if r["配置值"] == "" {
-		return r, "XAC 未提供配置值，保留目标值"
+		return r, "导入表未提供配置值，保留目标值"
 	}
 	return r, ""
 }
@@ -79,8 +79,8 @@ func (s *Server) planTransfer(q *Request, tx *sql.Tx, t transferTarget, book con
 	for _, line := range book.Rows {
 		c := line.Cells
 		var skip string
-		if book.XAC {
-			c, skip = fromXAC(c, t, book.Name)
+		if book.Reference {
+			c, skip = fromReferenceSheet(c, t, book.Name)
 		}
 		k := strings.TrimSpace(c["配置键"])
 		result := store.Row{"row": line.Number, "key": k}
@@ -92,7 +92,7 @@ func (s *Server) planTransfer(q *Request, tx *sql.Tx, t transferTarget, book con
 		if skip != "" {
 			result["action"], result["message"] = "skip", skip
 		} else {
-			edit, e = s.planTransferRow(q, tx, t, c, byKey[k], result, book.XAC)
+			edit, e = s.planTransferRow(q, tx, t, c, byKey[k], result, book.Reference)
 		}
 		if e != nil {
 			var apiErr *APIError
@@ -150,7 +150,7 @@ func excelBool(s, label string) (bool, error) {
 	return false, invalid(label + "请填写“是”或“否”")
 }
 
-func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map[string]string, matches []store.Row, out store.Row, xac bool) (transferEdit, error) {
+func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map[string]string, matches []store.Row, out store.Row, reference bool) (transferEdit, error) {
 	var edit transferEdit
 	skip := func(message string) (transferEdit, error) {
 		out["action"], out["message"] = "skip", message
@@ -187,7 +187,7 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 			return skip(why + "，请在来源处维护")
 		}
 	}
-	if t.view == "global" && xac && sensitiveCatalogKeys[k] {
+	if t.view == "global" && reference && sensitiveCatalogKeys[k] {
 		return skip("敏感值在敏感配置页维护")
 	}
 	text := c["配置值"] + c["值续一"] + c["值续二"]
@@ -218,10 +218,10 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 		if t.unit != nil && mode == "继承" {
 			return skip("目标单元已继承")
 		}
-		if t.unit != nil && (level != "" && level != "单元自定义") && !xac {
+		if t.unit != nil && (level != "" && level != "单元自定义") && !reference {
 			return edit, invalid("请先在目标环境配置相同的基础键")
 		}
-		if t.unit == nil && level != "" && !xac && !(level == "default" && t.view != "request" || level == "global" && t.view == "request") {
+		if t.unit == nil && level != "" && !reference && !(level == "default" && t.view != "request" || level == "global" && t.view == "request") {
 			return edit, invalid("目标环境缺少相同层级的定义")
 		}
 		if kind == "" {
@@ -256,12 +256,13 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 	secret := store.Bool(d["secret"])
 	out["secret"] = secret
 	fresh := r["id"] == nil && !store.Bool(r["legacy_request"])
-	if xac && d["support"] == "inventory" {
-		return skip("XAC 登记项，请核对后在来源处维护")
+	if reference && d["support"] == "inventory" {
+		return skip("导入表中的登记项，请核对后在来源处维护")
 	}
 	body := store.Row{}
 	edit.body = body
-	col := []struct{ name, key string }{{"启用", "enabled"}, {"锁定", "locked"}, {"引用", "referenced"}}
+	// Sheets exported before 2026-12-03 may still carry a 锁定 column; configuration has no lock any more, so it is ignored.
+	col := []struct{ name, key string }{{"启用", "enabled"}, {"引用", "referenced"}}
 	for _, p := range col {
 		if v := strings.TrimSpace(c[p.name]); v != "" {
 			b, e := excelBool(v, p.name)
@@ -274,12 +275,6 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 	unit := t.unit != nil
 	if !unit && mode != "" {
 		return edit, invalid("单元策略只适用于部署单元")
-	}
-	if t.view == "request" && body["locked"] != nil {
-		return edit, invalid("资源申请参数不能锁定")
-	}
-	if unit && body["locked"] != nil {
-		return edit, invalid("锁定只在环境级配置维护")
 	}
 	if (!unit || !secret) && body["referenced"] != nil {
 		return edit, invalid("引用只适用于单元敏感配置")
@@ -308,7 +303,7 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 	masked := text != "" && strings.Trim(strings.TrimSpace(text), "*") == ""
 	if secret && (text == "" || masked) {
 		hasText = false
-		if !unit && (xac || masked) {
+		if !unit && (reference || masked) {
 			return skip("已保留目标敏感值")
 		}
 		if !unit && oldCipher == nil && store.Bool(body["enabled"]) {
@@ -360,9 +355,6 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 		body["enabled"] = true
 		changed = true
 	}
-	if v, ok := body["locked"]; ok {
-		changed = changed || store.Bool(v) != store.Bool(r["locked"])
-	}
 	if v, ok := body["referenced"]; ok {
 		changed = changed || store.Bool(v) != store.Bool(r["referenced"])
 	}
@@ -372,9 +364,6 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 	}
 	if err = s.writeWorkspaceField(q, tx, t.unit, r, body, false); err != nil {
 		return edit, err
-	}
-	if unit && store.Bool(r["locked"]) && store.Bool(r["enabled"]) && !secret {
-		return edit, conflict("环境已锁定此配置")
 	}
 	out["action"] = "update"
 	if fresh {
@@ -396,13 +385,6 @@ func (s *Server) planTransferRow(q *Request, tx *sql.Tx, t transferTarget, c map
 			changes = append(changes, "启用")
 		} else {
 			changes = append(changes, "停用")
-		}
-	}
-	if v, ok := body["locked"]; ok && store.Bool(v) != store.Bool(r["locked"]) {
-		if store.Bool(v) {
-			changes = append(changes, "锁定")
-		} else {
-			changes = append(changes, "解除锁定")
 		}
 	}
 	if v, ok := body["referenced"]; ok && store.Bool(v) != store.Bool(r["referenced"]) {

@@ -2,7 +2,7 @@ import { shallowRef } from 'vue'
 import { api } from '@/api/http'
 import type { ResourceDefinitions } from '@/domain/environmentInfrastructure'
 
-// XAC names some types differently (redis_cluster, ingress_elb …); they resolve to the registered type.
+// The reference platform names some types differently (redis_cluster, ingress_elb …); they resolve to the registered type.
 const aliases: Record<string, string> = { redis_cluster: 'redis', cce_cluster: 'cluster', ingress_elb: 'elb', iam: 'iam_endpoint' }
 const builtin: Record<string, string> = { cluster: 'CCE 集群', namespace: '命名空间', image_secret: '镜像拉取 Secret' }
 const definitions = shallowRef<ResourceDefinitions>()

@@ -719,7 +719,7 @@ func baselineFieldDefinition(f ccebaseline.Field) (string, string, store.Row, er
 						}
 					}
 				}
-				def["category"], def["groups"], def["secret"] = category, []string{"CCE / XAC 铺底"}, false
+				def["category"], def["groups"], def["secret"] = category, []string{"CCE 铺底"}, false
 				if f.Value != nil && !f.Pending {
 					if _, err := deploymentValue(p, *f.Value); err != nil {
 						return "", "", nil, err
@@ -738,5 +738,5 @@ func baselineFieldDefinition(f ccebaseline.Field) (string, string, store.Row, er
 	if f.Scope == ccebaseline.ScopeEnvironment {
 		description = "环境共享 · " + snapshotOutput(f.Source)
 	}
-	return f.Key, "runtime", store.Row{"key": f.Key, "category": "runtime", "kind": kind, "secret": f.Secret, "groups": []string{"CCE / XAC 铺底"}, "description": description}, nil
+	return f.Key, "runtime", store.Row{"key": f.Key, "category": "runtime", "kind": kind, "secret": f.Secret, "groups": []string{"CCE 铺底"}, "description": description}, nil
 }

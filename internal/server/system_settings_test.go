@@ -287,7 +287,8 @@ func TestRoleEditorAndBatchGrantLifecycle(t *testing.T) {
 		t.Fatal("clearing the expiry should make the grant long-term")
 	}
 	hit(400, "PUT", "/api/bindings/"+id, store.Row{"expires_at": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)})
-	hit(400, "PUT", "/api/bindings/"+id, store.Row{"role": "project_admin"})
+	// The role can change, but only to one that fits the grant's scope (binding_edit_test.go covers role and scope edits).
+	hit(400, "PUT", "/api/bindings/"+id, store.Row{"role": "deployer"})
 	adminGrant := store.Object(store.Array(hit(200, "GET", "/api/bindings?role=platform_admin", nil)["items"])[0])
 	hit(400, "PUT", "/api/bindings/"+store.String(adminGrant["id"]), store.Row{"note": "改不了"})
 	updates := store.Array(hit(200, "GET", "/api/audit?object_type=binding&object_id="+id, nil)["items"])

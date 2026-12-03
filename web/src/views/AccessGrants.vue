@@ -5,13 +5,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowDown, Plus } from '@element-plus/icons-vue'
 import { api } from '@/api/http'
-import type { BindingBatchResult } from '@/api/generated'
+import type { BindingBatchResult, BindingUpdated } from '@/api/generated'
 import type { PageResult } from '@/api/types'
 import type { TableHandle } from '@/components/dataTable'
 import DataTable from '@/components/DataTable.vue'
-import EditorDialog from '@/components/EditorDialog.vue'
+import GrantEditDialog from '@/components/GrantEditDialog.vue'
 import GrantEditor from '@/components/GrantEditor.vue'
-import GrantExpiryField from '@/components/GrantExpiryField.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import SearchForm from '@/components/SearchForm.vue'
 import StatusFilter from '@/components/StatusFilter.vue'
@@ -148,31 +147,12 @@ async function created(ids: number[]) {
   flash(ids)
 }
 
-// Editing the expiry date or note of one grant.
+// Editing one grant: role, scope, limits, expiry and note. An edit that takes over an earlier revoked or expired
+// grant of the account highlights that grant, which now carries the edit.
 const editing = ref<Grant>()
-const edit = ref<{ expires_at: string | null; note: string }>({ expires_at: null, note: '' })
-const editError = ref('')
-function openEdit(row: Grant) {
-  editing.value = row
-  edit.value = { expires_at: row.expires_at ?? null, note: row.note || '' }
-  editError.value = ''
-}
-async function saveEdit() {
-  const row = editing.value
-  if (!row || busy.value || edit.value.expires_at === '') return
-  busy.value = true
-  editError.value = ''
-  try {
-    await api.put(`/api/bindings/${row.id}`, { expires_at: edit.value.expires_at ?? '', note: edit.value.note.trim() })
-    editing.value = undefined
-    await table.value?.reload()
-    flash([row.id])
-    ElMessage.success('授权已更新')
-  } catch (reason) {
-    editError.value = errorMessage(reason, '更新授权失败')
-  } finally {
-    busy.value = false
-  }
+async function edited(result: BindingUpdated) {
+  await table.value?.reload()
+  flash([result.id])
 }
 
 let rolesRequest: AbortController | undefined
@@ -282,16 +262,15 @@ onMounted(async () => {
       <template #cell-note="{ value }"><span :class="{ muted: !value }">{{ value || '—' }}</span></template>
       <template #actions="{ row }">
         <template v-if="row.can_update">
-          <el-dropdown v-if="row.expires_at" trigger="click" :disabled="busy" @command="(days: number | 'edit') => days === 'edit' ? openEdit(row) : renew([row], days)">
+          <el-button link type="primary" :disabled="busy" @click="editing = row">修改</el-button>
+          <el-dropdown v-if="row.expires_at" trigger="click" :disabled="busy" @command="(days: number) => renew([row], days)">
             <el-button link type="primary">续期<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-for="days in renewDays" :key="days" :command="days">{{ renewText(row, days) }}</el-dropdown-item>
-                <el-dropdown-item divided command="edit">修改有效期与说明…</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <el-button v-else link type="primary" @click="openEdit(row)">修改</el-button>
         </template>
         <el-button v-if="row.can_revoke" link type="danger" :disabled="busy" @click="revoke([row])">撤销</el-button>
         <span v-else-if="row.role === 'platform_admin'" class="muted">由账号维护</span>
@@ -300,21 +279,11 @@ onMounted(async () => {
     </DataTable>
     <GrantEditor v-if="granting" :model-value="!!granting" :preset-accounts="granting.accounts" :preset-role="granting.role" :preset-scope="granting.scope"
       @update:model-value="granting = undefined" @saved="created" />
-    <EditorDialog :model-value="!!editing" title="修改授权" :busy="busy" :error="editError"
-      :confirm-disabled="edit.expires_at === ''" confirm-text="保存" size="small" @update:model-value="editing = undefined" @save="saveEdit">
-      <div v-if="editing" class="renew-form">
-        <p class="renew-target"><strong>{{ editing.display_name || editing.username }}</strong> · {{ editing.role_name || editing.role }} · {{ scopeLine(editing) }}</p>
-        <el-form label-position="top" :disabled="busy">
-          <el-form-item label="有效期"><GrantExpiryField v-model="edit.expires_at" :current="editing.expires_at ?? null" :disabled="busy" /></el-form-item>
-          <el-form-item label="说明"><el-input v-model="edit.note" aria-label="授权说明" maxlength="512" /></el-form-item>
-        </el-form>
-      </div>
-    </EditorDialog>
+    <GrantEditDialog v-if="editing" :model-value="!!editing" :grant="editing" @update:model-value="editing = undefined" @saved="edited" />
   </div>
 </template>
 
 <style scoped>
-.el-form .el-select { width: 100%; }
 .grant-filters { display: grid; gap: 12px; width: 100%; min-width: 0; }
 .grant-filter-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .grant-filter-side { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
@@ -342,7 +311,4 @@ onMounted(async () => {
 .grant-status[data-state=expired]::before { background: var(--el-color-danger); }
 .grant-status[data-state=disabled] { color: var(--hi-text-3); }
 .grant-status[data-state=disabled]::before { background: var(--el-color-info-light-3); }
-.renew-form { display: grid; gap: 12px; }
-.renew-target { margin: 0; padding: 10px 12px; border-radius: var(--hi-radius-sm); background: var(--hi-bg-soft); color: var(--hi-text-2); font-size: var(--hi-type-label); }
-.renew-target strong { color: var(--hi-text-1); font-weight: 500; }
 </style>

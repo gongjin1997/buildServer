@@ -6,11 +6,10 @@ import { api } from '@/api/http'
 import type { BindingResource, CatalogUnit } from '@/api/models'
 import type { DeploymentUnit, UnitBinding } from '@/api/services'
 import { useDraft } from '@/composables/workflow'
-import { xacArchitecture, xacCategoryLabels, xacInfoFields, xacParentType, type XacArchitectureItem } from '@/domain/deployArchitecture'
+import { deployArchitecture, deployArchCategoryLabels, deployArchInfoFields, deployArchParentType, type DeployArchitectureItem } from '@/domain/deployArchitecture'
 import { errorMessage } from '@/domain/format'
 
-// One deployment unit's 部署架构, laid out like XAC's 资源绑定 page: 部署单元信息 (项目ID, 运行时容器类型, OP账号,
-// 模板租户) and 部署单元关联资源. As in XAC, a binding names the resource itself — there are no versions — so a
+// One deployment unit's 部署架构: 部署单元信息 (项目ID, 运行时容器类型, OP账号) and 部署单元关联资源. A binding names the resource itself — there are no versions — so a
 // resource update reaches the unit through 配置生效; the 状态 is the bound resource's own status with its 异常日志,
 // application resources follow their parent, and a unit's 部署架构 can be copied to the other units of its application.
 const props = defineProps<{ environmentId: number; unit: DeploymentUnit; resources: BindingResource[]; writable: boolean; siblings?: CatalogUnit[] }>()
@@ -22,7 +21,7 @@ const info = ref<Record<string, string>>({})
 const { clean, dirty } = useDraft(info)
 function resetInfo() {
   const own = props.unit.own_attributes || {}
-  info.value = Object.fromEntries(xacInfoFields.map(({ key }) => [key, own[key] ?? '']))
+  info.value = Object.fromEntries(deployArchInfoFields.map(({ key }) => [key, own[key] ?? '']))
   clean()
 }
 // A reload after saving a resource row keeps 部署单元信息 the user is still editing.
@@ -33,7 +32,7 @@ async function saveInfo() {
   if (savingInfo.value || !dirty.value) return
   savingInfo.value = true
   const attributes: Record<string, string> = { ...(props.unit.own_attributes || {}) }
-  for (const { key } of xacInfoFields) {
+  for (const { key } of deployArchInfoFields) {
     const value = String(info.value[key] ?? '').trim()
     if (value) attributes[key] = value
     else delete attributes[key]
@@ -54,7 +53,7 @@ async function saveInfo() {
 // 部署单元关联资源
 type Tone = 'success' | 'warning' | 'info' | 'danger'
 interface Entry { id?: number; name: string }
-interface Row extends XacArchitectureItem {
+interface Row extends DeployArchitectureItem {
   index: number
   entries: Entry[]
   state: { label: string; tone: Tone }
@@ -80,7 +79,7 @@ const derived = computed(() => {
   }
   return out
 })
-/** Whether a resource sits under the parents the unit binds explicitly: XAC's application resources follow their parent. */
+/** Whether a resource sits under the parents the unit binds explicitly: the reference platform's application resources follow their parent. */
 function underBoundParents(id: number, bindings: UnitBinding[]) {
   let parent = byId.value.get(id)?.parent_id
   while (parent) {
@@ -92,8 +91,8 @@ function underBoundParents(id: number, bindings: UnitBinding[]) {
   }
   return true
 }
-const descends = (child: string, type: string): boolean => !!xacParentType[child] && (xacParentType[child] === type || descends(xacParentType[child], type))
-/** XAC shows the bound resource's own status: the latest check of it from this environment, else the ledger's. */
+const descends = (child: string, type: string): boolean => !!deployArchParentType[child] && (deployArchParentType[child] === type || descends(deployArchParentType[child], type))
+/** The reference platform shows the bound resource's own status: the latest check of it from this environment, else the ledger's. */
 function checkStatus(b: UnitBinding) {
   if (b.check_status && b.check_status !== 'untested') return b.check_status
   return byId.value.get(Number(b.resource_id))?.check_status || 'untested'
@@ -104,7 +103,7 @@ function bindingState(bindings: UnitBinding[]): { state: Row['state']; log: stri
   if (bindings.every(b => checkStatus(b) === 'success')) return { state: { label: '检测通过', tone: 'success' }, log: '' }
   return { state: { label: '未检测', tone: 'info' }, log: '' }
 }
-const rows = computed<Row[]>(() => xacArchitecture.map((item, i) => {
+const rows = computed<Row[]>(() => deployArchitecture.map((item, i) => {
   const candidates = item.type ? usable.value.filter(r => r.type === item.type && underBoundParents(r.id, own.value)) : []
   const base = { ...item, index: i + 1, candidates, own: [] as UnitBinding[], log: '' }
   if (item.fixed) {
@@ -131,7 +130,7 @@ function edit(row: Row) {
   editing.value = row.key
   selection.value = row.own.map(b => Number(b.resource_id))
 }
-/** The unit's bindings with one type replaced. Application resources under a replaced parent are dropped, as XAC
+/** The unit's bindings with one type replaced. Application resources under a replaced parent are dropped, as the reference platform
  * rebinds a parent's children with it; parents come first so a dropped schema is gone before its users are checked. */
 function replaced(type: string, ids: number[]) {
   let next: UnitBinding[] = [
@@ -181,7 +180,7 @@ async function check(row: Row) {
   }
 }
 
-// Copy to the other units of the same application, as XAC seeds a new DU from a sibling of its product.
+// Copy to the other units of the same application, as the reference platform seeds a new DU from a sibling of its product.
 const copying = ref(false)
 const copy = ref({ targets: [] as number[], info: true, resources: true })
 async function submitCopy() {
@@ -215,7 +214,7 @@ function openCopy() {
       </header>
       <form class="deploy-arch-fields" @submit.prevent="saveInfo">
         <label>
-          <span>{{ xacInfoFields[0].label }}</span>
+          <span>{{ deployArchInfoFields[0].label }}</span>
           <el-input v-model="info.appId" :disabled="!writable || savingInfo" maxlength="128" :placeholder="inherited('appId') || '例如 00000000000000000000000000000505'" />
         </label>
         <label>
@@ -223,12 +222,8 @@ function openCopy() {
           <el-input model-value="cce" disabled aria-label="运行时容器类型" />
         </label>
         <label>
-          <span>{{ xacInfoFields[1].label }}</span>
+          <span>{{ deployArchInfoFields[1].label }}</span>
           <el-input v-model="info.opAccount" :disabled="!writable || savingInfo" maxlength="128" :placeholder="inherited('opAccount') || '例如 op_hah'" />
-        </label>
-        <label>
-          <span>{{ xacInfoFields[2].label }}</span>
-          <el-input v-model="info.templateRenterScope" :disabled="!writable || savingInfo" maxlength="128" :placeholder="inherited('templateRenterScope') || '例如 0,1151225816227583744'" />
         </label>
         <el-button v-if="writable" type="primary" native-type="submit" :loading="savingInfo" :disabled="!dirty">保存</el-button>
       </form>
@@ -240,7 +235,7 @@ function openCopy() {
       </header>
       <el-table :data="rows" row-key="key" class="deploy-arch-table" :row-class-name="rowClass">
         <el-table-column label="序号" prop="index" width="58" align="center" />
-        <el-table-column label="类别" width="84"><template #default="{ row }">{{ xacCategoryLabels[(row as Row).category] }}</template></el-table-column>
+        <el-table-column label="类别" width="84"><template #default="{ row }">{{ deployArchCategoryLabels[(row as Row).category] }}</template></el-table-column>
         <el-table-column label="类型" min-width="140">
           <template #default="{ row }">
             <span class="deploy-arch-type"><span>{{ (row as Row).key }}</span><small>{{ (row as Row).label }}</small></span>
@@ -282,7 +277,7 @@ function openCopy() {
       </el-table>
     </section>
     <el-dialog v-model="copying" title="复制部署架构到同应用单元" width="min(560px, 94vw)" append-to-body>
-      <p class="deploy-arch-copy-note">把 {{ unit.name }} 的部署架构复制到同一应用的其他部署单元。关联资源只替换 XAC 的资源类型，目标单元的其他绑定保留。</p>
+      <p class="deploy-arch-copy-note">把 {{ unit.name }} 的部署架构复制到同一应用的其他部署单元。关联资源只替换部署架构中的资源类型，目标单元的其他绑定保留。</p>
       <el-checkbox-group v-model="copy.targets" class="deploy-arch-copy-targets" aria-label="目标部署单元">
         <el-checkbox v-for="target in siblings" :key="target.id" :value="target.id">{{ target.name }}<small> · {{ target.namespace_name }}</small></el-checkbox>
       </el-checkbox-group>

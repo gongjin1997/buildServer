@@ -67,6 +67,9 @@ func (s *Server) Bootstrap(ctx context.Context) error {
 	if err := s.seedArtifactTemplate(ctx); err != nil {
 		return err
 	}
+	if err := s.retireNameInArtifactCopies(ctx); err != nil {
+		return err
+	}
 	if err := s.bootstrapConnections(ctx); err != nil {
 		return err
 	}
@@ -188,7 +191,7 @@ func (s *Server) profile(ctx context.Context, p *access.Principal) (store.Row, e
 	out["global_permissions"] = access.Sorted(p.Global)
 	out["projects"] = visibleP
 	out["namespaces"] = visibleN
-	if globalEnvironmentVisible(p) {
+	if globalEnvironmentVisible(p, "prod") {
 		active, err := s.DB.Query(ctx, "SELECT id FROM environments WHERE tier='prod' AND deleted_at IS NULL ORDER BY id")
 		if err != nil {
 			return nil, err

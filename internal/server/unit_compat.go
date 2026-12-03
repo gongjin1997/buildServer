@@ -28,7 +28,7 @@ func nestedValue(node any, parts []string) any {
 
 // Older service editors submit a full specification. Only explicit differences become unit overrides.
 func (s *Server) recordSpecChanges(ctx context.Context, tx *sql.Tx, svc, old, spec store.Row) error {
-	rows, e := store.Query(ctx, tx, "SELECT id,key_name,category,definition,locked,enabled FROM environment_catalog WHERE environment_id=$1 AND app_id=0 AND deleted_at IS NULL AND category IN ('structure','deployment') ORDER BY id", svc["environment_id"])
+	rows, e := store.Query(ctx, tx, "SELECT id,key_name,category,definition,enabled FROM environment_catalog WHERE environment_id=$1 AND app_id=0 AND deleted_at IS NULL AND category IN ('structure','deployment') ORDER BY id", svc["environment_id"])
 	if e != nil {
 		return e
 	}
@@ -57,9 +57,6 @@ func (s *Server) recordSpecChanges(ctx context.Context, tx *sql.Tx, svc, old, sp
 		before, after := nestedValue(old, p), nestedValue(spec, p)
 		if store.Digest(before) == store.Digest(after) {
 			continue
-		}
-		if store.Bool(r["locked"]) && store.Bool(r["enabled"]) {
-			return conflict("环境已锁定 " + key)
 		}
 		if _, e = tx.ExecContext(ctx, "DELETE FROM unit_config_values WHERE service_id=$1 AND field_id=$2", svc["id"], r["id"]); e != nil {
 			return e

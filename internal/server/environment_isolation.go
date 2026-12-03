@@ -107,7 +107,7 @@ func (s *Server) scopedSets(ctx context.Context, nid, pid, sid int64) ([]store.R
 			return nil, err
 		}
 		entries := []any{}
-		for _, pair := range [][2]string{{"appId", "APP_ID"}, {"opAccount", "IAM_OP_ACCOUNT"}, {"templateRenterScope", "TEMPLATE_RENTER_SCOPE"}, {"serviceCode", "SERVICE_CODE"}} {
+		for _, pair := range [][2]string{{"appId", "APP_ID"}, {"opAccount", "IAM_OP_ACCOUNT"}, {"serviceCode", "SERVICE_CODE"}} {
 			if v := attrs[pair[0]]; v != nil && store.String(v) != "" {
 				entries = append(entries, store.Row{"key": pair[1], "value": v})
 			}

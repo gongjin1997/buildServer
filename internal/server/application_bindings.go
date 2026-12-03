@@ -255,7 +255,7 @@ func (s *Server) validatedPins(q *Request, db store.Queryer, nid int64, raw []an
 	for _, v := range raw {
 		p := store.Object(v)
 		id := store.Int(p["resource_id"])
-		// A binding names the resource itself, as in XAC: rendering always reads its current attributes and parents.
+		// A binding names the resource itself: rendering always reads its current attributes and parents.
 		// Older clients may still send a version; it carries no meaning and is ignored.
 		alias := strings.ToUpper(strings.TrimSpace(store.String(p["alias"])))
 		if id <= 0 || seen[id] {
@@ -506,7 +506,7 @@ func (s *Server) unitRecord(q *Request, id int64) (store.Row, error) {
 	out := store.Row{
 		"id": id, "service_id": id, "mode": mode, "name": svc["name"],
 		"app_id": svc["app_id"], "project_id": svc["project_id"], "namespace_id": svc["namespace_id"],
-		// Where the unit runs: XAC's cce_cluster and namespace rows of the 部署架构.
+		// Where the unit runs: the reference platform's cce_cluster and namespace rows of the 部署架构.
 		"namespace_name": svc["namespace_name"], "cluster_name": svc["cluster_name"],
 		"workload_kind": delivery.WorkloadKind(store.Object(svc["spec"])), "version": svc["unit_version"],
 		"attributes": store.Object(svc["unit_attributes"]), "permissions": s.serviceView(q, svc)["permissions"],
@@ -568,7 +568,7 @@ func (s *Server) editUnit(q *Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	// The 部署架构 (recorded dependencies, resource bindings and XAC's identity attributes) can be maintained
+	// The 部署架构 (recorded dependencies, resource bindings and the reference platform's identity attributes) can be maintained
 	// before an image-only workload is taken over; it renders once the unit is managed.
 	bindingsOnly := false
 	if !strings.HasSuffix(q.R.URL.Path, "/certificates") {
@@ -626,7 +626,12 @@ func (s *Server) editUnit(q *Request) (any, error) {
 				attrs := store.Object(raw)
 				for k, v := range attrs {
 					val := store.String(v)
-					if (k != "opAccount" && k != "templateRenterScope" && k != "appId" && k != "serviceCode" && k != "containerType") || len(val) > 128 {
+					if k == "templateRenterScope" {
+						// 模板租户 left the 部署架构 in 2026-12; older clients and sheets may still send it.
+						delete(attrs, k)
+						continue
+					}
+					if (k != "opAccount" && k != "appId" && k != "serviceCode" && k != "containerType") || len(val) > 128 {
 						return invalid("部署单元属性无效")
 					}
 					if k == "containerType" {
@@ -752,8 +757,8 @@ func (s *Server) managedBindingSpec(ctx context.Context, eid, aid int64, prof st
 	if kind == "DaemonSet" {
 		specInput["hpa"] = store.Row{"enabled": false}
 	}
-	// A unit created from now on follows XAC 1.6.4's k8s packages (delivery.LayoutXAC).
-	spec, e := delivery.NormalizeSpec(delivery.XACSpec(specInput))
+	// A unit created from now on follows the standard 1.6.4 k8s packages (delivery.LayoutStandard).
+	spec, e := delivery.NormalizeSpec(delivery.StandardSpec(specInput))
 	if e != nil {
 		return nil, invalid(e.Error())
 	}
@@ -810,7 +815,7 @@ func (s *Server) insertBoundUnit(q *Request, tx *sql.Tx, svc, prof store.Row, pi
 
 var duIdentityName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
-// duIdentityInput validates the optional XAC DU identity; empty values are resolved when rendering.
+// duIdentityInput validates the optional DU identity; empty values are resolved when rendering.
 func duIdentityInput(m store.Row) (string, string, error) {
 	origin := strings.TrimSpace(store.String(m["origin_du"]))
 	real := strings.TrimSpace(store.String(m["real_du_name"]))

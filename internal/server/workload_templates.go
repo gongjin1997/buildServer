@@ -14,7 +14,7 @@ import (
 const templateSelect = `SELECT t.id,t.name,t.environment_id,t.builtin,t.builtin_key,t.source_version_id,t.draft_version,t.version,v.id AS version_id FROM workload_templates t LEFT JOIN workload_template_versions v ON v.template_id=t.id AND v.number=t.version`
 const templateVersionSelect = `SELECT v.id,v.template_id,v.number,v.definition,v.created_at,t.name,t.environment_id,t.builtin,t.builtin_key FROM workload_template_versions v JOIN workload_templates t ON t.id=v.template_id`
 
-// currentBuiltinVersion is the platform's 标准工作负载 (XAC's workload) as it is now: the default of every environment,
+// currentBuiltinVersion is the platform's 标准工作负载 (the standard layout's workload) as it is now: the default of every environment,
 // application and unit that has not chosen a template.
 const currentBuiltinVersion = "(SELECT v.id FROM workload_template_versions v JOIN workload_templates t ON t.id=v.template_id AND v.number=t.version WHERE t.builtin=TRUE AND t.builtin_key='standard')"
 

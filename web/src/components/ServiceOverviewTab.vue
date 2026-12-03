@@ -44,7 +44,7 @@ onBeforeUnmount(() => narrow.removeEventListener("change", followNarrow));
     <UnitIdentity v-if="session.platformAdmin && environmentUnit && unit" :environment-id="environmentId" :unit="unit"
       :writable="managed && !!record.permissions?.['service.config']" @saved="emit('saved',$event)" />
     <el-descriptions v-else-if="session.platformAdmin && (record.origin_du || record.real_du_name)" :column="1" border>
-      <el-descriptions-item label="XAC 部署单元">{{ [record.origin_du, record.real_du_name].filter(Boolean).join(' → ') }}</el-descriptions-item>
+      <el-descriptions-item label="标准部署单元">{{ [record.origin_du, record.real_du_name].filter(Boolean).join(' → ') }}</el-descriptions-item>
     </el-descriptions>
     <div class="table-actions">
       <el-button v-if="session.scoped('project', record.project_id, 'build.run')"

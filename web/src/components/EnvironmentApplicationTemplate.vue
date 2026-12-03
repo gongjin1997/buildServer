@@ -10,7 +10,7 @@ import { errorMessage } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
 import WorkloadTemplatePicker from './WorkloadTemplatePicker.vue'
 
-/** A certificate mount names the certificate, as in XAC: it always carries the certificate's current file. */
+/** A certificate mount names the certificate: it always carries the certificate's current file. */
 interface CertificatePin {
   certificate_id?: number
   name?: string

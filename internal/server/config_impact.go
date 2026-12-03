@@ -94,7 +94,7 @@ func (s *Server) configImpact(ctx context.Context, svc store.Row, actor int64) (
 			unchanged[key] = true
 		}
 	}
-	if oldInputs["config_policy"] != "xac-v1" {
+	if !levelsSnapshot(oldInputs) {
 		old, e := s.restoreLegacySnapshot(ctx, rowsFromArray(previous), oldInputs)
 		if e != nil {
 			row["reason"] = "历史清单尚未完成迁移核对"
@@ -207,8 +207,8 @@ func (s *Server) configImpactList(q *Request) (any, error) {
 	for i, svc := range visible {
 		row := impacts[i]
 		// Creating a configuration batch needs the global environment.config grant, so the list only offers what can be submitted.
-		row["can_deploy"] = store.Bool(row["affected"]) && q.User.In("environment", q.ID(), "environment.config") && q.User.In("namespace", store.Int(svc["namespace_id"]), "service.deploy") && env["config_policy"] == "xac-v1"
-		if env["config_policy"] != "xac-v1" {
+		row["can_deploy"] = store.Bool(row["affected"]) && q.User.In("environment", q.ID(), "environment.config") && q.User.In("namespace", store.Int(svc["namespace_id"]), "service.deploy") && env["config_policy"] == delivery.ConfigPolicy
+		if env["config_policy"] != delivery.ConfigPolicy {
 			row["migration_required"] = true
 			if store.Bool(row["affected"]) {
 				row["reason"] = "环境配置迁移待确认 · " + store.String(row["reason"])
@@ -269,7 +269,7 @@ func (s *Server) createConfigBatch(q *Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	if env["config_policy"] != "xac-v1" {
+	if env["config_policy"] != delivery.ConfigPolicy {
 		return nil, conflict("环境配置迁移待确认")
 	}
 	snaps := map[int64]store.Row{}

@@ -66,7 +66,7 @@ export interface UnitBinding {
   checked_at?: string
 }
 export interface DeploymentUnit extends ServiceRecord {
-  /** The image pull secret the unit's workloads reference (XAC 镜像鉴权密钥). */
+  /** The image pull secret the unit's workloads reference (镜像鉴权密钥). */
   image_pull_secret?: string
   base_version?: number
   version?: number

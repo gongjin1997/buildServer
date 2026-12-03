@@ -242,11 +242,11 @@ func optionalPodReferences(pod store.Row) map[string]bool {
 }
 
 // Site secrets are mounted by every workload of a site and are not owned by one unit: the CNNC clusters share
-// certificate-secret (root certificates) and paas.elb (CCE ELB credentials). XAC also names per-DU secrets
+// certificate-secret (root certificates) and paas.elb (CCE ELB credentials). The reference platform also names per-DU secrets
 // <du>-configcenter, <du>-key, <du>-env-secret and <du>-certs-secret; those count only when the prefix is this
 // workload's own name, so business secrets such as api-key or tls-key stay with the unit.
 var siteSecretNames = map[string]bool{"certificate-secret": true, "paas.elb": true}
-var xacUnitSecretSuffixes = []string{"-configcenter", "-key", "-env-secret", "-certs-secret"}
+var unitSecretSuffixes = []string{"-configcenter", "-key", "-env-secret", "-certs-secret"}
 
 func siteSecretReference(key string, units ...string) bool {
 	name, ok := strings.CutPrefix(key, "Secret/")
@@ -256,7 +256,7 @@ func siteSecretReference(key string, units ...string) bool {
 	if siteSecretNames[name] {
 		return true
 	}
-	for _, suffix := range xacUnitSecretSuffixes {
+	for _, suffix := range unitSecretSuffixes {
 		if du, found := strings.CutSuffix(name, suffix); found && du != "" && slices.Contains(units, du) {
 			return true
 		}
@@ -264,9 +264,9 @@ func siteSecretReference(key string, units ...string) bool {
 	return false
 }
 
-// xacUnitNames are the names XAC may use as a workload's DU prefix: the workload name, without the CNNC "-app"
+// unitPrefixNames are the names the reference platform may use as a workload's DU prefix: the workload name, without the CNNC "-app"
 // suffix, and the service's DU identity.
-func xacUnitNames(work, svc store.Row) []string {
+func unitPrefixNames(work, svc store.Row) []string {
 	name := store.String(store.Object(work["metadata"])["name"])
 	names := []string{name, strings.TrimSuffix(name, "-app")}
 	if svc != nil {
@@ -314,7 +314,7 @@ func (s *Server) takeoverInventoryWithShared(ctx context.Context, k *delivery.Ku
 	}
 	priorManaged := len(includePriorManaged) > 0 && includePriorManaged[0]
 	refs := podReferences(podSpec(work))
-	units := xacUnitNames(work, nil)
+	units := unitPrefixNames(work, nil)
 	if !priorManaged {
 		for key := range refs {
 			if siteSecretReference(key, units...) {
@@ -468,7 +468,7 @@ func (s *Server) checkTakeoverPins(ctx context.Context, k *delivery.KubeClient, 
 	}
 	includePriorManaged := false
 	for _, object := range objects {
-		includePriorManaged = includePriorManaged || sharedConfigReference(objectKey(object), xacUnitNames(work, nil)...)
+		includePriorManaged = includePriorManaged || sharedConfigReference(objectKey(object), unitPrefixNames(work, nil)...)
 	}
 	inventory, err := s.takeoverInventory(ctx, k, namespace, work, includePriorManaged)
 	if err != nil {
@@ -659,8 +659,8 @@ func (s *Server) prepareTakeover(q *Request, stage bool) (any, error) {
 		}
 	}
 	for ref := range podReferences(podSpec(work)) {
-		if siteSecretReference(ref, xacUnitNames(work, nil)...) {
-			dependencies = append(dependencies, store.Row{"object": ref, "kind": "external_shared_ref", "purpose": "XAC 配置中心、证书或根密钥挂载", "action": "首次接管沿用原挂载。改用原生敏感制品前请确认应用支持 Secret 文件。"})
+		if siteSecretReference(ref, unitPrefixNames(work, nil)...) {
+			dependencies = append(dependencies, store.Row{"object": ref, "kind": "external_shared_ref", "purpose": "配置中心、证书或根密钥挂载", "action": "首次接管沿用原挂载。改用原生敏感制品前请确认应用支持 Secret 文件。"})
 		}
 	}
 	dependencies = append(dependencies, sharedRefs...)

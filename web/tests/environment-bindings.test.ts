@@ -60,7 +60,7 @@ function mockUnits(snapshot: LegacyFields = { items: [], create: 0, creatable: 0
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/catalog') ? { items: [], total: 0 } : path.endsWith('/snapshot-units') ? snapshot : /\/units\/\d+$/.test(path) ? {...units.find(u=>u.id===Number(path.split('/').at(-1))), bindings:[]} : { ...catalog, units }) as typeof api.get)
 }
 
-it('按项目、应用、部署单元排列，打开部署单元的 XAC 部署架构，并为未部署的应用进入当前环境的创建流程', async () => {
+it('按项目、应用、部署单元排列，打开部署单元的部署架构，并为未部署的应用进入当前环境的创建流程', async () => {
   mockUnits()
   const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
   const { wrapper, router } = await setup(component, { tab: 'units', panel: 'units' })
@@ -69,7 +69,7 @@ it('按项目、应用、部署单元排列，打开部署单元的 XAC 部署�
     const tree = wrapper.get('[role="tree"]')
     expect(tree.text()).toContain('审计')
     expect(tree.text()).toContain(project.name)
-    // Like XAC's 部署配置 tree, deployment units are leaves under their application.
+    // Like the reference platform's 部署配置 tree, deployment units are leaves under their application.
     expect(tree.findAll('.unit-leaf').map(leaf => leaf.text())).toEqual(['审计单元'])
     const pane = wrapper.get('.unit-pane')
     expect(pane.text()).toContain('审计单元')
@@ -119,7 +119,7 @@ it('应用还没有部署单元时，提示新增部署单元，不再显示应�
   } finally {wrapper.unmount()}
 })
 
-it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，编辑一类资源保留其他绑定', async () => {
+it('部署架构按资源类型逐项关联：保存单元信息保留其他属性，编辑一类资源保留其他绑定', async () => {
   const unit = { id: 16, name: '审计单元', mode: 'managed', lifecycle_mode: 'managed', project_id: 12, app_id: 14, namespace_id: 15, namespace_name: 'qa', cluster_name: 'cce-a', ready: true, missing: [] }
   const resources = [
     { id: 31, name: 'redis-a', type: 'redis', scope_type: 'environment', scope_id: 5, version: 2 },
@@ -142,7 +142,7 @@ it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，�
     expect(rowOf('cce_cluster').text()).toContain('cce-a')
     expect(rowOf('namespace').text()).toContain('qa')
     expect(rowOf('namespace').text()).not.toContain('编辑关联')
-    // XAC's 镜像鉴权密钥 comes with the namespace.
+    // The 镜像鉴权密钥 comes with the namespace.
     expect(rowOf('image_secret').text()).toContain('default-secret')
     expect(rowOf('image_secret').text()).toContain('随命名空间')
     expect(rowOf('image_secret').text()).not.toContain('编辑关联')
@@ -159,7 +159,7 @@ it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，�
     await flushPromises()
     await rowOf('redis_cluster').findAll('button').find(button => button.text() === '保存')!.trigger('click')
     await flushPromises()
-    // Bindings name the resource, as XAC binds a DU to the resource itself.
+    // Bindings name the resource, as the reference platform binds a DU to the resource itself.
     expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, bindings: [
       { resource_id: 32, alias: undefined }, { resource_id: 31, alias: undefined },
     ] })

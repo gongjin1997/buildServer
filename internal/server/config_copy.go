@@ -120,8 +120,6 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 			return cat == "request"
 		case "sensitive":
 			return cat != "request" && isSecret
-		case "control":
-			return cat != "request" && !isSecret && store.Bool(r["locked"])
 		default: // global
 			return cat != "request" && !isSecret
 		}
@@ -175,7 +173,7 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 				Level:     store.String(src["level"]),
 				Kind:      fieldKind(def),
 				Secret:    isSecret,
-				Locked:    store.Bool(src["locked"]),
+				Locked:    false,
 				Enabled:   store.Bool(src["enabled"]),
 				SourceRow: src,
 				TargetRow: dst,
@@ -208,15 +206,11 @@ func (s *Server) handleConfigCopy(q *Request, apply bool) (any, error) {
 					sameVal = dstHasValue && mode == "missing_only"
 				} else {
 					sameVal = dstHasValue && store.String(dst["value_text"]) == store.String(src["value_text"]) &&
-						store.Bool(dst["enabled"]) == store.Bool(src["enabled"]) &&
-						store.Bool(dst["locked"]) == store.Bool(src["locked"])
+						store.Bool(dst["enabled"]) == store.Bool(src["enabled"])
 				}
 				if sameVal {
 					item.Action = "unchanged"
 					item.Reason = "值已一致"
-				} else if store.Bool(dst["locked"]) {
-					item.Action = "skip"
-					item.Reason = "目标环境此项已锁定，请在目标环境中直接修改"
 				} else if dstHasValue && mode == "missing_only" {
 					item.Action = "skip"
 					item.Reason = "目标环境已有值（仅补缺模式跳过）"

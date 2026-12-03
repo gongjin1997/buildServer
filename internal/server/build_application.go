@@ -66,7 +66,7 @@ func normalizeERPApp(data store.Row) error {
 	if err := buildengine.ValidateAppRepository(store.String(data["repository"])); err != nil {
 		return invalid(err.Error())
 	}
-	for key, value := range map[string]string{"platform": "linux/arm64", "default_mode": "incremental", "initial_tag": "1.0.0", "version_increment": "carry", "latest_strategy": "version"} {
+	for key, value := range map[string]string{"platform": "linux/arm64", "default_mode": "full", "initial_tag": "1.0.0", "version_increment": "carry", "latest_strategy": "version"} {
 		if data[key] == "" {
 			data[key] = value
 		}

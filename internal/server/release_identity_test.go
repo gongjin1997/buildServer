@@ -10,7 +10,7 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// Releases reference the build's version (registry/org/repo:tag), as the site workloads and XAC do. The digest stays
+// Releases reference the build's version (registry/org/repo:tag), as the site workloads and the reference platform do. The digest stays
 // on the record: preview, submission and execution refuse a version that now resolves to other content.
 func TestReleaseImageIdentityManaged(t *testing.T) {
 	originalDigest := "sha256:" + strings.Repeat("a", 64)

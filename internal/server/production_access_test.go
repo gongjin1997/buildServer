@@ -37,11 +37,23 @@ func TestProductionActionsUseTargetAndScope(t *testing.T) {
 			}
 		}
 	}
+	// Without a production grant a production unit is not even visible, and every action on it is refused.
+	hidden := func(c workspaceListScope) {
+		t.Helper()
+		if code, _ := request("GET", fmt.Sprintf("/api/services/%d", c.service), nil); code != 404 {
+			t.Fatalf("unit %d must stay hidden: %d", c.service, code)
+		}
+		for _, kind := range []string{"deployments", "restart", "rollback"} {
+			if code, _ := request("POST", fmt.Sprintf("/api/services/%d/%s", c.service, kind), store.Row{}); code != 403 && code != 404 {
+				t.Fatalf("%d %s: %d", c.service, kind, code)
+			}
+		}
+	}
 	serviceActions(dev, true, true, true)
-	serviceActions(live, false, false, false)
+	hidden(live)
 	f.grant(operator, "namespace", live.namespace, "production.deploy")
 	serviceActions(live, true, false, false)
-	serviceActions(other, false, false, false)
+	hidden(other)
 	f.grant(operator, "namespace", live.namespace, "production.rollback")
 	serviceActions(live, true, false, true)
 	for _, c := range []workspaceListScope{live, dev} {

@@ -105,7 +105,7 @@ func TestSiteSeedSeedsEnvironmentsOnce(t *testing.T) {
 		t.Fatalf("a sensitive key is declared without a value: %v", r)
 	}
 	if r := value("TLS_ENABLE", "runtime", 0); r["value_text"] != "true" || !store.Bool(r["enabled"]) {
-		t.Fatalf("XAC input: %v", r)
+		t.Fatalf("template input: %v", r)
 	}
 	rows, err := s.DB.Query(ctx, "SELECT level,value_text FROM environment_catalog WHERE environment_id=$1 AND key_name='image.deploy.replicas' AND app_id=0 AND project_id=0 AND deleted_at IS NULL", id)
 	if err != nil || len(rows) == 0 {

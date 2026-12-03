@@ -72,7 +72,7 @@ interface CatalogDraft {
   appId: number
   targets: string[]
 }
-/** A resource an entry can be bound to; an entry's existing bindings have the same shape. As in XAC, a binding
+/** A resource an entry can be bound to; an entry's existing bindings have the same shape. A binding
  * names the resource and has no version: resource updates reach the entry and go out through 配置生效. */
 type CatalogTarget = { type: string; id: number; name?: string; field?: string }
 /** GET .../catalog/options: bindable resources, applications and the attributes of each resource type. */

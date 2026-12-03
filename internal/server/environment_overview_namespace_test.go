@@ -63,7 +63,7 @@ func TestOverviewSeparatesNamespaceMembershipFromDefaultChecks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Like XAC, the platform no longer presets an image pull secret item.
+	// Like the reference platform, the platform no longer presets an image pull secret item.
 	if pull, preset := overview()["image_secret"]; preset {
 		t.Fatal("平台默认不应预置镜像拉取 Secret", pull)
 	}

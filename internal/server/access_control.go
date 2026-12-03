@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -389,12 +390,148 @@ func grantNote(raw any) (string, error) {
 	return note, nil
 }
 
+// grantItem is one role of a grant request, checked like a grant: the role, the scope type, the targets with their
+// names, and the limits with their key.
+type grantItem struct {
+	role    access.Role
+	scope   string
+	targets []int64
+	names   map[int64]string
+	limits  access.Limits
+	key     string
+}
+
+// Most roles a single request grants at once.
+const maxGrantRoles = 20
+
+// grantRequests lists the role grants of a create request: the grants list, or the single role of the older body.
+func grantRequests(m store.Row) ([]store.Row, error) {
+	raw, multi := m["grants"]
+	if !multi {
+		return []store.Row{m}, nil
+	}
+	for _, key := range []string{"role", "scope_type", "scope_id", "scope_ids", "limits"} {
+		if _, ok := m[key]; ok {
+			return nil, invalid("一次授予多个角色时，角色与授权范围只写在 grants 中")
+		}
+	}
+	list := store.Array(raw)
+	if len(list) == 0 {
+		return nil, invalid("请选择要授予的角色")
+	}
+	if len(list) > maxGrantRoles {
+		return nil, invalid(fmt.Sprintf("一次最多授予 %d 个角色", maxGrantRoles))
+	}
+	items := make([]store.Row, 0, len(list))
+	for _, value := range list {
+		item := store.Object(value)
+		if item == nil {
+			return nil, invalid("授权项格式无效")
+		}
+		if err := only(item, "role", "scope_type", "scope_id", "scope_ids", "limits"); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// grantItem checks one role grant of a create request: the role can be granted on the scope type, at most 50 targets
+// that all exist and accept the role, and limits that fit the role and targets.
+func (s *Server) grantItem(ctx context.Context, p *access.Principal, roles map[string]access.Role, m store.Row) (grantItem, error) {
+	role, ok := roles[store.String(m["role"])]
+	scope := store.String(m["scope_type"])
+	if !ok || !role.Enabled || !role.GrantableOn(scope) {
+		if ok && role.Name != "" {
+			return grantItem{}, invalid("「" + role.Name + "」与授权作用域不匹配")
+		}
+		return grantItem{}, invalid("角色与授权作用域不匹配")
+	}
+	if role.Retired {
+		return grantItem{}, invalid("「" + role.Name + "」已停用，不能再授予")
+	}
+	var targets []int64
+	if raw, batch := m["scope_ids"]; batch && scope != "global" {
+		for _, value := range store.Array(raw) {
+			id := store.Int(value)
+			if id <= 0 {
+				return grantItem{}, invalid("授权对象编号无效")
+			}
+			if !slices.Contains(targets, id) {
+				targets = append(targets, id)
+			}
+		}
+	} else {
+		targets = []int64{store.Int(m["scope_id"])}
+	}
+	if len(targets) == 0 {
+		return grantItem{}, invalid("请为「" + role.Name + "」选择授权对象")
+	}
+	if len(targets) > 50 {
+		return grantItem{}, invalid("一次最多选择 50 个授权对象")
+	}
+	item := grantItem{role: role, scope: scope, targets: targets, names: map[int64]string{}}
+	for _, sid := range targets {
+		target, err := s.grantTarget(ctx, p, role, scope, sid)
+		if err != nil {
+			return grantItem{}, err
+		}
+		item.names[sid] = grantScopeName(target, scope)
+	}
+	limits, err := s.grantLimits(ctx, s.DB.SQL, m["limits"], scope, targets, role)
+	if err != nil {
+		return grantItem{}, err
+	}
+	item.limits, item.key = limits, limitsKey(limits)
+	return item, nil
+}
+
+// grantTarget checks that a role can be granted on one target: the caller may grant it there, the target exists and a
+// production-only role goes to a production target. It returns the target (nil for the whole platform).
+func (s *Server) grantTarget(ctx context.Context, p *access.Principal, role access.Role, scope string, id int64) (store.Row, error) {
+	if !canGrantRole(p, role, scope, id) {
+		return nil, forbidden()
+	}
+	var target store.Row
+	if scope != "global" {
+		var err error
+		if target, err = s.get(ctx, scope+"s", id); err != nil {
+			return nil, err
+		}
+	}
+	if role.ProductionNamespaceOnly() && !productionTarget(p, scope, id) {
+		return nil, invalid("「" + role.Name + "」只能授予生产环境或生产命名空间：" + grantScopeName(target, scope) + " 不是生产")
+	}
+	return target, nil
+}
+
+// lockGrantRole holds a custom role while grants of it are written and checks it still has the permissions the
+// request was checked with. It returns the custom_role_id to store (nil for a built-in role).
+func lockGrantRole(ctx context.Context, tx *sql.Tx, role access.Role) (any, error) {
+	if role.ID <= 0 {
+		return nil, nil
+	}
+	current, err := store.One(ctx, tx, "SELECT permissions FROM custom_roles WHERE id=$1 AND code=$2 AND enabled=TRUE AND deleted_at IS NULL FOR UPDATE", role.ID, role.Code)
+	if err != nil || store.Digest(store.Strings(current["permissions"])) != store.Digest(role.Permissions) {
+		return nil, conflict("角色已变化，请刷新后重新授权")
+	}
+	return role.ID, nil
+}
+
+// grantIdentity finds the grants of an account with one role, target and limits: the unique identity, which revoked
+// and expired grants keep.
+const grantIdentity = `SELECT id,(revoked_at IS NULL AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)) AS active FROM role_bindings
+	WHERE subject_type='user' AND subject_id=$1 AND role=$2 AND scope_type=$3 AND scope_id=$4
+	AND (custom_role_id=$5 OR (custom_role_id IS NULL AND $5 IS NULL)) AND limits_key=$6`
+
 // errGrantPreview rolls back a grant preview after it has run the same checks and duplicate detection as a grant.
 var errGrantPreview = errors.New("grant preview")
 
-// createBindings grants one role to one or more accounts on one or more targets of the same scope type. Accounts that
-// already hold a grant are reported as skipped; reactivating a revoked or expired grant keeps its audit identity.
-// With preview set, it runs the whole grant and rolls it back, so the form shows exactly what would be created.
+// createBindings grants roles to one or more accounts: one role on one or more targets of one scope type (role,
+// scope_type, scope_id or scope_ids, limits), or several roles at once (grants, each with its own scope type, targets
+// and limits); accounts, expiry and note are shared. Combinations an account already holds are reported as skipped;
+// reactivating a revoked or expired grant keeps its audit identity. Everything runs in one transaction; with preview
+// set it is rolled back, so the form shows precisely what would be created.
 func (s *Server) createBindings(q *Request) (any, error) {
 	m, e := q.Body()
 	if e != nil {
@@ -425,66 +562,38 @@ func (s *Server) createBindings(q *Request) (any, error) {
 	if len(subjects) > 100 {
 		return nil, invalid("一次最多为 100 个账号授权")
 	}
+	requests, e := grantRequests(m)
+	if e != nil {
+		return nil, e
+	}
 	roles, e := s.roles(q.Context())
 	if e != nil {
 		return nil, e
 	}
-	role, ok := roles[store.String(m["role"])]
-	scope := store.String(m["scope_type"])
-	if !ok || !role.Enabled || !role.GrantableOn(scope) {
-		return nil, invalid("角色与授权作用域不匹配")
-	}
-	if role.Retired {
-		return nil, invalid("「" + role.Name + "」已停用，不能再授予")
-	}
-	var targets []int64
-	if raw, batch := m["scope_ids"]; batch && scope != "global" {
-		for _, value := range store.Array(raw) {
-			id := store.Int(value)
-			if id <= 0 {
-				return nil, invalid("授权对象编号无效")
-			}
-			if !slices.Contains(targets, id) {
-				targets = append(targets, id)
-			}
+	items := make([]grantItem, 0, len(requests))
+	seen := map[string]bool{}
+	pairs := 0
+	for _, request := range requests {
+		item, err := s.grantItem(q.Context(), q.User, roles, request)
+		if err != nil {
+			return nil, err
 		}
-	} else {
-		targets = []int64{store.Int(m["scope_id"])}
+		// One role on one scope type with the same limits is one item; two would only skip each other.
+		identity := roleKey(item.role.Code, item.role.ID) + "|" + item.scope + "|" + item.key
+		if seen[identity] {
+			return nil, invalid("「" + item.role.Name + "」在同一授权范围类型中出现了两次，请合并为一项")
+		}
+		seen[identity] = true
+		pairs += len(subjects) * len(item.targets)
+		items = append(items, item)
 	}
-	if len(targets) == 0 {
-		return nil, invalid("请选择授权对象")
-	}
-	if len(targets) > 50 {
-		return nil, invalid("一次最多选择 50 个授权对象")
-	}
-	if len(subjects)*len(targets) > 500 {
+	if pairs > 500 {
 		return nil, invalid("一次最多创建 500 条授权，请分批授权")
-	}
-	names := map[int64]string{}
-	for _, sid := range targets {
-		if !canGrantRole(q.User, role, scope, sid) {
-			return nil, forbidden()
-		}
-		var target store.Row
-		if scope != "global" {
-			if target, e = s.get(q.Context(), scope+"s", sid); e != nil {
-				return nil, e
-			}
-		}
-		if role.ProductionNamespaceOnly() && !productionTarget(q.User, scope, sid) {
-			return nil, invalid("「" + role.Name + "」只能授予生产环境或生产命名空间：" + grantScopeName(target, scope) + " 不是生产")
-		}
-		names[sid] = grantScopeName(target, scope)
 	}
 	expires, e := grantExpiry(m["expires_at"])
 	if e != nil {
 		return nil, e
 	}
-	limits, e := s.grantLimits(q.Context(), s.DB.SQL, m["limits"], scope, targets, role)
-	if e != nil {
-		return nil, e
-	}
-	limitsJSON, key := store.JSON(limits), limitsKey(limits)
 	placeholders, ids := make([]string, len(subjects)), make([]any, len(subjects))
 	for i, id := range subjects {
 		placeholders[i], ids[i] = fmt.Sprintf("$%d", i+1), id
@@ -493,15 +602,19 @@ func (s *Server) createBindings(q *Request) (any, error) {
 	type created struct {
 		id      int64
 		account store.Row
+		item    *grantItem
 		scopeID int64
 	}
 	var granted []created
 	skipped := []contracts.BindingSkipped{}
 	e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
 		ctx := q.Context()
-		if scope != "global" {
-			for _, sid := range targets {
-				if _, err := store.One(ctx, tx, "SELECT id FROM "+scope+"s WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", sid); err != nil {
+		for _, item := range items {
+			if item.scope == "global" {
+				continue
+			}
+			for _, sid := range item.targets {
+				if _, err := store.One(ctx, tx, "SELECT id FROM "+item.scope+"s WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", sid); err != nil {
 					return err
 				}
 			}
@@ -521,63 +634,70 @@ func (s *Server) createBindings(q *Request) (any, error) {
 				return invalid("只能向启用的账号授权：" + store.String(account["username"]))
 			}
 		}
-		var customID any
-		if role.ID > 0 {
-			current, err := store.One(ctx, tx, "SELECT permissions FROM custom_roles WHERE id=$1 AND code=$2 AND enabled=TRUE AND deleted_at IS NULL FOR UPDATE", role.ID, role.Code)
-			if err != nil || store.Digest(store.Strings(current["permissions"])) != store.Digest(role.Permissions) {
-				return conflict("角色已变化，请刷新后重新授权")
+		customIDs := make([]any, len(items))
+		for i, item := range items {
+			if customIDs[i], err = lockGrantRole(ctx, tx, item.role); err != nil {
+				return err
 			}
-			customID = role.ID
 		}
 		if _, err := tx.ExecContext(ctx, "LOCK TABLE role_bindings IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 			return err
 		}
-		for _, sid := range targets {
-			for _, account := range accounts {
-				uid := store.Int(account["id"])
-				rows, err := store.Query(ctx, tx, "SELECT id,(revoked_at IS NULL AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)) AS active FROM role_bindings WHERE subject_type='user' AND subject_id=$1 AND role=$2 AND scope_type=$3 AND scope_id=$4 AND (custom_role_id=$5 OR (custom_role_id IS NULL AND $5 IS NULL)) AND limits_key=$6", uid, role.Code, scope, sid, customID, key)
-				if err != nil {
-					return err
-				}
-				values := store.Row{"expires_at": expires, "created_by": q.User.ID(), "created_at": now(), "note": note}
-				if len(rows) != 0 {
-					id := store.Int(rows[0]["id"])
-					if store.Bool(rows[0]["active"]) {
-						skipped = append(skipped, contracts.BindingSkipped{SubjectID: uid, Username: store.String(account["username"]), ScopeID: sid, ScopeName: names[sid]})
-						continue
-					}
-					values["revoked_at"] = nil
-					if err = store.Update(ctx, tx, "role_bindings", id, values); err != nil {
+		for i := range items {
+			item := &items[i]
+			limitsJSON := store.JSON(item.limits)
+			for _, sid := range item.targets {
+				for _, account := range accounts {
+					uid := store.Int(account["id"])
+					rows, err := store.Query(ctx, tx, grantIdentity, uid, item.role.Code, item.scope, sid, customIDs[i], item.key)
+					if err != nil {
 						return err
 					}
-					granted = append(granted, created{id, account, sid})
-					continue
+					values := store.Row{"expires_at": expires, "created_by": q.User.ID(), "created_at": now(), "note": note}
+					if len(rows) != 0 {
+						id := store.Int(rows[0]["id"])
+						if store.Bool(rows[0]["active"]) {
+							skipped = append(skipped, contracts.BindingSkipped{SubjectID: uid, Username: store.String(account["username"]),
+								Role: item.role.Code, RoleName: item.role.Name, ScopeType: item.scope, ScopeID: sid, ScopeName: item.names[sid]})
+							continue
+						}
+						values["revoked_at"] = nil
+						if err = store.Update(ctx, tx, "role_bindings", id, values); err != nil {
+							return err
+						}
+						granted = append(granted, created{id, account, item, sid})
+						continue
+					}
+					values["subject_type"], values["subject_id"], values["role"] = "user", uid, item.role.Code
+					values["custom_role_id"] = customIDs[i]
+					values["scope_type"], values["scope_id"] = item.scope, sid
+					values["limits"], values["limits_key"] = limitsJSON, item.key
+					id, err := store.Insert(ctx, tx, "role_bindings", values)
+					if err != nil {
+						return err
+					}
+					granted = append(granted, created{id, account, item, sid})
 				}
-				values["subject_type"], values["subject_id"], values["role"] = "user", uid, role.Code
-				values["custom_role_id"] = customID
-				values["scope_type"], values["scope_id"] = scope, sid
-				values["limits"], values["limits_key"] = limitsJSON, key
-				id, err := store.Insert(ctx, tx, "role_bindings", values)
-				if err != nil {
-					return err
-				}
-				granted = append(granted, created{id, account, sid})
 			}
 		}
 		if preview {
 			return errGrantPreview
 		}
 		if len(granted) == 0 {
-			if len(subjects) == 1 && len(targets) == 1 {
+			switch {
+			case len(items) > 1:
+				return conflict("所选账号均已有这些角色授权")
+			case len(subjects) == 1 && len(items[0].targets) == 1:
 				return conflict("此账号已有同一范围的角色授权")
 			}
 			return conflict("所选账号均已有此范围的角色授权")
 		}
 		for _, grant := range granted {
-			fields := store.Row{"object_name": store.String(grant.account["username"]) + " · " + role.Name,
-				"user_id": grant.account["id"], "role": role.Code, "scope_type": scope, "scope_id": grant.scopeID, "scope_name": names[grant.scopeID]}
-			if !limits.Empty() {
-				fields["limits"] = limits
+			item := grant.item
+			fields := store.Row{"object_name": store.String(grant.account["username"]) + " · " + item.role.Name,
+				"user_id": grant.account["id"], "role": item.role.Code, "scope_type": item.scope, "scope_id": grant.scopeID, "scope_name": item.names[grant.scopeID]}
+			if !item.limits.Empty() {
+				fields["limits"] = item.limits
 			}
 			if err := q.AuditTx(tx, "binding.create", grant.id, fields); err != nil {
 				return err
@@ -733,13 +853,24 @@ func (s *Server) batchBindings(q *Request) (any, error) {
 	return result, nil
 }
 
-// updateBinding changes a grant's expiry or note within the same delegation boundary as revoking it.
+// updateBinding edits one grant: its role, where it applies (scope type, target and limits), its expiry and its note.
+// The account stays the same. A new role, target or limits are checked just like a new grant, and the old grant
+// within the same boundary as revoking it; editing only the expiry or note keeps that revoke boundary. The audit names
+// each changed field with readable values. If the edited grant equals another grant of the account, an active one is a
+// conflict. A revoked or expired one (the identity is unique, revoked rows included) is taken over: it becomes active
+// with the edited values, the edited grant is revoked, and both are audited. With preview set, the edit runs completely
+// and is rolled back, so the form can show its effect.
 func (s *Server) updateBinding(q *Request) (any, error) {
 	m, e := q.Body()
 	if e != nil {
 		return nil, e
 	}
-	if e = only(m, "expires_at", "note"); e != nil {
+	for _, key := range []string{"subject_id", "subject_ids", "user_id"} {
+		if _, ok := m[key]; ok {
+			return nil, invalid("授权的账号不能修改；如需授予其他账号，请新增授权")
+		}
+	}
+	if e = only(m, "expires_at", "note", "role", "scope_type", "scope_id", "limits", "preview"); e != nil {
 		return nil, e
 	}
 	_, setExpiry := m["expires_at"]
@@ -752,75 +883,254 @@ func (s *Server) updateBinding(q *Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	roles, e := s.roles(q.Context())
+	preview := store.Bool(m["preview"])
+	ctx := q.Context()
+	roles, e := s.roles(ctx)
 	if e != nil {
 		return nil, e
 	}
-	var binding, account store.Row
-	var role access.Role
-	e = s.DB.Tx(q.Context(), func(tx *sql.Tx) error {
-		ctx := q.Context()
-		var err error
-		binding, err = store.One(ctx, tx, "SELECT * FROM role_bindings WHERE id=$1 AND revoked_at IS NULL AND subject_type='user' FOR UPDATE", q.ID())
+	binding, e := s.DB.One(ctx, "SELECT * FROM role_bindings WHERE id=$1 AND revoked_at IS NULL AND subject_type='user'", q.ID())
+	if e != nil {
+		return nil, e
+	}
+	if store.String(binding["role"]) == "platform_admin" {
+		return nil, invalid("请从账号页面管理平台管理员身份")
+	}
+	oldRole := bindingRole(roles, binding)
+	oldCode, oldCustom := store.String(binding["role"]), store.Int(binding["custom_role_id"])
+	oldScope, oldSid := store.String(binding["scope_type"]), store.Int(binding["scope_id"])
+	oldLimits, oldKey := access.ParseLimits(binding["limits"]), store.String(binding["limits_key"])
+	if !canRevokeBinding(q.User, oldRole, oldScope, oldSid) {
+		return nil, forbidden()
+	}
+	var oldTarget store.Row
+	if oldScope != "global" {
+		if oldTarget, e = s.get(ctx, oldScope+"s", oldSid); e != nil {
+			return nil, e
+		}
+	}
+
+	// The grant after the edit; omitted fields keep their values.
+	role, code, custom := oldRole, oldCode, oldCustom
+	if _, set := m["role"]; set {
+		var ok bool
+		if role, ok = roles[strings.TrimSpace(store.String(m["role"]))]; !ok {
+			return nil, invalid("所选角色不存在，请刷新后重试")
+		}
+		code, custom = role.Code, role.ID
+	}
+	scope, sid := oldScope, oldSid
+	if _, set := m["scope_type"]; set {
+		if scope = store.String(m["scope_type"]); !slices.Contains(grantScopes, scope) {
+			return nil, invalid("授权作用域无效")
+		}
+	}
+	if _, set := m["scope_id"]; set {
+		sid = store.Int(m["scope_id"])
+	} else if scope != oldScope {
+		sid = 0
+	}
+	if scope == "global" {
+		sid = 0
+	} else if sid <= 0 {
+		return nil, invalid("请选择授权对象")
+	}
+	limits := oldLimits
+	if raw, set := m["limits"]; set {
+		if limits, e = readLimits(raw); e != nil {
+			return nil, e
+		}
+	}
+	key := limitsKey(limits)
+	// A new role, target or limits make a different grant: check it like a new one.
+	moved := code != oldCode || custom != oldCustom || scope != oldScope || sid != oldSid || key != oldKey
+	target := oldTarget
+	if moved {
+		if role.Code == "" {
+			return nil, invalid("此授权的角色已删除，请改选其他角色")
+		}
+		if !role.Enabled || !role.GrantableOn(scope) {
+			return nil, invalid("「" + role.Name + "」与授权作用域不匹配")
+		}
+		if role.Retired {
+			return nil, invalid("「" + role.Name + "」已停用，不能再授予")
+		}
+		if target, e = s.grantTarget(ctx, q.User, role, scope, sid); e != nil {
+			return nil, e
+		}
+		if e = checkLimits(ctx, s.DB.SQL, limits, scope, []int64{sid}, role); e != nil {
+			return nil, e
+		}
+	} else if oldRole.Code == "" {
+		return nil, conflict("此授权的角色已删除，请撤销后重新授权")
+	}
+
+	text := func(value string) *string { return &value }
+	changes := []contracts.BindingChange{}
+	if code != oldCode || custom != oldCustom {
+		from := oldRole.Name
+		if from == "" {
+			from = oldCode
+		}
+		changes = append(changes, contracts.BindingChange{Field: "role", From: text(from), To: text(role.Name)})
+	}
+	if scope != oldScope || sid != oldSid {
+		changes = append(changes, contracts.BindingChange{Field: "scope", From: text(s.grantScopeLabel(ctx, oldScope, oldTarget)), To: text(s.grantScopeLabel(ctx, scope, target))})
+	}
+	if key != oldKey {
+		names, err := s.limitNames(ctx, []access.Limits{oldLimits, limits})
+		if err != nil {
+			return nil, err
+		}
+		changes = append(changes, contracts.BindingChange{Field: "limits", From: text(limitsText(oldLimits, names)), To: text(limitsText(limits, names))})
+	}
+	values := store.Row{}
+	var oldExpiry, nextExpiry *string
+	if current := store.String(binding["expires_at"]); current != "" {
+		oldExpiry = &current
+	}
+	if expires != nil {
+		nextExpiry = text(expires.(time.Time).UTC().Format(time.RFC3339))
+	}
+	if setExpiry && store.String(oldExpiry) != store.String(nextExpiry) {
+		values["expires_at"] = expires
+		changes = append(changes, contracts.BindingChange{Field: "expires_at", From: oldExpiry, To: nextExpiry})
+	}
+	if previous := store.String(binding["note"]); setNote && note != previous {
+		values["note"] = note
+		changes = append(changes, contracts.BindingChange{Field: "note", From: text(previous), To: text(note)})
+	}
+	result := contracts.BindingUpdated{ID: q.ID(), Changes: changes, Preview: preview}
+	if len(changes) == 0 {
+		return result, nil
+	}
+	changed := make([]string, len(changes))
+	for i, change := range changes {
+		changed[i] = change.Field
+	}
+
+	snapshot := bindingSnapshot(binding)
+	e = s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		// Grants are written under one table lock, so two edits or grants cannot both take the same identity.
+		if _, err := tx.ExecContext(ctx, "LOCK TABLE role_bindings IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			return err
+		}
+		current, err := store.One(ctx, tx, "SELECT * FROM role_bindings WHERE id=$1 FOR UPDATE", q.ID())
 		if err != nil {
 			return err
 		}
-		if store.String(binding["role"]) == "platform_admin" {
-			return invalid("请从账号页面管理平台管理员身份")
+		if current["revoked_at"] != nil || bindingSnapshot(current) != snapshot {
+			return conflict("此授权刚被其他操作修改，请刷新后重试")
 		}
-		scope, sid := store.String(binding["scope_type"]), store.Int(binding["scope_id"])
-		if role = bindingRole(roles, binding); role.Code == "" {
-			return conflict("此授权的角色已删除，请撤销后重新授权")
+		account, err := store.One(ctx, tx, "SELECT id,username,enabled FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", current["subject_id"])
+		if err != nil {
+			return err
 		}
-		if !canRevokeBinding(q.User, role, scope, sid) {
-			return forbidden()
+		username := store.String(account["username"])
+		detail := store.Row{"object_name": username + " · " + role.Name, "user_id": account["id"], "role": code,
+			"scope_type": scope, "scope_id": sid, "scope_name": grantScopeName(target, scope), "changed_fields": changed, "changes": changes}
+		if !moved {
+			if err := store.Update(ctx, tx, "role_bindings", q.ID(), values); err != nil {
+				return err
+			}
+			if err := q.AuditTx(tx, "binding.update", q.ID(), detail); err != nil {
+				return err
+			}
+			if preview {
+				return errGrantPreview
+			}
+			return nil
+		}
+		if !store.Bool(account["enabled"]) {
+			return invalid("只能向启用的账号授权：" + username)
 		}
 		if scope != "global" {
-			if _, err = store.One(ctx, tx, "SELECT id FROM "+scope+"s WHERE id=$1 AND deleted_at IS NULL", sid); err != nil {
+			if _, err := store.One(ctx, tx, "SELECT id FROM "+scope+"s WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", sid); err != nil {
 				return err
 			}
 		}
-		if account, err = store.One(ctx, tx, "SELECT id,username FROM users WHERE id=$1 AND deleted_at IS NULL", binding["subject_id"]); err != nil {
+		customID, err := lockGrantRole(ctx, tx, role)
+		if err != nil {
 			return err
 		}
-		fields := store.Row{}
-		var changed []string
-		var values []settingChange
-		var old any
-		if text := store.String(binding["expires_at"]); text != "" {
-			old = text
-		}
-		if setExpiry {
-			var next any
-			if expires != nil {
-				next = expires.(time.Time).UTC().Format(time.RFC3339)
-			}
-			if next != old {
-				fields["expires_at"] = expires
-				changed, values = append(changed, "expires_at"), append(values, settingChange{"expires_at", old, next})
-			}
-		}
-		if previous := store.String(binding["note"]); setNote && note != previous {
-			fields["note"] = note
-			changed, values = append(changed, "note"), append(values, settingChange{"note", previous, note})
-		}
-		if len(fields) == 0 {
-			return nil
-		}
-		if err := store.Update(ctx, tx, "role_bindings", q.ID(), fields); err != nil {
+		values["role"], values["custom_role_id"], values["scope_type"], values["scope_id"] = code, customID, scope, sid
+		values["limits"], values["limits_key"] = store.JSON(limits), key
+		same, err := store.Query(ctx, tx, grantIdentity+" AND id<>$7", current["subject_id"], code, scope, sid, customID, key, q.ID())
+		if err != nil {
 			return err
 		}
-		var target store.Row
-		if scope != "global" {
-			target, _ = store.One(ctx, tx, "SELECT * FROM "+scope+"s WHERE id=$1", sid)
+		if len(same) == 0 {
+			if err := store.Update(ctx, tx, "role_bindings", q.ID(), values); err != nil {
+				return err
+			}
+			if err := q.AuditTx(tx, "binding.update", q.ID(), detail); err != nil {
+				return err
+			}
+		} else {
+			if store.Bool(same[0]["active"]) {
+				return fail(409, "CONFLICT", "该账号已有相同的授权")
+			}
+			// Take over the earlier grant: it carries the edited grant on, from its granter and grant time, with the
+			// edited expiry and note.
+			other := store.Int(same[0]["id"])
+			values["revoked_at"], values["created_by"], values["created_at"] = nil, current["created_by"], current["created_at"]
+			if _, edited := values["expires_at"]; !edited {
+				values["expires_at"] = current["expires_at"]
+			}
+			if _, edited := values["note"]; !edited {
+				values["note"] = store.String(current["note"])
+			}
+			if err := store.Update(ctx, tx, "role_bindings", other, values); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE role_bindings SET revoked_at=CURRENT_TIMESTAMP WHERE id=$1", q.ID()); err != nil {
+				return err
+			}
+			detail["replaces"] = q.ID()
+			if err := q.AuditTx(tx, "binding.update", other, detail); err != nil {
+				return err
+			}
+			oldName := oldRole.Name
+			if oldName == "" {
+				oldName = oldCode
+			}
+			if err := q.AuditTx(tx, "binding.revoke", q.ID(), store.Row{"object_name": username + " · " + oldName, "user_id": account["id"], "role": oldCode,
+				"scope_type": oldScope, "scope_id": oldSid, "scope_name": grantScopeName(oldTarget, oldScope), "changed_fields": changed, "changes": changes,
+				"replaced_by": other}); err != nil {
+				return err
+			}
+			result.ID, result.ReplacedID = other, q.ID()
 		}
-		return q.AuditTx(tx, "binding.update", q.ID(), store.Row{"object_name": store.String(account["username"]) + " · " + role.Name, "user_id": account["id"], "role": role.Code,
-			"scope_type": scope, "scope_id": sid, "scope_name": grantScopeName(target, scope), "changed_fields": changed, "changes": values})
+		if preview {
+			return errGrantPreview
+		}
+		return nil
 	})
-	if e != nil {
+	if e != nil && !errors.Is(e, errGrantPreview) {
 		return nil, e
 	}
-	return store.Row{"id": q.ID()}, nil
+	return result, nil
+}
+
+// bindingSnapshot fingerprints what an edit reads from a grant, so the write can tell whether it changed meanwhile.
+func bindingSnapshot(row store.Row) string {
+	return store.Digest([]string{store.String(row["role"]), store.String(row["custom_role_id"]), store.String(row["scope_type"]), store.String(row["scope_id"]),
+		store.String(row["limits_key"]), store.String(row["expires_at"]), store.String(row["note"])})
+}
+
+// grantScopeLabel says where a grant applies, as the grant list shows it: "全平台", "项目 · 结算", "环境 · SIT15" or
+// "命名空间 · cce-a / apps".
+func (s *Server) grantScopeLabel(ctx context.Context, scope string, target store.Row) string {
+	if scope == "global" {
+		return grantScopeName(target, scope)
+	}
+	name := grantScopeName(target, scope)
+	if scope == "namespace" {
+		if cluster, err := s.DB.One(ctx, "SELECT name FROM clusters WHERE id=$1", target["cluster_id"]); err == nil && store.String(cluster["name"]) != "" {
+			name = store.String(cluster["name"]) + " / " + name
+		}
+	}
+	return map[string]string{"project": "项目", "environment": "环境", "namespace": "命名空间"}[scope] + " · " + name
 }
 
 func (s *Server) revokeBinding(q *Request) (any, error) {

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const SchemaVersion = 47
+const SchemaVersion = 50
 
 type Row map[string]any
 type DB struct{ SQL *sql.DB }
@@ -39,8 +39,8 @@ var infrastructureKeySeedSQL string
 //go:embed seeds/035_global_keys.sql
 var globalKeySeedSQL string
 
-//go:embed seeds/038_xac_presets.sql
-var xacPresetSeedSQL string
+//go:embed seeds/038_global_presets.sql
+var globalPresetSeedSQL string
 
 //go:embed seeds/040_artifact_keys.sql
 var artifactKeySeedSQL string
@@ -305,6 +305,42 @@ func ID(ctx context.Context, q Queryer, s string, args ...any) (int64, error) {
 	return Int(r["id"]), nil
 }
 
+// rewrittenMigrations are released migrations whose names, comments and labels were rewritten on 2026-12-03 to drop
+// a retired product name; the schema and data they build are unchanged apart from those labels (migration 48 converts
+// the labels of databases that ran the earlier text). A database that applied the earlier text carries its name
+// checksum and content checksum, listed here: such a record is accepted once and re-recorded as the current definition.
+var rewrittenMigrations = map[int][2]string{
+	10: {"64631b03c3baf23089f05c820b23aafd6fd4412c338b39cec4cc24363b079206", "21bac52eb91b966469b23d2cecd0045be06a8593f3916fbf660f1bfc972edcae"},
+	27: {"4b4b7f578aa39fb76125c5e7218e3bc3796fe913638c08319c31cc41f2639472", "169771bf624ca1062dc9c5cc85b9446282bce80e857806a58dfc7209eb18ad72"},
+	28: {"651541dd1dbf836f6c62439dd6f795565e03ff64b717242c97b8677a15bf262e", "8b441f57ad572dbef63f54104e88108fb47787f8b4df35296f41729f65ede207"},
+	34: {"8f301121ef2f81af9d9247a00c357068ea1724934e3b3e5126c087d03c406962", "0324eb998c51d79aacb0f97c0688cf75108b747a4362997c93696cde9102ecca"},
+	35: {"1248f080d9efa692bd22052f2d2a2f72a8d378fd65b713dd500df46011611fd6", "b8f7aba522146b03496b170f3c82f577870012f2999bfeb202463f223176723b"},
+	38: {"1a96eafc98f1026896a6010cb300ea3e0213ea5bb04aaeaa160a7f1cb6024a78", "7b07d38f78bd5f0c49d64ba05ce599526b2e2190b1980280bd7408b9c593600f"},
+	42: {"ea877514df5a64d7f9d818b3d4cf8cd0f6fff1452ff77905757accee2072f960", "b0f39e5a02ea626dbc3bb7760dd23a215c29cd712522c61715bfabae36e218db"},
+	43: {"ad675c9b90f517a7c54932e4aa3f5e597d1dc5740f50a95b491660d1f6e0aff5", "2d40cdd6e1c2d73e31db6217e2288b9f52e887e4362ca5aa38f320cbde1ab700"},
+	47: {"45474596fcff99d30a179fd0e7d922a50739a135c3bb03e7212cdf0bef7796dd", "2ff68ea2b36f58ab1c2618b14529a5a23a476abb23a4c7470548ffd26d4480de"},
+}
+
+// RewrittenMigrations lists the versions whose released text was rewritten, with the name checksum and content
+// checksum of the earlier text (for upgrade tests).
+func RewrittenMigrations() map[int][2]string {
+	out := make(map[int][2]string, len(rewrittenMigrations))
+	for version, sums := range rewrittenMigrations {
+		out[version] = sums
+	}
+	return out
+}
+
+// appliedEarlierText reports whether a schema_migrations record is that of the earlier text of a rewritten migration.
+func appliedEarlierText(m Migration, row Row) bool {
+	earlier, ok := rewrittenMigrations[m.Version]
+	if !ok {
+		return false
+	}
+	content := String(row["content_checksum"])
+	return String(row["checksum"]) == earlier[0] && (content == "" || content == earlier[1])
+}
+
 // ContentChecksum 覆盖迁移名称与全部 SQL。旧的 checksum 列只对名称做哈希（v2 导入要逐行比对第 1–9 版，算法不能改），
 // 已发布迁移的语句被改动时无法发现，新装与已升级的实例会悄悄分叉（OPS-01）。
 func ContentChecksum(m Migration) string {
@@ -326,8 +362,8 @@ func Migrations() ([]Migration, error) {
 	for i, migration := range migrations {
 		for j, statement := range migration.SQL {
 			switch statement {
-			case "@038_xac_presets.sql":
-				migrations[i].SQL[j] = xacPresetSeedSQL
+			case "@038_global_presets.sql":
+				migrations[i].SQL[j] = globalPresetSeedSQL
 			case "@040_artifact_keys.sql":
 				migrations[i].SQL[j] = artifactKeySeedSQL
 			case "@042_retired_keys.sql":
@@ -418,6 +454,12 @@ func MigrateSchema(ctx context.Context, tx *sql.Tx, target int) error {
 		checksum := hex.EncodeToString(sum[:])
 		content := ContentChecksum(m)
 		if row, ok := done[m.Version]; ok {
+			if appliedEarlierText(m, row) && (String(row["name"]) != m.Name || String(row["content_checksum"]) != content) {
+				if _, err = tx.ExecContext(ctx, "UPDATE schema_migrations SET name=$1,checksum=$2,content_checksum=$3 WHERE version=$4", m.Name, checksum, content, m.Version); err != nil {
+					return err
+				}
+				continue
+			}
 			if String(row["name"]) != m.Name || String(row["checksum"]) != checksum {
 				return fmt.Errorf("迁移 %d 校验失败", m.Version)
 			}
@@ -526,7 +568,7 @@ func SchemaStatus(ctx context.Context, q Queryer) (SchemaState, error) {
 		}
 		sum := sha256.Sum256([]byte(m.Name))
 		content := String(row["content_checksum"])
-		if String(row["name"]) != m.Name || String(row["checksum"]) != hex.EncodeToString(sum[:]) || (content != "" && content != ContentChecksum(m)) {
+		if (String(row["name"]) != m.Name || String(row["checksum"]) != hex.EncodeToString(sum[:]) || (content != "" && content != ContentChecksum(m))) && !appliedEarlierText(m, row) {
 			state.Mismatched = append(state.Mismatched, m.Version)
 		}
 	}

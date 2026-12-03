@@ -42,7 +42,7 @@ export const environmentExtendedFields: Field[] = [
       { label: 'AMD64', value: 'amd64' },
     ],
   },
-  { key: 'slice', label: '环境切片（slice_id）', help: 'XAC 切片编号，现网为 000；新建时留空即为 000。' },
+  { key: 'slice', label: '环境切片（slice_id）', help: '切片编号，现网为 000；新建时留空即为 000。' },
   { key: 'docker_env', label: '运行环境标识（docker_env）', help: '例如 cnnc_sit1501、cnnc_ua02；留空时使用环境级别。' },
 ]
 export const descriptionField: Field = { key: 'description', label: '说明', wide: true }
@@ -60,7 +60,7 @@ const legacyEnvironmentLocations: Record<string, [string, string?]> = {
   'resources/request': ['infra', 'request'], 'resources/catalog': ['infra', 'resources'], 'infra/baseline': ['infra', 'resources'], 'resources/slots': ['infra', 'resources'], 'infra/registry': ['infra', 'resources'],
   'resources/namespaces': ['infra', 'namespaces'], 'resources/bindings': ['units', 'units'], resources: ['infra'],
   'bindings/applications': ['units', 'units'], bindings: ['units', 'units'],
-  'system/global': ['config', 'global'], 'system/control': ['config', 'control'], 'system/unit': ['config', 'unit'],
+  'system/global': ['config', 'global'], 'system/control': ['config', 'global'], 'system/unit': ['config', 'unit'],
   'system/sensitive': ['config', 'sensitive'], 'system/certificates': ['config', 'certificates'], 'system/directory': ['config', 'directory'],
   'system/governance': ['tools', 'governance'], 'system/sets': ['tools', 'sets'], 'system/sources': ['tools', 'sources'],
   'system/cce-baseline': ['tools', 'cce-baseline'], 'system/releases': ['release', 'releases'], system: ['config'],
@@ -69,7 +69,7 @@ const legacyEnvironmentLocations: Record<string, [string, string?]> = {
   'application-resources': ['units'],
   'config/common': ['tools','common'], 'config/inputs': ['tools','inputs'], 'config/governance': ['tools','governance'],
   'infra/certificates': ['config','certificates'],
-  // 架构字段 (application-level architecture keys) gave way to XAC's per-unit 部署架构 on the 资源绑定 page.
+  // 架构字段 (application-level architecture keys) gave way to the reference platform's per-unit 部署架构 on the 资源绑定 page.
   'units/architecture': ['units', 'units'],
   // Even older single-page tabs.
   request: ['infra', 'request'], application: ['infra', 'namespaces'], releases: ['release', 'releases'],
@@ -95,7 +95,8 @@ export function environmentRedirect(path: string, query: LocationQuery) {
       return { path: '/environments/' + environmentId + '/services/' + query.unit_id, query: { tab: 'workload', sub: 'manifest' } }
     }
     if (['config/control','system/control'].includes(`${query.tab}/${query.panel}`)) {
-      const next: LocationQueryRaw = { ...query, tab: 'config', panel: 'global', system_global_state: 'locked' }
+      // Configuration has no lock any more (2026-12-03): the old 控制配置 links open the global list.
+      const next: LocationQueryRaw = { ...query, tab: 'config', panel: 'global' }
       for (const key of Object.keys(query).filter(k => k.startsWith('system_control_'))) {
         next[key.replace('system_control_', 'system_global_')] = query[key]
         delete next[key]

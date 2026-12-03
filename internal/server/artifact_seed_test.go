@@ -7,8 +7,8 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// Keys the CNNC ERP configuration artifact references reach every environment: global keys with their XAC
-// reference values, sensitive keys under 敏感配置 without any shared default, and the two XAC request parameters.
+// Keys the CNNC ERP configuration artifact references reach every environment: global keys with their
+// reference values, sensitive keys under 敏感配置 without any shared default, and the two request parameters.
 func TestArtifactReferencedKeysAreSeeded(t *testing.T) {
 	s := testServer(t)
 	admin := loginTest(t, s)
@@ -43,7 +43,7 @@ func TestArtifactReferencedKeysAreSeeded(t *testing.T) {
 		}
 	}
 	if global["STARLING_PROCESS_ENGINE_AUTH_TOKENTYPE"]["preset_value"] != "Authentication" {
-		t.Fatal("应带 XAC 预置的参考值", global["STARLING_PROCESS_ENGINE_AUTH_TOKENTYPE"])
+		t.Fatal("应带预置的参考值", global["STARLING_PROCESS_ENGINE_AUTH_TOKENTYPE"])
 	}
 	for _, key := range []string{"JWT_PRIVATEKEY", "JWT_PUBLICKEY", "JWT_SIGNKEY", "META_ENCRYPTION_ACCESSKEY", "META_ENCRYPTION_SECRETKEY", "META_ENCRYPTION_KEYID", "SERVER_SSL_KEYSTORE_PWD", "TEMP_META_FDN_REDIS_PASSWD", "GUOMI_HMAC_KEY"} {
 		if sensitive[key] == nil || global[key] != nil {
@@ -59,7 +59,7 @@ func TestArtifactReferencedKeysAreSeeded(t *testing.T) {
 		request[store.String(store.Object(raw)["key"])] = true
 	}
 	if !request["APIGW_HOST"] || !request["DOMAIN_BACKEND"] {
-		t.Fatal("基础设施配置项应包含 XAC 资源申请参数 APIGW_HOST 与 DOMAIN_BACKEND", request)
+		t.Fatal("基础设施配置项应包含资源申请参数 APIGW_HOST 与 DOMAIN_BACKEND", request)
 	}
 	// A sensitive key never takes a shared default, and its environment value is stored encrypted.
 	commons := map[string]store.Row{}

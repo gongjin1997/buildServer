@@ -7,8 +7,8 @@ import type { LegacyFields } from '@/api/legacy'
 import { confirmAction, useDraft } from '@/composables/workflow'
 import EmptyState from './EmptyState.vue'
 
-// A reference names the certificate, as XAC's 证书配置 does: the mount always carries the certificate's current
-// file, and a re-upload reaches the unit through 配置生效.
+// A reference names the certificate, with no version: the mount always carries the certificate's current file, and a
+// re-upload reaches the unit through 配置生效.
 interface CertificateReference {
   certificate_id: number
   mount_path: string
@@ -194,8 +194,8 @@ async function restore() {
         <p v-if="unit && specific.length" class="muted reference-source">{{ unit.own_certificate_refs ? '部署单元覆盖' : '继承应用部署模板' }}</p>
       </div>
       <div v-if="writable && unit" class="env-tool-group">
-        <el-button v-if="unit.own_certificate_refs" :disabled="busy || confirmationPending || loading" @click="restore">恢复模板引用</el-button>
         <el-button type="primary" :disabled="busy || confirmationPending || loading || editing === 'new'" @click="open()">添加证书引用</el-button>
+        <el-button v-if="unit.own_certificate_refs" :disabled="busy || confirmationPending || loading" @click="restore">恢复模板引用</el-button>
       </div>
     </div>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon>

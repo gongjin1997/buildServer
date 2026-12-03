@@ -125,7 +125,7 @@ func (a *analyzer) deployment(s *unitState, ns *namespace, w workload, c contain
 		case "tcpSocket", "tcp":
 			a.parameter(s, "probe.type", "tcp", ps)
 		case "exec":
-			// 原生 exec 只保留脱敏结构，现有 XAC 通用 probe 不支持它。
+			// 原生 exec 只保留脱敏结构，现有标准通用 probe 不支持它。
 			a.warn(s.unit.Key + ": exec probe 无法映射通用 probe.type，保留 Observed 待确认")
 			a.add(s, "probe.type", CategoryDeployment, nil, ps, false, true, false, false)
 		default:
@@ -263,7 +263,7 @@ func (a *analyzer) hpas(s *unitState, ns *namespace, w workload) {
 	s.unit.Observed["hpas"] = observed
 }
 
-// 只有唯一匹配的容器端口名称才能转换成 XAC 整数参数；否则保持 pending。
+// 只有唯一匹配的容器端口名称才能转换成标准模板的整数参数；否则保持 pending。
 func (a *analyzer) port(s *unitState, key string, v any, src string, ports []object) {
 	if v == nil {
 		return

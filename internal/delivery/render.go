@@ -1,6 +1,8 @@
 package delivery
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"sort"
@@ -41,8 +43,10 @@ func NormalizeSpec(raw store.Row) (store.Row, error) {
 	}
 	spec := Merge(Defaults.Spec, raw)
 	spec["mode"] = "managed"
-	if layout := store.String(spec["layout"]); layout != "" && layout != LayoutXAC {
+	if layout := Layout(spec); layout != "" && layout != LayoutStandard {
 		return nil, fmt.Errorf("配置布局无效")
+	} else if layout != "" {
+		spec["layout"] = layout
 	}
 	work := store.Object(spec["workload"])
 	if kind := work["kind"]; kind != nil && !IsWorkload(kind) {
@@ -118,20 +122,37 @@ type RenderInput struct {
 	ServiceID, RevisionID, DeploymentID int64
 	Name, Namespace, Image              string
 	PreStopAction                       string
-	// AppID is the unit's XAC appId; an XAC unit's workload carries it as the hisappid label.
+	// AppID is the unit's appId; a standard-layout unit's workload carries it as the hisappid label.
 	AppID string
-	// TLS mirrors XAC's TLS_ENABLE switch for an XAC unit: HTTPS probes, the https Service port and the ELB
+	// TLS mirrors the TLS_ENABLE switch of a standard-layout unit: HTTPS probes, the https Service port and the ELB
 	// listener on 443.
 	TLS                   bool
 	Spec, Profile, Config store.Row
 }
 
-// LayoutXAC marks a unit created with XAC 1.6.4's k8s packages (pkg/image/k8s, pkg/global/k8s, pkg/secret/k8s).
+// LayoutStandard marks a unit created with the standard workload's k8s packages (1.6.4: pkg/image/k8s, pkg/global/k8s,
+// pkg/secret/k8s).
 // A specification without the marker, such as that of a unit created before the layout existed, a service of a
 // namespace profile or a taken-over workload, renders the earlier layout unchanged.
-const LayoutXAC = "xac"
+const LayoutStandard = "standard"
 
-// Volume names of XAC's deployment template.
+// legacyLayoutDigest is the SHA-256 of the name the standard layout had before 2026-12. Migration 48 rewrites the
+// stored specifications; a specification restored or imported from an older record is still read as standard.
+const legacyLayoutDigest = "a00725d436f6420d594c88c94a3bcc1fa2c1806da9d5d6f578a065fd1e5e142f"
+
+// Layout returns a specification's layout marker ("" for the earlier layout), reading the standard layout's former
+// name as LayoutStandard.
+func Layout(spec store.Row) string {
+	layout := store.String(spec["layout"])
+	if layout != "" && layout != LayoutStandard {
+		if sum := sha256.Sum256([]byte(layout)); hex.EncodeToString(sum[:]) == legacyLayoutDigest {
+			return LayoutStandard
+		}
+	}
+	return layout
+}
+
+// Volume names of the standard deployment template.
 const (
 	ProductionVolume = "production-deploy-v"
 	PropertiesVolume = "app-configmap"
@@ -140,28 +161,30 @@ const (
 	legacyLogVolume  = "logs"
 )
 
-// IsXAC reports whether a unit renders XAC's layout.
-func IsXAC(spec store.Row) bool { return store.String(spec["layout"]) == LayoutXAC }
+// IsStandardLayout reports whether a unit renders the standard layout.
+func IsStandardLayout(spec store.Row) bool { return Layout(spec) == LayoutStandard }
 
-// XACSpec is the specification of a new unit: the platform defaults with XAC's deployment settings on top.
-func XACSpec(raw store.Row) store.Row { return Merge(Defaults.XAC.Spec, raw) }
+// StandardSpec is the specification of a new unit: the platform defaults with the standard
+// layout's deployment settings on top.
+func StandardSpec(raw store.Row) store.Row { return Merge(Defaults.Standard.Spec, raw) }
 
-// XACProfile is the deployment profile of a namespace that hosts XAC units.
-func XACProfile() store.Row { return Merge(Defaults.Profile, Defaults.XAC.Profile) }
+// StandardProfile is the deployment profile of a namespace that hosts standard-layout units.
+func StandardProfile() store.Row { return Merge(Defaults.Profile, Defaults.Standard.Profile) }
 
-// ProfileFor returns the profile an XAC unit renders with. A profile saved before XAC units existed holds the earlier
-// platform defaults (naming {base}-app, a preferred spread, no log directory …); every value that still equals such a
-// default takes XAC's value, while a value an administrator changed is kept. Other units use the profile as it is.
+// ProfileFor returns the profile a standard-layout unit renders with. A profile saved before such units existed holds
+// the earlier platform defaults (naming {base}-app, a preferred spread, no log directory …); every value that still
+// equals such a default takes the standard layout's value, while a value an administrator changed is kept. Other
+// units use the profile as it is.
 func ProfileFor(spec, profile store.Row) store.Row {
-	if !IsXAC(spec) {
+	if !IsStandardLayout(spec) {
 		return profile
 	}
-	return upgradeProfile(Merge(Defaults.Profile, profile), Defaults.XAC.Profile, Defaults.Profile)
+	return upgradeProfile(Merge(Defaults.Profile, profile), Defaults.Standard.Profile, Defaults.Profile)
 }
 
-func upgradeProfile(profile, xac, legacy store.Row) store.Row {
+func upgradeProfile(profile, standard, legacy store.Row) store.Row {
 	out := store.Clone(profile)
-	for k, v := range xac {
+	for k, v := range standard {
 		current, present := out[k]
 		if m, ok := v.(map[string]any); ok {
 			out[k] = upgradeProfile(store.Object(current), store.Row(m), store.Object(legacy[k]))
@@ -181,7 +204,7 @@ func ObjectNames(i RenderInput) store.Row {
 	}
 	names := store.Row{}
 	profile := i.Profile
-	if IsXAC(i.Spec) {
+	if IsStandardLayout(i.Spec) {
 		profile = ProfileFor(i.Spec, profile)
 	}
 	rules := store.Object(profile["naming"])
@@ -241,9 +264,9 @@ func Render(i RenderInput) ([]store.Row, error) {
 		return nil, e
 	}
 	i.Spec = spec
-	xac := IsXAC(spec)
+	standard := IsStandardLayout(spec)
 	i.Profile = Merge(Defaults.Profile, i.Profile)
-	if xac {
+	if standard {
 		i.Profile = ProfileFor(spec, i.Profile)
 	}
 	names := ObjectNames(i)
@@ -274,8 +297,8 @@ func Render(i RenderInput) ([]store.Row, error) {
 	}
 	containerSpec := store.Object(spec["container"])
 	vars := store.Array(containerSpec["env"])
-	if xac {
-		// A variable XAC writes on the container itself (ADS_GRAY) takes its value from the effective configuration
+	if standard {
+		// A variable the standard template writes on the container itself (ADS_GRAY) takes its value from the effective configuration
 		// and is not repeated in the ConfigMap.
 		literal := make([]any, 0, len(vars))
 		for _, raw := range vars {
@@ -299,11 +322,11 @@ func Render(i RenderInput) ([]store.Row, error) {
 	sec["x-swr-role"] = "secret"
 	objects := []store.Row{cm, sec}
 	fileObjects := map[string]store.Row{}
-	// XAC's config packages are the unit's own objects: <unit>-properties, <unit>-production-config and
+	// The standard config packages are the unit's own objects: <unit>-properties, <unit>-production-config and
 	// <unit>-certs-secret, named by the profile's rules. A file refers to one by its role or by its name; each is
-	// mounted through XAC's volume for that role.
+	// mounted through the standard template's volume for that role.
 	unitFiles, unitVolumes := map[string]string{}, map[string]string{}
-	if xac {
+	if standard {
 		for role, volume := range map[string]string{"properties": PropertiesVolume, "production": ProductionVolume, "certs": CertsVolume} {
 			resolved := store.String(names[role])
 			unitFiles[role], unitFiles[resolved] = resolved, resolved
@@ -314,7 +337,7 @@ func Render(i RenderInput) ([]store.Row, error) {
 		file := store.Object(raw)
 		rawName := store.String(file["name"])
 		name := rawName
-		if xac && unitFiles[rawName] != "" {
+		if standard && unitFiles[rawName] != "" {
 			name = unitFiles[rawName]
 		} else if name == "properties" {
 			name = store.String(names["properties"])
@@ -373,8 +396,8 @@ func Render(i RenderInput) ([]store.Row, error) {
 		}
 		ports = append(ports, port)
 	}
-	// XAC adds an https port when TLS_ENABLE is on.
-	if tlsPort := store.Int(service["tls_port"]); xac && i.TLS && tlsPort > 0 && len(ports) > 0 {
+	// The standard layout adds an https port when TLS_ENABLE is on.
+	if tlsPort := store.Int(service["tls_port"]); standard && i.TLS && tlsPort > 0 && len(ports) > 0 {
 		taken := false
 		for _, raw := range ports {
 			p := store.Object(raw)
@@ -416,7 +439,7 @@ func Render(i RenderInput) ([]store.Row, error) {
 		}
 	}
 	container := store.Row{"name": names["container"], "image": i.Image, "imagePullPolicy": containerSpec["image_pull_policy"], "resources": store.Row{"requests": requests, "limits": limits}, "securityContext": store.Row{"runAsUser": 65532, "runAsGroup": 65532, "runAsNonRoot": true, "allowPrivilegeEscalation": false}, "envFrom": []any{store.Row{"configMapRef": store.Row{"name": names["configmap"]}}, store.Row{"secretRef": store.Row{"name": names["secret"]}}}}
-	if xac {
+	if standard {
 		for _, flag := range []string{"stdin", "tty"} {
 			if store.Bool(containerSpec[flag]) {
 				container[flag] = true
@@ -430,14 +453,14 @@ func Render(i RenderInput) ([]store.Row, error) {
 		}
 	}
 	container["env"] = vars
-	if e := renderProbes(spec, container, i.TLS, xac); e != nil {
+	if e := renderProbes(spec, container, i.TLS, standard); e != nil {
 		return nil, e
 	}
 	if seconds := store.Int(store.Object(spec["workload"])["pre_stop_seconds"]); seconds > 0 {
 		hook := store.Row{"sleep": store.Row{"seconds": seconds}}
 		if i.PreStopAction == "exec" {
 			shell := "/bin/sh"
-			if xac {
+			if standard {
 				shell = "/bin/bash"
 			}
 			hook = store.Row{"exec": store.Row{"command": []any{shell, "-c", "sleep " + strconv.FormatInt(seconds, 10)}}}
@@ -445,9 +468,9 @@ func Render(i RenderInput) ([]store.Row, error) {
 		container["lifecycle"] = store.Row{"preStop": hook}
 	}
 	volumes, mounts := []any{}, []any{}
-	if xac {
+	if standard {
 		var err error
-		if volumes, mounts, err = xacVolumes(spec, fileObjects, unitVolumes); err != nil {
+		if volumes, mounts, err = standardVolumes(spec, fileObjects, unitVolumes); err != nil {
 			return nil, err
 		}
 	} else {
@@ -491,7 +514,7 @@ func Render(i RenderInput) ([]store.Row, error) {
 			return nil, fmt.Errorf("日志主机路径无效")
 		}
 		volume, hostSource := legacyLogVolume, store.Row{"path": hostPath, "type": "DirectoryOrCreate"}
-		if xac {
+		if standard {
 			volume, hostSource = LogVolume, store.Row{"path": hostPath}
 		}
 		volumes = append(volumes, store.Row{"name": volume, "hostPath": hostSource})
@@ -520,10 +543,10 @@ func Render(i RenderInput) ([]store.Row, error) {
 	// anti-affinity on a pool that has no spare node, a surge Pod has nowhere to go and the rollout never ends,
 	// so a required rule replaces one instance at a time instead.
 	requiredAntiAffinity := false
-	if xac && kind != "DaemonSet" {
-		xacScheduling(pod, schedule, selector)
+	if standard && kind != "DaemonSet" {
+		standardScheduling(pod, schedule, selector)
 	}
-	if !xac && kind != "DaemonSet" {
+	if !standard && kind != "DaemonSet" {
 		if store.Bool(schedule["anti_affinity"]) {
 			term := store.Row{"labelSelector": store.Row{"matchLabels": selector}, "topologyKey": "kubernetes.io/hostname"}
 			if store.String(schedule["anti_affinity_mode"]) == "required" {
@@ -567,7 +590,7 @@ func Render(i RenderInput) ([]store.Row, error) {
 	if requiredAntiAffinity {
 		strategy["rollingUpdate"] = store.Row{"maxSurge": 0, "maxUnavailable": 1}
 	}
-	if xac {
+	if standard {
 		// deployment.mustache: the workload carries app and hisappid labels and surges by a quarter.
 		strategy["rollingUpdate"] = store.Row{"maxSurge": "25%", "maxUnavailable": "25%"}
 		workloadLabels := store.Object(store.Object(dep["metadata"])["labels"])
@@ -623,7 +646,7 @@ func Render(i RenderInput) ([]store.Row, error) {
 				annotations["kubernetes.io/elb.id"] = eid
 			}
 			ep := store.String(entry["port"])
-			if xac && (store.Bool(entry["default_port"]) || ep == "") {
+			if standard && (store.Bool(entry["default_port"]) || ep == "") {
 				// ingress.mustache: the listener is 443 with TLS_ENABLE and 80 without.
 				ep = "80"
 				if i.TLS {
@@ -633,10 +656,10 @@ func Render(i RenderInput) ([]store.Row, error) {
 			if ep != "" {
 				annotations["kubernetes.io/elb.port"] = ep
 			}
-			if certs := store.Strings(entry["certificate_ids"]); len(certs) > 0 && (!xac || i.TLS || ep != "80") {
+			if certs := store.Strings(entry["certificate_ids"]); len(certs) > 0 && (!standard || i.TLS || ep != "80") {
 				annotations["kubernetes.io/elb.tls-certificate-ids"] = strings.Join(certs, ",")
 			}
-			// 与 XAC 管理的主 Ingress 共用同一 ELB 监听（CCE 现状快照中三套环境均如此）。
+			// 与平台主 Ingress 共用同一 ELB 监听（CCE 现状快照中三套环境均如此）。
 			if master := store.String(entry["listener_master_ingress"]); master != "" {
 				annotations["kubernetes.io/elb.listener-master-ingress"] = master
 			}
@@ -686,9 +709,9 @@ func Render(i RenderInput) ([]store.Row, error) {
 	return objects, nil
 }
 
-// xacVolumes mounts each configuration object through one volume, its files one by one with subPath and without
-// readOnly, as XAC's deployment template does: production-deploy-v, app-configmap and certs-secret.
-func xacVolumes(spec store.Row, fileObjects map[string]store.Row, roles map[string]string) ([]any, []any, error) {
+// standardVolumes mounts each configuration object through one volume, its files one by one with subPath and without
+// readOnly, as the standard deployment template does: production-deploy-v, app-configmap and certs-secret.
+func standardVolumes(spec store.Row, fileObjects map[string]store.Row, roles map[string]string) ([]any, []any, error) {
 	volumes, mounts := []any{}, []any{}
 	volumeOf := map[string]string{}
 	used := map[string]bool{LogVolume: true}
@@ -734,9 +757,9 @@ func xacVolumes(spec store.Row, fileObjects map[string]store.Row, roles map[stri
 	return volumes, mounts, nil
 }
 
-// xacScheduling writes XAC's rules: instances on different nodes and an even spread over zones. A profile can turn
+// standardScheduling writes the standard template's rules: instances on different nodes and an even spread over zones. A profile can turn
 // either rule off or make it a preference for a cluster that cannot satisfy it (a single node or zone).
-func xacScheduling(pod, schedule, selector store.Row) {
+func standardScheduling(pod, schedule, selector store.Row) {
 	if store.Bool(schedule["anti_affinity"]) {
 		expressions := []any{}
 		keys := make([]string, 0, len(selector))

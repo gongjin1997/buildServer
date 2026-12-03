@@ -203,12 +203,12 @@ func TestRevealSystemFieldUnitIDAndUnitAttributesAndLoadBalancerELB(t *testing.T
 	status, unit, _ = call(t, s, "PUT", unitURL, store.Row{
 		"base_version": unit["version"],
 		"attributes": store.Row{
-			"appId": "APP-01", "opAccount": "op-user", "templateRenterScope": "global",
+			"appId": "APP-01", "opAccount": "op-user",
 			"serviceCode": "ORD-SVC", "containerType": "cce",
 		},
 	}, cookie, true)
 	if status != 200 {
-		t.Fatalf("saving 5 unit attributes failed: %d %v", status, unit)
+		t.Fatalf("saving the unit attributes failed: %d %v", status, unit)
 	}
 	status, eff, _ := call(t, s, "GET", "/api/services/"+strconv.FormatInt(sid, 10)+"/effective-config", nil, cookie, false)
 	if status != 200 {

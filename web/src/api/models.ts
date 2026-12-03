@@ -1,7 +1,7 @@
 // Client-side shapes of API responses that the Go side builds as maps rather than contract structs. Each interface
 // lists the fields the frontend reads; optional fields may be absent for some rows or roles. Responses that have a
 // Go contract use the generated types in ./generated instead.
-import type { ProductApp, ProductProject, ReleasePlan } from './generated'
+import type { GrantLimits, ProductApp, ProductProject, ReleasePlan } from './generated'
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 export type JsonObject = Record<string, unknown>
@@ -155,6 +155,8 @@ export interface Grant {
   namespace_count?: number
   /** Which namespaces, projects or applications a limited grant covers, e.g. "命名空间 sit-a · 应用 订单". */
   limits_text?: string
+  /** The limits themselves, for the edit form. */
+  limits?: GrantLimits
 }
 
 // ---- GET /api/audit ----
@@ -177,6 +179,9 @@ export interface AuditDetail {
   changes?: AuditChange[]
   permissions_added?: string[]
   permissions_removed?: string[]
+  /** An edit that took over an earlier grant: the revived grant's entry names the edited grant, whose entry names the revived one. */
+  replaces?: number
+  replaced_by?: number
   [key: string]: unknown
 }
 export interface AuditEvent {

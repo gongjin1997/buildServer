@@ -14,11 +14,11 @@
 
 ## CCE 共享配置包设置
 
-打开「环境管理 → 目标环境 → 配置 → 配置项」。在公共默认值中维护公共键，本环境及部署单元可单独覆盖。搜索 `image.log4j2.mount.enabled` 可开关日志文件挂载。进入「渲染模板」并选择部署单元，可按真实文件名查看键、来源和缺项。[当前 CCE 文件与配置来源](XAC环境配置对照.md)
+打开「环境管理 → 目标环境 → 配置 → 配置项」。在公共默认值中维护公共键，本环境及部署单元可单独覆盖。搜索 `image.log4j2.mount.enabled` 可开关日志文件挂载。进入「渲染模板」并选择部署单元，可按真实文件名查看键、来源和缺项。[当前 CCE 文件与配置来源](参考平台环境配置对照.md)
 
 ## 两份输入与六份现场清单的历史对应关系
 
-以下分别核对制品和部署后的 Kubernetes 对象。普通制品有 371 个属性，现场 `application-custom.properties` 有 372 个，367 个键同名。现场输出相对该制品少 4 个键、多 5 个键。现有文件没有记录差异的产生时间或操作人。敏感制品 25 个属性都在现场同名 ConfigMap 找到，24 个保留引用表达式，另一个是启动类。[制品 ZIP](/data/swr/file/deployment.zip) · [现场清单](/data/swr/file/yaml) · [XAC 普通制品发布链](/data/xac/xac-recovered/docs/go-rewrite/backend/66-global-config-engine-flow.md)
+以下分别核对制品和部署后的 Kubernetes 对象。普通制品有 371 个属性，现场 `application-custom.properties` 有 372 个，367 个键同名。现场输出相对该制品少 4 个键、多 5 个键。现有文件没有记录差异的产生时间或操作人。敏感制品 25 个属性都在现场同名 ConfigMap 找到，24 个保留引用表达式，另一个是启动类。[制品 ZIP](/data/swr/file/deployment.zip) · [现场清单](/data/swr/file/yaml) · 参考平台源码分析：普通制品发布链
 
 | 对象后缀 | 数据和消费方式 |
 | --- | --- |
@@ -29,7 +29,7 @@
 | `-env-secret` | 已选证书按文件名和固定证书版本合成，按部署单元登记的路径挂载。二进制信任库和证书保持原字节。 |
 | Deployment | 工作负载模板生成 Pod 规格，引用上述对象、拉取 Secret 和镜像摘要。样例还引用 `-key` 与 `-configcenter` 两个现场 Secret，两者未包含在提供的六份 YAML 中。 |
 
-环境锁定项、部署单元覆盖、环境基础值沿用同一套优先级。应用可直接使用 `${资源别名.属性}`。缺少发布必需值时，对象预览列出键名并链接到相应的普通或敏感配置页。普通引用可以标记为应用运行期、镜像内置或外部配置中心提供。有默认值的表达式保留 Spring 的默认值语义。缺失的敏感引用继续要求补齐。生效、预检与发布共用渲染器。[XAC 普通与敏感制品合同](/data/xac/xac-recovered/docs/go-rewrite/artifacts/01-config-secret-release-pipeline.md) · [XAC 工作负载模板](/data/xac/xac-recovered/docs/go-rewrite/backend/59-image-deployment-configmap-client-contract.md)
+环境锁定项、部署单元覆盖、环境基础值沿用同一套优先级。应用可直接使用 `${资源别名.属性}`。缺少发布必需值时，对象预览列出键名并链接到相应的普通或敏感配置页。普通引用可以标记为应用运行期、镜像内置或外部配置中心提供。有默认值的表达式保留 Spring 的默认值语义。缺失的敏感引用继续要求补齐。生效、预检与发布共用渲染器。依据：参考平台源码分析（普通与敏感制品合同、工作负载模板）。
 
 ## 仓库、命名空间与 ELB
 
@@ -39,7 +39,7 @@
 
 ## 华为云 Stack CCE
 
-从 **平台管理 → 基础设施 → 集群连接** 新增或编辑集群，选择华为云 Stack CCE。填写 Endpoint、项目 ID、AK/SK，以及现场私有 CA。发现项目下的集群后选择目标。使用网关时，管理请求走 Endpoint，工作负载请求走 `{cluster_id}.Endpoint`，AK/SK 签名覆盖 Host、查询和请求正文。内网直连使用 `clustercert` 返回的 `internal` 上下文和客户端证书，按原集群、地址及 CA 续期。通用 Kubernetes 保持对已有 kubeconfig 的支持。[CCE 25.3.0-HCS API 参考，第 3.2、4.1、4.2.3、4.2.8、4.2.13 节](/data/xac/cce-api.pdf)
+从 **平台管理 → 基础设施 → 集群连接** 新增或编辑集群，选择华为云 Stack CCE。填写 Endpoint、项目 ID、AK/SK，以及现场私有 CA。发现项目下的集群后选择目标。使用网关时，管理请求走 Endpoint，工作负载请求走 `{cluster_id}.Endpoint`，AK/SK 签名覆盖 Host、查询和请求正文。内网直连使用 `clustercert` 返回的 `internal` 上下文和客户端证书，按原集群、地址及 CA 续期。通用 Kubernetes 保持对已有 kubeconfig 的支持。依据：CCE 25.3.0-HCS API 参考（本地 PDF），第 3.2、4.1、4.2.3、4.2.8、4.2.13 节。
 
 集群连接可单独开启「跳过 TLS 证书校验」。通用 Kubernetes、CCE 网关、私网直连及发现使用该连接的策略。客户端鉴权和私网直连的客户端证书校验仍然生效。环境采用新的连接版本后开始使用修改后的策略。
 

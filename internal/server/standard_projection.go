@@ -12,40 +12,40 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// XAC 1.6.4 renders a DU with three k8s packages. This file builds their configuration objects for a unit created
-// with XAC's layout (delivery.LayoutXAC); units created earlier keep the projection in artifact_projection.go and
+// the standard 1.6.4 template renders a DU with three k8s packages. This file builds their configuration objects for a unit created
+// with the standard layout (delivery.LayoutStandard); units created earlier keep the projection in artifact_projection.go and
 // cce_shared_config.go.
 
-// xacRuntimeKeys are the keys of XAC's runtime ConfigMap (pkg/image/k8s/templates/configmap.mustache).
-// EMPTY and RASP_SECRET are not among them: XAC's empty reference only resolves expressions, and the RASP
+// standardRuntimeKeys are the keys of the reference platform's runtime ConfigMap (pkg/image/k8s/templates/configmap.mustache).
+// EMPTY and RASP_SECRET are not among them: the reference platform's empty reference only resolves expressions, and the RASP
 // credential travels in the unit's Secret.
-var xacRuntimeKeys = strings.Fields("APM2_BACKEND_SERVICE APM2_ENABLED APM2_KAFKA DU_NAME JAVA_OPTS ORIGIN_DU_NAME RASP_BACKEDN_URL RASP_ENABLED RASP_TENANT_ID SERVER_SCHEMA SLICE_ID SW_CONFIG XARMOR_RUNTIMEHOME X_ARMOR_LOG_PATH X_ARMOR_RUNTIME_HOME application.appId application.appName application.projectId blue.iam.master.beta.url blue.iam.master.pro.url blue.kms.service.beta.url blue.kms.service.pro.url configcenter_ssl_verify configcenter_url docker_env docker_region docker_version enterprise guomi.encrypt.sm4.enabled guomi.gmtls.alias guomi.gmtls.ciphers guomi.gmtls.enabled guomi.gmtls.enabled-protocols guomi.gmtls.key-store guomi.hmac.enabled guomi.iamjwt.enabled hae.config.enabled his_app_id hwenvironment pcloud_app_name pcloud_subapp_name project rocketmq.client.logUseSlf4j server.ssl.key-store-provider slice_id spring.cloud.bootstrap.enabled spring.profiles.active starling.metadata.loader.init-async starling.service.mqs.start-before-ready.enabled")
+var standardRuntimeKeys = strings.Fields("APM2_BACKEND_SERVICE APM2_ENABLED APM2_KAFKA DU_NAME JAVA_OPTS ORIGIN_DU_NAME RASP_BACKEDN_URL RASP_ENABLED RASP_TENANT_ID SERVER_SCHEMA SLICE_ID SW_CONFIG XARMOR_RUNTIMEHOME X_ARMOR_LOG_PATH X_ARMOR_RUNTIME_HOME application.appId application.appName application.projectId blue.iam.master.beta.url blue.iam.master.pro.url blue.kms.service.beta.url blue.kms.service.pro.url configcenter_ssl_verify configcenter_url docker_env docker_region docker_version enterprise guomi.encrypt.sm4.enabled guomi.gmtls.alias guomi.gmtls.ciphers guomi.gmtls.enabled guomi.gmtls.enabled-protocols guomi.gmtls.key-store guomi.hmac.enabled guomi.iamjwt.enabled hae.config.enabled his_app_id hwenvironment pcloud_app_name pcloud_subapp_name project rocketmq.client.logUseSlf4j server.ssl.key-store-provider slice_id spring.cloud.bootstrap.enabled spring.profiles.active starling.metadata.loader.init-async starling.service.mqs.start-before-ready.enabled")
 
-// xacRuntimeInputKeys are the configuration keys XAC's image package reads to build the runtime ConfigMap and
-// JAVA_OPTS (pkg/image/k8s/values.mustache). An XAC unit uses them whether or not its artifact references them, so
+// standardRuntimeInputKeys are the configuration keys the reference platform's image package reads to build the runtime ConfigMap and
+// JAVA_OPTS (pkg/image/k8s/values.mustache). A standard-layout unit uses them whether or not its artifact references them, so
 // a sensitive one (RASP_SECRET) reaches the unit's Secret.
-var xacRuntimeInputKeys = strings.Fields("TLS_ENABLE config.tenantid configcenter.url configcenter.region docker.version docker.env hwenvironment slice_id schema.suffix RASP_ENABLED RASP_BACKEDN_URL RASP_SECRET APM2_ENABLED APM2_BACKEND_SERVICE APM2_KAFKA SW_CONFIG KMS_SERVICEBASE_URL IAM_ENDPOINT guomi.encrypt.sm4.enabled guomi.hmac.enabled guomi.gmtls.enabled business.starling.metadata.loader.init-async business.starling.service.mqs.start-before-ready.enabled business.rocketmq.client.logUseSlf4j ROCKETMQ_CLIENT_LOGUSESLF4J image.additional.java.opts image.configmap.opt.trustStorePassword image.log4j2.mount.enabled log4j2.content log4j2-std.xml")
+var standardRuntimeInputKeys = strings.Fields("TLS_ENABLE config.tenantid configcenter.url configcenter.region docker.version docker.env hwenvironment slice_id schema.suffix RASP_ENABLED RASP_BACKEDN_URL RASP_SECRET APM2_ENABLED APM2_BACKEND_SERVICE APM2_KAFKA SW_CONFIG KMS_SERVICEBASE_URL IAM_ENDPOINT guomi.encrypt.sm4.enabled guomi.hmac.enabled guomi.gmtls.enabled business.starling.metadata.loader.init-async business.starling.service.mqs.start-before-ready.enabled business.rocketmq.client.logUseSlf4j ROCKETMQ_CLIENT_LOGUSESLF4J image.additional.java.opts image.configmap.opt.trustStorePassword image.log4j2.mount.enabled log4j2.content log4j2-std.xml")
 
-// xacUnitRefs adds XAC's runtime inputs to the keys an XAC unit uses.
-func xacUnitRefs(refs map[string]bool) map[string]bool {
+// standardUnitRefs adds the reference platform's runtime inputs to the keys a standard-layout unit uses.
+func standardUnitRefs(refs map[string]bool) map[string]bool {
 	out := maps.Clone(refs)
 	if out == nil {
 		out = map[string]bool{}
 	}
-	for _, k := range xacRuntimeInputKeys {
+	for _, k := range standardRuntimeInputKeys {
 		out[k] = true
 	}
 	return out
 }
 
 const (
-	xacJavaDefaults  = "-Dstarling.metadata.loader.platform-metadata-report.url=/publicservices/publicservice/v1/platformMetadataReport -Dapollo.bootstrap.enabled=false"
-	xacTrustStoreOpt = "-Djavax.net.ssl.trustStore=" + commonCertificateDir + "/cacerts"
+	standardJavaDefaults  = "-Dstarling.metadata.loader.platform-metadata-report.url=/publicservices/publicservice/v1/platformMetadataReport -Dapollo.bootstrap.enabled=false"
+	standardTrustStoreOpt = "-Djavax.net.ssl.trustStore=" + commonCertificateDir + "/cacerts"
 )
 
-// xacEnabled mirrors the truthiness of XAC's template engine (CustomObjectHandler): a missing value, false,
+// templateEnabled mirrors the truthiness of the reference platform's template engine (CustomObjectHandler): a missing value, false,
 // disabled and 0 switch a section off.
-func xacEnabled(value store.Row) bool {
+func templateEnabled(value store.Row) bool {
 	if value["value"] == nil || store.Bool(value["secret"]) {
 		return false
 	}
@@ -56,18 +56,18 @@ func xacEnabled(value store.Row) bool {
 	return true
 }
 
-// unitTLS reports XAC's TLS_ENABLE switch for a unit: HTTPS probes, the https Service port, the ELB listener on
+// unitTLS reports the reference platform's TLS_ENABLE switch for a unit: HTTPS probes, the https Service port, the ELB listener on
 // 443 and SERVER_SCHEMA=https all follow it.
 func unitTLS(config store.Row) bool {
 	for _, raw := range store.Array(config["env"]) {
 		if e := store.Object(raw); e["key"] == "TLS_ENABLE" {
-			return xacEnabled(e)
+			return templateEnabled(e)
 		}
 	}
 	return false
 }
 
-// unitAppID is the unit's XAC appId: the deployment attribute first, then the APP_ID value of its configuration.
+// unitAppID is the unit's appId: the deployment attribute first, then the APP_ID value of its configuration.
 func unitAppID(svc, config store.Row) string {
 	if id := store.String(store.Object(svc["unit_attributes"])["appId"]); id != "" {
 		return id
@@ -80,11 +80,11 @@ func unitAppID(svc, config store.Row) string {
 	return ""
 }
 
-// applyXACRuntimeInputs fills the inputs of XAC's runtime ConfigMap the way values.mustache does: each key
-// takes the unit's own value when its configuration defines one, then XAC's source key, then XAC's default.
-// Keys XAC requires without a default (APM2_BACKEND_SERVICE, KMS_SERVICEBASE_URL …) are left out when the
+// applyStandardRuntimeInputs fills the inputs of the reference platform's runtime ConfigMap the way values.mustache does: each key
+// takes the unit's own value when its configuration defines one, then the reference platform's source key, then the reference platform's default.
+// Keys the reference platform requires without a default (APM2_BACKEND_SERVICE, KMS_SERVICEBASE_URL …) are left out when the
 // environment does not provide them.
-func (s *Server) applyXACRuntimeInputs(ctx context.Context, svc, ns, vals store.Row, pack *configartifact.Package, javaRefs, mountLog, hasCacerts bool) (map[string]bool, error) {
+func (s *Server) applyStandardRuntimeInputs(ctx context.Context, svc, ns, vals store.Row, pack *configartifact.Package, javaRefs, mountLog, hasCacerts bool) (map[string]bool, error) {
 	name := store.String(svc["name"])
 	computed := map[string]bool{}
 	put := func(k, v, source string) {
@@ -109,27 +109,27 @@ func (s *Server) applyXACRuntimeInputs(ctx context.Context, svc, ns, vals store.
 			}
 		}
 		if fallback != "\x00" {
-			put(target, fallback, "XAC 镜像部署模板默认值")
+			put(target, fallback, "标准镜像部署模板默认值")
 		}
 	}
 	const required = "\x00"
 	originDU, realDU := serviceDUIdentity(svc)
 	put("DU_NAME", name, "部署单元")
 	put("ORIGIN_DU_NAME", originDU, "部署单元")
-	// XAC EMPTY (空值引用) is a parameter whose value is empty: ${EMPTY} renders as an empty string, e.g.
+	// The reference platform EMPTY (空值引用) is a parameter whose value is empty: ${EMPTY} renders as an empty string, e.g.
 	// com.huawei.erp.lock.password. It is written to the global file when the artifact references it.
 	if _, ok := vals["EMPTY"]; !ok {
 		vals["EMPTY"] = store.Row{"value": "", "source": "空值引用"}
 	}
-	put("ADS_GRAY", "pro", "XAC 镜像部署模板默认值")
-	// XAC sets hae.config.enabled=true because its ConfigCenter Secret carries the ACC envelope. The platform
+	put("ADS_GRAY", "pro", "标准镜像部署模板默认值")
+	// The reference platform sets hae.config.enabled=true because its ConfigCenter Secret carries the ACC envelope. The platform
 	// delivers sensitive values through the unit's Secret instead, so the config centre client stays off.
 	put("hae.config.enabled", "false", "敏感值由部署单元 Secret 交付")
-	put("configcenter_ssl_verify", "false", "XAC 镜像部署模板默认值")
-	put("spring.cloud.bootstrap.enabled", "false", "XAC 镜像部署模板默认值")
-	put("spring.profiles.active", "uat", "XAC 镜像部署模板默认值")
+	put("configcenter_ssl_verify", "false", "标准镜像部署模板默认值")
+	put("spring.cloud.bootstrap.enabled", "false", "标准镜像部署模板默认值")
+	put("spring.profiles.active", "uat", "标准镜像部署模板默认值")
 	for key, path := range map[string]string{"X_ARMOR_LOG_PATH": "/applog/rasp/runtime", "X_ARMOR_RUNTIME_HOME": "/applog/rasp", "XARMOR_RUNTIMEHOME": "/applog/rasp"} {
-		put(key, path, "XAC 镜像部署模板默认值")
+		put(key, path, "标准镜像部署模板默认值")
 	}
 	aid := store.String(store.Object(svc["unit_attributes"])["appId"])
 	if aid == "" {
@@ -140,7 +140,7 @@ func (s *Server) applyXACRuntimeInputs(ctx context.Context, svc, ns, vals store.
 			put(k, aid, "部署单元 · appId")
 		}
 	}
-	// XAC renders pcloud_subapp_name from realDuName (standardDuToRealDuMap of the origin DU).
+	// The reference platform renders pcloud_subapp_name from realDuName (standardDuToRealDuMap of the origin DU).
 	put("pcloud_subapp_name", realDU, "部署单元")
 	if startup, declared := pack.Global["spring_start_class"]; declared {
 		if _, private := pack.Secret["spring_start_class"]; !private {
@@ -155,7 +155,7 @@ func (s *Server) applyXACRuntimeInputs(ctx context.Context, svc, ns, vals store.
 	if slice := strings.TrimSpace(store.String(svc["env_slice"])); slice != "" {
 		put("slice_id", slice, "环境分片")
 	}
-	put("slice_id", "000", "XAC 镜像部署模板默认值")
+	put("slice_id", "000", "标准镜像部署模板默认值")
 	from("SLICE_ID", "", "schema.suffix")
 	from("hwenvironment", "uat", "hwenvironment")
 	from("enterprise", required, "config.tenantid")
@@ -182,7 +182,7 @@ func (s *Server) applyXACRuntimeInputs(ctx context.Context, svc, ns, vals store.
 		from(key, required, "IAM_ENDPOINT", "iam_endpoint.endpoint")
 	}
 	from("guomi.iamjwt.enabled", required, "guomi.encrypt.sm4.enabled")
-	gmtls := xacEnabled(store.Object(vals["guomi.gmtls.enabled"]))
+	gmtls := templateEnabled(store.Object(vals["guomi.gmtls.enabled"]))
 	if gmtls {
 		for key, value := range map[string]string{
 			"guomi.gmtls.alias":             "metasaas_guomi_sig,metasaas_guomi_enc",
@@ -191,14 +191,14 @@ func (s *Server) applyXACRuntimeInputs(ctx context.Context, svc, ns, vals store.
 			"guomi.gmtls.ciphers":           "ECC_SM4_GCM_SM3,ECDHE_SM4_GCM_SM3",
 			"server.ssl.key-store-provider": "BC",
 		} {
-			put(key, value, "XAC 镜像部署模板 · 国密 TLS")
+			put(key, value, "标准镜像部署模板 · 国密 TLS")
 		}
 	}
 	from("rocketmq.client.logUseSlf4j", "true", "business.rocketmq.client.logUseSlf4j")
 	from("starling.metadata.loader.init-async", "false", "business.starling.metadata.loader.init-async")
 	from("starling.service.mqs.start-before-ready.enabled", "false", "business.starling.service.mqs.start-before-ready.enabled")
 	schema := "http"
-	if xacEnabled(store.Object(vals["TLS_ENABLE"])) {
+	if templateEnabled(store.Object(vals["TLS_ENABLE"])) {
 		schema = "https"
 	}
 	put("SERVER_SCHEMA", schema, "TLS_ENABLE")
@@ -214,14 +214,14 @@ func (s *Server) applyXACRuntimeInputs(ctx context.Context, svc, ns, vals store.
 			custom = pack.Global["java.opts"]
 		}
 	}
-	parts := []string{xacJavaDefaults}
+	parts := []string{standardJavaDefaults}
 	if sw, _, ok := plain("SW_CONFIG"); ok {
 		parts = append(parts, "-Dskywalking.plugin.kafka.producer_config_json="+sw)
 	} else if vals["SW_CONFIG"] == nil {
 		parts = append(parts, "-Dskywalking.plugin.kafka.producer_config_json=")
 	}
 	if hasCacerts {
-		parts = append(parts, xacTrustStoreOpt)
+		parts = append(parts, standardTrustStoreOpt)
 	}
 	if gmtls {
 		password, _, _ := plain("image.configmap.opt.trustStorePassword")
@@ -242,12 +242,12 @@ func (s *Server) applyXACRuntimeInputs(ctx context.Context, svc, ns, vals store.
 	if javaRefs && additional["value"] != nil && vals["JAVA_OPTS"] == nil {
 		vals["JAVA_OPTS"] = store.Row{"value": javaOpts, "source": store.String(additional["source"]) + " · image.additional.java.opts", "origin": additional["origin"], "locked": additional["locked"]}
 	}
-	put("JAVA_OPTS", javaOpts, "XAC 镜像部署模板 · Java 启动参数")
+	put("JAVA_OPTS", javaOpts, "标准镜像部署模板 · Java 启动参数")
 	return computed, nil
 }
 
-// projectXACArtifact turns an XAC unit's configuration artifact and effective configuration into the objects of
-// XAC 1.6.4's config packages (pkg/global/k8s, pkg/secret/k8s, pkg/image/k8s); a unit without an artifact projects
+// projectStandardArtifact turns a standard-layout unit's configuration artifact and effective configuration into the objects of
+// the standard 1.6.4 config packages (pkg/global/k8s, pkg/secret/k8s, pkg/image/k8s); a unit without an artifact projects
 // an empty one:
 //   - <unit>-properties holds application-custom.properties, the artifact's properties as written;
 //   - <unit>-production-config holds application.properties, log4j2-std.xml and application-global.properties,
@@ -255,11 +255,11 @@ func (s *Server) applyXACRuntimeInputs(ctx context.Context, svc, ns, vals store.
 //   - <unit>-certs-secret holds the unit's certificates, mounted file by file;
 //   - <unit>-configmap holds the runtime variables of configmap.mustache.
 //
-// XAC encrypts sensitive values into the ConfigCenter Secret with Huawei's ACC codec. The platform does not
+// The reference platform encrypts sensitive values into the ConfigCenter Secret with Huawei's ACC codec. The platform does not
 // implement that codec: sensitive variables stay in the unit's Secret (envFrom) and an artifact's private
 // properties in the application-secret.properties Secret file, which is why the profile list gains "secret"
 // for a unit that has such properties.
-func (s *Server) projectXACArtifact(ctx context.Context, svc, ns, profile, spec, config, template store.Row, pack *configartifact.Package) (store.Row, store.Row, delivery.WorkloadSources, []store.Row, error) {
+func (s *Server) projectStandardArtifact(ctx context.Context, svc, ns, profile, spec, config, template store.Row, pack *configartifact.Package) (store.Row, store.Row, delivery.WorkloadSources, []store.Row, error) {
 	vals, bindingIndex, err := s.artifactValues(ctx, svc, config, pack)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -299,10 +299,10 @@ func (s *Server) projectXACArtifact(ctx context.Context, svc, ns, profile, spec,
 			files = append(files, f)
 		}
 	}
-	// XAC always ships log4j2-std.xml with its JVM option (log4j2.content, or the platform's default file).
-	// The switch image.log4j2.mount.enabled, whose public default is off, governs units created before XAC's layout.
+	// The reference platform always ships log4j2-std.xml with its JVM option (log4j2.content, or the platform's default file).
+	// The switch image.log4j2.mount.enabled, whose public default is off, governs units created before the standard layout.
 	const mountLog = true
-	computed, err := s.applyXACRuntimeInputs(ctx, svc, ns, vals, pack, javaRefs, mountLog, certNames["cacerts"])
+	computed, err := s.applyStandardRuntimeInputs(ctx, svc, ns, vals, pack, javaRefs, mountLog, certNames["cacerts"])
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -389,13 +389,13 @@ func (s *Server) projectXACArtifact(ctx context.Context, svc, ns, profile, spec,
 	}
 	secName := name + "-secret-properties"
 
-	// The runtime ConfigMap: XAC's keys, the unit's declared parameters and the JAVA_OPTS references.
-	// The runtime ConfigMap: XAC's keys, the application template's declared parameters (required_params), the
+	// The runtime ConfigMap: the reference platform's keys, the unit's declared parameters and the JAVA_OPTS references.
+	// The runtime ConfigMap: the reference platform's keys, the application template's declared parameters (required_params), the
 	// template parameters and the JAVA_OPTS references. Other configuration keys are parameters: they reach the
-	// unit through the references of its artifact (application-global.properties), as in XAC.
+	// unit through the references of its artifact (application-global.properties).
 	publicEnv := requiredKeys(profile, store.Int(svc["app_id"]), "required_params")
 	publicEnv["spring_start_class"] = true
-	for _, k := range xacRuntimeKeys {
+	for _, k := range standardRuntimeKeys {
 		publicEnv[k] = true
 	}
 	for _, k := range cnncCustomRuntimeKeys {
@@ -442,7 +442,7 @@ func (s *Server) projectXACArtifact(ctx context.Context, svc, ns, profile, spec,
 	if err = addFile(plainName, "files", []any{entry("application-custom.properties", configartifact.Text(custom))}); err != nil {
 		return nil, nil, nil, nil, err
 	}
-	// XAC includes iac, global and custom. The platform's own Secret file for an artifact's private properties
+	// The reference platform includes iac, global and custom. The platform's own Secret file for an artifact's private properties
 	// (application-secret.properties) is loaded only when its profile is listed, so "secret" joins when it exists.
 	profiles := "iac,global,custom"
 	if len(plan.Private) > 0 {
@@ -482,7 +482,7 @@ func (s *Server) projectXACArtifact(ctx context.Context, svc, ns, profile, spec,
 	result["files"] = files
 	// The unit's Secret (envFrom) carries the sensitive variables the unit uses: the field projection already keeps
 	// only those its artifact references, the unit references explicitly, its application template declares
-	// (secret_refs) or its application presets. XAC hands them to the ConfigCenter envelope instead.
+	// (secret_refs) or its application presets. The reference platform hands them to the ConfigCenter envelope instead.
 	result["secret_env"] = store.Array(config["secret_env"])
 	addTrace := func(object, path, k, source string) {
 		trace[object] = append(trace[object], store.Row{"path": path, "key": k, "source": source, "artifact_version_id": id})

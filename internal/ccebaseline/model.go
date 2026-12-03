@@ -1,4 +1,4 @@
-// Package ccebaseline 将离线 CCE 快照转换为待审阅的 XAC 铺底计划。
+// Package ccebaseline 将离线 CCE 快照转换为待审阅的铺底计划。
 // 本包不读取文件、环境变量、数据库或网络；输入及映射完全由调用方提供。
 package ccebaseline
 
