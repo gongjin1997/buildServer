@@ -10,9 +10,9 @@ import { xacArchitecture, xacCategoryLabels, xacInfoFields, xacParentType, type 
 import { errorMessage } from '@/domain/format'
 
 // One deployment unit's 部署架构, laid out like XAC's 资源绑定 page: 部署单元信息 (项目ID, 运行时容器类型, OP账号,
-// 模板租户) and 部署单元关联资源. As in XAC, a binding refers to the resource itself (it follows resource updates),
-// the 状态 is the bound resource's own status with its 异常日志, application resources follow their parent, and a
-// unit's 部署架构 can be copied to the other units of its application.
+// 模板租户) and 部署单元关联资源. As in XAC, a binding names the resource itself — there are no versions — so a
+// resource update reaches the unit through 配置生效; the 状态 is the bound resource's own status with its 异常日志,
+// application resources follow their parent, and a unit's 部署架构 can be copied to the other units of its application.
 const props = defineProps<{ environmentId: number; unit: DeploymentUnit; resources: BindingResource[]; writable: boolean; siblings?: CatalogUnit[] }>()
 const emit = defineEmits<{ saved: [] }>()
 const path = computed(() => '/api/environments/' + props.environmentId + '/units/' + props.unit.id)
@@ -53,7 +53,7 @@ async function saveInfo() {
 
 // 部署单元关联资源
 type Tone = 'success' | 'warning' | 'info' | 'danger'
-interface Entry { id?: number; name: string; pinned?: boolean; version?: number }
+interface Entry { id?: number; name: string }
 interface Row extends XacArchitectureItem {
   index: number
   entries: Entry[]
@@ -93,11 +93,10 @@ function underBoundParents(id: number, bindings: UnitBinding[]) {
   return true
 }
 const descends = (child: string, type: string): boolean => !!xacParentType[child] && (xacParentType[child] === type || descends(xacParentType[child], type))
-/** XAC shows the bound resource's own status: this unit's latest check of it, else (for a binding that follows the
- * resource) the ledger's check of the resource's current version. */
+/** XAC shows the bound resource's own status: the latest check of it from this environment, else the ledger's. */
 function checkStatus(b: UnitBinding) {
   if (b.check_status && b.check_status !== 'untested') return b.check_status
-  return (!b.pinned && byId.value.get(Number(b.resource_id))?.check_status) || 'untested'
+  return byId.value.get(Number(b.resource_id))?.check_status || 'untested'
 }
 function bindingState(bindings: UnitBinding[]): { state: Row['state']; log: string } {
   const failed = bindings.filter(b => checkStatus(b) === 'failed')
@@ -115,7 +114,7 @@ const rows = computed<Row[]>(() => xacArchitecture.map((item, i) => {
   const mine = own.value.filter(b => b.type === item.type)
   if (mine.length) {
     const { state, log } = bindingState(mine)
-    return { ...base, own: mine, log, state, entries: mine.map(b => ({ id: Number(b.resource_id), name: String(b.name ?? ''), pinned: b.pinned, version: b.version })) }
+    return { ...base, own: mine, log, state, entries: mine.map(b => ({ id: Number(b.resource_id), name: String(b.name ?? '') })) }
   }
   const app = fromApp.value.filter(b => b.type === item.type)
   if (app.length) return { ...base, entries: app.map(b => ({ name: String(b.name ?? '') })), state: { label: '沿用应用', tone: 'info' as const } }
@@ -135,10 +134,9 @@ function edit(row: Row) {
 /** The unit's bindings with one type replaced. Application resources under a replaced parent are dropped, as XAC
  * rebinds a parent's children with it; parents come first so a dropped schema is gone before its users are checked. */
 function replaced(type: string, ids: number[]) {
-  const pinnedVersion = new Map(own.value.filter(b => b.pinned).map(b => [Number(b.resource_id), b.version]))
   let next: UnitBinding[] = [
     ...own.value.filter(b => b.type !== type),
-    ...ids.map(id => ({ resource_id: id, type, name: byId.value.get(id)?.name, alias: own.value.find(b => b.resource_id === id)?.alias, pinned: pinnedVersion.has(id), version: pinnedVersion.get(id) })),
+    ...ids.map(id => ({ resource_id: id, type, name: byId.value.get(id)?.name, alias: own.value.find(b => b.resource_id === id)?.alias })),
   ]
   let removed = 0
   for (const child of ['kafka_app', 'gauss_schema', 'gauss_user'].filter(child => descends(child, type))) {
@@ -148,9 +146,7 @@ function replaced(type: string, ids: number[]) {
   }
   return { next, removed }
 }
-const payload = (bindings: UnitBinding[]) => bindings.map(b => b.pinned
-  ? { resource_id: b.resource_id, version: b.version, alias: b.alias || undefined }
-  : { resource_id: b.resource_id, follow: true, alias: b.alias || undefined })
+const payload = (bindings: UnitBinding[]) => bindings.map(b => ({ resource_id: b.resource_id, alias: b.alias || undefined }))
 async function saveRow(row: Row) {
   if (busy.value || !row.type) return
   busy.value = true
@@ -172,7 +168,7 @@ async function check(row: Row) {
   if (busy.value || !bindings.length) return
   busy.value = true
   try {
-    const results = await Promise.all(bindings.map(b => api.post<{ status: string; message?: string }>(path.value + '/bindings/' + b.resource_id + '/check', { version: b.version })))
+    const results = await Promise.all(bindings.map(b => api.post<{ status: string; message?: string }>(path.value + '/bindings/' + b.resource_id + '/check', {})))
     const failed = results.filter(r => r.status === 'failed')
     if (failed.length) ElMessage.warning(row.key + ' 检测失败：' + (failed[0]!.message || '请查看异常日志'))
     else ElMessage.success(row.key + ' 检测通过')
@@ -240,7 +236,7 @@ function openCopy() {
     <section class="deploy-arch-resources" aria-labelledby="deploy-arch-resources-title">
       <header>
         <h3 id="deploy-arch-resources-title">部署单元关联资源</h3>
-        <span class="deploy-arch-summary"><strong>{{ linked }}</strong> / {{ rows.length }} 项已关联 · 绑定跟随资源，资源更新后经「配置生效」下发</span>
+        <span class="deploy-arch-summary"><strong>{{ linked }}</strong> / {{ rows.length }} 项已关联 · 资源更新后经「配置生效」下发</span>
       </header>
       <el-table :data="rows" row-key="key" class="deploy-arch-table" :row-class-name="rowClass">
         <el-table-column label="序号" prop="index" width="58" align="center" />
@@ -257,7 +253,7 @@ function openCopy() {
               <el-option v-for="r in (row as Row).candidates" :key="r.id" :value="r.id" :label="r.name" />
             </el-select>
             <span v-else-if="(row as Row).entries.length" class="deploy-arch-names">
-              <span v-for="entry in (row as Row).entries" :key="entry.name">{{ entry.name }}<el-tag v-if="entry.pinned" size="small" effect="plain" type="info">固定 v{{ entry.version }}</el-tag></span>
+              <span v-for="entry in (row as Row).entries" :key="entry.name">{{ entry.name }}</span>
             </span>
             <span v-else class="muted">—</span>
           </template>
@@ -317,7 +313,6 @@ function openCopy() {
 .deploy-arch-type { display: grid; min-width: 0; }
 .deploy-arch-type small { color: var(--hi-text-3); font-size: var(--hi-type-caption); }
 .deploy-arch-names { display: grid; gap: 2px; }
-.deploy-arch-names .el-tag { margin-left: 6px; }
 .deploy-arch-log { color: var(--el-color-danger); font-size: var(--hi-type-caption); overflow-wrap: anywhere; }
 .deploy-arch-table :deep(.is-editing > td.el-table__cell) { background: var(--hi-bg-hover); }
 .deploy-arch-table .el-select { width: 100%; }

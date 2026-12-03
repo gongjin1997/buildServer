@@ -180,20 +180,7 @@ func (s *Server) isolateOne(ctx context.Context, id int64) error {
 		if e = seedCatalog(ctx, tx, env); e != nil {
 			return e
 		}
-		bindings, err := store.Query(ctx, tx, `SELECT b.service_id,b.resource_id,r.parent_id,v.number AS version FROM service_resource_bindings b JOIN services s ON s.id=b.service_id JOIN namespaces n ON n.id=s.namespace_id JOIN resources r ON r.id=b.resource_id JOIN resource_versions v ON v.id=r.current_version_id WHERE n.environment_id=$1 AND b.pinned_version IS NULL`, id)
-		if err != nil {
-			return err
-		}
-		for _, b := range bindings {
-			b["id"] = b["resource_id"]
-			chain, err := catalogChain(ctx, tx, b, id)
-			if err != nil {
-				return err
-			}
-			if _, err = tx.ExecContext(ctx, "UPDATE service_resource_bindings SET pinned_version=$1,pinned_chain=$2 WHERE service_id=$3 AND resource_id=$4", b["version"], store.JSON(chain), b["service_id"], b["resource_id"]); err != nil {
-				return err
-			}
-		}
+		// Resource bindings name the resource and need nothing frozen here.
 		attached, err := store.Query(ctx, tx, "SELECT DISTINCT cluster_id FROM namespaces WHERE environment_id=$1 AND deleted_at IS NULL", id)
 		if err != nil {
 			return err

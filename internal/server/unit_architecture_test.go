@@ -10,9 +10,9 @@ import (
 	"swr.local/swr-builder/internal/store"
 )
 
-// XAC binds a deployment unit to the resource itself: a resource update reaches every unit that follows it, while
-// an explicit version still pins. A unit's 部署架构 can be copied to the other units of its application, and the
-// overview counts how complete the environment's 部署架构 is.
+// XAC binds a deployment unit to the resource itself: there are no versions, and a resource update reaches every
+// unit that binds it. A unit's 部署架构 can be copied to the other units of its application, and the overview counts
+// how complete the environment's 部署架构 is.
 func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
 	s := testServer(t)
 	admin := loginTest(t, s)
@@ -55,22 +55,25 @@ func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
 		return nil
 	}
 
-	// The source follows redis and pins etcd; the sibling has its own endpoint binding.
+	// The source binds redis and etcd (an older client's version is ignored); the sibling has its own endpoint binding.
 	src := detail(source)
 	hit("PUT", fmt.Sprintf("%s%d", base, source), store.Row{"base_version": src["version"], "attributes": store.Row{"appId": "0505", "opAccount": "op_orders", "templateRenterScope": "0,1"},
-		"bindings": []any{store.Row{"resource_id": redis["id"], "follow": true}, store.Row{"resource_id": etcd["id"], "version": 1}}}, 200)
+		"bindings": []any{store.Row{"resource_id": redis["id"]}, store.Row{"resource_id": etcd["id"], "version": 1}}}, 200)
 	sib := detail(sibling)
 	hit("PUT", fmt.Sprintf("%s%d", base, sibling), store.Row{"base_version": sib["version"], "bindings": []any{store.Row{"resource_id": endpoint["id"], "version": 1}}}, 200)
 	if d := detail(source); d["cluster_name"] != "arch-cluster" || d["namespace_name"] != "arch-ns" {
 		t.Fatal("部署架构的 cce_cluster 与 namespace 行需要单元所在位置", d["cluster_name"], d["namespace_name"])
 	}
-	if b := binding(source, "redis"); b == nil || store.Bool(b["pinned"]) || store.Int(b["version"]) != 1 {
-		t.Fatal("跟随资源的绑定不应固定版本", b)
+	for _, typ := range []string{"redis", "etcd"} {
+		if b := binding(source, typ); b == nil || b["pinned"] != nil || b["follow"] != nil {
+			t.Fatal("绑定只指向资源，没有固定或跟随之分", b)
+		}
 	}
-	if b := binding(source, "etcd"); b == nil || !store.Bool(b["pinned"]) {
-		t.Fatal("显式版本的绑定应固定", b)
+	stored, err := s.DB.One(t.Context(), "SELECT count(*) AS n FROM service_resource_bindings WHERE pinned_version IS NOT NULL OR pinned_chain<>'[]'")
+	if err != nil || store.Int(stored["n"]) != 0 {
+		t.Fatal("绑定不应保存版本", stored, err)
 	}
-	// A resource update reaches the following binding; the pinned one stays.
+	// A resource update reaches every binding.
 	update := func(r store.Row, typ string, attrs store.Row) {
 		t.Helper()
 		hit("PUT", "/api/resources/"+store.String(r["id"]), store.Row{"name": r["name"], "type": typ, "scope_type": "environment", "scope_id": env["id"], "base_version": 1, "attributes": attrs}, 200)
@@ -80,11 +83,10 @@ func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
 	}
 	update(redis, "redis", store.Row{"host": "redis-b.test", "port": "6379"})
 	update(etcd, "etcd", store.Row{"endpoints": "https://etcd-b.test:2379"})
-	if b := binding(source, "redis"); store.Int(b["version"]) != 2 {
-		t.Fatal("资源更新后跟随的绑定应使用新版本", b)
-	}
-	if b := binding(source, "etcd"); store.Int(b["version"]) != 1 {
-		t.Fatal("固定的绑定不应随资源更新", b)
+	for _, typ := range []string{"redis", "etcd"} {
+		if b := binding(source, typ); store.Int(b["version"]) != 2 {
+			t.Fatal("资源更新后绑定应使用资源的新内容", b)
+		}
 	}
 	// A check of the old connection details no longer describes the resource; an untouched resource keeps its check.
 	for id, want := range map[any]string{redis["id"]: "", endpoint["id"]: "success"} {
@@ -92,10 +94,9 @@ func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
 			t.Fatal("资源连接信息变化后应重置检测状态", id, row, err)
 		}
 	}
-	// Checking a following binding at the version the page loaded before the update asks for a refresh.
-	if code, res, _ := call(t, s, "POST", fmt.Sprintf("%s%d/bindings/%v/check", base, source, redis["id"]), store.Row{"version": 1}, admin, true); code != http.StatusConflict ||
-		!strings.Contains(store.JSON(res), "资源已更新") {
-		t.Fatal("跟随的绑定在资源更新后应提示刷新再检测", code, res)
+	// A check needs no version: it probes the resource as it is now (an older client's stale version is ignored).
+	if code, res, _ := call(t, s, "POST", fmt.Sprintf("%s%d/bindings/%v/check", base, source, etcd["id"]), store.Row{"version": 1}, admin, true); code != http.StatusOK || res["status"] == nil {
+		t.Fatal("检测应针对资源当前内容", code, res)
 	}
 
 	// Copy the source's 部署架构 to its sibling and to a unit of another application.
@@ -113,11 +114,8 @@ func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
 		strings.Join(types, ",") != "endpoint,etcd,redis" {
 		t.Fatal("同应用单元应得到部署单元信息与 XAC 关联资源，并保留自身的其他绑定", attrs, types)
 	}
-	if b := binding(sibling, "redis"); store.Bool(b["pinned"]) {
-		t.Fatal("复制后应保持跟随资源", b)
-	}
-	if b := binding(sibling, "etcd"); !store.Bool(b["pinned"]) || store.Int(b["version"]) != 1 {
-		t.Fatal("复制后应保留固定版本", b)
+	if b := binding(sibling, "etcd"); store.Int(b["version"]) != 2 {
+		t.Fatal("复制的绑定同样指向资源本身", b)
 	}
 	hit("POST", fmt.Sprintf("%s%d/architecture/copy", base, source), store.Row{"targets": []any{sibling}}, 400)
 	viewer := workspaceUser(t, s, admin, "arch-viewer", false)
@@ -138,12 +136,12 @@ func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
 	kafkaApp := hit("POST", "/api/resources", store.Row{"name": "billing-kafka", "scope_type": "environment", "scope_id": env["id"], "type": "kafka_app",
 		"parent_id": kafka["id"], "attributes": store.Row{"name": "billing"}}, 200)
 	hit("PUT", fmt.Sprintf("%s%d", base, foreign), store.Row{"base_version": imageOnly["version"], "attributes": store.Row{"appId": "0606", "containerType": "cce"},
-		"bindings": []any{store.Row{"resource_id": redis["id"], "follow": true}, store.Row{"resource_id": kafkaApp["id"], "follow": true}}}, 200)
+		"bindings": []any{store.Row{"resource_id": redis["id"]}, store.Row{"resource_id": kafkaApp["id"]}}}, 200)
 	hit("PUT", fmt.Sprintf("%s%d", base, foreign), store.Row{"base_version": store.Int(imageOnly["version"]) + 1, "origin_du": "billing"}, 409)
 	if attrs := store.Object(detail(foreign)["own_attributes"]); attrs["appId"] != "0606" {
 		t.Fatal("纳管单元应可登记部署单元信息", attrs)
 	}
-	if code, res, _ := call(t, s, "POST", fmt.Sprintf("%s%d/bindings/%v/check", base, foreign, redis["id"]), store.Row{"version": 2}, admin, true); code != http.StatusOK || res["status"] == nil {
+	if code, res, _ := call(t, s, "POST", fmt.Sprintf("%s%d/bindings/%v/check", base, foreign, redis["id"]), store.Row{}, admin, true); code != http.StatusOK || res["status"] == nil {
 		t.Fatal("纳管单元登记的绑定应可检测", code, res)
 	}
 	// A resource has one status: the other units following the same version show this check and its message.

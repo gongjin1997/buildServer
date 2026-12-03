@@ -29,7 +29,7 @@ function options(row: LegacyFields) {
     <li v-for="row in visibleItems" :key="row.key">
       <div class="requirement-label">
         <b :title="row.hint">{{ row.label }}</b
-        ><small v-if="row.required" class="requirement-required">必需</small><small v-if="row.pinned_version && row.type !== 'swr' && row.type !== 'cluster'">固定版本 {{row.pinned_version}}{{row.version_available?' · 有新版本':''}}</small>
+        ><small v-if="row.required" class="requirement-required">必需</small>
         <span v-if="row.key === 'namespace'" class="namespace-hint">单选一个作为检测目标，不影响已关联的其他命名空间。</span>
       </div>
       <div class="requirement-target">

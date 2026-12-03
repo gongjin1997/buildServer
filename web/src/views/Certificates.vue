@@ -37,7 +37,7 @@ interface CertificateRow {
   size?: number
   not_after?: string
   versions?: { number: number; filename: string; size: number; sha256?: string; note?: string; not_after?: string; created_at?: string }[]
-  mounts?: { project_name?: string; app_name?: string; unit_name?: string; mount_path: string; version: number }[]
+  mounts?: { project_name?: string; app_name?: string; unit_name?: string; mount_path: string }[]
 }
 const props = withDefaults(defineProps<{
   environmentId?: number
@@ -78,7 +78,6 @@ const columns = computed(() => props.embedded ? [
 ] : [
   { field: 'name', title: '证书名称', minWidth: 168 },
   { field: 'kind', title: '证书类型', minWidth: 108 },
-  { field: 'version', title: '当前版本', minWidth: 100 },
   { field: 'not_after', title: '到期时间', minWidth: 185, overflowTooltip: false },
   { field: 'description', title: '描述', minWidth: 156 },
   { field: 'size', title: '大小', minWidth: 96 },
@@ -269,7 +268,7 @@ async function save() {
     clean()
     visible.value = false
     await reload()
-    ElMessage.success(editing.value?.common_key ? '公共证书版本已保存' : '证书已保存，既有引用仍使用固定版本')
+    ElMessage.success(editing.value?.id ? '证书已更新，引用它的部署单元经配置生效后使用新文件' : '证书已保存')
   } catch (e) {
     error.value = errorMessage(e, '上传失败')
   } finally {
@@ -286,7 +285,7 @@ async function openVersions(row: CertificateRow) {
     const result = await api.get<CertificateRow>(props.endpoint + '/' + row.id)
     if (detail.value?.id === row.id) detail.value = result
   } catch (e) {
-    if (detail.value?.id === row.id) versionError.value = e instanceof Error ? e.message : '版本加载失败'
+    if (detail.value?.id === row.id) versionError.value = e instanceof Error ? e.message : '上传记录加载失败'
   } finally {
     if (detail.value?.id === row.id) versionLoading.value = false
   }
@@ -306,7 +305,7 @@ async function openVersions(row: CertificateRow) {
       :columns="columns"
       :hide-index="embedded"
       @loaded="pageRows = $event.items"
-      :mobile-fields="embedded ? undefined : ['name', 'kind', 'version', 'not_after', 'description']"
+      :mobile-fields="embedded ? undefined : ['name', 'kind', 'not_after', 'description']"
       :action-width="embedded ? 148 : managed && canDownload ? 216 : 140"
       :actions="embedded || managed || canDownload"
       :current-page="list.page.value"
@@ -342,7 +341,7 @@ async function openVersions(row: CertificateRow) {
           @update:model-value="selectableRows.forEach(row => selectRow(row, !!$event))">选择本页</el-checkbox>
           <span>已选 {{ checked.size }} 项</span><el-button size="small" :disabled="!checked.size" @click="editMetadata([...checked.values()])">设置分组</el-button></div>
       </template>
-      <template #cell-file="{ row }"><span>{{ row.filename || '—' }}</span><small v-if="row.version" class="cert-meta">v{{ row.version }} · {{ formatBytes(row.size) }}</small></template>
+      <template #cell-file="{ row }"><span>{{ row.filename || '—' }}</span><small v-if="row.size" class="cert-meta">{{ formatBytes(row.size) }}</small></template>
       <template #cell-state="{ row }">
         <el-tag size="small" :type="expiryBadge(row.not_after)?.type || (row.mounts?.length ? 'success' : 'info')" :title="row.not_after && formatValue('not_after', row.not_after)">
           {{ row.pending_upload ? '待上传' : expiryBadge(row.not_after)?.text || (row.mounts?.length ? '已引用' : '已上传') }}
@@ -353,11 +352,10 @@ async function openVersions(row: CertificateRow) {
       <template #cell-name="{ row }">
         <el-checkbox v-if="picking && row.id" class="cert-check" :model-value="checked.has(row.id)" :aria-label="'选择 ' + row.name" @update:model-value="selectRow(row, !!$event)" />
         <span v-if="row.pending_upload" class="certificate-name" :title="row.common_key">{{ row.common_key }}</span>
-        <el-button v-else link type="primary" class="certificate-name" :title="row.name + ' · 版本记录'" @click="openVersions(row)">{{ row.common_key || row.name }}</el-button>
+        <el-button v-else link type="primary" class="certificate-name" :title="row.name + ' · 上传记录'" @click="openVersions(row)">{{ row.common_key || row.name }}</el-button>
         <small v-if="embedded && row.is_common && row.config_group && row.config_group !== '公共证书'" class="cert-meta">环境公共</small>
       </template>
       <template #cell-kind="{ row }">{{ kinds.find((kind) => kind.value === row.kind)?.label || '—' }}</template>
-      <template #cell-version="{ row }">{{ row.version ? 'v' + row.version : '—' }}</template>
       <template #cell-not_after="{ row }">
         <span>{{ formatValue('not_after', row.not_after) }}</span>
         <el-tag v-if="expiryBadge(row.not_after)" :type="expiryBadge(row.not_after)!.type" size="small" class="expiry-tag">{{ expiryBadge(row.not_after)!.text }}</el-tag>
@@ -372,19 +370,19 @@ async function openVersions(row: CertificateRow) {
           <el-button v-if="managed" link type="primary" :aria-label="'上传 ' + row.common_key" @click="open(row)">上传文件</el-button>
         </template>
         <template v-else-if="embedded">
-          <el-button link type="primary" @click="managed ? editMetadata([row]) : openVersions(row)">{{ managed ? '编辑' : '版本记录' }}</el-button>
+          <el-button link type="primary" @click="managed ? editMetadata([row]) : openVersions(row)">{{ managed ? '编辑' : '上传记录' }}</el-button>
           <el-dropdown v-if="managed || canDownload" trigger="click"><el-button link :aria-label="'更多 ' + row.name + ' 操作'">更多</el-button>
             <template #dropdown><el-dropdown-menu>
-              <el-dropdown-item @click="openVersions(row)">版本记录</el-dropdown-item>
-              <el-dropdown-item v-if="managed" @click="open(row)">上传新版本</el-dropdown-item>
+              <el-dropdown-item @click="openVersions(row)">上传记录</el-dropdown-item>
+              <el-dropdown-item v-if="managed" @click="open(row)">重新上传</el-dropdown-item>
               <el-dropdown-item v-if="canDownload" :disabled="!!downloading" @click="download(row)">下载原文件</el-dropdown-item>
               <el-dropdown-item v-if="managed" divided class="danger-item" @click="remove(row)">删除证书</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
         </template>
         <template v-else>
-        <el-button v-if="managed" :icon="embedded ? Upload : undefined" link type="primary" title="上传新版本"
-          :aria-label="'上传新版本 ' + row.name" :disabled="deleting === row.id" @click="open(row)"><span v-if="!embedded">上传新版本</span></el-button>
+        <el-button v-if="managed" :icon="embedded ? Upload : undefined" link type="primary" title="重新上传"
+          :aria-label="'重新上传 ' + row.name" :disabled="deleting === row.id" @click="open(row)"><span v-if="!embedded">重新上传</span></el-button>
         <el-button v-if="canDownload" :icon="embedded ? Download : undefined" link type="primary" title="下载原文件" :aria-label="'下载原文件 ' + row.name"
           :loading="downloading === row.id" :disabled="!!downloading && downloading !== row.id" @click="download(row)"><span v-if="!embedded">下载原文件</span></el-button>
         <el-dropdown v-if="managed" trigger="click">
@@ -404,7 +402,7 @@ async function openVersions(row: CertificateRow) {
     </EditorDialog>
     <EditorDialog
       v-model="visible"
-      :title="editing?.pending_upload ? '上传公共证书' : editing ? '上传证书新版本' : '上传证书'"
+      :title="editing?.pending_upload ? '上传公共证书' : editing ? '重新上传证书' : '上传证书'"
       :busy="busy"
       :confirm-disabled="reading"
       :error="error"
@@ -417,10 +415,10 @@ async function openVersions(row: CertificateRow) {
           <Fields v-model="draft" :disabled="busy" :fields="[
             { key: 'name', label: '证书名称', required: !editing, disabled: !!editing },
             { key: 'description', label: '说明', disabled: !!editing?.id },
-            { key: 'note', label: '版本说明', wide: true },
+            { key: 'note', label: '上传说明', wide: true },
           ]" />
         </FormSection>
-        <FormSection title="证书文件" description="文件最大 512 KiB。已有引用继续使用固定版本。">
+        <FormSection title="证书文件" description="文件最大 512 KiB。重新上传后，引用它的部署单元经配置生效使用新文件。">
           <el-upload v-model:file-list="uploadFiles" drag :disabled="busy" :auto-upload="false" :limit="1" :on-change="readFile" :on-remove="removeFile" :on-exceed="replaceCertificateFile">
             <div class="certificate-drop"><el-icon :size="28"><UploadFilled /></el-icon><p>拖入证书文件，或 <b>点击选择</b></p></div>
           </el-upload>
@@ -431,25 +429,24 @@ async function openVersions(row: CertificateRow) {
       <ul class="mount-list">
         <li v-for="(mount, index) in mounts?.mounts || []" :key="index">
           <strong>{{ [mount.project_name, mount.app_name, mount.unit_name].filter(Boolean).join(' / ') }}</strong>
-          <span><code>{{ mount.mount_path }}</code> · v{{ mount.version }}</span>
+          <span><code>{{ mount.mount_path }}</code></span>
         </li>
       </ul>
     </EditorDialog>
     <EditorDialog
       v-model="versionsOpen"
-      :title="(detail?.name || '证书') + ' · 版本记录'"
+      :title="(detail?.name || '证书') + ' · 上传记录'"
       size="large"
       :error="versionError"
       :can-save="false"
     >
-      <el-table v-loading="versionLoading" :data="detail?.versions || []" empty-text="暂无版本">
-        <el-table-column prop="number" label="版本" width="76"><template #default="{ row }">v{{ row.number }}</template></el-table-column>
+      <el-table v-loading="versionLoading" :data="detail?.versions || []" empty-text="暂无上传记录">
+        <el-table-column label="上传时间" min-width="148"><template #default="{ row }">{{ formatValue('created_at', row.created_at) }}</template></el-table-column>
         <el-table-column prop="filename" label="文件名" min-width="130" show-overflow-tooltip />
         <el-table-column label="大小" width="88"><template #default="{ row }">{{ formatBytes(row.size) }}</template></el-table-column>
         <el-table-column label="到期时间" min-width="148"><template #default="{ row }">{{ formatValue('not_after', row.not_after) }}</template></el-table-column>
         <el-table-column label="SHA256" min-width="126"><template #default="{ row }"><code v-if="row.sha256" :title="row.sha256">{{ String(row.sha256).slice(0, 12) }}</code><span v-else>—</span></template></el-table-column>
-        <el-table-column prop="note" label="版本说明" min-width="110" show-overflow-tooltip />
-        <el-table-column label="上传时间" min-width="148"><template #default="{ row }">{{ formatValue('created_at', row.created_at) }}</template></el-table-column>
+        <el-table-column prop="note" label="上传说明" min-width="110" show-overflow-tooltip />
       </el-table>
       <el-button v-if="versionError && detail" link type="primary" @click="openVersions(detail)">重试</el-button>
     </EditorDialog>

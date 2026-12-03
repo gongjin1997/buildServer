@@ -11,7 +11,6 @@ export interface EnvironmentRequirement {
   target?: ResourceCandidate | null
   selected_id?: number
   target_organization?: string
-  version_available?: boolean
   options: ResourceCandidate[]
 }
 export interface EnvironmentSlot extends Omit<EnvironmentRequirement, 'options'> {
@@ -29,7 +28,7 @@ export interface ResourceRequestState {
 
 export function editableRequest(data: ResourceRequestState): EnvironmentRequestWrite {
   return {
-    base_version: data.version, selections: { ...data.selections }, refresh_versions: {},
+    base_version: data.version, selections: { ...data.selections },
     target_organization: data.items.find(item => item.key === 'swr')?.target_organization || '',
     entries: data.entries.map(entry => ({
       key: entry.key, description: entry.description, secret: !!entry.secret,

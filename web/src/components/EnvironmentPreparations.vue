@@ -208,7 +208,7 @@ async function retry(row: LegacyFields) {
               v-for="r in registries"
               :key="r.id"
               :value="r.id"
-              :label="r.name + ' · v' + r.version" /></el-select
+              :label="r.name" /></el-select
         ></el-form-item> </el-form
     ></EditorDialog>
   </div>

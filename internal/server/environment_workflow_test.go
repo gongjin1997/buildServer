@@ -77,7 +77,7 @@ func TestResourceRequestPreviewAndVersion(t *testing.T) {
 	}
 }
 
-func TestCustomCatalogParameterMetadataKeepsPinnedResource(t *testing.T) {
+func TestCustomCatalogParameterMetadataKeepsBoundResource(t *testing.T) {
 	s := testServer(t)
 	cookie := loginTest(t, s)
 	hit := func(method, path string, input store.Row, want int) store.Row {
@@ -103,19 +103,19 @@ func TestCustomCatalogParameterMetadataKeepsPinnedResource(t *testing.T) {
 	}
 	item := store.Object(items[0])
 	path := base + "/catalog/" + store.String(item["id"])
-	pin := store.Row{"id": r["id"], "type": "endpoint", "field": "url", "version": 1}
+	pin := store.Row{"id": r["id"], "type": "endpoint", "field": "url"}
 	bound := hit("PUT", path, store.Row{"base_version": item["version"], "enabled": true, "bindings": []any{pin}}, 200)
-	change := store.Row{"base_version": bound["version"], "enabled": true, "key": renamed, "description": "固定版本"}
+	change := store.Row{"base_version": bound["version"], "enabled": true, "key": renamed, "description": "保留绑定"}
 	updated := hit("PUT", path, change, 200)
 	hit("PUT", path, change, 409)
 	bindings := store.Array(updated["bindings"])
 	if updated["id"] != item["id"] || updated["key"] != renamed || len(bindings) != 1 ||
-		store.Int(store.Object(bindings[0])["version"]) != 1 || updated["value"] != "https://initial.example.test" {
+		store.Int(store.Object(bindings[0])["id"]) != store.Int(r["id"]) || updated["value"] != "https://initial.example.test" {
 		t.Fatalf("rename or description changed the resource reference: %v", updated)
 	}
 	request := hit("GET", base+"/resource-request", nil, 200)
 	entries := store.Array(request["entries"])
-	if len(entries) != 1 || store.Object(entries[0])["key"] != renamed || store.Object(entries[0])["description"] != "固定版本" {
+	if len(entries) != 1 || store.Object(entries[0])["key"] != renamed || store.Object(entries[0])["description"] != "保留绑定" {
 		t.Fatal("request mirror failed to replace the original key", entries)
 	}
 	classify := store.Row{"base_version": updated["version"], "enabled": true, "secret": true}

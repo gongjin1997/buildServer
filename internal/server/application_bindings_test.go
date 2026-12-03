@@ -204,9 +204,10 @@ func TestEnvironmentBindingAndUnitConfig(t *testing.T) {
 	}
 	hit("GET", otherURL+"/certificates/"+store.String(cert["id"]), nil, 404)
 	hit("GET", "/api/certificates/"+store.String(cert["id"]), nil, 404)
+	// A mount names the certificate, as XAC's 证书配置 does: after a re-upload it carries the new file.
 	first := hit("GET", url(primary), nil, 200)
-	if store.Int(store.Object(store.Array(first["certificates"])[0])["version"]) != 1 {
-		t.Fatal("证书意外向前移动")
+	if store.Int(store.Object(store.Array(first["certificates"])[0])["version"]) != 2 {
+		t.Fatal("证书挂载应使用证书当前文件", first["certificates"])
 	}
 	template := base + "/app-bindings/" + store.String(aid) + "/template"
 	dto := store.Row{"base_version": hit("GET", template, nil, 200)["version"], "workload_kind": "DaemonSet", "required_params": []string{"TEAM_FLAG"}, "secret_refs": []string{key}, "required_resources": []string{"endpoint/db"}, "certificate_refs": []any{store.Row{"certificate_id": cert["id"], "version": 2, "mount_path": "/etc/unit/trust.crt"}}}

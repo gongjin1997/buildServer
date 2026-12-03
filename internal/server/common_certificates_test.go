@@ -139,8 +139,12 @@ func TestCommonCertificateKeysAndVersions(t *testing.T) {
 		t.Fatal("unit list disagrees with effective mounts")
 	}
 	book := workbook(fmt.Sprintf("&unit_id=%d", sid))
-	if len(book) != 1 || book[0].Cells["操作"] != "参考" || book[0].Cells["版本"] != "2" {
-		t.Fatal("export converted inheritance into a pin")
+	// The sheet names the certificate and its mount; it carries no version column.
+	if len(book) != 1 || book[0].Cells["操作"] != "参考" || book[0].Cells["挂载路径"] != commonCertificateDir+"/ca.pem" {
+		t.Fatal("export converted inheritance into a pin", book)
+	}
+	if _, versioned := book[0].Cells["版本"]; versioned {
+		t.Fatal("certificate sheet still carries a version", book[0].Cells)
 	}
 
 	layers, e := s.certificateLayers(ctx, unitTarget{Environment: eid, Service: sid, Name: "qa-unit", App: store.Int(service["app_id"])})
@@ -165,8 +169,10 @@ func TestCommonCertificateKeysAndVersions(t *testing.T) {
 	}
 	hit("PUT", unit+"/certificates", store.Row{"base_version": rec["version"], "certificates": []any{store.Row{"certificate_id": cid, "version": 1, "mount_path": commonCertificateDir + "/ca.pem"}}}, 200)
 	pins = store.Array(hit("GET", unit, nil, 200)["certificates"])
-	if len(pins) != 1 || store.Int(store.Object(pins[0])["version"]) != 1 || store.Bool(store.Object(pins[0])["is_common"]) {
-		t.Fatal("explicit pin failed to take precedence")
+	// The unit's own reference takes precedence over the inherited common mount; like every mount it carries the
+	// certificate's current file (the version sent by an older client is ignored).
+	if len(pins) != 1 || store.Int(store.Object(pins[0])["version"]) != 2 || store.Bool(store.Object(pins[0])["is_common"]) {
+		t.Fatal("explicit reference failed to take precedence", pins)
 	}
 	if r := hit("POST", path+"/content", nil, 200); r["filename"] != "ca.pem" || r["content_base64"] != encoded {
 		t.Fatal("download did not preserve the canonical filename and uploaded bytes")

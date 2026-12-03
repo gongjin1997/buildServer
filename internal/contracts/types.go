@@ -97,7 +97,6 @@ type RequestParameter struct {
 }
 type EnvironmentRequestWrite struct {
 	TargetOrganization string             `json:"target_organization,omitempty"`
-	RefreshVersions    map[string]bool    `json:"refresh_versions,omitempty"`
 	BaseVersion        int64              `json:"base_version"`
 	Selections         map[string]int64   `json:"selections"`
 	Entries            []RequestParameter `json:"entries"`
@@ -149,12 +148,11 @@ type ConfigSet struct {
 	Entries   []ConfigEntry `json:"entries"`
 }
 
+// CatalogBinding names the bound object, as in XAC: there is no version (older clients' version and keep are ignored).
 type CatalogBinding struct {
-	Keep    bool   `json:"keep,omitempty"`
-	ID      int64  `json:"id"`
-	Type    string `json:"type"`
-	Version any    `json:"version"`
-	Field   string `json:"field,omitempty"`
+	ID    int64  `json:"id"`
+	Type  string `json:"type"`
+	Field string `json:"field,omitempty"`
 }
 type CatalogWrite struct {
 	BaseVersion int64            `json:"base_version"`

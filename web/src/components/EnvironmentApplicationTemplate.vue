@@ -10,10 +10,10 @@ import { errorMessage } from '@/domain/format'
 import EditorDialog from './EditorDialog.vue'
 import WorkloadTemplateVersionPicker from './WorkloadTemplateVersionPicker.vue'
 
+/** A certificate mount names the certificate, as in XAC: it always carries the certificate's current file. */
 interface CertificatePin {
   certificate_id?: number
   name?: string
-  version?: number
   mount_path: string
 }
 interface ApplicationTemplate {
@@ -45,25 +45,11 @@ const draft = ref<TemplateDraft>()
 const templateInfo = ref<{ id?: number; number?: number }>({})
 const { clean, allowed } = useDraft(draft)
 const artifactOptions=ref<LegacyFields[]>([])
-const certificates = ref<LegacyFields[]>([]), versions = ref<Record<number, LegacyFields[]>>({})
+const certificates = ref<LegacyFields[]>([])
 const resourceKinds = ref<Record<string, LegacyFields>>({})
 let controller: AbortController | undefined
 onScopeDispose(() => controller?.abort())
 
-async function loadVersions(id: number) {
-  if (versions.value[id]) return
-  const result = await api.get<LegacyFields>(base.value + '/certificates/' + id, {}, controller?.signal)
-  versions.value[id] = result.versions || []
-}
-async function chooseCertificate(pin: CertificatePin) {
-  pin.version = undefined
-  if (!pin.certificate_id) return
-  try {
-    await loadVersions(pin.certificate_id)
-  } catch (reason) {
-    error.value = errorMessage(reason, '加载证书版本失败')
-  }
-}
 async function loadCertificateChoices(signal: AbortSignal) {
   const items: LegacyFields[] = []
   let total = 1
@@ -83,7 +69,6 @@ async function load() {
   loading.value = true
   error.value = ''
   draft.value = undefined
-  versions.value = {}
   try {
     const result = await api.get<ApplicationTemplate>(endpoint.value, {}, request.signal)
     const options:LegacyFields[]=[]
@@ -103,8 +88,8 @@ async function load() {
       requiredParams: (result.required_params || []).join('\n'),
       secretRefs: (result.secret_refs || []).join('\n'),
       required_resources: result.required_resources || [],
-      certificate_refs: (result.certificate_refs || []).map(({ certificate_id, version, mount_path, name }) => ({
-        certificate_id, version, mount_path, name,
+      certificate_refs: (result.certificate_refs || []).map(({ certificate_id, mount_path, name }) => ({
+        certificate_id, mount_path, name,
       })),
     }
     clean()
@@ -115,13 +100,8 @@ async function load() {
     ])
     if (request.signal.aborted) return
     if (resources.status === 'fulfilled') resourceKinds.value = resources.value.types || {}
-    if (certificatesResult.status === 'fulfilled') {
-      certificates.value = certificatesResult.value
-      await Promise.all(draft.value.certificate_refs.map((pin) =>
-        pin.certificate_id && certificates.value.some((certificate) => certificate.id === pin.certificate_id)
-          ? loadVersions(pin.certificate_id) : undefined,
-      ))
-    } else error.value = errorMessage(certificatesResult.reason, '加载证书列表失败')
+    if (certificatesResult.status === 'fulfilled') certificates.value = certificatesResult.value
+    else error.value = errorMessage(certificatesResult.reason, '加载证书列表失败')
   } catch (reason) {
     if (!request.signal.aborted) error.value = errorMessage(reason, '加载应用部署模板失败')
   } finally {
@@ -132,10 +112,10 @@ async function save() {
   if (busy.value || loading.value || !draft.value || !writable.value) return
   const { version, requiredParams, secretRefs, ...body } = draft.value
   const keys = (value: string) => [...new Set(value.split(/\s+/).filter(Boolean))]
-  const pins = body.certificate_refs.map(({ certificate_id, version, mount_path }) => ({
-    certificate_id, version, mount_path: mount_path.trim(),
+  const pins = body.certificate_refs.map(({ certificate_id, mount_path }) => ({
+    certificate_id, mount_path: mount_path.trim(),
   }))
-  if (pins.some((pin) => !pin.certificate_id || !pin.version || !pin.mount_path.startsWith('/'))) {
+  if (pins.some((pin) => !pin.certificate_id || !pin.mount_path.startsWith('/'))) {
     error.value = '请选择证书及版本，并填写挂载文件的绝对路径。'
     return
   }
@@ -144,7 +124,7 @@ async function save() {
     return
   }
   if (new Set(pins.map((pin) => pin.certificate_id)).size !== pins.length) {
-    error.value = '每个应用模板对同一证书只能固定一个版本。'
+    error.value = '每个应用模板对同一证书只能引用一次。'
     return
   }
   busy.value = true
@@ -215,17 +195,10 @@ function certificateName(id?: number) {
         <div v-for="(pin, index) in draft.certificate_refs" :key="index" class="template-pin">
           <template v-if="writable && certificateAccess">
             <el-form-item label="证书" required>
-              <el-select v-model="pin.certificate_id" aria-label="模板证书" filterable @change="chooseCertificate(pin)">
+              <el-select v-model="pin.certificate_id" aria-label="模板证书" filterable>
                 <el-option v-if="pin.certificate_id && !certificates.some((certificate) => certificate.id === pin.certificate_id)"
                   :label="certificateName(pin.certificate_id)" :value="pin.certificate_id" disabled />
                 <el-option v-for="certificate in certificates" :key="certificate.id" :label="certificate.name" :value="certificate.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="固定版本" required>
-              <el-select v-model="pin.version" aria-label="模板证书固定版本" filterable :disabled="!pin.certificate_id">
-                <el-option v-if="pin.version && !versions[pin.certificate_id!]?.some((version) => version.number === pin.version)"
-                  :label="'v' + pin.version" :value="pin.version" />
-                <el-option v-for="version in versions[pin.certificate_id!]" :key="version.number" :label="'v' + version.number" :value="version.number" />
               </el-select>
             </el-form-item>
             <el-form-item label="挂载文件路径" required>
@@ -233,7 +206,7 @@ function certificateName(id?: number) {
             </el-form-item>
             <el-button link type="danger" @click="draft.certificate_refs.splice(index, 1)">移除</el-button>
           </template>
-          <p v-else>{{ pin.name || certificateName(pin.certificate_id) }} · v{{ pin.version }} · {{ pin.mount_path }}</p>
+          <p v-else>{{ pin.name || certificateName(pin.certificate_id) }} · {{ pin.mount_path }}</p>
         </div>
       </el-form>
     </div>
@@ -244,7 +217,7 @@ function certificateName(id?: number) {
 .template-content { min-height: 80px; }
 .template-content .el-form { gap: 0; }
 .template-certificate-heading { margin: 8px 0; }
-.template-pin { display: grid; grid-template-columns: 1.1fr 95px 1.2fr auto; align-items: center; gap: 8px; }
+.template-pin { display: grid; grid-template-columns: 1.1fr 1.2fr auto; align-items: center; gap: 8px; }
 .template-pin .el-select { min-width: 0; width: 100%; }
 @media (max-width: 650px) {
   .template-pin { grid-template-columns: 1fr 1fr; gap: 4px; }

@@ -60,7 +60,7 @@ async function reload() {
 }
 defineExpose({ reload, leaveEdit })
 const base = computed(() => '/api/environments/' + props.environmentId + '/catalog')
-// How one catalog entry gets its value: typed in, bound to resource versions, kept or left unset.
+// How one catalog entry gets its value: typed in, bound to a resource (its current attributes), kept or left unset.
 interface CatalogDraft {
   source: string
   field: string
@@ -71,11 +71,11 @@ interface CatalogDraft {
   enabled: boolean
   appId: number
   targets: string[]
-  refresh: string[]
 }
-/** A resource version an entry can be bound to; an entry's existing bindings (pins) have the same shape. */
-type CatalogTarget = { type: string; id: number; name?: string; version?: number | string; field?: string; keep?: boolean }
-/** GET .../catalog/options: bindable resource versions, applications and the attributes of each resource type. */
+/** A resource an entry can be bound to; an entry's existing bindings have the same shape. As in XAC, a binding
+ * names the resource and has no version: resource updates reach the entry and go out through 配置生效. */
+type CatalogTarget = { type: string; id: number; name?: string; field?: string }
+/** GET .../catalog/options: bindable resources, applications and the attributes of each resource type. */
 type CatalogOptions = {
   targets: CatalogTarget[]
   apps: { id: number; name: string }[]
@@ -100,7 +100,6 @@ const editor = useRowEditor<LegacyFields, CatalogDraft>({
     enabled: !!(row.enabled || props.fixedCategory === 'request' && !row.has_value),
     appId: props.fixedApp || row.app_id,
     targets: row.bindings.map(targetKey),
-    refresh: [],
   }),
   guardQuery: key => key.startsWith(props.fixedApp ? 'app_bindings_' : 'catalog_'),
   opened: () => {
@@ -120,7 +119,7 @@ const editor = useRowEditor<LegacyFields, CatalogDraft>({
 const selected = editor.row
 const controlsDisabled = computed(() => editor.busy.value || removing.value)
 function changeSecret(draft: CatalogDraft) {
-  Object.assign(draft, { value: '', field: '', targets: [], refresh: [], source: selected.value?.resource ? 'binding' : 'value' })
+  Object.assign(draft, { value: '', field: '', targets: [], source: selected.value?.resource ? 'binding' : 'value' })
 }
 const possible = computed(() =>
   options.value.targets.filter((r) => {
@@ -128,22 +127,6 @@ const possible = computed(() =>
     return want ? r.type === (aliases[want] || want) : r.type !== 'certificate' || editor.draft.value?.secret
   }),
 )
-function originalPin(target: CatalogTarget): CatalogTarget | undefined {
-  return selected.value?.bindings.find((pin: CatalogTarget) => targetKey(pin) === targetKey(target))
-}
-function retainedPin(target: CatalogTarget, draft: CatalogDraft) {
-  const pin = originalPin(target)
-  return pin && draft.appId === selected.value?.app_id && (pin.field || '') === draft.field
-    && !draft.refresh.includes(targetKey(target)) ? pin : undefined
-}
-const updatedTargets = computed(() => possible.value.filter((target) => {
-  const pin = originalPin(target)
-  return pin && editor.draft.value?.targets.includes(targetKey(target)) && String(pin.version) !== String(target.version)
-}))
-function toggleVersion(target: CatalogTarget, draft: CatalogDraft) {
-  const key = targetKey(target)
-  draft.refresh = draft.refresh.includes(key) ? draft.refresh.filter(k => k !== key) : [...draft.refresh, key]
-}
 const emit = defineEmits<{ saved: [] }>()
 const writable = (row: LegacyFields) => session.environment(props.environmentId, 'environment.config') && (!row.secret || managesSecrets.value)
 async function onTransferred() {
@@ -175,7 +158,7 @@ const instanceNames = computed(() => {
   for (const pin of props.instanceBindings || []) {
     if (pin.architecture || !pin.type || !pin.name) continue
     const list = out.get(pin.type) || []
-    list.push(pin.name + ' · v' + pin.version)
+    list.push(pin.name)
     out.set(pin.type,list)
   }
   return out
@@ -265,16 +248,13 @@ function bodyOf(r: LegacyFields, draft: CatalogDraft): { body?: CatalogWrite & {
     if (draft.secret !== !!r.secret) body.secret = draft.secret
   }
   if (draft.source === 'binding') {
-    const preserveBinding = draft.refresh.length === 0 && draft.appId === r.app_id && draft.targets.length === r.bindings.length
+    const preserveBinding = draft.appId === r.app_id && draft.targets.length === r.bindings.length
       && r.bindings.every((binding: CatalogTarget) => draft.targets.includes(targetKey(binding)) && (binding.field || '') === draft.field)
     if (!preserveBinding) {
       const byKey = new Map(possible.value.map(target => [targetKey(target), target]))
       const targets = draft.targets.map(key => byKey.get(key)).filter((target): target is CatalogTarget => !!target)
-      if ((!props.fixedApp && !targets.length) || targets.length !== draft.targets.length) return { problem: '请选择当前可用的资源版本。' }
-      body.bindings = targets.map(target => {
-        const pin = retainedPin(target, draft)
-        return { type: target.type, id: target.id, version: pin?.version ?? target.version, field: draft.field, ...(pin ? { keep: true } : {}) }
-      })
+      if ((!props.fixedApp && !targets.length) || targets.length !== draft.targets.length) return { problem: '请选择当前可用的资源。' }
+      body.bindings = targets.map(target => ({ type: target.type, id: target.id, field: draft.field }))
     }
   } else if (draft.source !== 'keep') body.value = draft.source === 'unset' ? null : draft.value
   return { body }
@@ -359,20 +339,15 @@ function bodyOf(r: LegacyFields, draft: CatalogDraft): { body?: CatalogWrite & {
             :type="row.type" :choices="(row.choices || []).map((c: LegacyFields | string) => typeof c === 'string' ? { label: c, value: c } : c)"
             label="申请参数值" :disabled="disabled || removing" @update:model-value="draft.value = String($event ?? '')" />
           <div v-else-if="draft.source === 'binding'" class="catalog-controls">
-            <el-select v-model="draft.targets" aria-label="资源版本" multiple filterable collapse-tags
+            <el-select v-model="draft.targets" aria-label="绑定资源" multiple filterable collapse-tags
               :disabled="disabled || removing" :loading="loadingOptions" :multiple-limit="row.category === 'architecture' ? 0 : 1">
               <el-option v-for="item in possible" :key="targetKey(item)" :value="targetKey(item)"
-                :label="item.name + ' · ' + item.type + ' · ' + (retainedPin(item, draft)?.version ?? item.version)" />
+                :label="item.name + ' · ' + item.type" />
             </el-select>
             <el-select v-if="availableFields.length && row.category !== 'architecture'" v-model="draft.field" aria-label="资源属性"
               :disabled="disabled || removing" clearable placeholder="资源名称">
               <el-option v-for="item in availableFields" :key="item" :value="item" />
             </el-select>
-            <div v-if="updatedTargets.length" class="catalog-versions">
-              <el-button v-for="target in updatedTargets" :key="targetKey(target)" link type="primary"
-                :disabled="disabled || removing" :title="target.name + ' · 已固定 ' + originalPin(target)?.version + '，可用 ' + target.version"
-                @click="toggleVersion(target, draft)">{{ draft.refresh.includes(targetKey(target)) ? '保留固定版本' : '使用当前版本' }}</el-button>
-            </div>
           </div>
           <span v-else class="muted">{{ draft.source === 'keep' ? '已设置' : '待填写' }}</span>
         </div>
@@ -381,7 +356,7 @@ function bodyOf(r: LegacyFields, draft: CatalogDraft): { body?: CatalogWrite & {
         <span v-if="fixedApp && !row.bindings.length && localNames(row).length">{{ localNames(row).join('、') }}</span>
         <span v-else-if="!row.bindings.length && (fixedApp || !row.has_value)" class="empty-dash">—</span>
         <template v-else>{{ row.bindings.length
-          ? row.bindings.map((b: LegacyFields) => b.name + ' · ' + b.version).join('、')
+          ? row.bindings.map((b: LegacyFields) => b.name).join('、')
           : row.secret ? '已设置' : row.value === '' ? '空字符串' : row.value }}</template>
       </template>
       <template #edit-description="{ draft, disabled }">
@@ -426,6 +401,4 @@ function bodyOf(r: LegacyFields, draft: CatalogDraft): { body?: CatalogWrite & {
 .type-key { display: block; color: var(--hi-text-3); font-size: var(--hi-type-caption); line-height: 18px; }
 .catalog-controls { display: flex; align-items: center; gap: 8px; }
 .catalog-controls > .el-select { flex: 1 1 0; min-width: 0; }
-.catalog-versions { display: flex; flex-wrap: wrap; gap: 6px; }
-.catalog-versions .el-button { margin: 0; }
 </style>

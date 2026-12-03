@@ -126,7 +126,7 @@ it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，�
     { id: 32, name: 'etcd-a', type: 'etcd', scope_type: 'environment', scope_id: 5, version: 1 },
   ]
   const detail = { ...unit, base_version: 7, permissions: { 'service.config': true }, own_attributes: { appId: 'A1', serviceCode: 'S1' }, attributes: { appId: 'A1', serviceCode: 'S1' },
-    image_pull_secret: 'default-secret', bindings: [{ resource_id: 32, type: 'etcd', name: 'etcd-a', version: 1, pinned: true }] }
+    image_pull_secret: 'default-secret', bindings: [{ resource_id: 32, type: 'etcd', name: 'etcd-a', version: 1 }] }
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? { items: [], create: 0, creatable: 0, plan_hash: 'h' }
     : /\/units\/16$/.test(path) ? structuredClone(detail) : path === '/api/resource-types' ? { types: {} } : { ...catalog, resources, units: [unit] }) as typeof api.get)
   vi.mocked(api.put).mockResolvedValue({})
@@ -135,7 +135,8 @@ it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，�
   try {
     const rowOf = (key: string) => wrapper.findAll('.deploy-arch-table tbody tr').find(tr => tr.find('.deploy-arch-type > span').text() === key)!
     expect(rowOf('etcd').text()).toContain('etcd-a')
-    expect(rowOf('etcd').text()).toContain('固定 v1')
+    // A binding names the resource: no version is shown anywhere.
+    expect(rowOf('etcd').text()).not.toMatch(/v1|版本/)
     expect(rowOf('etcd').text()).toContain('未检测')
     expect(rowOf('redis_cluster').text()).toContain('待关联')
     expect(rowOf('cce_cluster').text()).toContain('cce-a')
@@ -158,9 +159,9 @@ it('部署架构按 XAC 逐项关联：保存单元信息保留其他属性，�
     await flushPromises()
     await rowOf('redis_cluster').findAll('button').find(button => button.text() === '保存')!.trigger('click')
     await flushPromises()
-    // The pinned etcd keeps its version; the newly chosen redis follows the resource, as XAC binds the resource itself.
+    // Bindings name the resource, as XAC binds a DU to the resource itself.
     expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, bindings: [
-      { resource_id: 32, version: 1, alias: undefined }, { resource_id: 31, follow: true, alias: undefined },
+      { resource_id: 32, alias: undefined }, { resource_id: 31, alias: undefined },
     ] })
   } finally { wrapper.unmount() }
 })
@@ -220,13 +221,13 @@ it('应用资源跟随上级：候选只列已绑定上级下的实例，换绑�
     await rowOf('kafka').findAll('button').find(button => button.text() === '保存')!.trigger('click')
     await flushPromises()
     expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, bindings: [
-      { resource_id: 53, follow: true, alias: undefined }, { resource_id: 42, follow: true, alias: undefined },
+      { resource_id: 53, alias: undefined }, { resource_id: 42, alias: undefined },
     ] })
-    // Per-row 检测 checks the bound resource at the version the unit renders.
+    // Per-row 检测 checks the bound resource as it is now.
     vi.mocked(api.post).mockResolvedValueOnce({ status: 'success' })
     await rowOf('gauss_user').findAll('button').find(button => button.text() === '检测')!.trigger('click')
     await flushPromises()
-    expect(api.post).toHaveBeenLastCalledWith(base + '/units/16/bindings/53/check', { version: 3 })
+    expect(api.post).toHaveBeenLastCalledWith(base + '/units/16/bindings/53/check', {})
     // Copy to the other units of the same application only.
     await wrapper.findAll('.deploy-arch-info button').find(button => button.text().includes('复制到同应用单元'))!.trigger('click')
     await flushPromises()
@@ -282,11 +283,12 @@ function mountBindings() {
     { id: 32, name: '缓存', type: 'endpoint', version: 5 },
     { id: 33, name: '入口', type: 'endpoint', version: 1 },
     { id: 34, name: '归档', type: 'endpoint', version: 4 },
+    { id: 35, name: '日志', type: 'endpoint', version: 1 },
   ]
   const bindings = [
-    { resource_id: 31, name: '数据库', version: 2, pinned: true, alias: 'DB', check_status: 'success', check_message: '数据库固定版本已连通', has_check_permission: true },
+    { resource_id: 31, name: '数据库', version: 3, alias: 'DB', check_status: 'success', check_message: '数据库已连通', has_check_permission: true },
     { resource_id: 32, name: '缓存', version: 5, alias: 'CACHE', check_status: 'untested', has_check_permission: true },
-    { resource_id: 33, name: '入口', version: 1, alias: 'GATEWAY', architecture: true, check_status: 'failed', check_message: '入口固定版本不存在', has_check_permission: false },
+    { resource_id: 33, name: '入口', version: 1, alias: 'GATEWAY', architecture: true, check_status: 'failed', check_message: '入口不可达', has_check_permission: false },
     { resource_id: 34, name: '归档', version: 4, alias: 'ARCHIVE', architecture: true, check_status: 'untested', has_check_permission: true },
   ]
   const unit = { ...catalog.units[0], version: 7, bindings, permissions: { 'service.config': true } }
@@ -294,55 +296,58 @@ function mountBindings() {
   return setup(component, { tab: 'resources' })
 }
 
-it('检测只提交固定资源版本并更新该行，保留其它未提交的绑定编辑', async () => {
+it('检测只提交绑定的资源并更新该行，保留其它未提交的绑定编辑；不显示版本', async () => {
   vi.mocked(api.post).mockResolvedValue({ status: 'failed', message: '数据库未配置地址', checked_at: '2026-11-20T06:00:00Z' })
   const { wrapper } = await mountBindings()
   try {
+    expect(wrapper.text()).not.toMatch(/v\d|版本/)
     await wrapper.get('button[aria-label="编辑绑定 缓存"]').trigger('click')
     const alias = wrapper.get<HTMLInputElement>('input[aria-label="资源用途或别名"]')
     await alias.setValue('UNSAVED_CACHE')
-    expect(wrapper.get('[aria-label="缓存 v5检测状态"]').text()).toContain('待保存')
-    expect(wrapper.find('button[aria-label="检测资源 缓存（v5）"]').exists()).toBe(false)
-    expect(wrapper.get('[aria-label="入口 v1检测状态"]').text()).toContain('入口固定版本不存在')
-    expect(wrapper.find('button[aria-label="检测资源 入口（v1）"]').exists()).toBe(false)
-    await wrapper.get('button[aria-label="检测资源 数据库（v2）"]').trigger('click')
+    expect(wrapper.get('[aria-label="缓存检测状态"]').text()).toContain('待保存')
+    expect(wrapper.find('button[aria-label="检测资源 缓存"]').exists()).toBe(false)
+    expect(wrapper.get('[aria-label="入口检测状态"]').text()).toContain('入口不可达')
+    expect(wrapper.find('button[aria-label="检测资源 入口"]').exists()).toBe(false)
+    await wrapper.get('button[aria-label="检测资源 数据库"]').trigger('click')
     await flushPromises()
-    expect(api.post).toHaveBeenCalledExactlyOnceWith(base + '/units/16/bindings/31/check', { version: 2 })
-    expect(wrapper.get('[aria-label="数据库 v2检测状态"]').text()).toContain('数据库未配置地址')
-    expect(wrapper.get('[aria-label="数据库 v2检测状态"] time').attributes('datetime')).toBe('2026-11-20T06:00:00Z')
+    expect(api.post).toHaveBeenCalledExactlyOnceWith(base + '/units/16/bindings/31/check', {})
+    expect(wrapper.get('[aria-label="数据库检测状态"]').text()).toContain('数据库未配置地址')
+    expect(wrapper.get('[aria-label="数据库检测状态"] time').attributes('datetime')).toBe('2026-11-20T06:00:00Z')
     expect(alias.element.value).toBe('UNSAVED_CACHE')
-    vi.mocked(api.post).mockResolvedValueOnce({ status: 'success', message: '归档固定版本已连通' })
-    await wrapper.get('button[aria-label="检测资源 归档（v4）"]').trigger('click')
+    vi.mocked(api.post).mockResolvedValueOnce({ status: 'success', message: '归档已连通' })
+    await wrapper.get('button[aria-label="检测资源 归档"]').trigger('click')
     await flushPromises()
-    expect(api.post).toHaveBeenLastCalledWith(base + '/units/16/bindings/34/check', { version: 4 })
-    expect(wrapper.get('[aria-label="归档 v4检测状态"]').text()).toContain('归档固定版本已连通')
+    expect(api.post).toHaveBeenLastCalledWith(base + '/units/16/bindings/34/check', {})
+    expect(wrapper.get('[aria-label="归档检测状态"]').text()).toContain('归档已连通')
     expect(api.put).not.toHaveBeenCalled()
     vi.mocked(api.put).mockResolvedValueOnce({ version: 8, bindings: [] })
     await wrapper.findAll('button').find((element) => element.text() === '保存绑定')!.trigger('click')
     await flushPromises()
-    // The pinned binding keeps its version; the other follows the resource.
     expect(api.put).toHaveBeenCalledWith(base + '/units/16', { base_version: 7, bindings: [
-      { resource_id: 31, alias: 'DB', version: 2 }, { resource_id: 32, alias: 'UNSAVED_CACHE', follow: true },
+      { resource_id: 31, alias: 'DB' }, { resource_id: 32, alias: 'UNSAVED_CACHE' },
     ] })
   } finally {
     wrapper.unmount()
   }
 })
 
-it('固定的绑定改为跟随后，不向新版本展示异步到达的旧检测结果', async () => {
+it('换成其他资源后，不向新选择展示异步到达的旧检测结果', async () => {
   let finish!: (result: LegacyFields) => void
   vi.mocked(api.post).mockReturnValue(new Promise((resolve) => { finish = resolve }))
   const { wrapper } = await mountBindings()
   try {
-    await wrapper.get('button[aria-label="检测资源 数据库（v2）"]').trigger('click')
-    expect(wrapper.text()).toContain('固定 v2')
-    expect(wrapper.text()).toContain('跟随 · v5')
-    await wrapper.findAll('button').find((item) => item.text() === '改为跟随')!.trigger('click')
-    finish({ status: 'failed', message: '旧版本已失效' })
+    await wrapper.get('button[aria-label="检测资源 数据库"]').trigger('click')
+    await wrapper.get('button[aria-label="编辑绑定 数据库"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[aria-label="数据库 v3检测状态"]').text()).toContain('待保存')
-    expect(wrapper.find('button[aria-label="检测资源 数据库（v3）"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('旧版本已失效')
+    wrapper.get('input[aria-label="绑定资源"]').element.closest('.el-select__wrapper')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent?.includes('日志'))!.click()
+    await flushPromises()
+    finish({ status: 'failed', message: '旧资源检测失败' })
+    await flushPromises()
+    expect(wrapper.get('[aria-label="日志检测状态"]').text()).toContain('待保存')
+    expect(wrapper.find('button[aria-label="检测资源 日志"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('旧资源检测失败')
   } finally {
     wrapper.unmount()
   }
@@ -386,14 +391,14 @@ it('固定申请参数目录分类，搜索后可填入待维护的定义', asyn
   }
 })
 
-it('在当前行修改自定义申请参数时保留固定资源版本', async () => {
+it('在当前行修改自定义申请参数时保留绑定的资源，不出现版本', async () => {
   const field = {
     id: 18, key: 'CUSTOM_ENDPOINT', category: 'request', groups: ['自定义'], level: 'global',
     app_id: 0, enabled: true, has_value: true, secret: false, version: 6,
-    bindings: [{ type: 'endpoint', id: 41, name: '数据库', field: 'url', version: 2 }],
+    bindings: [{ type: 'endpoint', id: 41, name: '数据库', field: 'url' }],
   }
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/options')
-    ? { apps: [], targets: [{ type: 'endpoint', id: 41, name: '数据库', version: 3 }], types: { endpoint: { attributes: { url: {} } } } }
+    ? { apps: [], targets: [{ type: 'endpoint', id: 41, name: '数据库' }], types: { endpoint: { attributes: { url: {} } } } }
     : { items: [field], total: 1 }) as typeof api.get)
   const component = defineComponent({ render: () => h(EnvironmentCatalog, { environmentId: 5, fixedCategory: 'request' }) })
   const { wrapper } = await setup(component, {})
@@ -401,7 +406,8 @@ it('在当前行修改自定义申请参数时保留固定资源版本', async (
     await wrapper.findAll('tbody button').find((button) => button.text() === '编辑')!.trigger('click')
     await flushPromises()
     const editor = wrapper.get('tbody tr')
-    expect(editor.get('button[title*="已固定"]').attributes('title')).toContain('已固定 2，可用 3')
+    expect(editor.text()).toContain('数据库 · endpoint')
+    expect(editor.text()).not.toMatch(/版本|已固定/)
     expect(editor.get('[aria-label="敏感参数"]').attributes('disabled')).toBeDefined()
     await editor.get('input[aria-label="申请参数名称"]').setValue('CUSTOM_ENDPOINT_UPDATED')
     await editor.get('textarea[aria-label="申请参数说明"]').setValue('变更说明')
@@ -446,7 +452,7 @@ it('在搜索同行新增申请参数，验证参数名并保留已有敏感参�
     await editor.get('form').trigger('submit')
     await flushPromises()
     expect(api.put).toHaveBeenCalledExactlyOnceWith(base + '/resource-request', {
-      base_version: 8, selections: { swr: 12 }, target_organization: 'team', refresh_versions: {},
+      base_version: 8, selections: { swr: 12 }, target_organization: 'team',
       entries: [
         { key: 'SAVED_SECRET', secret: true, keep: true, description: undefined },
         { key: 'EXISTING', secret: false, description: '已有', value: 'previous' },

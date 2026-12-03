@@ -508,7 +508,7 @@ func (s *Server) projectXACArtifact(ctx context.Context, svc, ns, profile, spec,
 	}
 	for _, entry := range certs {
 		v := store.Object(entry)
-		addTrace("Secret/"+certName, "data."+store.String(v["key"]), store.String(v["field_key"]), fmt.Sprintf("证书版本 #%v · %v", v["certificate_version_id"], v["mount_path"]))
+		addTrace("Secret/"+certName, "data."+store.String(v["key"]), store.String(v["field_key"]), fmt.Sprintf("证书 %v · %v", v["field_key"], v["mount_path"]))
 	}
 	if id > 0 {
 		result["artifact"] = meta

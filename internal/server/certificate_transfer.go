@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 
 	"swr.local/swr-builder/internal/configxlsx"
@@ -75,7 +74,7 @@ func (s *Server) certificateTransferRows(q *Request, t transferTarget) ([]map[st
 			}
 			matches[store.Int(v["id"])] = true
 			if t.unit == nil {
-				c := map[string]string{"归属": "证书库", "证书名称": store.String(v["name"]), "版本": store.String(v["version"]), "文件名": store.String(v["filename"]), "操作": "参考"}
+				c := map[string]string{"归属": "证书库", "证书名称": store.String(v["name"]), "文件名": store.String(v["filename"]), "操作": "参考"}
 				if store.Bool(v["is_common"]) {
 					c["归属"] = "公共证书"
 					if c["文件名"] == "" {
@@ -108,7 +107,7 @@ func (s *Server) certificateTransferRows(q *Request, t transferTarget) ([]map[st
 				continue
 			}
 			c := d.cells()
-			c["证书名称"], c["版本"], c["挂载路径"], c["文件名"] = store.String(pin["name"]), store.String(pin["version"]), store.String(pin["mount_path"]), store.String(pin["filename"])
+			c["证书名称"], c["挂载路径"], c["文件名"] = store.String(pin["name"]), store.String(pin["mount_path"]), store.String(pin["filename"])
 			c["操作"] = "挂载"
 			if d.inherited || !d.write || store.Bool(pin["is_common"]) {
 				c["操作"] = "参考"
@@ -168,17 +167,14 @@ func (s *Server) planCertificateTransfer(q *Request, tx *sql.Tx, t transferTarge
 	if err != nil {
 		return p, err
 	}
-	versions, err := s.DB.Query(q.Context(), "SELECT c.id,c.name,v.id AS version_id,v.number AS version FROM certificates c JOIN certificate_versions v ON v.certificate_id=c.id WHERE c.environment_id=$1 AND c.deleted_at IS NULL", q.ID())
+	// A row names the certificate, as XAC's 证书配置 does; a 版本 column in older sheets is ignored.
+	library, err := s.DB.Query(q.Context(), "SELECT c.id,c.name FROM certificates c WHERE c.environment_id=$1 AND c.deleted_at IS NULL AND c.current_version_id IS NOT NULL", q.ID())
 	if err != nil {
 		return p, err
 	}
-	certs := map[string]map[int64]store.Row{}
-	for _, r := range versions {
-		name := store.String(r["name"])
-		if certs[name] == nil {
-			certs[name] = map[int64]store.Row{}
-		}
-		certs[name][store.Int(r["version"])] = r
+	certs := map[string]store.Row{}
+	for _, r := range library {
+		certs[store.String(r["name"])] = r
 	}
 	groups := map[[2]int64]*certificateImportGroup{}
 	ordered := []*certificateImportGroup{}
@@ -257,7 +253,7 @@ func (s *Server) planCertificateTransfer(q *Request, tx *sql.Tx, t transferTarge
 	}
 	return p, nil
 }
-func (g *certificateImportGroup) change(versions map[int64]store.Row, name string, c map[string]string, act string, out store.Row) error {
+func (g *certificateImportGroup) change(cert store.Row, name string, c map[string]string, act string, out store.Row) error {
 	if act == "恢复模板" {
 		if g.unit == 0 {
 			return invalid("只有部署单元可恢复模板")
@@ -273,23 +269,10 @@ func (g *certificateImportGroup) change(versions map[int64]store.Row, name strin
 	if act != "" && act != "挂载" && act != "卸载" {
 		return invalid("操作应为挂载、卸载、恢复模板或参考")
 	}
-	if name == "" || len(versions) == 0 {
+	if name == "" || cert == nil {
 		return invalid("请先在目标环境上传所需证书")
 	}
-	version, err := strconv.ParseInt(c["版本"], 10, 64)
-	var v store.Row
-	if act == "卸载" {
-		for _, r := range versions {
-			v = r
-			break
-		}
-	} else if err == nil && version > 0 {
-		v = versions[version]
-	}
-	if v == nil {
-		return invalid("请填写目标环境中已上传的证书版本")
-	}
-	id := store.Int(v["id"])
+	id := store.Int(cert["id"])
 	if g.seen[id] {
 		return invalid("同一目标重复填写了这份证书")
 	}
@@ -297,7 +280,7 @@ func (g *certificateImportGroup) change(versions map[int64]store.Row, name strin
 	old := g.pins[id]
 	out["action"] = "unchanged"
 	if old != nil {
-		out["before"] = fmt.Sprintf("v%v · %s", old["version"], old["mount_path"])
+		out["before"] = store.String(old["mount_path"])
 	}
 	if act == "卸载" {
 		if old != nil {
@@ -311,8 +294,8 @@ func (g *certificateImportGroup) change(versions map[int64]store.Row, name strin
 	if !validMount(path) {
 		return invalid("请填写证书的完整绝对挂载路径")
 	}
-	out["after"] = fmt.Sprintf("v%d · %s", version, path)
-	if old != nil && store.Int(old["version"]) == version && old["mount_path"] == path && !g.inherited {
+	out["after"] = path
+	if old != nil && old["mount_path"] == path && !g.inherited {
 		return nil
 	}
 	out["action"] = "update"
@@ -320,7 +303,7 @@ func (g *certificateImportGroup) change(versions map[int64]store.Row, name strin
 		out["action"] = "create"
 	}
 	g.changed = true
-	g.pins[id] = store.Row{"certificate_id": id, "version_id": v["version_id"], "version": version, "mount_path": path}
+	g.pins[id] = store.Row{"certificate_id": id, "mount_path": path}
 	return nil
 }
 func (s *Server) saveCertImportGroup(q *Request, tx *sql.Tx, g *certificateImportGroup) error {

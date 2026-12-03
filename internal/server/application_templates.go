@@ -66,8 +66,10 @@ func templateRequirements(raw any) ([]any, error) {
 	}
 	return out, nil
 }
+
+// An application's certificate mounts name the certificate and carry its current file.
 func (s *Server) templatePins(ctx context.Context, env, app int64) ([]store.Row, error) {
-	return s.DB.Query(ctx, `SELECT u.certificate_id,u.version_id,u.mount_path,c.name,v.number AS version,v.filename FROM app_template_certificates u JOIN certificates c ON c.id=u.certificate_id JOIN certificate_versions v ON v.id=u.version_id WHERE u.environment_id=$1 AND u.app_id=$2 ORDER BY c.id`, env, app)
+	return s.DB.Query(ctx, `SELECT u.certificate_id,c.current_version_id AS version_id,u.mount_path,c.name,v.number AS version,v.filename FROM app_template_certificates u JOIN certificates c ON c.id=u.certificate_id JOIN certificate_versions v ON v.id=c.current_version_id WHERE u.environment_id=$1 AND u.app_id=$2 ORDER BY c.id`, env, app)
 }
 func (s *Server) applicationTemplate(q *Request) (any, error) {
 	env, e := s.workspaceEnv(q)

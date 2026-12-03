@@ -276,7 +276,12 @@ func (s *Server) saveRegistry(ctx context.Context, tx *sql.Tx, id int64, m store
 	if err = store.Update(ctx, tx, "resources", id, store.Row{"name": name, "current_version_id": vid, "updated_at": now()}); err != nil {
 		return 0, err
 	}
-	// 环境按连接 ID 读取当前版本；历史版本仅供已创建的任务快照使用。
+	// 环境按连接 ID 读取当前配置；历史记录仅供已创建的任务快照使用。引用此仓库的配置项随之更新。
+	if number > 1 {
+		if err = s.refreshCatalogReferences(ctx, tx, "swr", id); err != nil {
+			return 0, err
+		}
+	}
 	return id, nil
 }
 

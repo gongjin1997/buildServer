@@ -234,7 +234,7 @@ func (s *Server) certificateMounts(q *Request, certs []store.Row, env int64) err
 	if e != nil {
 		return e
 	}
-	rows, e := s.DB.Query(q.Context(), "SELECT u.service_id AS unit_id,u.certificate_id,u.mount_path,v.number AS version FROM unit_certificates u JOIN certificate_versions v ON v.id=u.version_id JOIN certificates c ON c.id=u.certificate_id WHERE c.environment_id=$1", env)
+	rows, e := s.DB.Query(q.Context(), "SELECT u.service_id AS unit_id,u.certificate_id,u.mount_path FROM unit_certificates u JOIN certificates c ON c.id=u.certificate_id WHERE c.environment_id=$1", env)
 	if e != nil {
 		return e
 	}
@@ -243,7 +243,7 @@ func (s *Server) certificateMounts(q *Request, certs []store.Row, env int64) err
 		sid := store.Int(v["unit_id"])
 		direct[sid] = append(direct[sid], v)
 	}
-	rows, e = s.DB.Query(q.Context(), "SELECT t.app_id,t.certificate_id,t.mount_path,v.number AS version,p.id AS project_id,p.name AS project_name,a.name AS app_name FROM app_template_certificates t JOIN certificate_versions v ON v.id=t.version_id JOIN apps a ON a.id=t.app_id JOIN projects p ON p.id=a.project_id WHERE t.environment_id=$1", env)
+	rows, e = s.DB.Query(q.Context(), "SELECT t.app_id,t.certificate_id,t.mount_path,p.id AS project_id,p.name AS project_name,a.name AS app_name FROM app_template_certificates t JOIN apps a ON a.id=t.app_id JOIN projects p ON p.id=a.project_id WHERE t.environment_id=$1", env)
 	if e != nil {
 		return e
 	}
@@ -271,7 +271,7 @@ func (s *Server) certificateMounts(q *Request, certs []store.Row, env int64) err
 		}
 		for _, p := range mergeCommonCertificates(pins, common) {
 			cid := store.Int(p["certificate_id"])
-			byID[cid] = append(byID[cid], store.Row{"unit_id": u["id"], "unit_name": u["name"], "app_name": u["app_name"], "project_name": u["project_name"], "mount_path": p["mount_path"], "version": p["version"]})
+			byID[cid] = append(byID[cid], store.Row{"unit_id": u["id"], "unit_name": u["name"], "app_name": u["app_name"], "project_name": u["project_name"], "mount_path": p["mount_path"]})
 		}
 	}
 	for _, c := range certs {

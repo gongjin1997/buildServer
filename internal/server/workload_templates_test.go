@@ -34,16 +34,16 @@ func TestVersionedTemplatesAndScopedManifest(t *testing.T) {
 	}
 	resource := hit("POST", "/api/resources", store.Row{"name": "test-tls", "type": "elb_certificate", "scope_type": "environment", "scope_id": first["id"], "attributes": store.Row{"instance_id": "test-tls-1"}}, 200)
 	id := store.Int(resource["id"])
-	if _, err := s.DB.Exec(ctx, "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at,pinned_version,pinned_chain) VALUES($1,$2,'TLS',1,CURRENT_TIMESTAMP,1,'[]')", unit, id); err != nil {
+	if _, err := s.DB.Exec(ctx, "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at) VALUES($1,$2,'TLS',1,CURRENT_TIMESTAMP)", unit, id); err != nil {
 		t.Fatal(err)
 	}
+	// A binding names the resource: the check probes it as it is now and needs no version.
 	checkPath := fmt.Sprintf("%s/units/%d/bindings/%d/check", base, unit, id)
-	hit("POST", checkPath, store.Row{"version": 2}, 409)
-	hit("POST", checkPath, store.Row{"version": 1}, 200)
+	hit("POST", checkPath, store.Row{}, 200)
 	rec := hit("GET", fmt.Sprintf("%s/units/%d", base, unit), nil, 200)
 	pin := store.Object(store.Array(rec["bindings"])[0])
 	if pin["check_status"] != "success" || pin["checked_at"] == nil {
-		t.Fatal("check result not shown for pinned version")
+		t.Fatal("check result not shown for the bound resource")
 	}
 	up := base + "/units/" + fmt.Sprint(unit)
 	spec := store.Object(old["spec"])

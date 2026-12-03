@@ -1213,11 +1213,11 @@ func (s *Server) bindingRoutes() {
 			if !resourceWithin(res, store.Int(ns["environment_id"]), store.Int(ns["id"])) {
 				return conflict("服务目标或资源范围已变更")
 			}
-			chain, err := catalogChain(q.Context(), tx, res, store.Int(ns["environment_id"]))
-			if err != nil {
+			// The parent chain must stay inside the environment; the binding names the resource and reads it live.
+			if _, err = catalogChain(q.Context(), tx, res, store.Int(ns["environment_id"])); err != nil {
 				return err
 			}
-			_, err = tx.ExecContext(q.Context(), "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at,pinned_version,pinned_chain) VALUES($1,$2,$3,$4,CURRENT_TIMESTAMP,$5,$6)", q.ID(), res["id"], alias, q.User.ID(), res["version"], store.JSON(chain))
+			_, err = tx.ExecContext(q.Context(), "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at) VALUES($1,$2,$3,$4,CURRENT_TIMESTAMP)", q.ID(), res["id"], alias, q.User.ID())
 			return err
 		})
 		if e != nil {

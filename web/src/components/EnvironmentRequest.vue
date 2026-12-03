@@ -19,7 +19,7 @@ defineExpose({ reload: () => Promise.all([load(true), directory.value?.reload()]
 
 const session = useSession()
 const state = ref<ResourceRequestState>({ version: 0, items: [], entries: [], selections: {} })
-const requestDraft = ref({ base_version: 0, refresh_versions: {}, target_organization: '', selections: {} })
+const requestDraft = ref({ base_version: 0, target_organization: '', selections: {} })
 const entries = ref<RequestEntry[]>([])
 const editing = ref(false)
 const error = ref('')
@@ -86,7 +86,7 @@ async function edit() {
   }
   const { entries: retained, ...copy } = editableRequest(state.value)
   retainedEntries = retained
-  requestDraft.value = { ...copy, refresh_versions: copy.refresh_versions || {}, target_organization: copy.target_organization || '' }
+  requestDraft.value = { ...copy, target_organization: copy.target_organization || '' }
   entries.value = []
   addEntry()
   editing.value = true

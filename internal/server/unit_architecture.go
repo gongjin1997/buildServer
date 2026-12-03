@@ -59,7 +59,7 @@ func (s *Server) copyUnitArchitecture(q *Request) (any, error) {
 			return forbidden()
 		}
 		attrs := store.Object(src["unit_attributes"])
-		pins, err := store.Query(ctx, tx, `SELECT b.resource_id,b.alias,b.pinned_version,r.type,r.scope_type,r.scope_id FROM service_resource_bindings b
+		pins, err := store.Query(ctx, tx, `SELECT b.resource_id,b.alias,r.type,r.scope_type,r.scope_id FROM service_resource_bindings b
 			JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL WHERE b.service_id=$1 ORDER BY b.resource_type,b.resource_order,b.resource_id`, source)
 		if err != nil {
 			return err
@@ -84,7 +84,7 @@ func (s *Server) copyUnitArchitecture(q *Request) (any, error) {
 			}
 			var valid []store.Row
 			if resources {
-				own, err := store.Query(ctx, tx, `SELECT b.resource_id,b.alias,b.pinned_version,r.type FROM service_resource_bindings b
+				own, err := store.Query(ctx, tx, `SELECT b.resource_id,b.alias,r.type FROM service_resource_bindings b
 					JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL WHERE b.service_id=$1 ORDER BY b.resource_type,b.resource_order,b.resource_id`, id)
 				if err != nil {
 					return err
@@ -159,10 +159,7 @@ func environmentUnit(ctx context.Context, tx *sql.Tx, env, id int64, lock bool) 
 	return store.One(ctx, tx, query, id, env)
 }
 
-// bindingInput turns a stored binding into the input validatedPins expects, keeping a pin or a follow.
+// bindingInput turns a stored binding into the input validatedPins expects.
 func bindingInput(p store.Row) store.Row {
-	if version := store.Int(p["pinned_version"]); version > 0 {
-		return store.Row{"resource_id": p["resource_id"], "alias": p["alias"], "version": version}
-	}
-	return store.Row{"resource_id": p["resource_id"], "alias": p["alias"], "follow": true}
+	return store.Row{"resource_id": p["resource_id"], "alias": p["alias"]}
 }

@@ -141,7 +141,7 @@ func TestELBResourceNameDoesNotSetIngressHost(t *testing.T) {
 		t.Fatal("application binding did not reach its registered instance")
 	}
 	const unitName = "workbook-elb"
-	const pin = "环境/elb/" + name + "@1#EDGE"
+	const pin = "环境/elb/" + name + "#EDGE"
 	data, err = configxlsx.Write("bindings", false, []map[string]string{{
 		"项目": store.String(unit["project_name"]), "应用": store.String(unit["app_name"]), "命名空间": store.String(unit["namespace_name"]),
 		"部署单元": unitName, "资源绑定": pin,
@@ -161,7 +161,7 @@ func TestELBResourceNameDoesNotSetIngressHost(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("binding workbook did not round trip the ELB resource name and version")
+		t.Fatal("binding workbook did not round trip the ELB resource name")
 	}
 	api("PUT", "/api/resources/"+store.String(resource["id"]), store.Row{
 		"name": name, "base_version": 1, "attributes": store.Row{"instance_id": "instance-fixture-02"},
@@ -174,9 +174,10 @@ func TestELBResourceNameDoesNotSetIngressHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The binding names the ELB resource, so its update reaches the unit's ingress.
 	entry, _, err := s.ingressEntry(ctx, bound, namespace, store.Row{})
-	if err != nil || entry["elb_id"] != instanceID {
-		t.Fatalf("binding did not preserve the ELB instance version: %v %v", entry, err)
+	if err != nil || entry["elb_id"] != "instance-fixture-02" {
+		t.Fatalf("binding did not follow the ELB instance: %v %v", entry, err)
 	}
 	spec := delivery.Merge(delivery.Defaults.Spec, store.Row{"ingress": store.Row{"enabled": true, "host": host}})
 	profile := delivery.Merge(delivery.Defaults.Profile, store.Row{"ingress_entry": entry})
@@ -191,7 +192,7 @@ func TestELBResourceNameDoesNotSetIngressHost(t *testing.T) {
 		}
 		annotations := store.Object(store.Object(object["metadata"])["annotations"])
 		rules := store.Array(store.Object(object["spec"])["rules"])
-		if annotations["kubernetes.io/elb.id"] != instanceID || len(rules) != 1 || store.Object(rules[0])["host"] != host {
+		if annotations["kubernetes.io/elb.id"] != "instance-fixture-02" || len(rules) != 1 || store.Object(rules[0])["host"] != host {
 			t.Fatalf("resource name affected the ingress routing or ELB instance: %v", object)
 		}
 		return

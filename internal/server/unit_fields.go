@@ -293,9 +293,11 @@ func (s *Server) certificateLayers(ctx context.Context, t unitTarget) ([]store.R
 	}
 	return out, nil
 }
+
+// A mount names the certificate, as in XAC's 证书配置: it always carries the certificate's current file.
 func (s *Server) unitCertificateRows(ctx context.Context, sid int64) ([]store.Row, error) {
-	return s.DB.Query(ctx, `SELECT u.certificate_id,u.version_id,u.mount_path,c.name,v.number AS version,v.filename
- FROM unit_certificates u JOIN certificates c ON c.id=u.certificate_id JOIN certificate_versions v ON v.id=u.version_id WHERE u.service_id=$1 ORDER BY c.id`, sid)
+	return s.DB.Query(ctx, `SELECT u.certificate_id,c.current_version_id AS version_id,u.mount_path,c.name,v.number AS version,v.filename
+ FROM unit_certificates u JOIN certificates c ON c.id=u.certificate_id JOIN certificate_versions v ON v.id=c.current_version_id WHERE u.service_id=$1 ORDER BY c.id`, sid)
 }
 
 func (s *Server) unitMissing(ctx context.Context, svc, ns, profile, config store.Row) ([]string, error) {

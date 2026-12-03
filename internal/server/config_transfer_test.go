@@ -223,6 +223,7 @@ func TestExcelBindingRegistersAndUpdatesUnitByNaturalName(t *testing.T) {
 	if p := transfer(book(), 0); store.Bool(p["can_apply"]) {
 		t.Fatal(p)
 	}
+	// Sheets exported before bindings named the resource alone may still carry "@版本": it is accepted and ignored.
 	row["资源绑定"] = "环境/endpoint/real@1#MAIN"
 	transfer(book(), 1)
 	api("POST", "/api/resources", store.Row{"name": "real", "scope_type": "environment", "scope_id": env, "type": "endpoint", "attributes": store.Row{"url": "https://example.test", "name": "SVC"}})
@@ -244,15 +245,15 @@ func TestExcelBindingRegistersAndUpdatesUnitByNaturalName(t *testing.T) {
 	found := false
 	for _, r := range sheet.Rows {
 		if r.Cells["部署单元"] == "xlsx-new" {
-			found = r.Cells["资源绑定"] == "环境/endpoint/real@1#MAIN"
+			found = r.Cells["资源绑定"] == "环境/endpoint/real#MAIN"
 		}
 	}
 	if !found {
-		t.Fatal("pin not portable")
+		t.Fatal("binding not portable: the sheet names the resource without a version")
 	}
 }
 
-func TestExcelCertificateMountsPinVersionsAndPreserveTemplate(t *testing.T) {
+func TestExcelCertificateMountsNameCertificatesAndPreserveTemplate(t *testing.T) {
 	s, old, _, c, _ := deploymentFixture(t, false)
 	hit := func(m, path string, b store.Row) store.Row {
 		t.Helper()
@@ -295,24 +296,24 @@ func TestExcelCertificateMountsPinVersionsAndPreserveTemplate(t *testing.T) {
 		}
 		return v
 	}
-	row := map[string]string{"归属": "应用模板", "应用": store.String(u["app_name"]), "证书名称": "ca", "版本": "1", "挂载路径": "/etc/ca.pem", "操作": "挂载"}
+	// A row names the certificate; the mount carries its current file (the second upload).
+	row := map[string]string{"归属": "应用模板", "应用": store.String(u["app_name"]), "证书名称": "ca", "挂载路径": "/etc/ca.pem", "操作": "挂载"}
 	write(row, 0, "create")
 	a := hit("GET", fmt.Sprintf("%s/app-bindings/%v/template", base, u["app_id"]), nil)
 	refs := store.Array(a["certificate_refs"])
-	if len(refs) != 1 || store.Int(store.Object(refs[0])["version"]) != 1 {
-		t.Fatal("template did not pin v1")
+	if len(refs) != 1 || store.Int(store.Object(refs[0])["version"]) != 2 || store.Object(refs[0])["mount_path"] != "/etc/ca.pem" {
+		t.Fatal("template should mount the certificate's current file", refs)
 	}
-	row = map[string]string{"证书名称": "ca", "版本": "2", "挂载路径": "/etc/unit.pem"}
+	row = map[string]string{"证书名称": "ca", "挂载路径": "/etc/unit.pem"}
 	write(row, old, "update")
 	pins, e := s.effectiveCerts(t.Context(), unitTarget{Environment: store.Int(eid), Service: old, App: store.Int(u["app_id"]), Bound: true})
 	if e != nil || len(pins) != 1 || store.Int(pins[0]["version"]) != 2 {
 		t.Fatal(pins, e)
 	}
-	row["版本"] = "99"
-	write(row, old, "error")
+	write(map[string]string{"证书名称": "missing", "挂载路径": "/etc/missing.pem"}, old, "error")
 	write(map[string]string{"操作": "恢复模板"}, old, "update")
 	pins, e = s.effectiveCerts(t.Context(), unitTarget{Environment: store.Int(eid), Service: old, App: store.Int(u["app_id"]), Bound: true})
-	if e != nil || len(pins) != 1 || store.Int(pins[0]["version"]) != 1 || pins[0]["mount_path"] != "/etc/ca.pem" {
+	if e != nil || len(pins) != 1 || store.Int(pins[0]["version"]) != 2 || pins[0]["mount_path"] != "/etc/ca.pem" {
 		t.Fatal(pins, e)
 	}
 	book := hit("GET", base+"/config-transfer/export?view=certificates", nil)
@@ -325,7 +326,7 @@ func TestExcelCertificateMountsPinVersionsAndPreserveTemplate(t *testing.T) {
 	for _, record := range parsed.Rows {
 		scope := record.Cells["归属"]
 		scopes[scope]++
-		if scope == "公共证书" && (record.Cells["操作"] != "参考" || record.Cells["版本"] != "") {
+		if scope == "公共证书" && record.Cells["操作"] != "参考" {
 			t.Fatal("unfilled certificate keys must export as dictionary references")
 		}
 	}
@@ -411,7 +412,10 @@ func TestExcelScopeAndLegacyRequestDirectory(t *testing.T) {
 	}
 }
 
-func TestStoredParameterPinMustBeExplicitlyAdvanced(t *testing.T) {
+// A catalog entry bound to a resource names the resource, as in XAC: there is no version to advance. A resource
+// update re-derives the entry's value (and bumps the entry, so 配置生效 sees it); older clients' version and keep
+// are ignored.
+func TestCatalogReferenceFollowsTheResource(t *testing.T) {
 	s := testServer(t)
 	cookie := loginTest(t, s)
 	hit := func(method, path string, body store.Row, want int) store.Row {
@@ -422,39 +426,37 @@ func TestStoredParameterPinMustBeExplicitlyAdvanced(t *testing.T) {
 		}
 		return v
 	}
-	eid := hit("POST", "/api/environments", store.Row{"code": "pin-workbook", "name": "固定版本", "tier": "test"}, 200)["id"]
+	eid := hit("POST", "/api/environments", store.Row{"code": "ref-follow", "name": "引用跟随", "tier": "test"}, 200)["id"]
 	base := "/api/environments/" + store.String(eid)
 	loc := store.Row{"name": "pin-test", "type": "endpoint", "scope_type": "environment", "scope_id": eid, "attributes": store.Row{"name": "DB", "url": "https://a.example"}}
 	res := hit("POST", "/api/resources", loc, 200)
-	fields := store.Array(hit("GET", base+"/catalog?category=request&q=REGION", nil, 200)["items"])
-	var r store.Row
-	for _, raw := range fields {
-		f := store.Object(raw)
-		if f["key"] == "REGION" {
-			r = f
-			break
+	entry := func() store.Row {
+		t.Helper()
+		for _, raw := range store.Array(hit("GET", base+"/catalog?category=request&q=REGION", nil, 200)["items"]) {
+			if f := store.Object(raw); f["key"] == "REGION" {
+				return f
+			}
 		}
+		t.Fatal("REGION missing")
+		return nil
 	}
+	r := entry()
 	path := base + "/catalog/" + store.String(r["id"])
-	pin := store.Row{"id": res["id"], "type": "endpoint", "field": "url", "version": 1}
-	save := func(want int) store.Row {
-		return hit("PUT", path, store.Row{"base_version": r["version"], "enabled": true, "bindings": []any{pin}}, want)
+	r = hit("PUT", path, store.Row{"base_version": r["version"], "enabled": true, "bindings": []any{store.Row{"id": res["id"], "type": "endpoint", "field": "url"}}}, 200)
+	if r["value"] != "https://a.example" || strings.Contains(store.JSON(r["bindings"]), `"version"`) {
+		t.Fatal("binding should take the resource's current value and store no version", r)
 	}
-	r = save(200)
 	loc["base_version"] = 1
 	loc["attributes"] = store.Row{"name": "DB", "url": "https://b.example"}
 	hit("PUT", "/api/resources/"+store.String(res["id"]), loc, 200)
-	pin["keep"] = true
-	r = save(200)
-	if r["value"] != "https://a.example" {
-		t.Fatal("original version was replaced")
+	if r2 := entry(); r2["value"] != "https://b.example" || store.Int(r2["version"]) != store.Int(r["version"])+1 {
+		t.Fatal("resource update did not reach the bound entry", r, r2)
 	}
-	pin["version"] = 2
-	save(409)
-	pin["keep"] = false
-	r = save(200)
+	// An older client still sending version/keep saves the same reference.
+	r = entry()
+	r = hit("PUT", path, store.Row{"base_version": r["version"], "enabled": true, "bindings": []any{store.Row{"id": res["id"], "type": "endpoint", "field": "url", "version": 1, "keep": true}}}, 200)
 	if r["value"] != "https://b.example" {
-		t.Fatal("current version did not apply")
+		t.Fatal("legacy version/keep must not bring back an old value", r)
 	}
 }
 
@@ -522,5 +524,50 @@ func TestDeployArchitectureRoundTripsXACLayout(t *testing.T) {
 		if got[column] != row[column] {
 			t.Fatalf("%s：导出 %q，导入 %q", column, got[column], row[column])
 		}
+	}
+}
+
+// A sensitive entry bound to a certificate carries the certificate's file; a re-upload reaches the entry, as a
+// resource update does.
+func TestCatalogCertificateReferenceFollowsUploads(t *testing.T) {
+	s := testServer(t)
+	cookie := loginTest(t, s)
+	hit := func(method, path string, body store.Row, want int) store.Row {
+		t.Helper()
+		code, v, _ := call(t, s, method, path, body, cookie, true)
+		if code != want {
+			t.Fatalf("%s got %d: %v", path, code, v)
+		}
+		return v
+	}
+	eid := hit("POST", "/api/environments", store.Row{"code": "cert-follow", "name": "证书跟随", "tier": "test"}, 200)["id"]
+	base := "/api/environments/" + store.String(eid)
+	cert := hit("POST", base+"/certificates", store.Row{"name": "bundle", "filename": "bundle.pem", "content_base64": base64.StdEncoding.EncodeToString([]byte("first file"))}, 200)
+	hit("POST", base+"/system-config", store.Row{"key": "BUNDLE_SECRET", "kind": "secret_env", "enabled": false}, 200)
+	var entry store.Row
+	for _, raw := range store.Array(hit("GET", base+"/catalog?category=runtime&q=BUNDLE_SECRET", nil, 200)["items"]) {
+		if f := store.Object(raw); f["key"] == "BUNDLE_SECRET" {
+			entry = f
+		}
+	}
+	if entry == nil {
+		t.Fatal("BUNDLE_SECRET missing from the catalog")
+	}
+	hit("PUT", base+"/catalog/"+store.String(entry["id"]), store.Row{"base_version": entry["version"], "enabled": true, "bindings": []any{store.Row{"id": cert["id"], "type": "certificate"}}}, 200)
+	current := func() (string, string) {
+		t.Helper()
+		row, err := s.DB.One(t.Context(), `SELECT e.ciphertext AS entry,v.ciphertext AS file FROM environment_catalog e, certificates c JOIN certificate_versions v ON v.id=c.current_version_id
+			WHERE e.id=$1 AND c.id=$2`, entry["id"], cert["id"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store.String(row["entry"]), store.String(row["file"])
+	}
+	if got, file := current(); got == "" || got != file {
+		t.Fatal("bound entry should carry the certificate file")
+	}
+	hit("POST", base+"/certificates/"+store.String(cert["id"])+"/rotate", store.Row{"base_version": 1, "filename": "bundle.pem", "content_base64": base64.StdEncoding.EncodeToString([]byte("second file"))}, 200)
+	if got, file := current(); got != file {
+		t.Fatal("a re-upload did not reach the bound entry")
 	}
 }

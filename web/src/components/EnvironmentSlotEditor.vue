@@ -34,7 +34,7 @@ const slots = ref<EnvironmentSlot[]>([]), state = ref<ResourceRequestState>()
 const loading = ref(false), loadError = ref(''), error = ref(''), busy = ref(false)
 const editing = ref(false)
 const form = ref<HTMLElement>()
-const draft = ref({ selections: {} as Record<string, number>, organization: '', refresh: {} as Record<string, boolean> })
+const draft = ref({ selections: {} as Record<string, number>, organization: '' })
 const { dirty, clean, allowed } = useDraft(draft, { canNavigate: () => !busy.value })
 const slot = computed(() => slots.value.find(item => item.key === slotKey.value))
 const namespaceCount = computed(() => slots.value.find(item => item.key === 'namespace')?.readiness.namespace_count || 0)
@@ -115,13 +115,12 @@ function startEdit(selectedId?: number) {
   const item = data?.items.find(r => r.key === key)
   if (!canEdit.value || !data || !item || item.type === 'image_secret' || item.status === 'unsupported') return
   const copy = editableRequest(data)
-  draft.value = { selections: copy.selections, organization: copy.target_organization || '', refresh: {} }
+  draft.value = { selections: copy.selections, organization: copy.target_organization || '' }
   baseVersion = copy.base_version
   retained = copy.entries
   error.value = ''
   clean()
   if (selectedId && item.options.some(r => r.id === selectedId)) draft.value.selections[key] = selectedId
-  if (item.version_available) draft.value.refresh[key] = true
   editing.value = true
   void nextTick(() => form.value?.querySelector<HTMLElement>('[role=combobox]')?.focus())
 }
@@ -162,7 +161,7 @@ async function save() {
   error.value = ''
   try {
     await api.put(base.value + '/resource-request', { base_version: baseVersion, selections: draft.value.selections,
-      target_organization: draft.value.organization, refresh_versions: draft.value.refresh, entries: retained })
+      target_organization: draft.value.organization, entries: retained })
     clean()
     emit('saved')
     ElMessage.success('资源关联已保存')
@@ -224,7 +223,7 @@ async function remove() {
         <ResourceConfigKeys :items="configKeys[slot.type] || []" :definition="types[slot.type]" />
         <form v-if="editing && state" :ref="el => { form = el as HTMLElement }" class="slot-editor" :aria-label="'关联 ' + title" @submit.prevent="save">
           <EnvironmentResourceSelection :environment-id="environmentId" :items="state.items" :only-key="slot.key" v-model:selections="draft.selections"
-            v-model:organization="draft.organization" v-model:refresh="draft.refresh" />
+            v-model:organization="draft.organization" />
         </form>
         <nav v-if="view.supply || slot.key === 'namespace' && canNamespace || slot.type === 'image_secret'" class="slot-links" aria-label="准备此资源项">
           <RouterLink v-if="slot.key === 'namespace' && canNamespace" :to="panel('namespaces')">{{ slot.readiness.namespace_count ? '管理命名空间' : '关联命名空间' }}</RouterLink>

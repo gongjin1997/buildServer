@@ -118,7 +118,7 @@ func (s *Server) legacyUnitPin(q *Request, svc, m store.Row, remove bool) (any, 
 			if _, e = tx.ExecContext(ctx, "DELETE FROM service_resource_bindings WHERE service_id=$1 AND resource_id=$2", id, rid); e != nil {
 				return e
 			}
-			if _, e = tx.ExecContext(ctx, "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at,pinned_version,pinned_chain) VALUES($1,$2,$3,$4,CURRENT_TIMESTAMP,$5,$6)", id, rid, p["alias"], q.User.ID(), p["version"], store.JSON(p["chain"])); e != nil {
+			if _, e = tx.ExecContext(ctx, "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at) VALUES($1,$2,$3,$4,CURRENT_TIMESTAMP)", id, rid, p["alias"], q.User.ID()); e != nil {
 				return e
 			}
 		} else {

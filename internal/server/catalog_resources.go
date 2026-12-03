@@ -2,8 +2,11 @@ package server
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
+
 	"swr.local/swr-builder/internal/delivery"
 	"swr.local/swr-builder/internal/store"
 )
@@ -19,7 +22,8 @@ func (s *Server) serviceBindingPins(ctx context.Context, sid int64) ([]store.Row
 			rows = append(rows, store.Clone(pin))
 		}
 	} else {
-		rows, e = s.DB.Query(ctx, `SELECT b.resource_id,b.alias,b.resource_order,r.type,r.name,coalesce(b.pinned_version,v.number) AS version,(b.pinned_version IS NOT NULL) AS pinned,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 AND r.deleted_at IS NULL ORDER BY b.resource_type,b.resource_order,b.resource_id`, sid)
+		// A binding names the resource; version is its current revision (it keys check results only).
+		rows, e = s.DB.Query(ctx, `SELECT b.resource_id,b.alias,b.resource_order,r.type,r.name,v.number AS version FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 AND r.deleted_at IS NULL ORDER BY b.resource_type,b.resource_order,b.resource_id`, sid)
 		if e != nil {
 			return nil, e
 		}
@@ -44,21 +48,20 @@ func (s *Server) serviceBindingPins(ctx context.Context, sid int64) ([]store.Row
 			if _, registered := delivery.ResourceTypes[kind]; !registered || used[id] {
 				continue
 			}
-			// Application bindings are shared across instances. A namespace resource
-			// belongs only to workloads in its own namespace, including legacy pins.
-			scope, scopeID := store.String(b["scope_type"]), store.Int(b["scope_id"])
-			if scope == "" {
-				r, err := s.DB.One(ctx, "SELECT scope_type,scope_id FROM resources WHERE id=$1 AND deleted_at IS NULL", id)
-				if err != nil {
-					return nil, err
-				}
-				scope, scopeID = store.String(r["scope_type"]), store.Int(r["scope_id"])
+			// Application bindings are shared across instances. A namespace resource belongs only to workloads in
+			// its own namespace. The binding names the resource; its scope, name and revision are read live.
+			r, err := s.DB.One(ctx, "SELECT r.name,r.scope_type,r.scope_id,v.number AS version FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=$1 AND r.deleted_at IS NULL", id)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue // A removed resource contributes nothing; the unit's checks report the gap.
 			}
-			if scope == "namespace" && scopeID != store.Int(item["target_namespace"]) {
+			if err != nil {
+				return nil, err
+			}
+			if r["scope_type"] == "namespace" && store.Int(r["scope_id"]) != store.Int(item["target_namespace"]) {
 				continue
 			}
 			used[id] = true
-			rows = append(rows, store.Row{"resource_id": id, "alias": b["alias"], "type": kind, "name": b["name"], "resource_order": len(rows), "version": b["version"], "pinned": store.Int(b["version"]) > 0, "chain": b["chain"], "architecture": true})
+			rows = append(rows, store.Row{"resource_id": id, "alias": b["alias"], "type": kind, "name": r["name"], "resource_order": len(rows), "version": r["version"], "architecture": true})
 		}
 	}
 	return rows, nil

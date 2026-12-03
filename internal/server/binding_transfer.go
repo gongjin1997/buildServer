@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 
 	"swr.local/swr-builder/internal/configxlsx"
@@ -21,10 +20,7 @@ func scopePinText(r store.Row) string {
 	if scope := bindingScopes[store.String(r["scope_type"])]; scope != "" {
 		name = scope + "/" + name
 	}
-	// Only a pinned binding names its version; others follow the resource, as in XAC.
-	if v := store.Int(r["version"]); v > 0 && (r["pinned"] == nil || store.Bool(r["pinned"])) {
-		name += "@" + store.String(v)
-	}
+	// A binding names the resource, as in XAC; there is no version to write.
 	if a := store.String(r["alias"]); a != "" {
 		name += "#" + a
 	}
@@ -32,7 +28,7 @@ func scopePinText(r store.Row) string {
 }
 
 func (s *Server) sheetUnitPins(q *Request, unit int64) ([]store.Row, error) {
-	return s.DB.Query(q.Context(), `SELECT r.id AS resource_id,r.name,r.type,r.scope_type,r.scope_id,b.alias,b.resource_order,coalesce(b.pinned_version,v.number) AS version,(b.pinned_version IS NOT NULL) AS pinned,b.pinned_chain AS chain FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL JOIN resource_versions v ON v.id=r.current_version_id WHERE b.service_id=$1 ORDER BY b.resource_type,b.resource_order,r.id`, unit)
+	return s.DB.Query(q.Context(), `SELECT r.id AS resource_id,r.name,r.type,r.scope_type,r.scope_id,b.alias,b.resource_order FROM service_resource_bindings b JOIN resources r ON r.id=b.resource_id AND r.deleted_at IS NULL WHERE b.service_id=$1 ORDER BY b.resource_type,b.resource_order,r.id`, unit)
 }
 func bindingTexts(pins []store.Row) string {
 	lines := make([]string, 0, len(pins))
@@ -231,18 +227,11 @@ func (s *Server) namedPins(q *Request, tx *sql.Tx, d bindingDirectory, nid int64
 				continue
 			}
 			path, alias, _ := strings.Cut(line, "#")
-			path, ver, hasVersion := strings.Cut(path, "@")
-			var version int64
-			if hasVersion {
-				var err error
-				version, err = strconv.ParseInt(ver, 10, 64)
-				if err != nil || version < 1 {
-					return nil, invalid("资源版本必须为正整数")
-				}
-			}
+			// Sheets exported before bindings named the resource alone may carry "@版本"; it is ignored.
+			path, _, _ = strings.Cut(path, "@")
 			parts := strings.Split(path, "/")
 			if len(parts) < 2 || len(parts) > 3 {
-				return nil, invalid("资源引用格式应为 类型/名称@版本#用途别名")
+				return nil, invalid("资源引用格式应为 类型/名称#用途别名")
 			}
 			kind, name := parts[len(parts)-2], parts[len(parts)-1]
 			var found store.Row
@@ -261,12 +250,12 @@ func (s *Server) namedPins(q *Request, tx *sql.Tx, d bindingDirectory, nid int64
 			if found == nil {
 				return nil, invalid("目标环境缺少可绑定资源：" + kind + "/" + name)
 			}
-			raw = append(raw, store.Row{"resource_id": found["id"], "alias": alias, "version": version, "follow": !hasVersion})
+			raw = append(raw, store.Row{"resource_id": found["id"], "alias": alias})
 		}
 	}
 	pins, err := s.validatedPins(q, tx, nid, raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, invalid("目标资源没有指定版本，请核对资源绑定")
+		return nil, invalid("目标资源不在本环境可绑定的范围内，请核对资源绑定")
 	}
 	if err == nil {
 		for _, pin := range pins {
@@ -447,15 +436,6 @@ func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c ma
 		}
 	}
 	if svc != nil {
-		// An alias change does not repin the parent chain of an unchanged resource version.
-		for _, pin := range pins {
-			for _, old := range original {
-				if pin["resource_id"] == old["resource_id"] && store.Int(pin["version"]) == store.Int(old["version"]) {
-					pin["chain"] = store.Array(old["chain"])
-					break
-				}
-			}
-		}
 		oldSig, newSig := sheetPinSignature(original), sheetPinSignature(pins)
 		version := store.Digest([]any{svc["id"], svc["unit_version"], svc["revision"], oldSig, newSig, attrsBefore})
 		if oldSig == newSig && store.JSON(attrs) == attrsBefore {
@@ -501,12 +481,8 @@ func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c ma
 func sheetPinSignature(pins []store.Row) string {
 	rows := []store.Row{}
 	for _, p := range pins {
-		// A binding that follows its resource compares by resource alone (stored rows say pinned=false, new ones carry no version).
-		version, chain := store.Int(p["version"]), store.Array(p["chain"])
-		if p["pinned"] != nil && !store.Bool(p["pinned"]) || p["version"] == nil {
-			version, chain = 0, []any{}
-		}
-		rows = append(rows, store.Row{"id": p["resource_id"], "version": version, "alias": store.String(p["alias"]), "chain": chain})
+		// A binding names the resource: it compares by resource and alias.
+		rows = append(rows, store.Row{"id": p["resource_id"], "alias": store.String(p["alias"])})
 	}
 	return store.Digest(rows)
 }

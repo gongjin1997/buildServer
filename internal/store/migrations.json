@@ -670,5 +670,14 @@
     "sql": [
       "DELETE FROM environment_resource_slots WHERE requirement='image_secret' AND source='平台预置'"
     ]
+  },
+  {
+    "version": 45,
+    "name": "references-name-the-object",
+    "sql": [
+      "UPDATE service_resource_bindings SET pinned_version=NULL,pinned_chain='[]' WHERE pinned_version IS NOT NULL OR pinned_chain<>'[]'",
+      "UPDATE unit_certificates SET version_id=(SELECT c.current_version_id FROM certificates c WHERE c.id=unit_certificates.certificate_id) WHERE EXISTS (SELECT 1 FROM certificates c WHERE c.id=unit_certificates.certificate_id AND c.current_version_id IS NOT NULL AND c.current_version_id<>unit_certificates.version_id)",
+      "UPDATE app_template_certificates SET version_id=(SELECT c.current_version_id FROM certificates c WHERE c.id=app_template_certificates.certificate_id) WHERE EXISTS (SELECT 1 FROM certificates c WHERE c.id=app_template_certificates.certificate_id AND c.current_version_id IS NOT NULL AND c.current_version_id<>app_template_certificates.version_id)"
+    ]
   }
 ]

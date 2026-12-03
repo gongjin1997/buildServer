@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -159,8 +160,10 @@ func (s *Server) catalogRows(q *Request, all bool) (store.Row, error) {
 
 var architectureTypes = map[string]string{"cce_cluster": "cluster", "ingress_elb": "elb", "redis_cluster": "redis", "iam": "iam_endpoint"}
 
-// Confirm both the selected resource version and its environment before retaining any reference.
-func (s *Server) catalogBindings(q *Request, tx *sql.Tx, env int64, d store.Row, raw any, previous store.Row) ([]any, any, any, error) {
+// A catalog entry bound to a resource or certificate names the object, as in XAC: there is no version to choose.
+// The entry's value is derived from the object as it is now and re-derived whenever the object changes
+// (refreshCatalogReferences), so an update reaches the configuration through 配置生效 like a binding's does.
+func (s *Server) catalogBindings(q *Request, tx *sql.Tx, env int64, d store.Row, raw any) ([]any, any, any, error) {
 	out := []any{}
 	var value, cipher any
 	want := store.String(d["resource"])
@@ -178,7 +181,6 @@ func (s *Server) catalogBindings(q *Request, tx *sql.Tx, env int64, d store.Row,
 			return nil, nil, nil, invalid("资源被重复选择")
 		}
 		seen[identity] = true
-		keep := store.Bool(ref["keep"])
 		if want != "" && typ != want {
 			return nil, nil, nil, invalid("资源类型与架构项不符")
 		}
@@ -189,88 +191,136 @@ func (s *Server) catalogBindings(q *Request, tx *sql.Tx, env int64, d store.Row,
 		var err error
 		switch typ {
 		case "namespace":
-			r, err = store.One(q.Context(), tx, "SELECT id,name,updated_at AS version FROM namespaces WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR UPDATE", id, env)
+			r, err = store.One(q.Context(), tx, "SELECT id,name FROM namespaces WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR UPDATE", id, env)
 		case "cluster":
 			if !q.User.In("environment", q.ID(), "cluster.manage") {
 				return nil, nil, nil, forbidden()
 			}
-			r, err = store.One(q.Context(), tx, "SELECT id,name,updated_at AS version FROM clusters WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id)
+			r, err = store.One(q.Context(), tx, "SELECT id,name FROM clusters WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id)
 		case "certificate":
 			if !q.User.Can("certificate.view") || !store.Bool(d["secret"]) {
 				return nil, nil, nil, forbidden()
 			}
-			r, err = store.One(q.Context(), tx, "SELECT c.id,c.name,v.number AS version,v.ciphertext FROM certificates c JOIN certificate_versions v ON v.id=c.current_version_id WHERE c.id=$1 AND c.deleted_at IS NULL AND (c.environment_id IS NULL OR c.environment_id=$2) FOR UPDATE OF c", id, env)
-			if err == nil && !keep {
-				cipher = r["ciphertext"]
-			}
+			r, err = store.One(q.Context(), tx, "SELECT c.id,c.name,v.ciphertext FROM certificates c JOIN certificate_versions v ON v.id=c.current_version_id WHERE c.id=$1 AND c.deleted_at IS NULL AND (c.environment_id IS NULL OR c.environment_id=$2) FOR UPDATE OF c", id, env)
 		default:
-			r, err = store.One(q.Context(), tx, `SELECT r.*,v.number AS version,v.attributes FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=$1 AND r.type=$2 AND r.deleted_at IS NULL AND (r.scope_type='platform' OR (r.scope_type='environment' AND r.scope_id=$3) OR (r.scope_type='namespace' AND EXISTS(SELECT 1 FROM namespaces n WHERE n.id=r.scope_id AND n.environment_id=$3 AND n.deleted_at IS NULL))) FOR UPDATE OF r`, id, typ, env)
+			r, err = store.One(q.Context(), tx, `SELECT r.*,v.attributes FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=$1 AND r.type=$2 AND r.deleted_at IS NULL AND (r.scope_type='platform' OR (r.scope_type='environment' AND r.scope_id=$3) OR (r.scope_type='namespace' AND EXISTS(SELECT 1 FROM namespaces n WHERE n.id=r.scope_id AND n.environment_id=$3 AND n.deleted_at IS NULL))) FOR UPDATE OF r`, id, typ, env)
 			if err == nil && !s.resourceAllowed(q, r, false) {
 				return nil, nil, nil, forbidden()
-			}
-			if err == nil && !keep && field != "" {
-				attrs := store.Object(r["attributes"])
-				v, ok := attrs[field]
-				if !ok {
-					return nil, nil, nil, invalid("资源版本没有该属性")
-				}
-				def := store.Object(store.Object(delivery.ResourceTypes[typ]["attributes"])[field])
-				if store.Bool(def["secret"]) {
-					if !store.Bool(d["secret"]) {
-						return nil, nil, nil, invalid("敏感属性仅可绑定到敏感项")
-					}
-					cipher = v
-				} else {
-					value = store.String(v)
-				}
 			}
 		}
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if keep {
-			var old store.Row
-			for _, v := range store.Array(previous["bindings"]) {
-				p := store.Object(v)
-				if p["type"] == typ && store.Int(p["id"]) == id && store.String(p["field"]) == field && store.String(p["version"]) == store.String(ref["version"]) {
-					old = p
-					break
-				}
-			}
-			if old == nil {
-				return nil, nil, nil, conflict("原固定版本与当前登记不符，请刷新")
-			}
-			out = append(out, old)
-			if d["category"] != "architecture" {
-				value, cipher = previous["value_text"], previous["ciphertext"]
-			} else if value == nil {
-				value = old["name"]
-			}
-			continue
-		}
-		if store.String(ref["version"]) != store.String(r["version"]) {
-			return nil, nil, nil, conflict("资源版本已变化，请重新选择")
-		}
-		pin := store.Row{"type": typ, "id": r["id"], "name": r["name"], "version": r["version"], "field": field}
+		pin := store.Row{"type": typ, "id": r["id"], "name": r["name"], "field": field}
 		if _, known := delivery.ResourceTypes[typ]; known {
-			chain, e := catalogChain(q.Context(), tx, r, env)
-			if e != nil {
+			// The parent chain must stay inside the environment; it is read live, never stored.
+			if _, e := catalogChain(q.Context(), tx, r, env); e != nil {
 				return nil, nil, nil, e
 			}
 			pin["scope_type"], pin["scope_id"] = r["scope_type"], r["scope_id"]
-			pin["chain"] = chain
 			pin["alias"] = catalogAlias(typ, id)
 		}
-		out = append(out, pin)
 		if value == nil && cipher == nil {
-			value = store.String(r["name"])
+			if value, cipher, err = catalogReferenceValue(d, pin, r); err != nil {
+				return nil, nil, nil, err
+			}
 		}
+		out = append(out, pin)
 	}
 	if value != nil && store.Bool(d["secret"]) {
 		encrypted, e := s.Box.Encrypt(store.String(value))
 		return out, nil, encrypted, e
 	}
 	return out, value, cipher, nil
+}
+
+// catalogReferenceValue is what one bound object gives a catalog entry: a certificate its file, a resource attribute
+// its value (a secret attribute only to a sensitive entry), anything else its name.
+func catalogReferenceValue(d, pin, r store.Row) (value, cipher any, err error) {
+	typ, field := store.String(pin["type"]), store.String(pin["field"])
+	switch {
+	case typ == "certificate":
+		return nil, r["ciphertext"], nil
+	case field != "" && typ != "namespace" && typ != "cluster":
+		v, ok := store.Object(r["attributes"])[field]
+		if !ok {
+			return nil, nil, invalid("资源没有该属性：" + field)
+		}
+		def := store.Object(store.Object(delivery.ResourceTypes[typ]["attributes"])[field])
+		if store.Bool(def["secret"]) {
+			if !store.Bool(d["secret"]) {
+				return nil, nil, invalid("敏感属性仅可绑定到敏感项")
+			}
+			return nil, v, nil
+		}
+		return store.String(v), nil, nil
+	}
+	return store.String(r["name"]), nil, nil
+}
+
+// refreshCatalogReferences re-derives every catalog entry that names the changed resource or certificate: its value,
+// the object's name in the binding, and the entry version, so 配置生效 sees the change. An attribute the object no
+// longer has leaves the entry as it was; the entry's own page shows the binding to fix.
+func (s *Server) refreshCatalogReferences(ctx context.Context, tx *sql.Tx, typ string, id int64) error {
+	rows, err := store.Query(ctx, tx, "SELECT id,definition,bindings,value_text,ciphertext,version FROM environment_catalog WHERE deleted_at IS NULL AND bindings<>'[]'")
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		pins := store.Array(row["bindings"])
+		hit := false
+		for _, raw := range pins {
+			p := store.Object(raw)
+			hit = hit || store.String(p["type"]) == typ && store.Int(p["id"]) == id
+		}
+		if !hit {
+			continue
+		}
+		d := store.Object(row["definition"])
+		value, cipher, derived := row["value_text"], row["ciphertext"], false
+		next := make([]any, 0, len(pins))
+		for i, raw := range pins {
+			p := store.Clone(store.Object(raw))
+			var r store.Row
+			switch kind := store.String(p["type"]); kind {
+			case "namespace":
+				r, err = store.One(ctx, tx, "SELECT id,name FROM namespaces WHERE id=$1 AND deleted_at IS NULL", p["id"])
+			case "cluster":
+				r, err = store.One(ctx, tx, "SELECT id,name FROM clusters WHERE id=$1 AND deleted_at IS NULL", p["id"])
+			case "certificate":
+				r, err = store.One(ctx, tx, "SELECT c.id,c.name,v.ciphertext FROM certificates c JOIN certificate_versions v ON v.id=c.current_version_id WHERE c.id=$1 AND c.deleted_at IS NULL", p["id"])
+			default:
+				r, err = store.One(ctx, tx, "SELECT r.id,r.name,v.attributes FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=$1 AND r.deleted_at IS NULL", p["id"])
+			}
+			if errors.Is(err, sql.ErrNoRows) {
+				next = append(next, p) // A removed object is reported by the entry's checks, not silently dropped.
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			p["name"] = r["name"]
+			delete(p, "version")
+			delete(p, "chain")
+			if i == 0 {
+				if v, c, e := catalogReferenceValue(d, p, r); e == nil {
+					value, cipher, derived = v, c, true
+				}
+			}
+			next = append(next, p)
+		}
+		if derived && value != nil && store.Bool(d["secret"]) {
+			if cipher, err = s.Box.Encrypt(store.String(value)); err != nil {
+				return err
+			}
+			value = nil
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE environment_catalog SET value_text=$1,ciphertext=$2,bindings=$3,version=version+1,updated_at=$4 WHERE id=$5",
+			value, cipher, store.JSON(next), now(), row["id"]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 func (s *Server) environmentCatalogRoutes() {
 	s.Handle("GET", "/api/environments/{id}/catalog/options", "authenticated", false, false, func(q *Request) (any, error) {
@@ -506,7 +556,7 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 		}
 		value, cipher, bindings := r["value_text"], r["ciphertext"], r["bindings"]
 		if raw, ok := m["bindings"]; ok {
-			pins, v, c, err := s.catalogBindings(q, tx, q.ID(), d, raw, r)
+			pins, v, c, err := s.catalogBindings(q, tx, q.ID(), d, raw)
 			if err != nil {
 				return err
 			}
@@ -522,7 +572,7 @@ func (s *Server) editCatalog(q *Request) (any, error) {
 					return invalid("配置值无效")
 				}
 				if store.String(d["resource"]) != "" {
-					return invalid("请选择资源版本")
+					return invalid("请选择资源")
 				}
 				if store.Bool(d["secret"]) {
 					if str == "" || strings.Trim(str, "*") == "" {

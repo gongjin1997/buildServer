@@ -97,8 +97,8 @@ func (s *Server) checkUnitBinding(q *Request) (any, error) {
 	if e = s.allowEndpointCheck(q); e != nil {
 		return nil, e
 	}
-	m, e := q.Body()
-	if e != nil {
+	// The body is a JSON object with nothing required: a binding names the resource, which is checked as it is now.
+	if _, e = q.Body(); e != nil {
 		return nil, e
 	}
 	rid := routeID(q, "resource")
@@ -111,13 +111,6 @@ func (s *Server) checkUnitBinding(q *Request) (any, error) {
 			continue
 		}
 		v := store.Int(p["version"])
-		if v <= 0 || v != store.Int(m["version"]) {
-			// A pinned binding changed its pin; a following binding saw the resource updated since the page loaded.
-			if store.Bool(p["pinned"]) {
-				return nil, conflict("资源绑定的固定版本已变化，请刷新后再检测")
-			}
-			return nil, conflict("资源已更新，请刷新后再检测")
-		}
 		r, e := s.resource(q.Context(), rid)
 		if e != nil {
 			return nil, e

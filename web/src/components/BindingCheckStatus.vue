@@ -4,7 +4,6 @@ import { formatValue } from '@/domain/format'
 
 const props = defineProps<{
   name: string
-  version: number | string
   status?: string
   message?: string
   checkedAt?: string
@@ -15,20 +14,21 @@ const props = defineProps<{
   error?: string
 }>()
 const emit = defineEmits<{ check: [] }>()
-const metadataCheck = computed(() => props.status === 'success' && (props.message === '资源版本已核对' || props.message === '非网络资源，已核对类型、作用域及固定版本（无需网络探测）'))
+// A resource with nothing to probe is checked against its registration only (older servers worded it by version).
+const metadataCheck = computed(() => props.status === 'success' && ['资源登记已核对', '资源版本已核对'].includes(props.message || ''))
 const label = computed(() => props.unsaved ? '待保存' : ({
-  success: metadataCheck.value ? '资源版本已核对' : '检测通过', failed: '检测异常', untested: '未检测',
+  success: metadataCheck.value ? '登记已核对' : '检测通过', failed: '检测异常', untested: '未检测',
 }[props.status || 'untested'] || '未检测'))
 const style = computed(() => props.unsaved ? 'warning' : props.status === 'success' ? 'success' : props.status === 'failed' ? 'danger' : 'info')
 </script>
 
 <template>
-  <div class="binding-check" role="group" :aria-label="name + ' v' + version + '检测状态'">
+  <div class="binding-check" role="group" :aria-label="name + '检测状态'">
     <div class="binding-check-line">
       <el-tag size="small" :type="style" aria-live="polite">{{ label }}</el-tag>
       <time v-if="!unsaved && checkedAt" :datetime="checkedAt" class="muted">{{ formatValue('checked_at', checkedAt) }}</time>
       <el-button v-if="canCheck && !unsaved" type="primary" link :loading="checking" :disabled="disabled"
-        :aria-label="'检测资源 ' + name + '（v' + version + '）'" @click="emit('check')">检测</el-button>
+        :aria-label="'检测资源 ' + name" @click="emit('check')">检测</el-button>
     </div>
     <p v-if="!unsaved && message && !metadataCheck" class="binding-check-message" :class="{ 'check-failed': status === 'failed' }">{{ message }}</p>
     <p v-if="!unsaved && error" class="binding-check-message check-failed" role="alert">{{ error }}</p>

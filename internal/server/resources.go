@@ -307,7 +307,11 @@ func (s *Server) saveResourceRecord(q *Request, tx *sql.Tx, id int64, m, attrs s
 			return id, err
 		}
 	}
-	return id, store.Update(q.Context(), tx, "resources", id, store.Row{"current_version_id": vid})
+	if err := store.Update(q.Context(), tx, "resources", id, store.Row{"current_version_id": vid}); err != nil || number == 1 {
+		return id, err
+	}
+	// Bindings and catalog references name the resource, so the update reaches them as it is.
+	return id, s.refreshCatalogReferences(q.Context(), tx, typ, id)
 }
 
 func (s *Server) resourceRoutes() {
@@ -574,13 +578,13 @@ func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, vers
 				return "failed", fmt.Sprintf("关联基础设施 %s（%s）未连通：%s", parent["name"], ptyp, err.Error()), "ancestor_endpoint"
 			}
 			if !shown {
-				return "success", "类型、作用域、固定版本及关联基础设施已核对连通", "ancestor_endpoint"
+				return "success", "类型、作用域及关联基础设施已核对连通", "ancestor_endpoint"
 			}
-			return "success", fmt.Sprintf("类型、作用域、固定版本及关联基础设施 %s 已核对连通", parent["name"]), "ancestor_endpoint"
+			return "success", fmt.Sprintf("类型、作用域及关联基础设施 %s 已核对连通", parent["name"]), "ancestor_endpoint"
 		}
 		enqueueNeighbors(parent, cid)
 	}
-	return "success", "资源版本已核对", "metadata_only"
+	return "success", "资源登记已核对", "metadata_only"
 }
 func (s *Server) certificateRoutes() {
 	for _, prefix := range []string{"/api/certificates", "/api/environments/{env}/certificates"} {
@@ -706,7 +710,7 @@ func (s *Server) certificateRoutes() {
 							return e
 						}
 						if store.Int(r["number"]) != store.Int(m["base_version"]) {
-							return conflict("证书版本已更新")
+							return conflict("证书已被他人更新，请刷新后再上传")
 						}
 						number = store.Int(r["number"]) + 1
 						if key := store.String(r["common_key"]); key != "" {
@@ -754,7 +758,11 @@ func (s *Server) certificateRoutes() {
 					if e != nil {
 						return e
 					}
-					return store.Update(q.Context(), tx, "certificates", id, store.Row{"current_version_id": vid, "kind": kind, "updated_at": now()})
+					if e = store.Update(q.Context(), tx, "certificates", id, store.Row{"current_version_id": vid, "kind": kind, "updated_at": now()}); e != nil || !rotate {
+						return e
+					}
+					// Mounts and catalog references name the certificate: the new file reaches them on the next 配置生效.
+					return s.refreshCatalogReferences(q.Context(), tx, "certificate", id)
 				})
 				if e != nil {
 					return nil, e

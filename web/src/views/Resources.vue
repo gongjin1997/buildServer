@@ -38,10 +38,10 @@ const listParams = computed(() => ({
 const columns = computed(() => props.environmentId ? [
   { field: 'type', title: '资源项', minWidth: 160 }, { field: 'name', title: '实例名称', minWidth: 180 },
   { field: 'scope_name', title: '所属范围', minWidth: 104 }, { field: 'bound_services', title: '绑定项目 / 应用', minWidth: 160 },
-  { field: 'link_status', title: '状态', minWidth: 92 }, { field: 'version', title: '版本', minWidth: 60 }, { field: 'updated_at', title: '最近更新', minWidth: 140 },
+  { field: 'link_status', title: '状态', minWidth: 92 }, { field: 'updated_at', title: '最近更新', minWidth: 140 },
 ] : [
   { field: 'name', title: '资源名称' }, { field: 'type', title: '资源类型' }, { field: 'scope_type', title: '作用域' },
-  { field: 'scope_name', title: '范围对象' }, { field: 'bound_services', title: '已绑定服务', minWidth: 240 }, { field: 'version', title: '版本' },
+  { field: 'scope_name', title: '范围对象' }, { field: 'bound_services', title: '已绑定服务', minWidth: 240 }, { field: 'updated_at', title: '最近更新', minWidth: 140 },
 ]);
 const search = ref(String(route.query.q || ''));
 watch(() => route.query.q, value => { search.value = String(value || '') });
@@ -380,7 +380,7 @@ async function remove(row: LegacyFields) {
   <DataTable ref="table" :current-page="location.page.value" :page-size="location.size.value" @paginate="location.paginate"
     :aria-label="environmentId ? '资源台账' : '资源管理'" :action-width="environmentId ? 150 : 210"
     :endpoint="environmentId ? '/api/environments/' + environmentId + '/resources' : '/api/resources'" :params="listParams"
-    :editor="rowEditor" :columns="columns" :mobile-fields="environmentId ? ['type','name','scope_name','bound_services','link_status','version'] : undefined">
+    :editor="rowEditor" :columns="columns" :mobile-fields="environmentId ? ['type','name','scope_name','bound_services','link_status','updated_at'] : undefined">
     <template #toolbar>
       <SearchForm v-if="environmentId" label="资源查询条件" :values="[search.trim(), typeFilter, ledgerProject, ledgerApp]"
         :active="[search.trim(), typeFilter, ledgerProject, ledgerApp].filter(Boolean).length" @submit="applyQuery()" @reset="applyQuery(true)">
@@ -434,7 +434,6 @@ async function remove(row: LegacyFields) {
       </template>
       <template v-else>{{ types[String(value)]?.label || row.type_label || value }}</template>
     </template>
-    <template v-if="environmentId" #cell-version="{row}">{{ row.version ?? '—' }}</template>
     <template v-if="environmentId" #cell-link_status="{row}"><el-tag size="small" effect="light" :type="ledgerState(row).tone" disable-transitions>{{ ledgerState(row).label }}</el-tag></template>
     <template #actions="{row}">
       <RouterLink v-if="row.slot_key" :to="slotLink(row.slot_key)">{{ row.readiness?.status === 'configured' ? '查看' : row.type === 'image_secret' ? '准备' : '关联' }}</RouterLink>

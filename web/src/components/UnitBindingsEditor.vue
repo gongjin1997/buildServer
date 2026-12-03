@@ -88,9 +88,10 @@ function canMove(index: number, direction: number) {
 const checkScope = computed(() => base.value + '/bindings/')
 const checking = computed(() => [...pendingChecks.value].some((key) => key.startsWith(checkScope.value)))
 
+// A binding names the resource, as in XAC: no version is kept or shown.
 function stored(source: DeploymentUnit) {
   return (source.bindings || []).filter((row: UnitBinding) => !row.architecture)
-    .map(({ resource_id, alias, version, pinned }: UnitBinding) => ({ resource_id, alias, version, pinned: !!pinned }))
+    .map(({ resource_id, alias }: UnitBinding) => ({ resource_id, alias }))
 }
 function reset() {
   editingIndex.value = undefined
@@ -108,18 +109,15 @@ watch(() => props.unit, (next) => {
 }, { immediate: true })
 
 function checkKey(binding: UnitBinding) {
-  return checkScope.value + binding.resource_id + '/' + binding.version
-}
-function samePin(left: UnitBinding, right: UnitBinding) {
-  return left.resource_id === right.resource_id && left.version === right.version
+  return checkScope.value + binding.resource_id
 }
 function savedBinding(binding: UnitBinding): UnitBinding | undefined {
-  return record.value.bindings?.find((row: UnitBinding) => samePin(row, binding) && !!row.architecture === !!binding.architecture
+  return record.value.bindings?.find((row: UnitBinding) => row.resource_id === binding.resource_id && !!row.architecture === !!binding.architecture
     && (row.alias ?? '') === (binding.alias ?? ''))
 }
 function canCheck(binding: UnitBinding) {
   const same = draft.value.filter((row) => row.resource_id === binding.resource_id).length
-  return writable.value && !!binding.version && savedBinding(binding)?.has_check_permission === true
+  return writable.value && !!binding.resource_id && savedBinding(binding)?.has_check_permission === true
     && same === (binding.architecture ? 0 : 1)
 }
 function name(binding: UnitBinding) {
@@ -127,18 +125,9 @@ function name(binding: UnitBinding) {
     || record.value.bindings?.find((row: UnitBinding) => row.resource_id === binding.resource_id)?.name
     || '资源 #' + binding.resource_id
 }
-/** A newly chosen resource is followed, as XAC binds the resource itself. */
-function follow(binding: UnitBinding) {
-  binding.version = lookup(binding.resource_id)?.version
-  binding.pinned = false
-}
-/** Freezes the binding at the version it renders today; isolation and rollback keep exact versions this way. */
-function pin(binding: UnitBinding) {
-  binding.pinned = true
-}
 function add(type = '', alias = '') {
   bindingType.value = type
-  draft.value.push({ resource_id: undefined, alias, pinned: false })
+  draft.value.push({ resource_id: undefined, alias })
   editingIndex.value = draft.value.length - 1
 }
 function remove(index: number) {
@@ -149,13 +138,13 @@ async function check(binding: UnitBinding) {
   const key = checkKey(binding)
   if (busy.value || pendingChecks.value.has(key) || !canCheck(binding)) return
   const scope = checkScope.value
-  const revision = { resource_id: binding.resource_id, version: binding.version }
+  const resource = binding.resource_id
   pendingChecks.value.add(key)
   delete checkErrors.value[key]
   try {
-    const result = await api.post<{status: string; message?: string; checked_at?: string}>(scope + revision.resource_id + '/check', { version: revision.version })
+    const result = await api.post<{status: string; message?: string; checked_at?: string}>(scope + resource + '/check', {})
     if (checkScope.value === scope) {
-      record.value = { ...record.value, bindings: record.value.bindings.map((row: UnitBinding) => samePin(row, revision) ? {
+      record.value = { ...record.value, bindings: record.value.bindings.map((row: UnitBinding) => row.resource_id === resource ? {
         ...row, check_status: result.status, check_message: result.message, checked_at: result.checked_at,
       } : row) }
     }
@@ -177,9 +166,7 @@ async function save() {
     const saved = await api.put<Partial<DeploymentUnit>>(base.value, {
       base_version: record.value.base_version ?? record.value.version,
       ...(JSON.stringify(needs.value) !== JSON.stringify(record.value.unit_resource_requirements || []) && { unit_resource_requirements: needs.value }),
-      bindings: draft.value.map(({ resource_id, alias, version, pinned }) => pinned
-        ? { resource_id, version, alias: alias?.trim() || undefined }
-        : { resource_id, follow: true, alias: alias?.trim() || undefined }),
+      bindings: draft.value.map(({ resource_id, alias }) => ({ resource_id, alias: alias?.trim() || undefined })),
     })
     record.value = { ...record.value, ...saved }
     reset()
@@ -198,7 +185,7 @@ async function save() {
     <div class="panel-heading">
       <div>
         <h3>资源绑定</h3>
-        <p class="muted">{{ record.mode === 'image_only' ? '登记此单元依赖的资源。当前发布模式只更新镜像；接管工作负载后使用绑定渲染配置。' : '为当前单元选择资源实例，绑定跟随资源当前版本，资源更新后经「配置生效」下发；需要冻结时可固定版本。同类型数据库可按使用顺序绑定多份。' }}</p>
+        <p class="muted">{{ record.mode === 'image_only' ? '登记此单元依赖的资源。当前发布模式只更新镜像；接管工作负载后使用绑定渲染配置。' : '为当前单元选择资源实例，资源更新后经「配置生效」下发。同类型数据库可按使用顺序绑定多份。' }}</p>
       </div>
       <div class="table-actions">
       <el-button v-if="writable" :disabled="busy || !definitions?.types" @click="needForm = true; needType = ''; needName = ''">添加资源要求</el-button>
@@ -225,12 +212,12 @@ async function save() {
       </li>
     </ul>
     <div v-if="rows.length" class="env-sheet-scroll"><table class="env-sheet binding-sheet">
-      <thead><tr><th scope="col">资源名称</th><th scope="col">资源类型</th><th scope="col">用途 / 别名</th><th scope="col">版本</th><th scope="col">检测结果</th><th v-if="writable" scope="col" class="action-column">操作</th></tr></thead>
+      <thead><tr><th scope="col">资源名称</th><th scope="col">资源类型</th><th scope="col">用途 / 别名</th><th scope="col">检测结果</th><th v-if="writable" scope="col" class="action-column">操作</th></tr></thead>
       <tbody>
         <tr v-for="(binding, index) in rows" :key="binding.architecture ? 'app-' + binding.resource_id : 'unit-' + index">
           <th scope="row">
             <el-select v-if="editingIndex === index && !binding.architecture" v-model="binding.resource_id" aria-label="绑定资源" placeholder="选择资源"
-              filterable :disabled="busy || !writable" @change="follow(binding)">
+              filterable :disabled="busy || !writable">
               <el-option v-if="binding.resource_id && !lookup(binding.resource_id)" :value="binding.resource_id" :label="name(binding)" disabled />
               <el-option v-for="resource in eligibleResources" :disabled="rows.some(other => other !== binding && other.resource_id === resource.id)" :key="resource.id" :value="resource.id" :label="resource.name + ' · ' + typeLabel(resource.type)" />
             </el-select>
@@ -246,18 +233,7 @@ async function save() {
           </td>
           <td data-label="用途 / 别名"><el-input v-if="editingIndex === index && !binding.architecture" v-model="binding.alias" placeholder="用途或别名"
             aria-label="资源用途或别名" maxlength="63" :disabled="busy || !writable" /><span v-else>{{ binding.alias || '—' }}</span></td>
-          <td data-label="版本">
-            <template v-if="binding.version">
-              <el-tag v-if="binding.pinned" size="small" effect="plain" type="warning" class="version">固定 v{{ binding.version }}</el-tag>
-              <span v-else class="version" title="跟随资源的当前版本">跟随 · v{{ binding.version }}</span>
-            </template>
-            <span v-else class="version muted">—</span>
-            <template v-if="!binding.architecture && writable && binding.resource_id">
-              <el-button v-if="binding.pinned" link type="primary" :disabled="busy" @click="follow(binding)">改为跟随</el-button>
-              <el-button v-else-if="binding.version" link :disabled="busy" @click="pin(binding)">固定版本</el-button>
-            </template>
-          </td>
-          <td data-label="检测结果"><BindingCheckStatus v-if="binding.resource_id && binding.version" :name="name(binding)" :version="binding.version"
+          <td data-label="检测结果"><BindingCheckStatus v-if="binding.resource_id" :name="name(binding)"
             :status="savedBinding(binding)?.check_status" :message="savedBinding(binding)?.check_message"
             :checked-at="savedBinding(binding)?.checked_at" :unsaved="!savedBinding(binding)" :can-check="canCheck(binding)"
             :checking="pendingChecks.has(checkKey(binding))" :error="checkErrors[checkKey(binding)]" :disabled="busy" @check="check(binding)" />
@@ -298,7 +274,6 @@ async function save() {
 .binding-sheet th, .binding-sheet td { padding: 8px 10px; }
 .binding-sheet tbody th { min-width: min(140px, 18vw); }
 .binding-sheet :is(.el-input, .el-select) { min-width: 112px; }
-.binding-sheet .version { margin-right: 6px; }
 .empty-binding { margin: 0; padding: 24px 12px; text-align: center; color: var(--hi-text-3); }
 .ml-6 { margin-left: 6px; }
 .binding-save { border-top: 1px solid var(--hi-border-light); padding-top: 14px; }

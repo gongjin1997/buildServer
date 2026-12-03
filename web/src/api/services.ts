@@ -55,11 +55,8 @@ export interface ServiceRecord extends RecordContext {
 export interface UnitBinding {
   resource_id?: number
   alias?: string
+  /** The resource's current revision as the server reports it; checks are keyed by it, nothing shows it. */
   version?: number
-  /** A pinned binding keeps its version; otherwise it follows the resource, as in XAC. */
-  pinned?: boolean
-  /** Sent on save: bind the resource itself rather than a version. */
-  follow?: boolean
   name?: string
   type?: string
   architecture?: boolean

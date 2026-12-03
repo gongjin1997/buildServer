@@ -255,11 +255,8 @@ func (s *Server) validatedPins(q *Request, db store.Queryer, nid int64, raw []an
 	for _, v := range raw {
 		p := store.Object(v)
 		id := store.Int(p["resource_id"])
-		// follow binds the resource itself (XAC): rendering reads its current version and parents.
-		follow := store.Bool(p["follow"])
-		if follow {
-			p["version"] = 0
-		}
+		// A binding names the resource itself, as in XAC: rendering always reads its current attributes and parents.
+		// Older clients may still send a version; it carries no meaning and is ignored.
 		alias := strings.ToUpper(strings.TrimSpace(store.String(p["alias"])))
 		if id <= 0 || seen[id] {
 			return nil, invalid("请检查资源选择是否重复")
@@ -271,27 +268,24 @@ func (s *Server) validatedPins(q *Request, db store.Queryer, nid int64, raw []an
 			}
 			aliases[alias] = true
 		}
-		r, e := store.One(q.Context(), db, `SELECT r.*,v.number AS version FROM resources r JOIN resource_versions v ON v.resource_id=r.id WHERE r.id=$1 AND r.deleted_at IS NULL AND ((v.number=$2 AND $2>0) OR ($2=0 AND v.id=r.current_version_id)) AND
- ((r.scope_type='environment' AND r.scope_id=$3) OR (r.scope_type='namespace' AND r.scope_id=$4) OR (r.scope_type='platform' AND EXISTS(SELECT 1 FROM environment_selections es WHERE es.environment_id=$3 AND es.target_id=r.id AND es.target_type=r.type)))`, id, store.Int(p["version"]), q.ID(), nid)
+		r, e := store.One(q.Context(), db, `SELECT r.*,v.number AS version FROM resources r JOIN resource_versions v ON v.id=r.current_version_id WHERE r.id=$1 AND r.deleted_at IS NULL AND
+ ((r.scope_type='environment' AND r.scope_id=$2) OR (r.scope_type='namespace' AND r.scope_id=$3) OR (r.scope_type='platform' AND EXISTS(SELECT 1 FROM environment_selections es WHERE es.environment_id=$2 AND es.target_id=r.id AND es.target_type=r.type)))`, id, q.ID(), nid)
 		if e != nil {
 			return nil, e
 		}
 		if !s.resourceAllowed(q, r, false) {
 			return nil, forbidden()
 		}
-		chain, e := catalogChain(q.Context(), db, r, q.ID())
-		if e != nil {
+		// The parent chain must stay inside the environment; it is read live, never stored.
+		if _, e = catalogChain(q.Context(), db, r, q.ID()); e != nil {
 			return nil, e
 		}
 		order := int64(len(out))
 		if p["resource_order"] != nil {
 			order = store.Int(p["resource_order"])
 		}
-		pin := store.Row{"resource_id": id, "name": r["name"], "type": r["type"], "alias": alias, "version": r["version"], "chain": chain, "resource_order": order}
-		if follow {
-			pin["version"], pin["chain"] = nil, nil
-		}
-		out = append(out, pin)
+		// version is the resource's current revision: it only keys check results, which a resource update resets.
+		out = append(out, store.Row{"resource_id": id, "name": r["name"], "type": r["type"], "alias": alias, "version": r["version"], "resource_order": order})
 	}
 	return out, nil
 }
@@ -304,7 +298,7 @@ func saveUnitPins(ctx context.Context, tx *sql.Tx, id, actor int64, pins []store
 		typ := store.String(p["type"])
 		ord := typeOrder[typ]
 		typeOrder[typ] = ord + 1
-		if _, e := tx.ExecContext(ctx, "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at,pinned_version,pinned_chain,resource_order,resource_type) VALUES($1,$2,$3,$4,CURRENT_TIMESTAMP,$5,$6,$7,$8)", id, p["resource_id"], p["alias"], actor, p["version"], store.JSON(p["chain"]), ord, typ); e != nil {
+		if _, e := tx.ExecContext(ctx, "INSERT INTO service_resource_bindings(service_id,resource_id,alias,created_by,created_at,resource_order,resource_type) VALUES($1,$2,$3,$4,CURRENT_TIMESTAMP,$5,$6)", id, p["resource_id"], p["alias"], actor, ord, typ); e != nil {
 			return e
 		}
 	}
@@ -718,7 +712,9 @@ func (s *Server) saveScopedCertificates(q *Request, tx *sql.Tx, id, app int64, r
 		if !validMount(store.String(r["mount_path"])) {
 			return invalid("请填写证书文件的绝对挂载路径")
 		}
-		v, e := store.One(ctx, tx, "SELECT v.id FROM certificate_versions v JOIN certificates c ON c.id=v.certificate_id WHERE c.environment_id=$1 AND c.id=$2 AND v.number=$3 AND c.deleted_at IS NULL FOR UPDATE OF c", q.ID(), r["certificate_id"], r["version"])
+		// A mount names the certificate; older clients may still send a version, which is ignored. The stored
+		// version_id only satisfies the column: mounts are read with the certificate's current file.
+		v, e := store.One(ctx, tx, "SELECT c.current_version_id AS id FROM certificates c WHERE c.environment_id=$1 AND c.id=$2 AND c.deleted_at IS NULL AND c.current_version_id IS NOT NULL FOR UPDATE OF c", q.ID(), r["certificate_id"])
 		if e != nil {
 			return e
 		}

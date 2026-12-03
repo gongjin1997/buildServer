@@ -2138,18 +2138,13 @@
             "format": "int64",
             "type": "integer"
           },
-          "keep": {
-            "type": "boolean"
-          },
           "type": {
             "type": "string"
-          },
-          "version": {}
+          }
         },
         "required": [
           "id",
-          "type",
-          "version"
+          "type"
         ],
         "type": "object"
       },
@@ -3671,12 +3666,6 @@
               "$ref": "#/components/schemas/RequestParameter"
             },
             "type": "array"
-          },
-          "refresh_versions": {
-            "additionalProperties": {
-              "type": "boolean"
-            },
-            "type": "object"
           },
           "selections": {
             "additionalProperties": {

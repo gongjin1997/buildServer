@@ -11,7 +11,7 @@ export interface Binding {
   type?: string
   requirement?: string
 }
-export interface BindingDraft { key: number; resource_id?: number; alias: string; version?: number }
+export interface BindingDraft { key: number; resource_id?: number; alias: string }
 export interface Catalog {
   projects: Named[]
   apps: Application[]

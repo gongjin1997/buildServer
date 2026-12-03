@@ -605,7 +605,7 @@ func (s *Server) projectArtifact(ctx context.Context, svc, ns, profile, spec, co
 	}
 	for _, entry := range certs {
 		v := store.Object(entry)
-		addTrace("Secret/"+name+"-env-secret", "data."+store.String(v["key"]), store.String(v["field_key"]), fmt.Sprintf("证书版本 #%v · %v", v["certificate_version_id"], v["mount_path"]))
+		addTrace("Secret/"+name+"-env-secret", "data."+store.String(v["key"]), store.String(v["field_key"]), fmt.Sprintf("证书 %v · %v", v["field_key"], v["mount_path"]))
 	}
 	result["artifact"] = meta
 	return result, spec, trace, nil, nil

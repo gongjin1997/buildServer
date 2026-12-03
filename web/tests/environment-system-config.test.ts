@@ -253,7 +253,7 @@ it('allows a scoped secret manager to replace a unit value and restore the envir
   }
 })
 
-it('retains a pinned certificate version when changing only its mount path', async () => {
+it('names the certificate when changing only its mount path, without any version', async () => {
   const unitPath = '/api/environments/7/units/5'
   const certificatePath = '/api/environments/7/certificates'
   vi.mocked(api.get).mockImplementation((async (path: string) => {
@@ -264,7 +264,8 @@ it('retains a pinned certificate version when changing only its mount path', asy
   const component = defineComponent({ render: () => h(EnvironmentCertificateReferences, { environmentId: 7, unitId: 5, writable: true }) })
   const wrapper = await render(component)
   try {
-    expect(wrapper.text()).toContain('v2')
+    // A mount carries the certificate's current file, as XAC's 证书配置 does: no version is shown or chosen.
+    expect(wrapper.text()).not.toMatch(/v2|版本/)
     expect(wrapper.text()).toContain('环境公共')
     await wrapper.findAll('tbody button').find((button) => button.text() === '编辑')!.trigger('click')
     await flushPromises()
@@ -274,7 +275,7 @@ it('retains a pinned certificate version when changing only its mount path', asy
     await row.findAll('button').find((button) => button.text() === '保存')!.trigger('click')
     await flushPromises()
     expect(api.put).toHaveBeenCalledWith(unitPath + '/certificates', {
-      base_version: 6, certificates: [{ certificate_id: 10, version: 2, mount_path: '/etc/new.pem' }],
+      base_version: 6, certificates: [{ certificate_id: 10, mount_path: '/etc/new.pem' }],
     })
   } finally {
     wrapper.unmount()
