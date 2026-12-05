@@ -132,11 +132,40 @@ func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
 		t.Fatal(err)
 	}
 	imageOnly := detail(foreign)
-	kafka := resource("kafka-sit15", "kafka", store.Row{"brokers": "kafka.test:9092"})
-	kafkaApp := hit("POST", "/api/resources", store.Row{"name": "billing-kafka", "scope_type": "environment", "scope_id": env["id"], "type": "kafka_app",
-		"parent_id": kafka["id"], "attributes": store.Row{"name": "billing"}}, 200)
+	// Kafka is not part of the deployment configuration any more: no new Kafka resources.
+	hit("POST", "/api/resources", store.Row{"name": "kafka-sit15", "scope_type": "environment", "scope_id": env["id"], "type": "kafka", "attributes": store.Row{"brokers": "kafka.test:9092"}}, 400)
+	// Rows name the database, its user and the schema as the reference platform's sheet does; new names register on save.
+	gauss := resource("gauss-cluster-sit15", "gauss_cluster", store.Row{"servers": "10.0.0.5:8000"})
+	hit("PUT", fmt.Sprintf("%s%d", base, foreign), store.Row{"base_version": imageOnly["version"], "bindings": []any{store.Row{"type": "gauss_db", "name": "bad name!"}}}, 400)
+	hit("PUT", fmt.Sprintf("%s%d", base, foreign), store.Row{"base_version": imageOnly["version"], "bindings": []any{store.Row{"type": "gauss_user", "name": "billing_sit"}}}, 400)
 	hit("PUT", fmt.Sprintf("%s%d", base, foreign), store.Row{"base_version": imageOnly["version"], "attributes": store.Row{"appId": "0606", "containerType": "cce"},
-		"bindings": []any{store.Row{"resource_id": redis["id"]}, store.Row{"resource_id": kafkaApp["id"]}}}, 200)
+		"bindings": []any{store.Row{"resource_id": redis["id"]}, store.Row{"resource_id": gauss["id"]}, store.Row{"type": "gauss_schema", "name": "billing"},
+			store.Row{"type": "gauss_user", "name": "billing_sit"}, store.Row{"type": "gauss_db", "name": "erp_db_sit15"}}}, 200)
+	named := map[string]store.Row{}
+	rows, err := s.DB.Query(t.Context(), `SELECT r.id,r.type,r.name,r.parent_id,r.source,(SELECT STRING_AGG(d.dependency_id::text, ',' ORDER BY d.dependency_id) FROM resource_dependencies d WHERE d.resource_id=r.id) AS deps
+		FROM resources r WHERE r.scope_type='environment' AND r.scope_id=$1 AND r.type LIKE 'gauss_%' AND r.type<>'gauss_cluster' AND r.deleted_at IS NULL`, env["id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		named[store.String(r["type"])] = r
+	}
+	db, user, schema := named["gauss_db"], named["gauss_user"], named["gauss_schema"]
+	if db == nil || user == nil || schema == nil || db["name"] != "erp_db_sit15" || db["source"] != "deploy_arch" || store.String(db["deps"]) != store.String(gauss["id"]) ||
+		store.String(user["deps"]) != store.String(db["id"]) || store.Int(schema["parent_id"]) != store.Int(db["id"]) || store.String(schema["deps"]) != store.String(user["id"]) {
+		t.Fatal("填写的数据库、用户与 Schema 应登记并相互关联", rows)
+	}
+	if b := binding(foreign, "gauss_schema"); b == nil || b["name"] != "billing" {
+		t.Fatal("填写的 Schema 应绑定到单元", b)
+	}
+	// Naming them again binds the same resources.
+	again := detail(foreign)
+	hit("PUT", fmt.Sprintf("%s%d", base, foreign), store.Row{"base_version": again["version"], "bindings": []any{store.Row{"resource_id": redis["id"]}, store.Row{"resource_id": gauss["id"]},
+		store.Row{"type": "gauss_db", "name": "erp_db_sit15"}, store.Row{"type": "gauss_user", "name": "billing_sit"}, store.Row{"type": "gauss_schema", "name": "billing"}}}, 200)
+	if n, _ := s.DB.One(t.Context(), "SELECT COUNT(*) AS n FROM resources WHERE scope_id=$1 AND type IN ('gauss_db','gauss_user','gauss_schema') AND deleted_at IS NULL", env["id"]); store.Int(n["n"]) != 3 {
+		t.Fatal("同名资源不应重复登记", n)
+	}
+	imageOnly = detail(foreign)
 	hit("PUT", fmt.Sprintf("%s%d", base, foreign), store.Row{"base_version": store.Int(imageOnly["version"]) + 1, "origin_du": "billing"}, 409)
 	if attrs := store.Object(detail(foreign)["own_attributes"]); attrs["appId"] != "0606" {
 		t.Fatal("纳管单元应可登记部署单元信息", attrs)
@@ -152,8 +181,9 @@ func TestUnitArchitectureFollowsResourcesAndCopiesToSiblings(t *testing.T) {
 
 	overview := hit("GET", "/api/environments/"+eid+"/overview", nil, 200)
 	arch := store.Object(overview["architecture"])
+	missing := store.Object(arch["missing"])
 	if store.Int(arch["units"]) != 3 || store.Int(arch["info_complete"]) != 2 || store.Int(arch["resources_complete"]) != 0 ||
-		store.Int(store.Object(arch["missing"])["redis"]) != 0 || store.Int(store.Object(arch["missing"])["kafka"]) != 2 || store.Int(store.Object(arch["missing"])["kafka_app"]) != 2 {
+		store.Int(missing["redis"]) != 0 || store.Int(missing["gauss_db"]) != 2 || missing["kafka"] != nil || missing["kafka_app"] != nil {
 		t.Fatal("概览应统计部署架构完成度", arch)
 	}
 }

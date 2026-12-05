@@ -30,6 +30,8 @@ const props = withDefaults(
     inactive?: boolean
     actions?: boolean
     actionWidth?: number
+    /** Puts the 操作 column right after 序号 instead of at the end. */
+    actionsFirst?: boolean
     currentPage?: number
     pageSize?: number
     mobileFields?: string[]
@@ -113,7 +115,7 @@ async function paginate() {
     size.value = shown.size
   } else void reload()
 }
-const filterKeys = ['q', 'name', 'status', 'state', 'category', 'kind', 'type', 'tier', 'level', 'group', 'key', 'value', 'flow', 'description', 'actor', 'module', 'object_type', 'object_id', 'result', 'from', 'to']
+const filterKeys = ['q', 'name', 'status', 'state', 'category', 'kind', 'type', 'tier', 'level', 'group', 'key', 'value', 'flow', 'description', 'actor', 'module', 'object_type', 'object_id', 'result', 'from', 'to', 'source', 'check']
 const filtered = computed(() => filterKeys.some((key) => {
   const value = props.params?.[key]
   return value != null && value !== ''
@@ -178,6 +180,7 @@ provide(listContextKey, {
   selection,
   hasActions: computed(() => props.actions && (!!slots.actions || !!props.editor)),
   actionWidth: computed(() => props.actionWidth ?? (environmentList ? 136 : 168)),
+  actionsFirst: computed(() => !!props.actionsFirst),
   showIndex: computed(() => environmentList && !props.hideIndex),
   indexOf: (position: number) => (page.value - 1) * size.value + position + 1,
   environment: environmentList,

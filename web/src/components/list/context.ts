@@ -14,6 +14,8 @@ export interface ListContext {
   readonly selection: ListSelection
   readonly hasActions: Readonly<Ref<boolean>>
   readonly actionWidth: Readonly<Ref<number>>
+  /** The 操作 column right after 序号 (pinned left with it) instead of at the end, as resource management pages place it. */
+  readonly actionsFirst: Readonly<Ref<boolean>>
   readonly showIndex: Readonly<Ref<boolean>>
   readonly environment: boolean
   label(): string | undefined

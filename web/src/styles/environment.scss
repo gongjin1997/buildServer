@@ -108,6 +108,10 @@
 /* The step's tools: secondary links at the end of the strip, beside the daily panels. */
 .panel-tools { flex: 0 1 auto; margin-inline-start: auto; gap: clamp(12px, 1.5vw, 20px); }
 .panel-tools a { font-size: 13px; }
+/* 上一步 / 下一步 under each numbered step. */
+.env-step-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px 12px; flex-wrap: wrap; padding: 12px 0 4px; border-top: 1px solid var(--env-line); }
+.env-step-footer > .muted { margin-right: auto; font-size: var(--hi-type-caption); }
+.env-step-footer .el-button + .el-button { margin-left: 0; }
 .config-tools .el-icon { margin-inline-start: 5px; }
 .environment-panel { display: flex; flex-direction: column; flex: 1 0 auto; padding-block: 20px; }
 .environment-panel > .stack, .environment-panel > .hi-card { flex: 1 0 auto; }

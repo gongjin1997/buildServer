@@ -22,7 +22,8 @@ const basicFields = computed<Field[]>(() => [
       : '使用小写字母、数字、点或连字符，例如 orders-db',
   },
   { key: 'type', label: '资源类型', type: 'select', disabled: !!props.editing || !!props.slotRegistration,
-    options: Object.entries(props.types).map(([value, d]) => ({ label: d.label, value })) },
+    // Retired types (retired: true) are not offered for new resources; a resource of one keeps its type.
+    options: Object.entries(props.types).filter(([value, d]) => !d?.retired || value === draft.value.type).map(([value, d]) => ({ label: d.label, value })) },
   { key: 'parent_id', label: '上级资源', type: 'select', options: props.parents, disabled: !!props.editing },
   { key: 'description', label: '说明' },
 ])

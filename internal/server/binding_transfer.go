@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
 	"swr.local/swr-builder/internal/configxlsx"
@@ -132,7 +131,11 @@ func (s *Server) deployArchRows(q *Request) ([]map[string]string, error) {
 	return out, nil
 }
 
-type bindingDirectory struct{ assignments, resources []store.Row }
+type bindingDirectory struct {
+	assignments, resources []store.Row
+	// namespaces are the names of the environment's namespaces.
+	namespaces map[string]bool
+}
 
 func (s *Server) sheetDirectory(q *Request) (bindingDirectory, error) {
 	var d bindingDirectory
@@ -151,47 +154,16 @@ func (s *Server) sheetDirectory(q *Request) (bindingDirectory, error) {
 			d.assignments = append(d.assignments, r)
 		}
 	}
+	names, e := s.DB.Query(q.Context(), "SELECT name FROM namespaces WHERE environment_id=$1 AND deleted_at IS NULL", q.ID())
+	if e != nil {
+		return d, e
+	}
+	d.namespaces = map[string]bool{}
+	for _, n := range names {
+		d.namespaces[store.String(n["name"])] = true
+	}
 	d.resources, e = s.bindingResources(q)
 	return d, e
-}
-func nativeArchitectureCells(c map[string]string) (map[string]string, error) {
-	result := map[string]string{"应用": c["productName"], "部署单元": c["duName"], "命名空间": c["application::namespace"], "集群": c["infrastructure::cce_cluster"]}
-	for _, k := range []string{"appId", "opAccount", "serviceCode", "containerType"} {
-		result[k] = c[k]
-	}
-	if _, err := cceContainerType(c["containerType"]); err != nil {
-		return result, err
-	}
-	colNames := make([]string, 0, len(c))
-	for name := range c {
-		colNames = append(colNames, name)
-	}
-	sort.Strings(colNames)
-	pins := []string{}
-	for _, name := range colNames {
-		v := c[name]
-		ns, k, ok := strings.Cut(name, "::")
-		if !ok || ns != "infrastructure" && ns != "application" || k == "namespace" || k == "cce_cluster" {
-			continue
-		}
-		if typ := architectureTypes[k]; typ != "" {
-			k = typ
-		}
-		v = strings.TrimSpace(v)
-		if v == "" || v == "-" || v == "--" || v == "无" {
-			continue
-		}
-		if delivery.ResourceTypes[k] == nil {
-			return result, invalid("无法匹配部署架构表的资源类型 " + k)
-		}
-		for _, n := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ';' || r == '\n' }) {
-			if trimmed := strings.TrimSpace(n); trimmed != "" {
-				pins = append(pins, k+"/"+trimmed)
-			}
-		}
-	}
-	result["资源绑定"] = strings.Join(pins, "\n")
-	return result, nil
 }
 func (d bindingDirectory) assignment(c map[string]string, reference bool) (store.Row, error) {
 	project, app, nid, cluster := strings.TrimSpace(c["项目"]), strings.TrimSpace(c["应用"]), strings.TrimSpace(c["命名空间"]), strings.TrimSpace(c["集群"])
@@ -278,59 +250,10 @@ func (s *Server) planBindingTransfer(q *Request, tx *sql.Tx, t transferTarget, b
 		return p, err
 	}
 	seen := map[string]bool{}
-	rowsToPlan := book.Rows
 	if book.Reference {
-		// Merge multi-schema duplicate (namespace, duName) rows cleanly by combining their resource bindings.
-		type mergedRow struct {
-			number int
-			cells  map[string]string
-			err    error
-		}
-		order := []string{}
-		byKey := map[string]*mergedRow{}
-		for _, line := range book.Rows {
-			c, er := nativeArchitectureCells(line.Cells)
-			key := strings.TrimSpace(c["命名空间"]) + "/" + strings.TrimSpace(c["部署单元"])
-			if er != nil || strings.TrimSpace(c["命名空间"]) == "" || strings.TrimSpace(c["部署单元"]) == "" {
-				unique := fmt.Sprintf("#%d", line.Number)
-				order = append(order, unique)
-				byKey[unique] = &mergedRow{number: line.Number, cells: c, err: er}
-				continue
-			}
-			if prev, exists := byKey[key]; exists {
-				// Preserve exact Excel arrival order across multi-schema rows so schema #0/#1/#2 indices match the export.
-				seenPins := map[string]bool{}
-				mergedPins := []string{}
-				for _, linePin := range strings.Split(prev.cells["资源绑定"]+"\n"+c["资源绑定"], "\n") {
-					if lp := strings.TrimSpace(linePin); lp != "" && !seenPins[lp] {
-						seenPins[lp] = true
-						mergedPins = append(mergedPins, lp)
-					}
-				}
-				prev.cells["资源绑定"] = strings.Join(mergedPins, "\n")
-				for _, k := range []string{"appId", "opAccount", "serviceCode", "containerType"} {
-					if prev.cells[k] == "" && c[k] != "" {
-						prev.cells[k] = c[k]
-					}
-				}
-			} else {
-				order = append(order, key)
-				byKey[key] = &mergedRow{number: line.Number, cells: c}
-			}
-		}
-		rowsToPlan = make([]configxlsx.Row, 0, len(order))
-		for _, key := range order {
-			m := byKey[key]
-			if m.err != nil {
-				r := store.Row{"row": m.number, "key": m.cells["部署单元"], "action": "error", "message": m.err.Error()}
-				p.counts["error"]++
-				p.rows = append(p.rows, r)
-				p.versions = append(p.versions, store.Digest([]any{r, ""}))
-				continue
-			}
-			rowsToPlan = append(rowsToPlan, configxlsx.Row{Number: m.number, Cells: m.cells})
-		}
+		return s.planArchTransfer(q, tx, directory, book, p, seen)
 	}
+	rowsToPlan := book.Rows
 	for _, line := range rowsToPlan {
 		c := line.Cells
 		var er error
@@ -399,9 +322,6 @@ func (s *Server) planBindingRow(q *Request, tx *sql.Tx, d bindingDirectory, c ma
 			return nil, "", forbidden()
 		}
 		svc["spec"] = store.Object(svc["spec_json"])
-		if store.Object(svc["spec"])["mode"] == "image_only" {
-			return nil, "", conflict("请先按接管流程处理仅纳管镜像的服务")
-		}
 		if c["工作负载"] != "" && c["工作负载"] != delivery.WorkloadKind(store.Object(svc["spec"])) {
 			return nil, "", invalid("已有单元的工作负载类型与表格不符")
 		}

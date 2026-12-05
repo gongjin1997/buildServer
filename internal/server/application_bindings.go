@@ -46,76 +46,12 @@ func (s *Server) deploymentWorkspaceRoutes() {
 		return s.deleteBusinessObject(q, "config_field", field)
 	})
 	s.Handle("POST", root+"/system-config", "authenticated", false, false, s.saveSystemField)
-	s.Handle("GET", root+"/resources", "resource.view", false, false, func(q *Request) (any, error) {
-		if _, e := s.workspaceEnv(q); e != nil {
-			return nil, e
-		}
-		scoped := *q
-		scoped.R = q.R.Clone(q.Context())
-		params := scoped.R.URL.Query()
-		params.Set("environment_id", store.String(q.ID()))
-		scoped.R.URL.RawQuery = params.Encode()
-		rows, err := s.visibleResources(&scoped)
-		if err != nil {
-			return nil, err
-		}
-		linked, err := s.environmentSelection(q.Context(), q.ID())
-		if err != nil {
-			return nil, err
-		}
-		selected := map[int64]bool{}
-		for key, v := range linked {
-			kind, _, _ := strings.Cut(key, "/")
-			if delivery.ResourceTypes[kind] != nil {
-				selected[store.Int(v)] = true
-			}
-		}
-		out := []store.Row{}
-		for _, r := range rows {
-			if r["scope_type"] == "platform" && !selected[store.Int(r["id"])] && len(store.Array(r["bound_services"])) == 0 && len(store.Array(r["bound_apps"])) == 0 {
-				continue
-			}
-			out = append(out, r)
-		}
-		if params.Get("include_requirements") == "1" && q.Int("service_id") == 0 && q.Int("app_id") == 0 && q.Int("project_id") == 0 {
-			// Match by the selected instance, never by the first instance of the same type.
-			// Infrastructure connections such as the cluster have their own ID space.
-			slots, err := s.environmentSlotRows(q)
-			if err != nil {
-				return nil, err
-			}
-			byID := map[int64]store.Row{}
-			for _, row := range out {
-				byID[store.Int(row["id"])] = row
-			}
-			for _, slot := range slots {
-				typ, key := store.String(slot["type"]), store.String(slot["key"])
-				if filter := params.Get("type"); filter != "" && filter != typ {
-					continue
-				}
-				target := store.Object(slot["target"])
-				if row := byID[store.Int(target["id"])]; row != nil && row["type"] == typ {
-					keys, _ := row["requirement_keys"].([]string)
-					row["requirement_keys"] = append(keys, key)
-					continue
-				}
-				name := store.String(target["name"])
-				if name == "" {
-					name = store.String(slot["label"])
-				}
-				if !matchSearch(q, slot, "name", "label", "key", "type") && !matchSearch(q, target, "name") {
-					continue
-				}
-				out = append(out, store.Row{"id": "slot-" + key, "slot_key": key, "type": typ, "name": name,
-					"type_label": slot["label"], "scope_name": "环境", "readiness": slot["readiness"], "selected_id": slot["selected_id"],
-					"requirement_keys": []string{key}})
-			}
-		}
-		return page(q, out), nil
-	})
+	// 资源台账 (environment_ledger.go): the list and the batch 一键检测.
+	s.Handle("GET", root+"/resources", "resource.view", false, false, s.environmentLedger)
+	s.Handle("POST", root+"/resources/check", "resource.view", false, false, s.checkLedgerResources)
 }
 func (s *Server) bindingResources(q *Request) ([]store.Row, error) {
-	rows, e := s.DB.Query(q.Context(), `SELECT r.id,r.name,r.type,r.scope_id,r.scope_type,r.parent_id,r.check_status,v.number AS version
+	rows, e := s.DB.Query(q.Context(), `SELECT r.id,r.name,r.type,r.scope_id,r.scope_type,r.parent_id,r.check_status,r.source,v.number AS version,v.attributes
  FROM resources r JOIN resource_versions v ON v.id=r.current_version_id LEFT JOIN namespaces n ON n.id=r.scope_id AND r.scope_type='namespace' AND n.deleted_at IS NULL
  WHERE r.deleted_at IS NULL AND ((r.scope_type='environment' AND r.scope_id=$1) OR n.environment_id=$1 OR
  (r.scope_type='platform' AND EXISTS(SELECT 1 FROM environment_selections es WHERE es.environment_id=$1 AND es.target_type=r.type AND es.target_id=r.id))) ORDER BY r.name,r.id`, q.ID())
@@ -125,6 +61,9 @@ func (s *Server) bindingResources(q *Request) ([]store.Row, error) {
 	out := []store.Row{}
 	for _, r := range rows {
 		if s.resourceAllowed(q, r, false) {
+			// Only the names of required details left empty leave the server, never the attributes themselves.
+			r["missing"] = missingResourceAttributes(store.String(r["type"]), store.Object(r["attributes"]))
+			delete(r, "attributes")
 			out = append(out, r)
 		}
 	}
@@ -614,7 +553,13 @@ func (s *Server) editUnit(q *Request) (any, error) {
 			}
 		} else {
 			if raw, ok := m["bindings"]; ok {
-				p, err := s.validatedPins(q, tx, store.Int(svc["namespace_id"]), store.Array(raw))
+				// A row of the 部署架构 may name a resource instead of picking one: known names bind, new ones register.
+				resolver := &archResolver{s: s, q: q, tx: tx, env: q.ID(), ns: store.Int(svc["namespace_id"])}
+				items, err := resolver.resolve(store.Array(raw))
+				if err != nil {
+					return err
+				}
+				p, err := s.validatedPins(q, tx, store.Int(svc["namespace_id"]), items)
 				if err != nil {
 					return err
 				}

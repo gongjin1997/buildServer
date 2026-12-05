@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { api } from '@/api/http'
 import type { ResourceSlotWrite, ResourceSlotChange } from '@/api/generated'
 import { errorMessage } from '@/domain/format'
-import { registrationFields, type ResourceTypeDefinition } from '@/domain/environmentInfrastructure'
+import { offeredTypes, registrationFields, type ResourceTypeDefinition } from '@/domain/environmentInfrastructure'
 import EditorDialog from './EditorDialog.vue'
 
 const props = defineProps<{ environmentId: number; types: Record<string, ResourceTypeDefinition> }>()
@@ -40,7 +40,7 @@ async function save() {
     <el-form label-position="top" :disabled="busy" @submit.prevent="save">
       <el-form-item label="资源类型" required>
         <el-select v-model="draft.type" aria-label="资源类型" placeholder="选择环境需要的资源" filterable>
-          <el-option v-for="(type, key) in types" :key="key" :value="key" :label="type.label" />
+          <el-option v-for="[key, type] in offeredTypes(types)" :key="key" :value="key" :label="type.label" />
         </el-select>
         <p v-if="fields" class="field-help">登记这类实例需要填写{{ fields }}。</p>
       </el-form-item>

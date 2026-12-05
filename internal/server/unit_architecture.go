@@ -11,11 +11,11 @@ import (
 )
 
 // 部署架构 per deployment unit: the identity attributes and the resource types of the DeployArch sheet
-// (redis_cluster, kafka, ingress_elb, gauss_cluster, etcd, elb_certificate and the application resources
-// kafka_app, gauss_user, gauss_schema, gauss_db as SWR resource types). The CCE cluster and namespace follow
-// where the unit runs.
+// (redis_cluster, ingress_elb, gauss_cluster, etcd, elb_certificate and the application resources gauss_user,
+// gauss_schema, gauss_db as SWR resource types; Kafka left the deployment configuration in 2026-12). The CCE cluster
+// and namespace follow where the unit runs.
 var (
-	deployArchTypes      = []string{"redis", "kafka", "elb", "gauss_cluster", "etcd", "elb_certificate", "kafka_app", "gauss_user", "gauss_schema", "gauss_db"}
+	deployArchTypes      = []string{"redis", "elb", "gauss_cluster", "etcd", "elb_certificate", "gauss_user", "gauss_schema", "gauss_db"}
 	deployArchAttributes = []string{"appId", "opAccount"}
 )
 

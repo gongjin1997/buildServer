@@ -30,7 +30,7 @@ func (s *Server) addEnvironmentSlot(q *Request) (any, error) {
 	var item contracts.ResourceSlotWrite
 	decoder := json.NewDecoder(strings.NewReader(store.JSON(body)))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&item); err != nil || body["required"] == nil || delivery.ResourceTypes[item.Type] == nil {
+	if err := decoder.Decode(&item); err != nil || body["required"] == nil || delivery.ResourceTypes[item.Type] == nil || delivery.RetiredResourceType(item.Type) {
 		return nil, invalid("请选择支持的资源类型和是否必需")
 	}
 	item.Name = strings.TrimSpace(item.Name)

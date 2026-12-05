@@ -481,7 +481,7 @@ func (s *Server) materializeCCEBaseline(q *Request, tx *sql.Tx, plan *ccebaselin
 			}
 			id := temporary()
 			if apply {
-				id, err = s.saveResourceRecord(q, tx, 0, store.Row{"name": r.Name, "type": r.Type, "scope_type": "environment", "scope_id": q.ID(), "description": "CCE 快照铺底"}, attrs)
+				id, err = s.saveResourceRecord(q, tx, 0, store.Row{"source": "baseline", "name": r.Name, "type": r.Type, "scope_type": "environment", "scope_id": q.ID(), "description": "CCE 快照铺底"}, attrs)
 				if err != nil {
 					return nil, err
 				}

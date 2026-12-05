@@ -76,8 +76,12 @@ it('按项目、应用、部署单元排列，打开部署单元的部署架构�
     expect(pane.text()).toContain('待补 1 项')
     expect(pane.text()).toContain('部署单元信息')
     expect(pane.text()).toContain('运行时容器类型')
-    expect(pane.findAll('.deploy-arch-type > span').map(cell => cell.text())).toEqual(['redis_cluster', 'kafka', 'ingress_elb', 'gauss_cluster', 'etcd',
-      'elb_certificate', 'cce_cluster', 'namespace', 'image_secret', 'kafka_app', 'gauss_user', 'gauss_schema', 'gauss_db'])
+    // Kafka left the deployment configuration (2026-12-04).
+    expect(pane.findAll('.deploy-arch-type > span').map(cell => cell.text())).toEqual(['redis_cluster', 'ingress_elb', 'gauss_cluster', 'etcd',
+      'elb_certificate', 'cce_cluster', 'namespace', 'image_secret', 'gauss_user', 'gauss_schema', 'gauss_db'])
+    expect(pane.text()).toContain('总条数：11')
+    // Like the reference platform, 覆盖导入 / 导出 sit above the tree.
+    expect(wrapper.get('.unit-tree').findAll('button').map(button => button.text())).toEqual(expect.arrayContaining(['覆盖导入', '导出']))
     expect(pane.text()).not.toContain('应用关联资源')
     await wrapper.findAll('.unit-instance-actions button').find(button => button.text() === '单元详情')!.trigger('click')
     await flushPromises()
@@ -90,8 +94,8 @@ it('按项目、应用、部署单元排列，打开部署单元的部署架构�
     await flushPromises()
     expect(router.currentRoute.value.query.app_id).toBe('13')
     expect(wrapper.get('.unit-pane h2').text()).toBe('订单')
-    // 新增部署单元 is a menu: 新增托管单元 starts the managed-unit flow in this environment.
-    await wrapper.findAll('.unit-pane-head button').find(button => button.text().includes('新增部署单元'))!.trigger('click')
+    // 新增部署单元 (＋ by the tree, as on the reference platform) is a menu: 新增托管单元 starts the managed-unit flow in this environment.
+    await wrapper.get('.unit-tree-head [aria-label="新增部署单元"]').trigger('click')
     await flushPromises()
     ;[...document.body.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')].find(item => item.textContent?.trim() === '新增托管单元')!.click()
     await flushPromises()
@@ -115,7 +119,7 @@ it('应用还没有部署单元时，提示新增部署单元，不再显示应�
     expect(wrapper.get('.unit-pane h2').text()).toBe('订单')
     expect(wrapper.get('.unit-pane').text()).toContain('该应用暂无部署实例')
     expect(wrapper.find('[aria-label="应用资源绑定"]').exists()).toBe(false)
-    expect(wrapper.findAll('.unit-pane-head button').some(button => button.text().includes('新增部署单元'))).toBe(true)
+    expect(wrapper.find('.unit-tree-head [aria-label="新增部署单元"]').exists()).toBe(true)
   } finally {wrapper.unmount()}
 })
 
@@ -141,23 +145,25 @@ it('部署架构按资源类型逐项关联：保存单元信息保留其他属�
     expect(rowOf('redis_cluster').text()).toContain('待关联')
     expect(rowOf('cce_cluster').text()).toContain('cce-a')
     expect(rowOf('namespace').text()).toContain('qa')
-    expect(rowOf('namespace').text()).not.toContain('编辑关联')
+    expect(rowOf('namespace').find('[aria-label^="编辑关联"]').exists()).toBe(false)
     // The 镜像鉴权密钥 comes with the namespace.
     expect(rowOf('image_secret').text()).toContain('default-secret')
     expect(rowOf('image_secret').text()).toContain('随命名空间')
-    expect(rowOf('image_secret').text()).not.toContain('编辑关联')
+    expect(rowOf('image_secret').find('[aria-label^="编辑关联"]').exists()).toBe(false)
     const opAccount = wrapper.findAll('.deploy-arch-fields label').find(label => label.text().startsWith('OP账号'))!.get('input')
     await opAccount.setValue('op_audit')
     await wrapper.get('.deploy-arch-fields').trigger('submit')
     await flushPromises()
     expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, attributes: { appId: 'A1', serviceCode: 'S1', opAccount: 'op_audit', containerType: 'cce' } })
-    await rowOf('redis_cluster').findAll('button').find(button => button.text() === '编辑关联')!.trigger('click')
+    // 编辑 opens 修改资源绑定, as on the reference platform.
+    await rowOf('redis_cluster').get('[aria-label="编辑关联 redis_cluster"]').trigger('click')
     await flushPromises()
-    rowOf('redis_cluster').get('.el-select__wrapper').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    const dialog = [...document.body.querySelectorAll<HTMLElement>('.el-dialog')].find(d => d.textContent?.includes('修改资源绑定'))!
+    dialog.querySelector<HTMLElement>('.el-select__wrapper')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushPromises()
     ;[...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent?.includes('redis-a'))!.click()
     await flushPromises()
-    await rowOf('redis_cluster').findAll('button').find(button => button.text() === '保存')!.trigger('click')
+    ;[...dialog.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === '确定')!.click()
     await flushPromises()
     // Bindings name the resource, as the reference platform binds a DU to the resource itself.
     expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, bindings: [
@@ -166,76 +172,103 @@ it('部署架构按资源类型逐项关联：保存单元信息保留其他属�
   } finally { wrapper.unmount() }
 })
 
-it('应用资源跟随上级：候选只列已绑定上级下的实例，换绑上级时移除不匹配的下级；状态与异常日志来自资源检测，可逐行检测并复制到同应用单元', async () => {
+it('数据库资源按名称填写：候选只列已绑定数据库下的 Schema，换绑数据库时移除不匹配的 Schema，新名称随保存登记；状态来自资源检测与待补详情，可逐行检测、维护并复制到同应用单元', async () => {
   const unit = { id: 16, name: '审计单元', mode: 'managed', lifecycle_mode: 'managed', project_id: 12, app_id: 14, namespace_id: 15, namespace_name: 'qa', cluster_name: 'cce-a', ready: true, missing: [], permissions: { 'service.config': true } }
   const sibling = { ...unit, id: 17, name: '审计单元-b' }
   const foreign = { ...unit, id: 18, name: '订单单元', app_id: 13 }
   const resources = [
-    { id: 41, name: 'kafka-a', type: 'kafka', scope_type: 'environment', scope_id: 5, version: 1, check_status: 'success' },
-    { id: 42, name: 'kafka-b', type: 'kafka', scope_type: 'environment', scope_id: 5, version: 1 },
-    { id: 43, name: 'app-a', type: 'kafka_app', scope_type: 'environment', scope_id: 5, version: 1, parent_id: 41 },
-    { id: 44, name: 'app-b', type: 'kafka_app', scope_type: 'environment', scope_id: 5, version: 1, parent_id: 42 },
-    { id: 51, name: 'db-a', type: 'gauss_db', scope_type: 'environment', scope_id: 5, version: 1 },
-    { id: 52, name: 'schema-a', type: 'gauss_schema', scope_type: 'environment', scope_id: 5, version: 1, parent_id: 51 },
-    { id: 53, name: 'user-a', type: 'gauss_user', scope_type: 'environment', scope_id: 5, version: 3, parent_id: 52 },
+    { id: 51, name: 'erp_db_a', type: 'gauss_db', scope_type: 'environment', scope_id: 5, version: 1, check_status: 'success' },
+    { id: 54, name: 'erp_db_b', type: 'gauss_db', scope_type: 'environment', scope_id: 5, version: 1 },
+    { id: 52, name: 'audit', type: 'gauss_schema', scope_type: 'environment', scope_id: 5, version: 1, parent_id: 51 },
+    { id: 55, name: 'audit_b', type: 'gauss_schema', scope_type: 'environment', scope_id: 5, version: 1, parent_id: 54 },
+    { id: 53, name: 'audit_sit', type: 'gauss_user', scope_type: 'environment', scope_id: 5, version: 3 },
+    { id: 61, name: 'redis-cluster-sit15', type: 'redis', scope_type: 'environment', scope_id: 5, version: 1, source: 'deploy_arch', missing: ['主机', '端口'] },
   ]
   const detail = { ...unit, base_version: 7, own_attributes: {}, attributes: {}, bindings: [
-    { resource_id: 41, type: 'kafka', name: 'kafka-a', version: 1, check_status: 'untested', has_check_permission: true },
-    { resource_id: 43, type: 'kafka_app', name: 'app-a', version: 1, check_status: 'failed', check_message: 'topic 不存在', has_check_permission: true },
-    { resource_id: 53, type: 'gauss_user', name: 'user-a', version: 3, check_status: 'untested', has_check_permission: true },
+    { resource_id: 51, type: 'gauss_db', name: 'erp_db_a', version: 1, check_status: 'untested', has_check_permission: true },
+    { resource_id: 52, type: 'gauss_schema', name: 'audit', version: 1, check_status: 'failed', check_message: 'schema 不存在', has_check_permission: true },
+    { resource_id: 53, type: 'gauss_user', name: 'audit_sit', version: 3, check_status: 'untested', has_check_permission: true },
+    { resource_id: 61, type: 'redis', name: 'redis-cluster-sit15', version: 1, check_status: 'untested', has_check_permission: true },
   ] }
   vi.mocked(api.get).mockImplementation((async (path: string) => path.endsWith('/snapshot-units') ? { items: [], create: 0, creatable: 0, plan_hash: 'h' }
-    : /\/units\/16$/.test(path) ? structuredClone(detail) : { ...catalog, resources, units: [unit, sibling, foreign] }) as typeof api.get)
+    : /\/units\/16$/.test(path) ? structuredClone(detail) : path === '/api/resource-types' ? { types: { gauss_user: { label: 'GaussDB 用户', attributes: { user: { label: '用户名', required: true }, password: { label: '密码', secret: true } } } } }
+      : path === '/api/resources/53' ? { id: 53, name: 'audit_sit', type: 'gauss_user', version: 3, attributes: { user: 'audit_sit' } }
+        : { ...catalog, resources, units: [unit, sibling, foreign] }) as typeof api.get)
   vi.mocked(api.put).mockResolvedValue({})
   const component = defineComponent({ render: () => h(EnvironmentUnits, { environmentId: 5 }) })
-  const { wrapper } = await setup(component, { tab: 'units', panel: 'units', unit_id: '16' }, ['service.config'])
+  const { wrapper } = await setup(component, { tab: 'units', panel: 'units', unit_id: '16' }, ['service.config', 'resource.manage'])
   try {
     const rowOf = (key: string) => wrapper.findAll('.deploy-arch-table tbody tr').find(tr => tr.find('.deploy-arch-type > span').text() === key)!
+    const dialog = (title: string) => [...document.body.querySelectorAll<HTMLElement>('.el-dialog')].find(d => d.textContent?.includes(title))!
+    const button = (root: HTMLElement, text: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === text)!
     // A following binding shows the ledger's check of the resource; a failed check brings its 异常日志.
-    expect(rowOf('kafka').text()).toContain('检测通过')
-    expect(rowOf('kafka_app').text()).toContain('检测失败')
-    expect(rowOf('kafka_app').text()).toContain('topic 不存在')
-    // gauss_user brings its schema and database along.
-    expect(rowOf('gauss_schema').text()).toContain('schema-a')
-    expect(rowOf('gauss_schema').text()).toContain('随下级带出')
-    expect(rowOf('gauss_db').text()).toContain('db-a')
-    // Only kafka_app under the bound kafka is offered.
-    await rowOf('kafka_app').findAll('button').find(button => button.text() === '编辑关联')!.trigger('click')
+    expect(rowOf('gauss_db').text()).toContain('检测通过')
+    expect(rowOf('gauss_schema').text()).toContain('检测失败')
+    expect(rowOf('gauss_schema').text()).toContain('schema 不存在')
+    // A resource named before its details were known is 待创建, with what it still needs.
+    expect(rowOf('redis_cluster').text()).toContain('待创建')
+    expect(rowOf('redis_cluster').text()).toContain('redis-cluster-sit15 待补充：主机、端口')
+    // Only schemas under the bound database are offered.
+    await rowOf('gauss_schema').get('[aria-label="编辑关联 gauss_schema"]').trigger('click')
     await flushPromises()
-    rowOf('kafka_app').get('.el-select__wrapper').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    dialog('修改资源绑定').querySelector<HTMLElement>('.el-select__wrapper')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushPromises()
     const offered = [...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].map(item => item.textContent?.trim())
-    expect(offered).toContain('app-a')
-    expect(offered).not.toContain('app-b')
-    await rowOf('kafka_app').findAll('button').find(button => button.text() === '取消')!.trigger('click')
+    expect(offered).toContain('audit')
+    expect(offered).not.toContain('audit_b')
+    expect(dialog('修改资源绑定').textContent).toContain('Schema 属于本单元的数据库')
+    // A new name: typed and confirmed, it goes to the server as a name, which registers it.
+    const input = dialog('修改资源绑定').querySelector<HTMLInputElement>('.el-select__input')!
+    input.value = 'audit_rpt'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
     await flushPromises()
-    // Rebinding kafka drops the kafka_app that belongs to the old kafka.
-    await rowOf('kafka').findAll('button').find(button => button.text() === '编辑关联')!.trigger('click')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
     await flushPromises()
-    rowOf('kafka').get('.el-select__wrapper').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flushPromises()
-    ;[...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent?.trim() === 'kafka-a')!.click()
-    await flushPromises()
-    ;[...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent?.trim() === 'kafka-b')!.click()
-    await flushPromises()
-    await rowOf('kafka').findAll('button').find(button => button.text() === '保存')!.trigger('click')
+    button(dialog('修改资源绑定'), '确定').click()
     await flushPromises()
     expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, bindings: [
-      { resource_id: 53, alias: undefined }, { resource_id: 42, alias: undefined },
+      { resource_id: 51, alias: undefined }, { resource_id: 53, alias: undefined }, { resource_id: 61, alias: undefined },
+      { resource_id: 52, alias: undefined }, { type: 'gauss_schema', name: 'audit_rpt' },
+    ] })
+    // Rebinding the database drops the schema that belongs to the old one; the user (on the database, not a schema) stays.
+    await rowOf('gauss_db').get('[aria-label="编辑关联 gauss_db"]').trigger('click')
+    await flushPromises()
+    dialog('修改资源绑定').querySelector<HTMLElement>('.el-select__wrapper')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent?.trim() === 'erp_db_a')!.click()
+    await flushPromises()
+    ;[...document.body.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent?.trim() === 'erp_db_b')!.click()
+    await flushPromises()
+    button(dialog('修改资源绑定'), '确定').click()
+    await flushPromises()
+    expect(api.put).toHaveBeenLastCalledWith(base + '/units/16', { base_version: 7, bindings: [
+      { resource_id: 53, alias: undefined }, { resource_id: 61, alias: undefined }, { resource_id: 54, alias: undefined },
     ] })
     // Per-row 检测 checks the bound resource as it is now.
     vi.mocked(api.post).mockResolvedValueOnce({ status: 'success' })
-    await rowOf('gauss_user').findAll('button').find(button => button.text() === '检测')!.trigger('click')
+    await rowOf('gauss_user').get('[aria-label="检测 gauss_user"]').trigger('click')
     await flushPromises()
     expect(api.post).toHaveBeenLastCalledWith(base + '/units/16/bindings/53/check', {})
-    // Copy to the other units of the same application only.
-    await wrapper.findAll('.deploy-arch-info button').find(button => button.text().includes('复制到同应用单元'))!.trigger('click')
+    // 维护 fills in the bound resource's details on the spot: the user's password here.
+    await rowOf('gauss_user').get('[aria-label="维护 gauss_user"]').trigger('click')
     await flushPromises()
-    const dialog = document.body.querySelector<HTMLElement>('.el-dialog')!
-    expect(dialog.textContent).toContain('审计单元-b')
-    expect(dialog.textContent).not.toContain('订单单元')
+    expect(api.get).toHaveBeenCalledWith('/api/resources/53')
+    const maintain = dialog('维护资源')
+    const password = [...maintain.querySelectorAll<HTMLInputElement>('input')].find(i => i.getAttribute('aria-label') === '密码')!
+    password.value = 'pw-123'
+    password.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    button(maintain, '保存').click()
+    await flushPromises()
+    expect(api.put).toHaveBeenLastCalledWith('/api/resources/53', { name: 'audit_sit', description: '', base_version: 3, attributes: { user: 'audit_sit', password: 'pw-123' } })
+    // Copy to the other units of the same application only.
+    await wrapper.findAll('.deploy-arch-info-actions button').find(b => b.text().includes('复制到同应用单元'))!.trigger('click')
+    await flushPromises()
+    const copy = dialog('复制部署架构到同应用单元')
+    expect(copy.textContent).toContain('审计单元-b')
+    expect(copy.textContent).not.toContain('订单单元')
     vi.mocked(api.post).mockResolvedValueOnce({ updated: 1, skipped: [] })
-    ;[...dialog.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('复制到 1 个单元'))!.click()
+    ;[...copy.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('复制到 1 个单元'))!.click()
     await flushPromises()
     expect(api.post).toHaveBeenLastCalledWith(base + '/units/16/architecture/copy', { targets: [17], info: true, resources: true })
   } finally { wrapper.unmount() }

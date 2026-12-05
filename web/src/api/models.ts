@@ -59,9 +59,13 @@ export interface BindingResource {
   scope_type: string
   scope_id: number
   version: number
-  /** The parent resource (kafka_app → kafka, gauss_user → gauss_schema → gauss_db). */
+  /** The parent resource (gauss_schema → gauss_db). */
   parent_id?: number | null
   check_status?: string | null
+  /** 添加方式: manual, baseline, deploy_arch (named in 部署架构) … */
+  source?: string
+  /** Labels of required details not filled in yet: a resource named before they were known (待创建). */
+  missing?: string[]
 }
 
 export interface DefaultBinding {

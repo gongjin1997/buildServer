@@ -25,6 +25,8 @@ type BoundResourceInput struct {
 	Alias string
 	Order int
 	Attrs store.Row // key -> {"value": ..., "secret": bool}
+	// Ancestors are the parents and dependencies whose attributes Attrs merges (a schema's database, cluster and user).
+	Ancestors []int64
 }
 
 // DeriveResourceConfig computes the dynamic config keys of ordered service resource bindings
@@ -83,12 +85,38 @@ func DeriveResourceConfig(bindings []BoundResourceInput, unitAttrs store.Row, ex
 	}
 	// Keys and sources follow the reference platform's ConfigValue handlers and HistoryConfigAdapter
 	// (DEPRECATED_KEY_TO_RESOURCE_ATTR_MAP / DEPRECATED_KEY_TO_DU_ATTR_MAP).
+	// One datasource per database binding that no other database binding builds on: a schema bound with its database
+	// and user is one datasource, not three. A Gauss 集群 only supplies the servers, unless it is the only database binding.
+	gaussFamily := func(t string) bool {
+		return t == "gauss_user" || t == "gauss_schema" || t == "gauss_db" || t == "gauss_cluster"
+	}
+	inner, clusterServers, others := map[int64]bool{}, "", false
+	for _, b := range bindings {
+		if b.Type == "gauss_cluster" {
+			if clusterServers == "" {
+				clusterServers = hostPort(b.Attrs, "5432")
+			}
+			continue
+		}
+		if gaussFamily(b.Type) {
+			others = true
+			for _, id := range b.Ancestors {
+				inner[id] = true
+			}
+		}
+	}
 	gaussIndex := 0
 	for _, b := range bindings {
 		src := fmt.Sprintf("资源推导 · %s/%s", b.Type, b.Name)
 		switch b.Type {
 		case "gauss_user", "gauss_schema", "gauss_db", "gauss_cluster":
+			if b.Type == "gauss_cluster" && others || b.Type != "gauss_cluster" && inner[b.ID] {
+				continue
+			}
 			servers := hostPort(b.Attrs, "5432")
+			if servers == "" || strings.HasPrefix(servers, ":") {
+				servers = clusterServers
+			}
 			db := getStr(b.Attrs, "database")
 			schema := getStr(b.Attrs, "schema")
 			user := getStr(b.Attrs, "user")

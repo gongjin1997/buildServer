@@ -264,7 +264,7 @@ func (s *Server) planResourceTransfer(q *Request, tx *sql.Tx, _ transferTarget, 
 			}
 			continue
 		}
-		row.body = store.Row{"name": key.name, "type": typ, "scope_type": key.scope, "scope_id": key.id,
+		row.body = store.Row{"source": "excel", "name": key.name, "type": typ, "scope_type": key.scope, "scope_id": key.id,
 			"description": input.Cells["说明"], "base_version": store.Int(row.current["version"])}
 		if !s.resourceAllowed(q, row.body, true) {
 			row.reject(forbidden())

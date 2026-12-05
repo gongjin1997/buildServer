@@ -209,6 +209,7 @@ func (s *Server) saveConfigTx(ctx context.Context, tx *sql.Tx, id, base, actor i
 func (s *Server) configSet(ctx context.Context, id int64) (store.Row, error) {
 	return s.DB.One(ctx, "SELECT c.*,v.entries,v.number AS version,v.checksum FROM config_sets c LEFT JOIN config_set_versions v ON c.current_version_id=v.id WHERE c.id=$1 AND c.deleted_at IS NULL", id)
 }
+
 // configSetEnvironmentScope limits old config sets (joined as c, with namespaces n and services se) to those that apply
 // to environment $1; platform and project sets only count until the environment has its own isolated configuration.
 const configSetEnvironmentScope = " AND (c.scope_type='platform' OR (c.scope_type='environment' AND c.scope_id=$1) OR (c.scope_type='namespace' AND n.environment_id=$1 AND n.deleted_at IS NULL) OR (c.scope_type='service' AND EXISTS (SELECT 1 FROM namespaces ns WHERE ns.id=se.namespace_id AND ns.environment_id=$1 AND ns.deleted_at IS NULL AND se.deleted_at IS NULL)) OR (c.scope_type='project' AND EXISTS (SELECT 1 FROM project_namespaces pn JOIN namespaces ns ON ns.id=pn.namespace_id WHERE pn.project_id=c.scope_id AND ns.environment_id=$1 AND ns.deleted_at IS NULL)))" +
@@ -533,16 +534,63 @@ func (s *Server) boundResourceInputs(ctx context.Context, sid int64) ([]delivery
 				}
 			}
 		}
+		ancestors := []int64{}
+		for id := range seen {
+			if id != store.Int(pin["resource_id"]) {
+				ancestors = append(ancestors, id)
+			}
+		}
+		// A database user's password may live in the sensitive configuration as gauss_password_<user>, as on the
+		// reference platform, instead of on the user resource.
+		if user := strings.TrimSpace(store.String(store.Object(merged["user"])["value"])); user != "" && sid > 0 && store.String(store.Object(merged["password"])["value"]) == "" &&
+			strings.HasPrefix(store.String(pin["type"]), "gauss_") {
+			cipher, err := s.gaussPasswordCipher(ctx, sid, user)
+			if err != nil {
+				return nil, err
+			}
+			if cipher != "" {
+				merged["password"] = store.Row{"value": cipher, "secret": true}
+			}
+		}
 		out = append(out, delivery.BoundResourceInput{
-			ID:    store.Int(pin["resource_id"]),
-			Type:  store.String(pin["type"]),
-			Name:  store.String(pin["name"]),
-			Alias: store.String(pin["alias"]),
-			Order: idx,
-			Attrs: merged,
+			ID:        store.Int(pin["resource_id"]),
+			Type:      store.String(pin["type"]),
+			Name:      store.String(pin["name"]),
+			Alias:     store.String(pin["alias"]),
+			Order:     idx,
+			Attrs:     merged,
+			Ancestors: ancestors,
 		})
 	}
 	return out, nil
+}
+
+// gaussPasswordCipher reads the encrypted value of the sensitive configuration gauss_password_<user> that applies to a
+// unit: the unit's own value, else its application's, its project's, then the environment's.
+func (s *Server) gaussPasswordCipher(ctx context.Context, sid int64, user string) (string, error) {
+	rows, err := s.DB.Query(ctx, `SELECT c.ciphertext,c.project_id,c.app_id,u.ciphertext AS unit_cipher FROM services s
+ JOIN namespaces n ON n.id=s.namespace_id JOIN environment_catalog c ON c.environment_id=n.environment_id
+ LEFT JOIN unit_config_values u ON u.field_id=c.id AND u.service_id=s.id
+ WHERE s.id=$1 AND c.key_name=$2 AND c.deleted_at IS NULL AND (c.project_id=0 OR c.project_id=s.project_id) AND (c.app_id=0 OR c.app_id=s.app_id)`, sid, "gauss_password_"+user)
+	if err != nil {
+		return "", err
+	}
+	best, rank := "", -1
+	for _, r := range rows {
+		cipher, level := store.String(r["unit_cipher"]), 3
+		if cipher == "" {
+			cipher, level = store.String(r["ciphertext"]), 0
+			if store.Int(r["app_id"]) > 0 {
+				level = 2
+			} else if store.Int(r["project_id"]) > 0 {
+				level = 1
+			}
+		}
+		if cipher != "" && level > rank {
+			best, rank = cipher, level
+		}
+	}
+	return best, nil
 }
 
 func (s *Server) migrationReport(ctx context.Context, id int64) (store.Row, error) {

@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"strings"
 	"testing"
 
 	"swr.local/swr-builder/internal/store"
@@ -81,5 +82,28 @@ func TestDeriveResourceConfigMultiSchemaAndMiddleware(t *testing.T) {
 	}
 	if plain := DeriveResourceConfig(nil, nil, map[string]string{}); len(plain) != 1 || plain[0].Key != "SERVER_PORT" || plain[0].Value != "8003" {
 		t.Fatalf("SERVER_PORT defaults to 8003 without TLS: %#v", plain)
+	}
+}
+
+// A unit binding the reference platform's chain — Gauss 集群, database, user and schema — has one datasource: the
+// schema's, with the cluster's servers, not one per binding.
+func TestDeriveDatasourceFromNamedDatabaseChain(t *testing.T) {
+	val := func(v string) store.Row { return store.Row{"value": v, "secret": false} }
+	cluster := BoundResourceInput{ID: 1, Type: "gauss_cluster", Name: "gauss-cluster-sit15", Attrs: store.Row{"servers": val("10.0.0.5:8000,10.0.0.6:8000")}}
+	db := BoundResourceInput{ID: 2, Type: "gauss_db", Name: "erp_db_sit15", Attrs: store.Row{"database": val("erp_db_sit15"), "port": val("5432")}, Ancestors: []int64{1}}
+	user := BoundResourceInput{ID: 3, Type: "gauss_user", Name: "orders_sit", Attrs: store.Row{"user": val("orders_sit"), "database": val("erp_db_sit15"), "password": store.Row{"value": "enc:v2:fixture", "secret": true}}, Ancestors: []int64{2}}
+	schema := BoundResourceInput{ID: 4, Type: "gauss_schema", Name: "orders", Attrs: store.Row{"schema": val("orders"), "database": val("erp_db_sit15"), "user": val("orders_sit"), "password": store.Row{"value": "enc:v2:fixture", "secret": true}}, Ancestors: []int64{2, 3}}
+	got := map[string]DerivedConfigEntry{}
+	for _, e := range DeriveResourceConfig([]BoundResourceInput{cluster, db, user, schema}, nil, map[string]string{"SERVER_PORT": "8003"}) {
+		got[e.Key] = e
+	}
+	if got["DATASOURCE_URL"].Value != "jdbc:opengauss://10.0.0.5:8000,10.0.0.6:8000/erp_db_sit15?currentSchema=orders" || got["GAUSS_USERNAME"].Value != "orders_sit" ||
+		got["GAUSS_PASSWORD"].Ciphertext != "enc:v2:fixture" || got["GAUSS_IP_PORT"].Value != "10.0.0.5:8000,10.0.0.6:8000" {
+		t.Fatal(got)
+	}
+	for key := range got {
+		if strings.HasSuffix(key, "_1") {
+			t.Fatal("one schema is one datasource", key)
+		}
 	}
 }

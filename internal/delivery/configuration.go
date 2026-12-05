@@ -42,6 +42,10 @@ func init() {
 	}
 }
 
+// RetiredResourceType reports a resource type the deployment configuration no longer uses (Kafka, Kafka 应用 and Nginx
+// since 2026-12-04): new resources of the type are refused, existing records stay readable and removable.
+func RetiredResourceType(typ string) bool { return store.Bool(ResourceTypes[typ]["retired"]) }
+
 // ConfigPolicy names the configuration precedence rules (部署单元显式值 > 环境基础值; no lock since 2026-12-03) that environments and
 // release records follow; an environment whose older overrides still need review carries "review-required".
 const ConfigPolicy = "levels-v1"

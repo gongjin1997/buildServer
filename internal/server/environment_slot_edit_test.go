@@ -30,9 +30,14 @@ func TestEnvironmentBaselineItemLifecycle(t *testing.T) {
 		return out
 	}
 	builtins := slots()
-	// Like the reference platform, the platform presets no image pull secret item.
-	if len(builtins) != 14 || builtins["image_secret"] != nil || builtins["nginx"]["required"] != false || store.Object(builtins["nginx"]["readiness"])["status"] != "optional" || builtins["cluster"]["source"] != "平台预置" {
+	// Like the reference platform, the platform presets no image pull secret item; Kafka and Nginx are not part of the
+	// deployment configuration (2026-12-04).
+	if len(builtins) != 12 || builtins["image_secret"] != nil || builtins["nginx"] != nil || builtins["kafka"] != nil || builtins["redis"]["required"] != false ||
+		store.Object(builtins["redis"]["readiness"])["status"] != "optional" || builtins["cluster"]["source"] != "平台预置" {
 		t.Fatal(builtins)
+	}
+	if code, _, _ := call(t, s, "POST", path, store.Row{"type": "nginx", "required": false}, admin, true); code != 400 {
+		t.Fatalf("a retired type must not be added as a resource item: %d", code)
 	}
 	hit("DELETE", path+"/"+store.String(builtins["cluster"]["id"]), nil, 409)
 	viewer := workspaceUser(t, s, admin, "baseline-viewer", false)
@@ -59,7 +64,7 @@ func TestEnvironmentBaselineItemLifecycle(t *testing.T) {
 	hit("POST", path, store.Row{"type": "redis", "name": "cache", "required": false}, 200)
 	rows := slots()
 	k := "endpoint/orders"
-	if len(rows) != 16 || rows[k]["source"] != "环境自定义" || store.Object(rows[k]["readiness"])["status"] != "missing" || store.Object(rows["redis/cache"]["readiness"])["status"] != "optional" {
+	if len(rows) != 14 || rows[k]["source"] != "环境自定义" || store.Object(rows[k]["readiness"])["status"] != "missing" || store.Object(rows["redis/cache"]["readiness"])["status"] != "optional" {
 		t.Fatal(rows)
 	}
 	hit("DELETE", "/api/environments/"+store.String(other)+"/resource-slots/"+store.String(rows[k]["id"]), nil, 404)

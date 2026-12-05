@@ -189,7 +189,7 @@ func TestCCEUpgradeKeepsUnitsPendingVerification(t *testing.T) {
 	if row["lifecycle_mode"] != lifecycleDraft || attrs["containerType"] != "cce" || attrs["serviceCode"] != "erp" || attrs["appId"] != "unchanged" || unitReleaseBlock(row) == nil {
 		t.Fatal(row)
 	}
-	if _, err := nativeArchitectureCells(map[string]string{"containerType": "cae"}); err == nil {
+	if _, err := cceContainerType("cae"); err == nil {
 		t.Fatal("unsupported architecture workbook accepted")
 	}
 }

@@ -120,6 +120,13 @@ const toolSection = computed(() => tools.value.find((t) => t.key === toolPanel.v
 const section = computed(() => toolPanel.value ? sections.value.find((s) => s.key === toolSection.value)
   : sections.value.find((s) => s.key === route.query.tab) || sections.value[0])
 const sectionTools = computed(() => tools.value.filter((t) => t.section === (section.value?.key ?? toolSection.value)))
+// The numbered steps in order, with the one shown and its neighbours, for the 上一步 / 下一步 bar.
+const stepNav = computed(() => {
+  const steps = sections.value.filter((s) => s.step)
+  const i = steps.findIndex((s) => s.key === section.value?.key)
+  if (i < 0 || toolPanel.value) return undefined
+  return { current: steps[i]!, prev: steps[i - 1], next: steps[i + 1] }
+})
 const panel = computed(() => toolPanel.value || section.value?.panels.find((p) => p.key === route.query.panel)?.key || section.value?.panels[0]?.key)
 // 交付概览 and 资源绑定 are one-screen pages: on a large screen they take exactly the viewport height and scroll inside,
 // so their two columns end together.
@@ -417,6 +424,13 @@ function namespacesUpdated() {
           </section>
         </template>
       </div>
+      <!-- 上一步 / 下一步, as the reference platform's 部署配置 steps; unsaved edits keep their own prompt. -->
+      <footer v-if="stepNav" class="env-step-footer" aria-label="步骤切换">
+        <span class="muted">第 {{ stepNav.current.step }} 步 · {{ stepNav.current.label }}</span>
+        <el-button v-if="stepNav.prev" :title="'上一步：' + stepNav.prev.label" @click="router.push(destination(stepNav.prev.key))">上一步</el-button>
+        <el-button v-if="stepNav.next" type="primary" :title="'下一步：' + stepNav.next.label" @click="router.push(destination(stepNav.next.key))">下一步</el-button>
+        <el-button v-else type="primary" title="回到交付概览" @click="router.push(destination('overview'))">完成</el-button>
+      </footer>
       </section>
     </template>
   </div>

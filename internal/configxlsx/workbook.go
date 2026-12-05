@@ -29,6 +29,8 @@ type Row struct {
 type Sheet struct {
 	Name string
 	Rows []Row
+	// Headers is the data sheet's header row.
+	Headers []string
 	// Reference marks a sheet in the reference platform's export layout (配置、申请或部署架构导出表).
 	Reference bool
 }
@@ -82,10 +84,11 @@ var dropdowns = map[string][]string{
 
 // Write all data as text. Excel must preserve leading zeroes, line breaks and literal '='.
 // DeployArchColumns are the columns of the reference platform's 部署架构 export (sheet DeployArch), in that export's order.
+// Kafka is not part of the deployment configuration (2026-12-04): its two columns are left out, and ignored on import.
 var DeployArchColumns = []string{"productName", "duName", "appId", "containerType", "opAccount",
-	"infrastructure::redis_cluster", "infrastructure::kafka", "infrastructure::ingress_elb", "infrastructure::gauss_cluster",
+	"infrastructure::redis_cluster", "infrastructure::ingress_elb", "infrastructure::gauss_cluster",
 	"infrastructure::etcd", "infrastructure::elb_certificate", "infrastructure::cce_cluster",
-	"application::namespace", "application::kafka_app", "application::gauss_user", "application::gauss_schema", "application::gauss_db"}
+	"application::namespace", "application::gauss_user", "application::gauss_schema", "application::gauss_db"}
 
 // WriteDeployArch writes deployment units in the reference platform's DeployArch layout, so the file round-trips with the reference platform's 覆盖导入.
 func WriteDeployArch(records []map[string]string) ([]byte, error) {
@@ -510,6 +513,7 @@ func Read(data []byte, view string, unit bool) (Sheet, error) {
 		return out, fmt.Errorf("工作簿包含多张匹配「%s」的数据表，请拆分后导入", expected)
 	}
 	headers := selectedHeaders
+	out.Headers = headers
 	rows, err := f.Rows(out.Name)
 	if err != nil {
 		return out, errors.New("无法读取工作表")

@@ -3,7 +3,7 @@ import type { ProductApp } from '@/api/generated'
 import type { CatalogUnit } from '@/api/models'
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Plus, Search } from '@element-plus/icons-vue'
+import { Plus, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, ApiError } from '@/api/http'
 import { useSession } from '@/stores/session'
@@ -224,50 +224,45 @@ function canVerify(unit: CatalogUnit) {
       <el-button link type="primary" @click="reload">重试</el-button>
     </el-alert>
     <template v-if="catalog">
-      <div class="table-toolbar units-toolbar">
-        <div class="filter-bar table-filters">
-          <el-input v-model="search" :prefix-icon="Search" clearable placeholder="搜索项目、应用、单元或命名空间" aria-label="搜索部署单元" />
-          <el-select v-model="lifecycleFilter" clearable placeholder="全部生命周期" aria-label="按生命周期筛选">
-            <el-option v-for="(item, key) in unitLifecycles" :key="key" :value="key" :label="`${item.label}（${counts[key] || 0}）`" />
-          </el-select>
-          <el-checkbox v-if="emptyApps" v-model="showEmptyApps">显示未部署的应用（{{ emptyApps }}）</el-checkbox>
-        </div>
-        <div class="table-actions">
-          <el-button v-if="canRegister" @click="registerOpen = true">登记快照工作负载（{{ snapshot?.creatable }}）</el-button>
-          <el-button v-else-if="pendingSnapshot.length" link type="primary" @click="registerOpen = true">快照工作负载待确认（{{ pendingSnapshot.length }}）</el-button>
-          <div class="env-tool-group">
+      <div class="unit-layout">
+        <aside aria-label="部署配置" class="unit-tree">
+          <div class="unit-tree-tools env-tool-group">
             <EnvironmentConfigTransfer :environment-id="environmentId" view="bindings" target="部署架构表（DeployArch）" export-format="deploy-arch"
               :writable="session.can('service.config', 'service.create')" @applied="reload" />
           </div>
-        </div>
-      </div>
-      <div class="unit-summary" aria-label="生命周期统计">
-        <span>共 <b>{{ units.length }}</b> 个部署单元</span>
-        <span v-for="(item, key) in unitLifecycles" v-show="counts[key]" :key="key"><el-tag size="small" :type="item.type" effect="light">{{ item.label }}</el-tag> {{ counts[key] }}</span>
-      </div>
-      <EmptyState v-if="!groups.length" :title="term || lifecycleFilter ? '没有匹配的部署单元' : '当前环境还没有部署单元'">
-        <el-button v-if="term || lifecycleFilter" link type="primary" @click="search = ''; lifecycleFilter = ''">清除筛选</el-button>
-        <el-button v-else-if="emptyApps" link type="primary" @click="showEmptyApps = true">显示可绑定资源的应用</el-button>
-      </EmptyState>
-      <div v-else class="unit-layout">
-        <aside aria-label="项目与应用" class="unit-tree">
-          <h2>项目与应用</h2>
-          <el-tree ref="tree" class="unit-navigation-tree" aria-label="项目、应用与部署单元" :data="nodes" node-key="id" default-expand-all highlight-current
+          <el-input v-model="search" :prefix-icon="Search" clearable placeholder="搜索应用、部署单元或命名空间" aria-label="搜索部署单元" />
+          <div class="unit-tree-filters">
+            <el-select v-model="lifecycleFilter" clearable placeholder="全部生命周期" aria-label="按生命周期筛选">
+              <el-option v-for="(item, key) in unitLifecycles" :key="key" :value="key" :label="`${item.label}（${counts[key] || 0}）`" />
+            </el-select>
+            <el-checkbox v-if="emptyApps" v-model="showEmptyApps">显示未部署的应用（{{ emptyApps }}）</el-checkbox>
+          </div>
+          <div class="unit-tree-head">
+            <h2>部署配置</h2>
+            <span class="unit-summary" aria-label="生命周期统计">共 <b>{{ units.length }}</b> 个<template v-for="(item, key) in unitLifecycles" :key="key"><template v-if="counts[key]"> · {{ item.label }} {{ counts[key] }}</template></template></span>
+            <el-dropdown v-if="createApp" trigger="click">
+              <el-button link type="primary" :icon="Plus" aria-label="新增部署单元" title="新增部署单元" />
+              <template #dropdown><el-dropdown-menu>
+                <el-dropdown-item @click="router.push(createLink(createApp,'new'))">新增托管单元</el-dropdown-item>
+                <el-dropdown-item @click="router.push(createLink(createApp,'import'))">登记已有工作负载</el-dropdown-item>
+              </el-dropdown-menu></template>
+            </el-dropdown>
+          </div>
+          <el-tree v-if="groups.length" ref="tree" class="unit-navigation-tree" aria-label="项目、应用与部署单元" :data="nodes" node-key="id" default-expand-all highlight-current
             :current-node-key="currentKey" :expand-on-click-node="false" @node-click="selectNode">
             <template #default="{ data }"><span :class="{ 'unit-leaf': data.unit }" :title="data.label">{{ data.label }}</span><small v-if="data.children?.length" class="num">{{ data.children.length }}</small></template>
           </el-tree>
+          <EmptyState v-else :title="term || lifecycleFilter ? '没有匹配的部署单元' : '当前环境还没有部署单元'">
+            <el-button v-if="term || lifecycleFilter" link type="primary" @click="search = ''; lifecycleFilter = ''">清除筛选</el-button>
+            <el-button v-else-if="emptyApps" link type="primary" @click="showEmptyApps = true">显示可绑定资源的应用</el-button>
+          </EmptyState>
+          <el-button v-if="canRegister" link type="primary" class="unit-tree-register" @click="registerOpen = true">登记快照工作负载（{{ snapshot?.creatable }}）</el-button>
+          <el-button v-else-if="pendingSnapshot.length" link type="primary" class="unit-tree-register" @click="registerOpen = true">快照工作负载待确认（{{ pendingSnapshot.length }}）</el-button>
         </aside>
         <section class="unit-pane" :aria-label="activeNode?.label">
           <template v-if="activeNode?.app">
             <header class="unit-pane-head">
               <h2>{{ activeNode.label }}</h2>
-              <el-dropdown v-if="createApp" trigger="click">
-                <el-button :icon="Plus">新增部署单元<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
-                <template #dropdown><el-dropdown-menu>
-                  <el-dropdown-item @click="router.push(createLink(createApp,'new'))">新增托管单元</el-dropdown-item>
-                  <el-dropdown-item @click="router.push(createLink(createApp,'import'))">登记已有工作负载</el-dropdown-item>
-                </el-dropdown-menu></template>
-              </el-dropdown>
             </header>
             <template v-if="activeUnit">
             <div class="unit-instance">
@@ -321,18 +316,21 @@ function canVerify(unit: CatalogUnit) {
 </template>
 
 <style scoped>
-.units-toolbar, .unit-summary, .unit-pane-head, .unit-create, .unit-instance-name { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
-.units-toolbar, .unit-pane-head { justify-content: space-between; }
-.units-toolbar { margin-bottom: 0; }
-.units-toolbar .table-filters > .el-input { width: 300px; }
-.units-toolbar .table-filters > .el-select { width: 180px; }
-.unit-summary { color: var(--hi-text-2); font-size: var(--hi-type-label); }
+.unit-pane-head, .unit-create, .unit-instance-name { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
+.unit-pane-head { justify-content: space-between; }
+.unit-summary { flex: 1 1 auto; min-width: 0; color: var(--hi-text-3); font-size: var(--hi-type-caption); }
 .unit-summary b { color: var(--hi-text-1); font-weight: 600; }
-.unit-layout { display: grid; grid-template-columns: minmax(180px, 24%) minmax(0, 1fr); align-items: start; gap: 16px; }
+.unit-layout { display: grid; grid-template-columns: minmax(220px, 26%) minmax(0, 1fr); align-items: start; gap: 16px; }
 .unit-tree, .unit-pane { min-width: 0; border: 1px solid var(--hi-border); border-radius: var(--hi-radius-sm); }
-.unit-tree { padding: 12px 8px 8px; }
-.unit-pane { display: grid; gap: 14px; padding: 16px 18px; }
-.unit-tree h2 { margin: 0 8px 8px; color: var(--hi-text-2); font-size: var(--hi-type-label); font-weight: 600; }
+.unit-tree { display: grid; gap: 8px; padding: 12px 10px 8px; }
+.unit-tree-tools { display: flex; gap: 8px; }
+.unit-tree-tools :deep(.el-button) { flex: 1 1 0; margin-left: 0; }
+.unit-tree-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.unit-tree-filters .el-select { flex: 1 1 140px; }
+.unit-tree-head { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 0 4px; }
+.unit-tree-register { justify-self: start; }
+.unit-pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px 18px; }
+.unit-tree h2 { margin: 0; color: var(--hi-text-1); font-size: var(--hi-type-label); font-weight: 600; white-space: nowrap; }
 .unit-pane h2 { margin: 0; font-size: var(--hi-type-title); overflow-wrap: anywhere; }
 .unit-create { gap: 6px 18px; font-size: var(--hi-type-label); }
 .unit-instance {

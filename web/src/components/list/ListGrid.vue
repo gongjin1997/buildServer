@@ -18,19 +18,23 @@ const frame = computed(() => scrollbar.value?.wrapRef)
 const { edge } = useScrollEdge(frame)
 
 const selectable = computed(() => list.selection.enabled.value)
+const actionsFirst = computed(() => list.hasActions.value && list.actionsFirst.value)
+const actionTrack = computed(() => ({ min: list.actionWidth.value, size: `${list.actionWidth.value}px` }))
 const tracks = computed(() => [
   ...(selectable.value ? [{ min: 44, size: '44px' }] : []),
   ...(list.showIndex.value ? [{ min: 60, size: '60px' }] : []),
+  ...(actionsFirst.value ? [actionTrack.value] : []),
   ...list.columns.value.map((column) => {
     const min = column.width || column.minWidth || 120
     return { min, size: column.width ? `${column.width}px` : `minmax(${min}px, ${min}fr)` }
   }),
-  ...(list.hasActions.value ? [{ min: list.actionWidth.value, size: `${list.actionWidth.value}px` }] : []),
+  ...(list.hasActions.value && !actionsFirst.value ? [actionTrack.value] : []),
 ])
 const sheet = computed(() => ({
   '--list-columns': tracks.value.map(track => track.size).join(' '),
   '--list-min-width': tracks.value.reduce((sum, track) => sum + track.min, 0) + 'px',
   '--list-index-left': selectable.value ? '44px' : '0px',
+  '--list-actions-left': (selectable.value ? 44 : 0) + (list.showIndex.value ? 60 : 0) + 'px',
 }))
 const skeletonRows = [72, 48, 64, 40, 56, 68]
 
@@ -146,9 +150,10 @@ defineExpose({ focusRow, scrollToTop })
                 @update:model-value="list.selection.toggleAll(!!$event)" />
             </th>
             <th v-if="list.showIndex.value" class="list-cell is-index is-pin-left" role="columnheader" scope="col"><div class="cell">序号</div></th>
+            <th v-if="actionsFirst" class="list-cell is-actions is-first is-pin-left" role="columnheader" scope="col"><div class="cell">操作</div></th>
             <th v-for="column in list.columns.value" :key="column.field" class="list-cell" :class="column.align && 'is-' + column.align"
               role="columnheader" scope="col" :data-field="column.field"><div class="cell is-ellipsis">{{ column.title }}</div></th>
-            <th v-if="list.hasActions.value" class="list-cell is-actions is-pin-right" role="columnheader" scope="col"><div class="cell">操作</div></th>
+            <th v-if="list.hasActions.value && !actionsFirst" class="list-cell is-actions is-pin-right" role="columnheader" scope="col"><div class="cell">操作</div></th>
           </tr>
         </thead>
         <tbody v-if="skeleton" role="rowgroup" aria-hidden="true">
@@ -168,11 +173,14 @@ defineExpose({ focusRow, scrollToTop })
                   :aria-label="'选择第 ' + list.indexOf(position) + ' 行'" @update:model-value="list.selection.toggle(row, !!$event)" />
               </td>
               <td v-if="list.showIndex.value" class="list-cell is-index is-pin-left" role="cell"><div class="cell">{{ list.indexOf(position) }}</div></td>
+              <td v-if="actionsFirst" class="list-cell is-actions is-first is-pin-left" role="cell">
+                <div class="cell"><div class="row-actions" :class="{ 'env-row-actions': list.environment }" :data-record-key="list.keyOf(row)"><ListRowActions :row="row" /></div></div>
+              </td>
               <td v-for="column in list.columns.value" :key="column.field" class="list-cell" :class="column.align && 'is-' + column.align"
                 role="cell" :data-field="column.field">
                 <div class="cell" :class="{ 'is-ellipsis': column.overflowTooltip !== false }"><ListCell :row="row" :column="column" /></div>
               </td>
-              <td v-if="list.hasActions.value" class="list-cell is-actions is-pin-right" role="cell">
+              <td v-if="list.hasActions.value && !actionsFirst" class="list-cell is-actions is-pin-right" role="cell">
                 <div class="cell"><div class="row-actions" :class="{ 'env-row-actions': list.environment }" :data-record-key="list.keyOf(row)"><ListRowActions :row="row" /></div></div>
               </td>
             </tr>
@@ -226,6 +234,9 @@ defineExpose({ focusRow, scrollToTop })
 /* Pinned columns. */
 .list-cell.is-pin-left { position: sticky; left: 0; z-index: 2; }
 .list-cell.is-index.is-pin-left { left: var(--list-index-left); }
+.list-cell.is-actions.is-first.is-pin-left { left: var(--list-actions-left); }
+.list-cell.is-actions.is-first > .cell { padding-inline: 8px; }
+.list-cell.is-actions.is-first .row-actions { justify-content: flex-start; flex-wrap: nowrap; gap: 2px; }
 .list-cell.is-pin-right { position: sticky; right: 0; z-index: 2; }
 .list-cell.is-pin-left::after, .list-cell.is-pin-right::before {
   content: ''; position: absolute; top: 0; bottom: -1px; width: 10px; pointer-events: none; opacity: 0; transition: opacity .15s ease;

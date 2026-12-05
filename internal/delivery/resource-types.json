@@ -100,16 +100,23 @@
     "category": "infrastructure",
     "parent": null,
     "attributes": {
+      "database": {
+        "type": "string",
+        "secret": false,
+        "required": false,
+        "label": "数据库名"
+      },
       "host": {
         "type": "string",
         "secret": false,
-        "required": true,
-        "label": "主机"
+        "required": false,
+        "label": "主机",
+        "hint": "不填时取所属 Gauss 集群的地址"
       },
       "port": {
         "type": "integer",
         "secret": false,
-        "required": true,
+        "required": false,
         "label": "端口",
         "default": 5432,
         "min": 1,
@@ -121,12 +128,6 @@
         "required": false,
         "label": "多节点地址列表",
         "hint": "主备/多 CN 地址，逗号分隔，如 ip1:8000,ip2:8000"
-      },
-      "database": {
-        "type": "string",
-        "secret": false,
-        "required": false,
-        "label": "默认数据库名"
       }
     },
     "exports": [
@@ -192,8 +193,9 @@
       "password": {
         "type": "string",
         "secret": true,
-        "required": true,
-        "label": "密码"
+        "required": false,
+        "label": "密码",
+        "hint": "不填时取敏感配置 gauss_password_用户名"
       }
     },
     "exports": [
@@ -298,7 +300,8 @@
         "key": "KAFKA_BROKERS",
         "value": "{brokers}"
       }
-    ]
+    ],
+    "retired": true
   },
   "mqs": {
     "label": "MQS (RocketMQ)",
@@ -654,7 +657,8 @@
         "key": "KAFKA_PASSWORD",
         "value": "{password}"
       }
-    ]
+    ],
+    "retired": true
   },
   "frontend_elb": {
     "label": "前端 ELB 负载均衡",
@@ -748,7 +752,8 @@
         "label": "代理域名"
       }
     },
-    "exports": []
+    "exports": [],
+    "retired": true
   },
   "log_manager": {
     "label": "日志平台 (LTS/LogManager)",

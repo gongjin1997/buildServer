@@ -29,7 +29,22 @@ func elbDisplayName(typ string) bool {
 	}
 	return false
 }
+
+// gaussResourceName is the name of a database application resource (GaussDB 数据库 / Schema / 用户): the database
+// identifier itself, as the 部署架构 names it (erp_db_uat15, ae, ae_uat; a few site users carry a hyphen).
+var gaussResourceName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_$-]{0,62}$`)
+
+func gaussAppType(typ string) bool {
+	return typ == "gauss_db" || typ == "gauss_schema" || typ == "gauss_user"
+}
+
 func validateResourceName(typ, name string) error {
+	if gaussAppType(typ) {
+		if !gaussResourceName.MatchString(name) {
+			return invalid("数据库、Schema 与用户名称可使用字母、数字、下划线、$ 或连字符，最长 63 位")
+		}
+		return nil
+	}
 	if elbDisplayName(typ) {
 		if !elbResourceName.MatchString(name) {
 			return invalid("ELB 名称可使用 1–253 个文字、数字、空格、括号、点、下划线或连字符")
@@ -137,6 +152,8 @@ func publicResource(r store.Row) store.Row {
 		delete(attrs, "mask_username")
 	}
 	out["attributes"] = attrs
+	// Required details not filled in yet: a resource the 部署架构 named before they were known.
+	out["missing"] = missingResourceAttributes(store.String(r["type"]), store.Object(r["attributes"]))
 	delete(out, "deleted_at")
 	return out
 }
@@ -383,6 +400,9 @@ func (s *Server) resourceRoutes() {
 			if !ok {
 				return nil, invalid("资源类型无效")
 			}
+			if method == "POST" && delivery.RetiredResourceType(typ) {
+				return nil, invalid(store.String(spec["label"]) + " 已不在部署配置中使用，不能新增")
+			}
 			name, e := required(m, "name", 253)
 			if e != nil {
 				return nil, e
@@ -501,9 +521,25 @@ func (s *Server) resourceRoutes() {
 // /api/environments/{id}/checks, and /api/environments/{id}/units/{unit}/bindings/{resource}/check.
 // visible decides whether the caller may see a related (parent or dependency) resource; results about a resource the
 // caller cannot see do not name it or echo its error.
+// ownEndpoint reports a resource that names its own service endpoint. A database named by the 部署架构 has none: it
+// is reached through its Gauss 集群.
+func ownEndpoint(typ string, attrs store.Row) bool {
+	if !delivery.HasEndpointCheck(typ) {
+		return false
+	}
+	if typ == "gauss_db" {
+		return strings.TrimSpace(store.String(attrs["host"])) != "" || strings.TrimSpace(store.String(attrs["servers"])) != ""
+	}
+	return true
+}
+
 func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, version int64, attrs store.Row, pinnedChain []any, visible func(store.Row) bool) (status, message, checkKind string) {
 	rid := store.Int(r["id"])
 	typ := store.String(r["type"])
+	// A resource named before its details were known (the reference platform's 待创建) cannot be checked yet.
+	if missing := missingResourceAttributes(typ, attrs); len(missing) > 0 {
+		return "failed", "待补充：" + strings.Join(missing, "、"), "metadata_only"
+	}
 	if typ == "swr" {
 		if cfg, err := s.connectionAt(ctx, rid, version, registryBuildRead); err == nil {
 			purpose := "拉取"
@@ -523,7 +559,7 @@ func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, vers
 			return "success", probe.Message, "registry_v2"
 		}
 	}
-	if delivery.HasEndpointCheck(typ) {
+	if ownEndpoint(typ, attrs) {
 		if err := delivery.CheckEndpoint(ctx, typ, attrs); err != nil {
 			return "failed", err.Error(), "tcp_endpoint"
 		}
@@ -569,7 +605,7 @@ func (s *Server) verifyRegisteredResource(ctx context.Context, r store.Row, vers
 			continue
 		}
 		ptyp := store.String(parent["type"])
-		if delivery.HasEndpointCheck(ptyp) {
+		if ownEndpoint(ptyp, store.Object(parent["attributes"])) {
 			shown := visible == nil || visible(parent)
 			if err := delivery.CheckEndpoint(ctx, ptyp, store.Object(parent["attributes"])); err != nil {
 				if !shown {

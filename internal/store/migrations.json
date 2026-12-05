@@ -753,5 +753,13 @@
       "DELETE FROM environment_catalog WHERE category='request' AND key_name IN ('APIGW_HOST','DOMAIN_BACKEND') AND project_id=0 AND app_id=0 AND ciphertext IS NULL AND bindings='[]' AND NOT EXISTS (SELECT 1 FROM unit_config_values u WHERE u.field_id=environment_catalog.id) AND deleted_at IS NULL AND (value_text IS NULL OR EXISTS (SELECT 1 FROM environment_catalog c WHERE c.environment_id=environment_catalog.environment_id AND c.category='runtime' AND c.key_name=environment_catalog.key_name AND c.project_id=0 AND c.app_id=0 AND c.deleted_at IS NULL AND c.value_text=environment_catalog.value_text))",
       "DELETE FROM infrastructure_config_keys WHERE resource_type='environment' AND key_name IN ('APIGW_HOST','DOMAIN_BACKEND')"
     ]
+  },
+  {
+    "version": 52,
+    "name": "no-kafka-or-nginx-in-deployment-config",
+    "sql": [
+      "DELETE FROM environment_selections WHERE requirement IN ('kafka','nginx') AND EXISTS (SELECT 1 FROM environment_resource_slots r WHERE r.environment_id=environment_selections.environment_id AND r.requirement=environment_selections.requirement AND r.source='平台预置')",
+      "DELETE FROM environment_resource_slots WHERE requirement IN ('kafka','nginx') AND source='平台预置'"
+    ]
   }
 ]

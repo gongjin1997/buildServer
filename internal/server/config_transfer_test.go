@@ -571,3 +571,97 @@ func TestCatalogCertificateReferenceFollowsUploads(t *testing.T) {
 		t.Fatal("a re-upload did not reach the bound entry")
 	}
 }
+
+// 覆盖导入 of a reference DeployArch sheet: rows of namespaces outside the environment are skipped (the reference platform
+// exports the whole site), image-only (纳管) units take their 部署架构, the database names register like the reference
+// platform's 待创建 resources, a 资源项 KEY binds its linked instance, Kafka columns are ignored, and the unit's other
+// bindings stay.
+func TestDeployArchImportBindsByNameAndSkipsOtherEnvironments(t *testing.T) {
+	s, old, _, cookie, _ := deploymentFixture(t, false)
+	ctx := t.Context()
+	api := func(method, path string, body store.Row) store.Row {
+		t.Helper()
+		code, v, _ := call(t, s, method, path, body, cookie, true)
+		if code != 200 {
+			t.Fatalf("%s %s %d %v", method, path, code, v)
+		}
+		return v
+	}
+	unit, err := s.service(ctx, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := api("POST", "/api/environments", store.Row{"code": "arch-names", "name": "按名称导入", "tier": "test"})["id"]
+	if _, err = s.DB.Exec(ctx, "UPDATE namespaces SET environment_id=$1 WHERE id=$2", env, unit["namespace_id"]); err != nil {
+		t.Fatal(err)
+	}
+	// The unit is image-only (纳管), as all units of the site are.
+	if _, err = s.DB.Exec(ctx, "UPDATE service_revisions SET spec_json=$1 WHERE id=$2", `{"mode":"image_only","target":{"name":"orders","container":"app"}}`, unit["current_revision_id"]); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/environments/" + store.String(env)
+	gauss := api("POST", "/api/resources", store.Row{"name": "gauss-real", "scope_type": "environment", "scope_id": env, "type": "gauss_cluster", "attributes": store.Row{"servers": "10.0.0.5:8000"}})
+	obs := api("POST", "/api/resources", store.Row{"name": "orders-obs", "scope_type": "environment", "scope_id": env, "type": "obs", "attributes": store.Row{"endpoint": "https://obs.test", "access_key": "ak", "secret_key": "sk"}})
+	// The 资源项 KEY of the Gauss cluster is the name the reference sheet uses.
+	if _, err = s.DB.Exec(ctx, "UPDATE environment_resource_slots SET name='gauss-cluster-sit15' WHERE environment_id=$1 AND requirement='gauss_cluster'", env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec(ctx, "INSERT INTO environment_selections(environment_id,requirement,target_type,target_id) VALUES($1,'gauss_cluster','gauss_cluster',$2)", env, gauss["id"]); err != nil {
+		t.Fatal(err)
+	}
+	detail := api("GET", fmt.Sprintf("%s/units/%v", base, old), nil)
+	api("PUT", fmt.Sprintf("%s/units/%v", base, old), store.Row{"base_version": detail["version"], "bindings": []any{store.Row{"resource_id": obs["id"]}}})
+	common := map[string]string{"productName": store.String(unit["app_name"]), "duName": store.String(unit["name"]), "appId": "0505", "containerType": "cce", "opAccount": "op_orders",
+		"infrastructure::kafka": "erp-common15", "application::kafka_app": "orders-kafka", "infrastructure::gauss_cluster": "gauss-cluster-sit15",
+		"infrastructure::cce_cluster": store.String(unit["cluster_name"]), "application::namespace": store.String(unit["namespace_name"]), "application::gauss_db": "erp_db_sit15"}
+	first, second := map[string]string{}, map[string]string{}
+	for k, v := range common {
+		first[k], second[k] = v, v
+	}
+	first["application::gauss_user"], first["application::gauss_schema"] = "orders_sit", "orders"
+	second["application::gauss_user"], second["application::gauss_schema"] = "orders_sit", "orders_rpt"
+	foreign := map[string]string{"productName": "hah", "duName": "hah-ae-accounting", "containerType": "cce", "application::namespace": "erp-hah-sit15", "infrastructure::gauss_cluster": "gauss-cluster-sit15"}
+	data, err := configxlsx.WriteDeployArch([]map[string]string{first, second, foreign})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, preview := uploadTestSheet(t, s, cookie, base+"/config-transfer/preview?view=bindings", data, "")
+	counts := store.Object(preview["counts"])
+	if code != 200 || store.Int(counts["update"]) != 1 || store.Int(counts["skip"]) != 1 || store.Int(counts["error"]) != 0 || !store.Bool(preview["can_apply"]) {
+		t.Fatal("参考平台的部署架构表应可导入：其他命名空间跳过、纳管单元更新", code, preview)
+	}
+	if n, _ := s.DB.One(ctx, "SELECT COUNT(*) AS n FROM resources WHERE type LIKE 'gauss_%' AND type<>'gauss_cluster'"); store.Int(n["n"]) != 0 {
+		t.Fatal("预览不应登记资源", n)
+	}
+	if code, result := uploadTestSheet(t, s, cookie, base+"/config-transfer/apply?view=bindings", data, store.String(preview["token"])); code != 200 {
+		t.Fatal(code, result)
+	}
+	types := map[string][]string{}
+	for _, raw := range store.Array(api("GET", fmt.Sprintf("%s/units/%v", base, old), nil)["bindings"]) {
+		b := store.Object(raw)
+		types[store.String(b["type"])] = append(types[store.String(b["type"])], store.String(b["name"]))
+	}
+	if fmt.Sprint(types["gauss_cluster"]) != "[gauss-real]" || fmt.Sprint(types["gauss_db"]) != "[erp_db_sit15]" || fmt.Sprint(types["gauss_user"]) != "[orders_sit]" ||
+		fmt.Sprint(types["gauss_schema"]) != "[orders orders_rpt]" || fmt.Sprint(types["obs"]) != "[orders-obs]" || types["kafka"] != nil || types["kafka_app"] != nil {
+		t.Fatal("导入应按名称绑定、登记数据库资源、保留其他绑定并忽略 Kafka", types)
+	}
+	// Both schemas belong to the database and use the one user; the database follows the Gauss cluster.
+	rows, err := s.DB.Query(ctx, `SELECT r.name,r.type,r.parent_id,(SELECT MIN(d.dependency_id) FROM resource_dependencies d WHERE d.resource_id=r.id) AS dep
+		FROM resources r WHERE r.scope_id=$1 AND r.scope_type='environment' AND r.type IN ('gauss_db','gauss_user','gauss_schema') ORDER BY r.type,r.name`, env)
+	if err != nil || len(rows) != 4 {
+		t.Fatal(rows, err)
+	}
+	ids := map[string]int64{}
+	for _, r := range rows {
+		ids[store.String(r["name"])] = store.Int(r["dep"])
+	}
+	dbRow, _ := s.DB.One(ctx, "SELECT id FROM resources WHERE name='erp_db_sit15' AND scope_id=$1", env)
+	userRow, _ := s.DB.One(ctx, "SELECT id FROM resources WHERE name='orders_sit' AND scope_id=$1", env)
+	if ids["erp_db_sit15"] != store.Int(gauss["id"]) || ids["orders_sit"] != store.Int(dbRow["id"]) || ids["orders"] != store.Int(userRow["id"]) || ids["orders_rpt"] != store.Int(userRow["id"]) {
+		t.Fatal("数据库应依赖 Gauss 集群，用户依赖数据库，Schema 依赖用户", rows)
+	}
+	// The same sheet again changes nothing.
+	if code, again := uploadTestSheet(t, s, cookie, base+"/config-transfer/preview?view=bindings", data, ""); code != 200 || store.Bool(again["can_apply"]) || store.Int(store.Object(again["counts"])["unchanged"]) != 1 {
+		t.Fatal("重复导入同一份部署架构不应产生变更", code, again)
+	}
+}

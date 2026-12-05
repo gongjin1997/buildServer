@@ -86,7 +86,8 @@ func requirements(raw any, platform string) []requirement {
 	// Platform presets follow the reference platform's resource types: there is no image pull secret item. Workloads reference the
 	// secret named by the deployment parameter image.pull_secret (default-secret, which CCE creates in every
 	// namespace); an environment can still declare image_secret explicitly.
-	for _, t := range []string{"cluster", "namespace", "swr", "elb", "elb_certificate", "nginx", "gauss_cluster", "gauss_db", "redis", "etcd", "kafka", "mqs", "obs", "iam_endpoint"} {
+	// Kafka and Nginx are not part of the deployment configuration (2026-12-04).
+	for _, t := range []string{"cluster", "namespace", "swr", "elb", "elb_certificate", "gauss_cluster", "gauss_db", "redis", "etcd", "mqs", "obs", "iam_endpoint"} {
 		add(t, "", t == "cluster" || t == "namespace")
 	}
 	for _, item := range store.Array(raw) {
