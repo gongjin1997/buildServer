@@ -41,7 +41,7 @@ const { clean, dirty } = useDraft(computed(() => ({bindings:draft.value, needs:n
 
 defineExpose({ dirty })
 
-const appResourceTypes = new Set(['gauss_db', 'gauss_user', 'gauss_schema', 'image_secret', 'namespace', 'kafka_app'])
+const appResourceTypes = new Set(['gauss_db', 'gauss_user', 'gauss_schema', 'image_secret', 'namespace'])
 function typeLabel(type?: string) {
   return type ? definitions.value?.types?.[type]?.label || type : '—'
 }

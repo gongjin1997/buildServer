@@ -120,9 +120,8 @@ it('筛选写入地址并随请求发送；一键检测、批量删除与查看'
   wrapper.unmount()
 })
 
-it('不再使用的资源类型不出现在新增与筛选的选项中，已有资源保留类型', () => {
+it('资源台账不再有的资源类型不出现在新增与筛选的选项中', () => {
   expect(offeredTypes(types).map(([key]) => key)).toEqual(['redis', 'etcd'])
-  expect(offeredTypes(types, 'kafka').map(([key]) => key)).toEqual(['redis', 'etcd', 'kafka'])
   expect(ledgerStateTag({ slot_key: 'kafka', state: 'pending', required: true }).tone).toBe('warning')
   expect(ledgerStateTag({ slot_key: 'kafka', state: 'pending', required: false }).tone).toBe('info')
 })

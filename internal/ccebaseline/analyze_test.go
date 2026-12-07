@@ -590,3 +590,17 @@ func TestSharedFilePropertiesPromotedOnce(t *testing.T) {
 	}
 
 }
+
+// The 资源台账 has no Kafka or Nginx and MQS is MQS (2026-12-07): a snapshot proposes MQS endpoints from MQS keys only
+// and never a Kafka endpoint.
+func TestMiddlewareCandidatesHaveNoKafka(t *testing.T) {
+	for key, want := range map[string]string{
+		"MQS_SERVER": "mqs", "ERP_MQ_SERVER": "mqs", "KAFKA_SERVER": "", "spring.kafka.bootstrap-servers": "",
+		"rocketmq_namesrv": "", "mq.namesrv.addr": "", "REDIS_URL": "redis",
+	} {
+		candidate, ok := detectMiddlewareCandidate(key, "192.0.2.10:9776;192.0.2.11:9776", "custom.properties")
+		if got := candidate.Type; ok != (want != "") || got != want {
+			t.Fatalf("%s: candidate %q (%v), want %q", key, got, ok, want)
+		}
+	}
+}

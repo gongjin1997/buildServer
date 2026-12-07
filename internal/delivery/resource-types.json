@@ -304,62 +304,49 @@
     "retired": true
   },
   "mqs": {
-    "label": "MQS (RocketMQ)",
+    "label": "MQS",
     "category": "infrastructure",
     "parent": null,
     "attributes": {
-      "nameserver": {
-        "type": "string",
-        "secret": false,
-        "required": true,
-        "label": "NameServer 地址"
-      },
       "servers": {
         "type": "string",
         "secret": false,
-        "required": false,
-        "label": "服务地址别名"
+        "required": true,
+        "label": "MQS TCP 地址",
+        "pattern": "[^\\s;:]+:[0-9]{1,5}(?:;[^\\s;:]+:[0-9]{1,5})*",
+        "hint": "IP 或域名:端口，多个用分号隔开，例如 192.0.2.1:8080;192.0.2.2:8080"
       },
       "destination_dc": {
         "type": "string",
         "secret": false,
-        "required": false,
-        "label": "目标数据中心 (DC)"
+        "required": true,
+        "label": "MQS 区域路由",
+        "default": "HCS"
       },
       "destination_zone": {
         "type": "string",
         "secret": false,
-        "required": false,
-        "label": "目标可用区 (Zone)"
-      },
-      "access_key": {
-        "type": "string",
-        "secret": false,
         "required": true,
-        "label": "AccessKey"
-      },
-      "secret_key": {
-        "type": "string",
-        "secret": true,
-        "required": true,
-        "label": "SecretKey"
+        "label": "MQS 区域",
+        "default": "GREEN",
+        "hint": "一般为 GREEN"
       }
     },
     "exports": [
       {
         "kind": "env",
-        "key": "MQS_NAMESERVER",
-        "value": "{nameserver}"
+        "key": "MQS_SERVER",
+        "value": "{servers}"
       },
       {
         "kind": "env",
-        "key": "MQS_ACCESS_KEY",
-        "value": "{access_key}"
+        "key": "ERP_MQ_DESTINATIONDC",
+        "value": "{destination_dc}"
       },
       {
-        "kind": "secret_env",
-        "key": "MQS_SECRET_KEY",
-        "value": "{secret_key}"
+        "kind": "env",
+        "key": "ERPMQ_MQS_DESTINATIONZONE",
+        "value": "{destination_zone}"
       }
     ]
   },

@@ -35,9 +35,9 @@ func TestDeriveResourceConfigMultiSchemaAndMiddleware(t *testing.T) {
 			Attrs: store.Row{"host": store.Row{"value": "10.0.3.30", "secret": false}, "port": store.Row{"value": 6379, "secret": false}},
 		},
 		{
-			ID: 4, Type: "mqs", Name: "rmq",
+			ID: 4, Type: "mqs", Name: "erp-mqs",
 			Attrs: store.Row{
-				"nameserver":       store.Row{"value": "10.0.4.40:9876", "secret": false},
+				"servers":          store.Row{"value": "10.0.4.40:9776;10.0.4.41:9776", "secret": false},
 				"destination_dc":   store.Row{"value": "dc1", "secret": false},
 				"destination_zone": store.Row{"value": "az1", "secret": false},
 			},
@@ -57,7 +57,7 @@ func TestDeriveResourceConfigMultiSchemaAndMiddleware(t *testing.T) {
 		"DATASOURCE_USERNAME":       "core_user",
 		"GAUSS_USERNAME_1":          "rpt_user",
 		"REDIS_URL":                 "10.0.3.30:6379",
-		"MQS_SERVER":                "10.0.4.40:9876",
+		"MQS_SERVER":                "10.0.4.40:9776;10.0.4.41:9776",
 		"ERP_MQ_DESTINATIONDC":      "dc1",
 		"ERPMQ_MQS_DESTINATIONZONE": "az1",
 		"APP_ID":                    "c0000000000000000000000000000055",

@@ -123,7 +123,7 @@ const labels: Record<string, string> = {
 const severityNames: Record<string, string> = { critical: '严重', warning: '警告', info: '提示' }
 const severityText = (value: string) => severityNames[value] || value
 const middlewareNames: Record<string, string> = {
-  gauss_db: 'GaussDB 数据库', redis: 'Redis 缓存', etcd: 'etcd 集群', mqs: 'MQS (RocketMQ)', kafka: 'Kafka',
+  gauss_db: 'GaussDB 数据库', redis: 'Redis 缓存', etcd: 'etcd 集群', mqs: 'MQS',
   obs: 'OBS 对象存储', iam_endpoint: 'IAM 鉴权端点', config_center: '配置中心',
 }
 const middlewareText = (value: string) => middlewareNames[value] || value

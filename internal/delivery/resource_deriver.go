@@ -173,6 +173,7 @@ func DeriveResourceConfig(bindings []BoundResourceInput, unitAttrs store.Row, ex
 			}
 
 		case "mqs":
+			// MQS like the reference platform: servers is the MQS TCP 地址; nameserver held it before 2026-12-07.
 			add(DerivedConfigEntry{Key: "MQS_SERVER", Value: getStr(b.Attrs, "servers", "nameserver"), Source: src})
 			add(DerivedConfigEntry{Key: "ERP_MQ_DESTINATIONDC", Value: getStr(b.Attrs, "destination_dc"), Source: src})
 			add(DerivedConfigEntry{Key: "ERPMQ_MQS_DESTINATIONZONE", Value: getStr(b.Attrs, "destination_zone"), Source: src})

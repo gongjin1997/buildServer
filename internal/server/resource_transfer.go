@@ -248,6 +248,11 @@ func (s *Server) planResourceTransfer(q *Request, tx *sql.Tx, _ transferTarget, 
 			row.reject(invalid("资源类型无效"))
 			continue
 		}
+		if delivery.RetiredResourceType(typ) {
+			// Workbooks from before 2026-12-07 may still list Kafka or Nginx: skipped, the other rows import.
+			row.action, row.notes = "skip", store.String(delivery.ResourceTypes[typ]["label"])+" 不在资源台账中使用"
+			continue
+		}
 		if row.current != nil && row.current["type"] != typ {
 			row.reject(invalid("同一作用域下已有同名的不同类型资源"))
 			continue

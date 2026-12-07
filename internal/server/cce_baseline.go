@@ -39,6 +39,7 @@ func (s *Server) cceBaselineRoutes() {
 		row["plan"], row["result"] = store.Object(row["plan_json"]), store.Object(row["result_json"])
 		result := store.Object(row["result"])
 		result["id"], result["already_applied"] = row["id"], true
+		withoutRetiredCandidates(result)
 		delete(row, "plan_json")
 		delete(row, "result_json")
 		q.W.Header().Set("Cache-Control", "no-store")
@@ -49,6 +50,22 @@ func (s *Server) cceBaselineRoutes() {
 			return s.cceBaseline(q, strings.HasSuffix(q.R.URL.Path, "/apply"))
 		})
 	}
+}
+
+// withoutRetiredCandidates drops the Kafka endpoint candidates that snapshots imported before 2026-12-07 recorded: the
+// 资源台账 has no Kafka or Nginx.
+func withoutRetiredCandidates(result store.Row) {
+	list := store.Array(result["discovered_middleware"])
+	if len(list) == 0 {
+		return
+	}
+	kept := []any{}
+	for _, raw := range list {
+		if !delivery.RetiredResourceType(store.String(store.Object(raw)["type"])) {
+			kept = append(kept, raw)
+		}
+	}
+	result["discovered_middleware"] = kept
 }
 
 func (s *Server) cceBaseline(q *Request, apply bool) (any, error) {
@@ -114,6 +131,7 @@ func (s *Server) cceBaseline(q *Request, apply bool) (any, error) {
 		}
 		result := store.Object(r["result_json"])
 		result["id"], result["already_applied"] = r["id"], true
+		withoutRetiredCandidates(result)
 		return result, nil
 	}
 	if !apply {

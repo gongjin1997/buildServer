@@ -678,6 +678,10 @@ func (s *Server) visibleResources(q *Request) ([]store.Row, error) {
 	}
 	out := []store.Row{}
 	for _, r := range rows {
+		// Kafka and Nginx resources registered before 2026-12-07 are not part of the 资源台账 (and its exports).
+		if delivery.RetiredResourceType(store.String(r["type"])) {
+			continue
+		}
 		if !s.resourceAllowed(q, r, false) || !matchSearch(q, r, "name", "description", "type", "environment_name", "namespace_name") {
 			continue
 		}

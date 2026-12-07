@@ -1,6 +1,6 @@
 # SWR v4 系统设计（产品 · 领域 · 架构 · 业务契约）
 
-> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`52` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-12-04（`20261204.1`：部署配置不再有 Kafka 与 Nginx；部署架构按名称绑定——数据库、Schema、用户直接填写，新名称登记为待创建资源，「维护」就地补充详情；覆盖导入按参考平台处理（其他命名空间跳过、纳管单元可导入）；资源绑定按参考平台布局，每步底部「上一步 / 下一步」，见 §10.2、§10.8、§12.1、ENV-R20–R23）；2026-12-03（`20261203.2`：一个键只在一处——取值顺序「部署单元值 › 项目值 › 环境值 › 公共默认值」，公共默认值移到配置模板，部署单元配置默认不列集群快照、全局配置默认不列无人填写的预置键并带出项目值，`APIGW_HOST` / `DOMAIN_BACKEND` 只在全局配置，环境工具不再藏在 ⋯ 菜单，见 §10.2、§10.3、CFG-R02；菜单改为用户管理与系统管理，见 §11.2；发布审批可设「仅工作时间审批」，见 §8.3、REL-R01；`20261203.1`：全文与产品去除参考平台名称，见 §12.1、REF-R32；没有生产授权看不到生产，见 §1.2、§6.3；授权可改角色与范围、一次授予多个角色，见 §6.5；配置取消锁定、第三步列表与基础设施配置项一致，见 §10.2、§10.3；构建默认全量、交付概览一键检测、发布审批入口，见 §7.1、§10.2、§8.3）；2026-11-29（第三版：`.17` 起按“环境 → 基础设施 → 部署单元 → 配置 → 发布”主线重构环境与单元业务，见 §10.2、§10.9；`.18` 起部署单元在自己的页面完成全部编辑，快照中的工作负载登记为待核验单元，见 §3.5、§10.9、§11.2；`.19` 收口旧审查报告的发布执行与整套接管两组遗留项，见 §8、§3.5、§14.2 OLD-REL-* / OLD-SVC-*；`.20` 部署单元只从环境目录取配置（D-07 落到代码），并收口配置（CFG）与环境（ENV）两组遗留项；`.12`/`.13` 合入向参考平台对齐的主线收敛改动并逐项复核，涉及配置交付模式、部署单元标识、资源派生键、配置治理与当时的台账模式（现已迁至 CCE 待核验），见 §10.8、§14.2 REF-R*；`.14`–`.16` 收口旧审查报告阶段 0 的剩余项、阶段 1 的 6 项 P2 与构建模块全部遗留项，见 §14.2 OLD-*；`.10`/`.11` 系统设置业务与页面重排见 §6.5）
+> **版本**：`4.0.0-dev.1`（交付号形如 `4.0.0-dev.1-YYYYMMDD.N`）· **Schema**：`53` · **适用工程**：`swr-image-builder-v4` · **修订**：2026-12-07（`20261207.1`：资源台账也不再有 Kafka 与 Nginx 网关，MQS 按参考平台只登记 MQS TCP 地址、区域路由与区域，不再按 RocketMQ 登记 NameServer 与访问密钥，见 §10.2、§10.4、§12.1、ENV-R23）；2026-12-04（`20261204.1`：部署配置不再有 Kafka 与 Nginx；部署架构按名称绑定——数据库、Schema、用户直接填写，新名称登记为待创建资源，「维护」就地补充详情；覆盖导入按参考平台处理（其他命名空间跳过、纳管单元可导入）；资源绑定按参考平台布局，每步底部「上一步 / 下一步」，见 §10.2、§10.8、§12.1、ENV-R20–R22、UI-R23）；2026-12-03（`20261203.2`：一个键只在一处——取值顺序「部署单元值 › 项目值 › 环境值 › 公共默认值」，公共默认值移到配置模板，部署单元配置默认不列集群快照、全局配置默认不列无人填写的预置键并带出项目值，`APIGW_HOST` / `DOMAIN_BACKEND` 只在全局配置，环境工具不再藏在 ⋯ 菜单，见 §10.2、§10.3、CFG-R02；菜单改为用户管理与系统管理，见 §11.2；发布审批可设「仅工作时间审批」，见 §8.3、REL-R01；`20261203.1`：全文与产品去除参考平台名称，见 §12.1、REF-R32；没有生产授权看不到生产，见 §1.2、§6.3；授权可改角色与范围、一次授予多个角色，见 §6.5；配置取消锁定、第三步列表与基础设施配置项一致，见 §10.2、§10.3；构建默认全量、交付概览一键检测、发布审批入口，见 §7.1、§10.2、§8.3）；2026-11-29（第三版：`.17` 起按“环境 → 基础设施 → 部署单元 → 配置 → 发布”主线重构环境与单元业务，见 §10.2、§10.9；`.18` 起部署单元在自己的页面完成全部编辑，快照中的工作负载登记为待核验单元，见 §3.5、§10.9、§11.2；`.19` 收口旧审查报告的发布执行与整套接管两组遗留项，见 §8、§3.5、§14.2 OLD-REL-* / OLD-SVC-*；`.20` 部署单元只从环境目录取配置（D-07 落到代码），并收口配置（CFG）与环境（ENV）两组遗留项；`.12`/`.13` 合入向参考平台对齐的主线收敛改动并逐项复核，涉及配置交付模式、部署单元标识、资源派生键、配置治理与当时的台账模式（现已迁至 CCE 待核验），见 §10.8、§14.2 REF-R*；`.14`–`.16` 收口旧审查报告阶段 0 的剩余项、阶段 1 的 6 项 P2 与构建模块全部遗留项，见 §14.2 OLD-*；`.10`/`.11` 系统设置业务与页面重排见 §6.5）
 > **维护约定**：根目录 `/data/swr/DESIGN.md` 与 `/data/swr/swr-image-builder-v4/DESIGN.md` 必须逐字一致。本文与源码冲突时以源码为准并同步修订本文。未完成联调或存在已知缺陷的条目必须如实标注，不得写成已完成。
 > **状态标记**：未加标记的条目均为**已实现**，并已与源码核对。其余标记含义：**【部分】** 已实现但有边界；**【缺口】** 已确认的缺陷或缺失；**【待决策】** 需产品负责人拍板；**【规划】** 目标设计，尚未实现。
 
@@ -113,7 +113,7 @@ v4 独立替代 v2（Python）与 v3，使用独立数据库与数据目录，**
 | 配置交付模式 | CCE 共享配置包；log4j2 通过配置键独立控制（§10.8） | `services.config_delivery_profile`、`environments.config_delivery_profile` |
 | 服务模式 / 生命周期 | `managed`（托管）：平台渲染完整对象；`image_only`（纳管）：已有工作负载，只改镜像；`draft`（待核验）：来自离线快照、尚未在线核验的工作负载，不能发布、接管或参与配置生效（§3.5） | 服务修订 `spec.mode`；`inventory`、`draft` 单独记在 `services.lifecycle_mode` |
 | 发布单 | 对服务的一次变更执行，`kind` 取值为 `deploy` / `rollback` / `restart` / `adopt` / `config` | `deployments` 及 `deployment_*` 子表、`approvals` |
-| 资源 | 外部基础设施登记（20 类，§10.4），可绑定到部署单元 | `resources`、`resource_versions`、`resource_dependencies`、`service_resource_bindings` |
+| 资源 | 外部基础设施登记（在用 17 类，§10.4），可绑定到部署单元 | `resources`、`resource_versions`、`resource_dependencies`、`service_resource_bindings` |
 | 配置项 | 环境目录中的配置定义与值，涵盖申请参数、全局、敏感等（2026-12-03 起配置没有锁定） | `environment_catalog`、`unit_config_values` |
 | 工作负载模板 | 渲染 K8s 对象的模板。内置「标准工作负载」（标准部署包的工作负载结构），可手动新建；环境、应用与部署单元引用模板本身，始终按其最新发布渲染，历史发布只在编辑时查看（§8.2「工作负载模板」） | `workload_templates`（`builtin_key`）、`workload_template_versions` |
 | 配置制品 | ERP properties 制品（`config_global` / `config_secret`）。应用发布的最新一份由其部署单元跟随；部署单元可保存自己的「服务专属配置」并随时恢复跟随（§10.5） | `app_config_artifacts`（`service_id`）、`app_config_artifact_drafts`、`apps.config_artifact_id`、`services.config_artifact_own` |
@@ -787,7 +787,7 @@ stateDiagram-v2
 | 系统配置 · 管控配置 | 最高优先级的全局管控层（如 `services.security.key1–4`、`workKey`，新建环境时随机生成，之后不可修改） | 不再提供（2026-12-03 用户确认不需要锁定）：原「控制配置（锁定）」视图与 `locked` 已取消，旧链接打开全局配置 | 不做 |
 | 系统配置 · 敏感配置 | 数据库口令、认证密钥等 | 系统配置 → 敏感配置（`enc:v2:` 密文，按需审计查看明文） | 已实现 |
 | 系统配置 · 证书配置 | `cacerts`、etcd 证书等 | 系统配置 → 证书配置（证书与挂载引用，无版本，挂载取当前文件） | 已实现 |
-| 部署配置 · 资源绑定 | 部署单元关联基础设施（如 `redis_cluster`、`kafka`、`ingress_elb`、`gauss_cluster`、`etcd`、`elb_certificate`、`cce_cluster`） | 环境 → 资源绑定（项目 → 应用 → 部署单元树，资源按「基础设施 / 应用资源」分类） | 已实现（目录别名见 §10.4） |
+| 部署配置 · 资源绑定 | 部署单元关联基础设施（如 `redis_cluster`、`ingress_elb`、`gauss_cluster`、`etcd`、`elb_certificate`、`cce_cluster`；SWR 不纳入参考平台的 Kafka 与 Nginx） | 环境 → 资源绑定（项目 → 应用 → 部署单元树，资源按「基础设施 / 应用资源」分类） | 已实现（目录别名见 §10.4） |
 
 ### 10.2 环境模型与主线工作区
 - **三级环境**：统一使用开发（`dev`）、测试（`test`）、生产（`prod`），字典由后端经 OpenAPI 生成前端选项。保留历史 `staging` 的审批约束，管理员可以转换级别。命名空间关联环境时继承其级别。
@@ -802,7 +802,7 @@ stateDiagram-v2
     - **按参考平台「资源管理」排列（`20261204.1`）**：筛选一行——资源类型、资源名称、状态（待创建 / 已登记 / 已关联）、添加方式（平台预置、环境预置、手工录入、集群快照、现场铺底、Excel 导入、部署架构）、检测结果状态（未检测 / 检测通过 / 检测失败），即时生效并写入地址（`ledger_state`、`ledger_source`、`ledger_check`），有条件时出现「重置」。工具栏：新增、批量删除（一次确认，逐项走回收站预览与删除，列出未能删除的项与原因）、一键检测（`POST /api/environments/{id}/resources/check`，`{ids}` 检测所选实例，不带时检测整个台账；与单项检测共用检测额度，超出的项返回 `skipped`）、导入、导出、添加资源项；导入集群快照从基础设施步骤条上的「集群快照」进入。表格列：勾选（仅实例）、序号、操作（编辑 / 查看 / 删除 / 检测图标，紧随序号）、资源名称、资源类型、状态、检测结果、添加方式、创建时间、创建人、最后更新时间、最后更新人；所属范围、绑定项目 / 应用移到「查看」弹窗（基本信息、参数——敏感参数只显示是否已填、待补充、服务的资源项与更换关联、绑定、输出配置键与引用）。尚无实例的资源项按 KEY 列出，状态「待创建」，编辑打开资源项弹窗，不可勾选或删除；缺少必填参数的实例同为「待创建」并提示「待补充：…」。`GET /api/environments/{id}/resources` 的行带 `state`、`check`、`source_label`、`missing`、`created_by_name`、`updated_by_name`；新登记的资源记录添加方式（快照导入 `baseline`、Excel 导入 `excel`、部署架构 `deploy_arch`）。停用的资源类型不出现在类型筛选、新增与添加资源项中。基础设施配置项维护环境标识、区域等输入，集群准备记录承载 Namespace / 拉取 Secret 的执行和回执。
     - 已选择的集群连接未完成配置或已停用时，资源项与交付概览给出具体原因（如「集群「开发集群」的连接尚未配置」），不再笼统提示引用失效。
     - **一键检测（2026-12-03）**：交付概览的基础设施卡片列出每个必需资源的结果（如「目标 CCE 集群 · 检测通过 / 未检测 / 检测失败（原因）」「环境命名空间 · 2 / 2 检测通过」），并提供「检测」（需要环境的 `environment.config`）。`POST /api/environments/{id}/checks/run` 检测全部已关联的必需资源与环境的**每一个**命名空间（按命名空间记录为 `namespace:<id>`），与单项检测共用同一探测函数；检测额度按实际访问的端点（一个集群 API 或一个登记资源）计，额度用尽的项返回 `skipped`，第一项就超额时返回 429；审计 `environment.resource.check`（`mode: all`）。命名空间要求只有全部命名空间最近一次检测通过才算通过（否则给出 `x / n`，有失败即失败）；CCE 集群取环境检测与「基础设施 → 集群连接」连接测试中较新的结果（`check_source`）。概览的命名空间卡片列出各命名空间的检测结果与审批要求。
-    - 新环境自动列出目标集群和环境命名空间，另列镜像仓库、入口 ELB、入口证书等供按需配置（2026-12-04 起不再预置 Kafka 与 Nginx 网关：二者不属于部署配置，Schema 52 删除已有环境的这两个平台预置项，资源类型标为停用，不能再新增或添加为资源项，已有记录仍可查看和删除）。与参考平台一样不再预置「镜像拉取 Secret」（Schema 44 删除已有环境的平台预置项）：工作负载引用部署参数 `image.pull_secret`（默认 `default-secret`，CCE 在每个命名空间自动创建，现场 221 处均为此名；参考平台模板为 `pull-image-secret`）。环境仍可显式声明该项，集群准备也仍可创建拉取凭据。已有环境在启动时补齐缺少的清单项。预置可追加要求。全局环境配置权限可通过 `POST /api/environments/{id}/resource-slots` 添加本环境的资源类型、可选实例名称和必需性。必需项进入概览及既有单元依赖检查，按需项单独列出。`DELETE /api/environments/{id}/resource-slots/{slot}` 可移除本环境添加的要求，并保留独立的台账与服务绑定。套用或更换预置保留本地项；同名要求仍被预置声明时继续保留该关联。
+    - 新环境自动列出目标集群和环境命名空间，另列镜像仓库、入口 ELB、入口证书等供按需配置（2026-12-04 起不再预置 Kafka 与 Nginx 网关，二者不属于部署配置；2026-12-07 起资源台账也不再有它们：类型 `kafka`、`kafka_app`、`nginx` 标为停用，不能新增资源或添加为资源项，也不出现在资源类型筛选里；此前登记的这三类资源与环境自加的这类资源项不在资源台账和资源列表中列出、不随导出，导入表中的这类行记为跳过并注明「不在资源台账中使用」；集群快照不再把 `KAFKA_SERVER` 等地址列为端点候选，已导入快照的结果也不再显示；Schema 52 删除平台预置项，Schema 53 删除其余这类资源项、关联选择与资源输出键定义）。与参考平台一样不再预置「镜像拉取 Secret」（Schema 44 删除已有环境的平台预置项）：工作负载引用部署参数 `image.pull_secret`（默认 `default-secret`，CCE 在每个命名空间自动创建，现场 221 处均为此名；参考平台模板为 `pull-image-secret`）。环境仍可显式声明该项，集群准备也仍可创建拉取凭据。已有环境在启动时补齐缺少的清单项。预置可追加要求。全局环境配置权限可通过 `POST /api/environments/{id}/resource-slots` 添加本环境的资源类型、可选实例名称和必需性。必需项进入概览及既有单元依赖检查，按需项单独列出。`DELETE /api/environments/{id}/resource-slots/{slot}` 可移除本环境添加的要求，并保留独立的台账与服务绑定。套用或更换预置保留本地项；同名要求仍被预置声明时继续保留该关联。
     - 台账与交付概览使用同一命名空间范围和有效凭据回执。一个默认检测目标与多个已关联命名空间分别展示。CCE 快照批量导入保留管理员预览、确认、审计，台账提供直接入口。
     - 交付概览的数字取自对应列表：「资源台账」只统计台账会列出的实例（环境与其命名空间范围的资源，以及按类型匹配到环境选择或被本环境单元绑定的平台资源；集群、命名空间的选择另有编号空间，不计入），「已启用全局配置」等于全局配置列表按「已启用」筛选的条数，并直接链接到该筛选。
     - **命名空间关联与默认检测目标**：在「集群与命名空间 → 登记或关联命名空间」可多选同一集群中的候选，`POST /api/environments/{id}/namespaces/batch` 在一个事务内追加关联，保留已有关系。集群中尚未登记的候选还需要集群管理权限并重新校验。资源选择中的「默认检测命名空间」供单目标检测使用；概览按可见关联统计命名空间，多命名空间的镜像拉取凭据按各自当前有效的准备回执计数。每个部署单元仍使用其所属的具体命名空间。
@@ -842,14 +842,14 @@ stateDiagram-v2
 - **D-07（已决策，`.20` 落到代码）**：部署单元的配置只从环境目录解析，旧配置集与结构参数集不参与部署单元的渲染；针对单个部署单元写旧配置集或结构参数返回 `409`。环境、命名空间级的旧配置集仍可编辑，供预置与尚未转为部署单元的服务使用。两套体系同时生效，是“部署配置与参考平台差距大”的主要来源之一。环境「配置工具 → 配置集与文件」已不再提供新增入口，只保留存量编辑；环境绑定服务统一在「系统配置」维护。平台级配置集保留给非环境命名空间，待确认生产无存量依赖后迁移清理（P2-2）。
 
 ### 10.4 资源台账与依赖图谱
-- **20 类注册资源**（`internal/delivery/resource-types.json`；Schema 28 为资源增加 `category`、`source`、`check_status`）：
+- **注册资源类型**（`internal/delivery/resource-types.json`；Schema 28 为资源增加 `category`、`source`、`check_status`）：共 20 类，其中 `kafka`、`kafka_app`、`nginx` 已停用（2026-12-04 退出部署配置，2026-12-07 退出资源台账，见 §10.2），下表只列在用的 17 类：
 
 | 分类 | 资源类型 | 父级 / 依赖 | TCP 探测字段 / 默认端口 |
 | --- | --- | --- | --- |
 | 数据库（GaussDB） | `gauss_cluster`（`user` / `password`、`dba_user` / `dba_password` 可选）、`gauss_db`（可填多节点 `servers`）、`gauss_schema`、`gauss_user` | `gauss_db → gauss_cluster`；`gauss_schema` 父级与依赖为 `gauss_db`，并依赖 `gauss_user`；`gauss_user` 父级为 `gauss_schema`，依赖 `gauss_db` | `gauss_cluster: servers/5432`；`gauss_db: host/5432`（为空时用 `servers`）；下级沿链路穿透 |
-| 缓存与消息 | `redis`、`kafka`、`kafka_app`、`mqs`（可填 `destination_dc` / `destination_zone`） | `kafka_app` 的父级为 `kafka` | `redis: host/6379`、`kafka: brokers/9092`、`mqs: nameserver/9876`（主字段为空时都改用 `servers`） |
+| 缓存与消息 | `redis`、`mqs`（与参考平台 MQS 参数一致：`servers` 即 MQS TCP 地址，「IP 或域名:端口」，多个用分号隔开，必填；`destination_dc` 区域路由默认 `HCS`；`destination_zone` 区域默认 `GREEN`；不再有 RocketMQ 的 NameServer 与访问密钥，2026-12-07 前登记的 `nameserver` 仍作地址读取） | 无 | `redis: host/6379`（为空时用 `servers`）、`mqs: servers`（地址须带端口，缺端口时检测按序号报「缺少端口」） |
 | 入口与网关 | `elb`（可选「共享监听主 Ingress」`listener_master_ingress`，渲染为 `kubernetes.io/elb.listener-master-ingress`，用于与参考平台管理的主 Ingress 共用同一监听）、`frontend_elb` / `backend_elb`（实例 ID、监听端口、域名列表）、`elb_certificate`、`iam_endpoint`（可填 `enterprise`、`project`、`op_account` 与敏感的 `secret`）、`endpoint` | 无 | `iam_endpoint: endpoint/443`、`endpoint: url/443`（各类 ELB 不做直连探测） |
-| 存储、配置与平台 | `obs`、`config_center`、`swr`、`etcd`、`nginx`、`log_manager` | 无 | `obs: endpoint/443`、`config_center: url/443`、`swr: server/443`、`etcd: endpoints/2379`（为空时用 `urls`）、`nginx: servers/80`、`log_manager: endpoint/443` |
+| 存储、配置与平台 | `obs`、`config_center`、`swr`、`etcd`、`log_manager` | 无 | `obs: endpoint/443`、`config_center: url/443`、`swr: server/443`、`etcd: endpoints/2379`（为空时用 `urls`）、`log_manager: endpoint/443` |
 
 - **图谱与探测**：
   - 目录别名：`cce_cluster → cluster`、`ingress_elb → elb`、`redis_cluster → redis`、`iam → iam_endpoint`。
@@ -930,9 +930,9 @@ stateDiagram-v2
 | --- | --- |
 | GaussDB 绑定（每个数据源一组，按绑定顺序，第 N 个加后缀 `_N`；`20261204.1` 起一个数据源是没有其他数据库绑定建立在它之上的那条绑定——单元同时绑定 Gauss 集群、数据库、用户与 Schema 时只算 Schema 这一个；Gauss 集群只提供地址，除非它是唯一的数据库绑定） | `GAUSS_IP_PORT`、`GAUSS_URL`（仅第一个，`jdbc:opengauss://servers/db`，不带 schema）、`DATASOURCE_URL[_N]`（带 `?currentSchema=`；资源链上没有地址时取单元绑定的 Gauss 集群）、`GAUSS_USERNAME[_N]`、`DATASOURCE_USERNAME`（仅第一个）、`GAUSS_PASSWORD[_N]` 与 `DATASOURCE_PASSWORD`（密文；用户资源没有密码时取敏感配置 `gauss_password_<用户名>`） |
 | Redis | `REDIS_URL`、`REDIS_PASSWORD`（密文） |
-| Kafka | `KAFKA_SERVER` |
+| Kafka（仅 2026-12-04 前的存量绑定；部署配置与资源台账已不含 Kafka，`KAFKA_SERVER` 在全局配置维护） | `KAFKA_SERVER` |
 | etcd | `ETCD_URL`、`META_COMP_UIDGENERATOR_SERVERADDRESS`、`META_COMP_LITELOCK_ETCD_SERVERADDRESS` |
-| MQS | `MQS_SERVER`、`ERP_MQ_DESTINATIONDC`、`ERPMQ_MQS_DESTINATIONZONE` |
+| MQS（`MQS_SERVER` 取 MQS TCP 地址 `servers`） | `MQS_SERVER`、`ERP_MQ_DESTINATIONDC`、`ERPMQ_MQS_DESTINATIONZONE` |
 | OBS | `OBS_ENDPOINT`、`OBS_AK`、`OBS_SK` |
 | IAM | `IAM_OP_SECRET` |
 | 部署单元属性 | `APP_ID` / `PROJECT_ID`（取 `appId`）、`IAM_OP_ACCOUNT`（取 `opAccount`） |
@@ -1126,7 +1126,7 @@ stateDiagram-v2
 
 ## 12. 数据架构
 
-### 12.1 Schema 1–52 演进（`internal/store/migrations.json`）
+### 12.1 Schema 1–53 演进（`internal/store/migrations.json`）
 
 | Schema | 迁移标识 | 核心演进 |
 | --- | --- | --- |
@@ -1171,6 +1171,7 @@ stateDiagram-v2
 | 49 | `full-build-by-default` | 默认构建方式改为全量构建：`apps.data` 中 `"default_mode":"incremental"` 改为 `"full"`；新建应用、构建页与引擎缺省同样取全量（§7.1） |
 | 50 | `configuration-without-locks` | 配置不再有锁定：`environment_catalog.locked` 全部置为 `FALSE`（列保留为兼容），结构参数集条目中的 `"locked":true` 改为 `false`；写入接口忽略 `locked`（§10.3） |
 | 52 | `no-kafka-or-nginx-in-deployment-config` | 部署配置不再使用 Kafka 与 Nginx：删除各环境 `kafka`、`nginx` 两个「平台预置」资源项及其实例关联（资源本身保留）；资源类型 `kafka`、`kafka_app`、`nginx` 标为停用，不能再新增或添加为资源项（§10.2） |
+| 53 | `mqs-is-mqs-and-no-kafka-or-nginx-in-resource-ledger` | 资源台账不再有 Kafka 与 Nginx 网关，MQS 按参考平台登记：资源输出键 `MQS_SERVER` 改为取自 `servers`（说明「MQS TCP 地址」），`ERP_MQ_DESTINATIONDC`、`ERPMQ_MQS_DESTINATIONZONE` 说明改为「MQS 区域路由」「MQS 区域」；删除 `kafka`、`kafka_app`、`nginx` 的资源输出键定义，以及各环境这三类资源项（任何来源，KEY 为类型本身或「类型/名称」）和它们的实例关联选择；已登记的这类资源保留在库中但不再列出（§10.2、§10.4） |
 | 51 | `apig-and-backend-domain-are-runtime-keys` | `APIGW_HOST`、`DOMAIN_BACKEND` 只作全局配置：补入公共渲染键（运行时、`application-global.properties`，无默认值）；基础设施配置项中有值而运行时值为空的，值转入运行时行（没有运行时行时新建）；随后删除没有自身密文、绑定与单元覆盖且值已转入（或无值）的同名基础设施配置项行，并删除两键的环境资源申请定义（§10.2、§10.8） |
 | 46 | `grant-limits` | `role_bindings` 增加 `limits` 与 `limits_key`，两个授权唯一索引加入 `limits_key`（§6.3「授权限定」） |
 | 45 | `references-name-the-object` | 绑定与证书挂载不再有版本：清空 `service_resource_bindings` 的 `pinned_version` / `pinned_chain`，证书挂载的 `version_id` 对齐证书当前文件（§10.2） |
@@ -1520,6 +1521,7 @@ Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验�
 | ENV-R20 | P1 | 部署架构的数据库、Schema、用户只能从资源台账已有实例中选，而资源名称不允许下划线，`ae_uat` 这类名称根本登记不了 | §10.2、§10.8 | **已整改（`20261204.1`）**：按参考平台按名称关联，三类数据库资源以数据库标识命名，直接填写即登记（数据库依赖 Gauss 集群、用户依赖数据库、Schema 属于数据库并依赖用户）；用户密码可取敏感配置 `gauss_password_<用户名>`；数据源推导按叶子绑定，一个 Schema 一个数据源 |
 | ENV-R21 | P1 | 资源绑定「覆盖导入」报错：本平台导出的表原样导回，每行都报「请先按接管流程处理仅纳管镜像的服务」；参考平台导出的表每行都报「没有匹配到有权使用的分配」，有任何错误行就不能导入 | §10.2 | **已整改（`20261204.1`）**：纳管单元可导入部署架构；不属于本环境的命名空间记为跳过；按名称绑定并登记新名称，资源项 KEY 与实例名视为同一绑定；只替换表中有的资源列，其他绑定保留；Kafka 列忽略；原样导回为「未变化」 |
 | ENV-R22 | P2 | 部署架构与资源台账里有现场用不到的 Kafka、Nginx | §10.2、§12.1 | **已整改（`20261204.1`）**：部署架构去掉 `kafka`、`kafka_app` 两行与两列，资源台账不再预置 Kafka、Nginx（Schema 52 删除已有环境的预置项），三类资源类型停用 |
+| ENV-R23 | P2 | 资源台账里还能看到 Kafka、Nginx 网关，MQS 显示为「MQS (RocketMQ)」并要求填写 RocketMQ 的 NameServer 与访问密钥 | §10.2、§10.4、§12.1 | **已整改（`20261207.1`）**：资源台账、资源类型筛选、新增与添加资源项都不再有 Kafka、Kafka 应用与 Nginx 网关，此前登记的不再列出或导出，导入时跳过，集群快照不再给出 Kafka 端点候选（Schema 53 清理资源项与输出键定义）；MQS 类型名为「MQS」，按参考平台登记 MQS TCP 地址（带端口、分号分隔）、区域路由（默认 HCS）与区域（默认 GREEN），导出 `MQS_SERVER`、`ERP_MQ_DESTINATIONDC`、`ERPMQ_MQS_DESTINATIONZONE` |
 | UI-R23 | P2 | 部署配置的交互和参考平台差距大 | §10.2 | **已整改（`20261204.1`，持续）**：资源绑定按参考平台布局（左侧覆盖导入 / 导出 / 搜索 / 树与 ＋，右侧两个折叠区，操作列图标在序号之后，「修改资源绑定」弹窗可输入新名称，「维护」就地补参数，待创建状态，总条数）；每个步骤底部「上一步 / 下一步」（最后一步「完成」回到交付概览）；资源台账按参考平台「资源管理」排列（筛选一行、新增 / 批量删除 / 一键检测、图标操作紧随序号、状态 / 检测结果 / 添加方式 / 创建人分列、查看详情，见 §10.2） |
 | CFG-R02 | P1 | 配置参数到处都是、关系不清：环境页头 ⋯ 里藏着公共默认值等参数入口，全局配置几百项、部署单元配置又几百项，`APIGW_HOST` 在全局、部署单元和基础设施配置项里都出现，还另有一份「默认值」 | §10.2、§10.3、§10.8 | **已整改（`20261203.2`）**：取值顺序写明为部署单元值 › 项目值 › 环境值 › 公共默认值，每层只列自己的值——部署单元配置默认不列集群快照、全局配置默认不列无人填写的预置键并带出项目值（均可一键显示），公共默认值移到配置模板全平台一份，`APIGW_HOST` / `DOMAIN_BACKEND` 只在全局配置（Schema 51），环境工具放到所属步骤的页签条上，去掉 ⋯ 菜单 |
 | UI-R22 | P3 | 平台管理菜单零散：访问控制、操作审计、回收站、参数设置各占一个入口 | §11.2 | **已整改（`20261203.2`）**：「访问控制」改名「用户管理」；参数设置、操作审计、回收站合为「系统管理」，页顶页签切换 |
@@ -1548,7 +1550,7 @@ Schema 37 将历史台账单元及标记旧平台的部署单元归入待核验�
 
 环境的配置步骤直接列出全局配置、部署单元配置、敏感配置和证书配置。列表列为配置键、值、状态、描述、分组和操作。环境锁定保留在状态筛选和行编辑中，公共默认、渲染输入和引用规则仍可从环境菜单访问。普通配置、敏感配置使用带版本检查的事务批量保存。证书的分组和描述有独立的元数据版本，批量修改保留文件及挂载固定版本。
 
-基础设施资源清单登记环境可用实例，资源申请参数维护区域、云账号、VDC 和资源空间等输入。迁移 34 使用 SQL 为参数与资源输出键建立公共索引。新建及升级环境补齐缺少的参数，沿用已登记项及其值。Redis、数据库、etcd、Kafka、MQS、OBS、IAM 的公有连接键可以由已关联的环境实例派生至 `application-iac.properties`，敏感键仅供部署单元的 Secret 引用。ELB 与云证书提供 Ingress 字段。实例属性、所需参数和可生成的键分别在资源清单与配置页可查。
+基础设施资源清单登记环境可用实例，资源申请参数维护区域、云账号、VDC 和资源空间等输入。迁移 34 使用 SQL 为参数与资源输出键建立公共索引。新建及升级环境补齐缺少的参数，沿用已登记项及其值。Redis、数据库、etcd、MQS、OBS、IAM 的公有连接键可以由已关联的环境实例派生至 `application-iac.properties`，敏感键仅供部署单元的 Secret 引用。ELB 与云证书提供 Ingress 字段。实例属性、所需参数和可生成的键分别在资源清单与配置页可查。
 
 参考平台的应用配置预置清单、`HistoryConfigAdapter` 和 `DuResourceQueryService` 分别提供资源申请键、资源属性到配置键的映射、以及按环境/产品/DU 和顺序读取绑定的依据。产品树选择 DU 后，可以声明仅本单元需要的资源类型和可选实例名或别名，再绑定实际实例并固定版本（`20261202.4` 起新绑定跟随资源当前版本，显式版本才固定，见 §10.2）。应用模板要求共同参与该单元的就绪检查。环境预选实例只表示环境关联，新建单元及 Excel 导入以明确选择的实例为准。旧绑定保留原实例和版本，镜像纳管单元可登记依赖，实际配置交付遵循其托管模式。
 

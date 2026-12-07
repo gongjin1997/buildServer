@@ -179,18 +179,26 @@ func TestCheckEndpointMultiHostAndLoopbackGuard(t *testing.T) {
 	addr1, addr2 := ln1.Addr().String(), ln2.Addr().String()
 
 	t.Setenv("SWR_ALLOW_LOOPBACK_CHECK", "")
-	if err := CheckEndpoint(context.Background(), "kafka", store.Row{"brokers": addr1}); err == nil || !strings.Contains(err.Error(), "禁止探测") {
+	if err := CheckEndpoint(context.Background(), "mqs", store.Row{"servers": addr1}); err == nil || !strings.Contains(err.Error(), "禁止探测") {
 		t.Fatalf("loopback endpoint must be blocked by default, got %v", err)
 	}
 
 	t.Setenv("SWR_ALLOW_LOOPBACK_CHECK", "true")
-	if err := CheckEndpoint(context.Background(), "kafka", store.Row{"brokers": addr1 + "," + addr2}); err != nil {
+	if err := CheckEndpoint(context.Background(), "mqs", store.Row{"servers": addr1 + ";" + addr2}); err != nil {
 		t.Fatalf("multi-host endpoint check should pass when all listeners are open: %v", err)
+	}
+	// MQS has no default port: an address without one is reported by position before anything is dialed.
+	if err := CheckEndpoint(context.Background(), "mqs", store.Row{"servers": addr1 + ";127.0.0.1"}); err == nil || !strings.Contains(err.Error(), "第 2 个服务端点缺少端口") {
+		t.Fatalf("an MQS address without a port must be reported, got %v", err)
+	}
+	// MQS resources saved before 2026-12-07 kept the address in nameserver.
+	if err := CheckEndpoint(context.Background(), "mqs", store.Row{"nameserver": addr1}); err != nil {
+		t.Fatalf("legacy nameserver address should still be checked: %v", err)
 	}
 
 	_ = ln2.Close()
 	// OLD-REL-19: the failing endpoint is named by position, never by the dialed address.
-	if err := CheckEndpoint(context.Background(), "kafka", store.Row{"brokers": addr1 + "," + addr2}); err == nil || !strings.Contains(err.Error(), "第 2 个") || strings.Contains(err.Error(), addr2) {
+	if err := CheckEndpoint(context.Background(), "mqs", store.Row{"servers": addr1 + ";" + addr2}); err == nil || !strings.Contains(err.Error(), "第 2 个") || strings.Contains(err.Error(), addr2) {
 		t.Fatalf("multi-host endpoint check should report the failing endpoint by position, got %v", err)
 	}
 }

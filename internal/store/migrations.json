@@ -761,5 +761,17 @@
       "DELETE FROM environment_selections WHERE requirement IN ('kafka','nginx') AND EXISTS (SELECT 1 FROM environment_resource_slots r WHERE r.environment_id=environment_selections.environment_id AND r.requirement=environment_selections.requirement AND r.source='平台预置')",
       "DELETE FROM environment_resource_slots WHERE requirement IN ('kafka','nginx') AND source='平台预置'"
     ]
+  },
+  {
+    "version": 53,
+    "name": "mqs-is-mqs-and-no-kafka-or-nginx-in-resource-ledger",
+    "sql": [
+      "UPDATE infrastructure_config_keys SET source_fields='servers',description='MQS TCP 地址' WHERE resource_type='mqs' AND key_name='MQS_SERVER'",
+      "UPDATE infrastructure_config_keys SET description='MQS 区域路由' WHERE resource_type='mqs' AND key_name='ERP_MQ_DESTINATIONDC'",
+      "UPDATE infrastructure_config_keys SET description='MQS 区域' WHERE resource_type='mqs' AND key_name='ERPMQ_MQS_DESTINATIONZONE'",
+      "DELETE FROM infrastructure_config_keys WHERE resource_type IN ('kafka','kafka_app','nginx')",
+      "DELETE FROM environment_selections WHERE requirement IN ('kafka','kafka_app','nginx') OR substr(requirement,1,6) IN ('kafka/','nginx/') OR substr(requirement,1,10)='kafka_app/'",
+      "DELETE FROM environment_resource_slots WHERE requirement IN ('kafka','kafka_app','nginx') OR substr(requirement,1,6) IN ('kafka/','nginx/') OR substr(requirement,1,10)='kafka_app/'"
+    ]
   }
 ]

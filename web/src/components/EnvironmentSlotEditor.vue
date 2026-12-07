@@ -49,7 +49,7 @@ const outputs: Record<string, string> = {
   swr: '容器镜像地址与拉取凭据', elb: 'Ingress 入口注解', elb_certificate: 'Ingress 入口注解',
 }
 const sharedFile = 'application-iac.properties'
-const sharedTypes = ['gauss_cluster', 'gauss_db', 'gauss_schema', 'gauss_user', 'redis', 'kafka', 'kafka_app', 'etcd', 'mqs', 'obs']
+const sharedTypes = ['gauss_cluster', 'gauss_db', 'gauss_schema', 'gauss_user', 'redis', 'etcd', 'mqs', 'obs']
 const view = computed(() => {
   const item = slot.value
   if (!item) return

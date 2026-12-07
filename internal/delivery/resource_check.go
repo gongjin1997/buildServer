@@ -45,13 +45,12 @@ var endpointFields = map[string]struct {
 	"gauss_cluster": {"servers", "", "5432"},
 	"gauss_db":      {"host", "servers", "5432"},
 	"redis":         {"host", "servers", "6379"},
-	"kafka":         {"brokers", "servers", "9092"},
-	"mqs":           {"nameserver", "servers", "9876"},
+	// MQS addresses carry their port (IP 或域名:端口); nameserver is the field of MQS resources saved before 2026-12-07.
+	"mqs":           {"servers", "nameserver", ""},
 	"obs":           {"endpoint", "", "443"},
 	"config_center": {"url", "", "443"},
 	"iam_endpoint":  {"endpoint", "", "443"},
 	"endpoint":      {"url", "", "443"},
-	"nginx":         {"servers", "", "80"},
 	"log_manager":   {"endpoint", "", "443"},
 }
 
@@ -102,6 +101,9 @@ func CheckEndpoint(ctx context.Context, kind string, attributes store.Row) error
 			}
 		} else if h, p, e := net.SplitHostPort(target); e == nil {
 			target, port = h, p
+		}
+		if port == "" {
+			return fmt.Errorf("第 %d 个服务端点缺少端口", index+1)
 		}
 		addresses[index] = net.JoinHostPort(strings.Trim(target, "[]"), port)
 	}

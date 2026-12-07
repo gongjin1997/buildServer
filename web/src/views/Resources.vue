@@ -117,8 +117,8 @@ const session = useSession(),
 // Ledger rows are either a registered instance or a resource item (KEY) that has no instance yet.
 const canEditSlots = computed(() => !!props.environmentId && session.environment(props.environmentId, 'environment.config'))
 const addingSlot = ref(false)
-// New resources and items are offered only of types still in use; a retired type keeps its label on existing rows.
-const typeOptions = computed(() => offeredTypes(types.value as Record<string, ResourceTypeDefinition>, typeFilter.value).map(([value, item]) => ({ value, label: item.label })))
+// New resources, items and the type filter offer only the types the 资源台账 still has (no Kafka, no Nginx).
+const typeOptions = computed(() => offeredTypes(types.value as Record<string, ResourceTypeDefinition>).map(([value, item]) => ({ value, label: item.label })))
 function typeLabel(row: LedgerResource) {
   const type = row.type || ''
   return row.slot_key ? row.readiness?.label || row.type_label || type : (types.value[type] as ResourceTypeDefinition | undefined)?.label || row.type_label || type

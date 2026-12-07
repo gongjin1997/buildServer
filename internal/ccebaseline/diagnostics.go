@@ -243,10 +243,10 @@ func detectMiddlewareCandidate(key, val, src string) (MiddlewareCandidate, bool)
 		resType = "redis"
 	case "etcd_url", "etcd_endpoints":
 		resType = "etcd"
-	case "mqs_server", "rocketmq_namesrv", "erp_mq_server", "mq.namesrv.addr":
+	// MQS is found by its own keys. Kafka and Nginx are not resources of the 资源台账 (2026-12-07), so their
+	// addresses are no candidates.
+	case "mqs_server", "erp_mq_server":
 		resType = "mqs"
-	case "kafka_server", "spring.kafka.bootstrap-servers":
-		resType = "kafka"
 	case "obs_endpoint", "obs_url":
 		resType = "obs"
 	case "iam_host", "iam_endpoint":

@@ -40,13 +40,13 @@ export function editableRequest(data: ResourceRequestState): EnvironmentRequestW
 export interface ResourceTypeDefinition {
   label: string
   attributes: Record<string, { label: string; required?: boolean; secret?: boolean; type?: string }>
-  /** No longer offered for new resources or resource items; existing ones still show. */
+  /** Not part of the 资源台账 any more (Kafka, Kafka 应用, Nginx): never offered, filtered or listed. */
   retired?: boolean
 }
 
-/** The resource types offered for new resources and items: retired ones are left out, except the one in use. */
-export function offeredTypes<T extends object>(types: Record<string, T>, keep?: string): [string, T][] {
-  return Object.entries(types).filter(([key, definition]) => !(definition as { retired?: boolean } | undefined)?.retired || key === keep)
+/** The resource types the 资源台账 offers for new resources and items and in its type filter: retired ones are left out. */
+export function offeredTypes<T extends object>(types: Record<string, T>): [string, T][] {
+  return Object.entries(types).filter(([, definition]) => !(definition as { retired?: boolean } | undefined)?.retired)
 }
 
 export function registrationFields(definition?: ResourceTypeDefinition) {
