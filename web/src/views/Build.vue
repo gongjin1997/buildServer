@@ -8,6 +8,7 @@ import { formatBytes, formatValue } from '@/domain/format'
 import { useBuildCatalog } from '@/composables/useBuildCatalog'
 import { useBuildSubmission } from '@/composables/useBuildSubmission'
 import { useContextQuery } from '@/composables/useWorkspace'
+import { usePageFrame } from '@/composables/usePageFrame'
 import { useSession } from '@/stores/session'
 import PageHeader from '@/components/PageHeader.vue'
 import BuildJobPanel from '@/components/BuildJobPanel.vue'
@@ -16,6 +17,8 @@ import BuildPreviewDialog from '@/components/BuildPreviewDialog.vue'
 
 const route = useRoute()
 const session = useSession()
+// On wide screens the build page takes exactly the frame's height; its two cards scroll inside.
+usePageFrame(() => ({ build: true }))
 const routeContext = useContextQuery()
 const jobId = computed(() => buildSelectionId(route.query.job))
 const catalog = useBuildCatalog({

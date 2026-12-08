@@ -115,7 +115,8 @@ h3 { font-size: var(--hi-type-body); }
   margin-bottom: 6px;
 }
 .el-form-item__error { line-height: 1.4; }
-.el-form-item.is-error:has(.field-help) .el-form-item__error { position: static; width: 100%; }
+// A form item with help text shows its message below the help (Edge/Chrome before 105 lack :has, hence the sibling).
+.el-form-item.is-error :is(.field-help, .has-field-help) ~ .el-form-item__error { position: static; width: 100%; }
 .el-textarea__inner { line-height: 1.65; }
 .form-grid :is(.el-select, .el-input-number, .el-date-editor) { width: 100%; }
 .danger-item { color: var(--hi-p1) !important; }
@@ -175,7 +176,7 @@ h3 { font-size: var(--hi-type-body); }
 .table-toolbar > .table-actions { flex: 0 0 auto; margin-inline-start: auto; }
 @media (min-width: 768px) {
   .table-toolbar > .table-actions { flex-wrap: nowrap; }
-  .table-toolbar:has(.table-actions .el-button--primary) .search-actions .el-button--primary {
+  .table-toolbar.has-primary-action .search-actions .el-button--primary {
     --el-button-bg-color: var(--el-bg-color); --el-button-text-color: var(--el-color-primary);
     --el-button-border-color: var(--el-color-primary-light-5); --el-button-hover-bg-color: var(--el-color-primary-light-9);
     --el-button-hover-text-color: var(--el-color-primary); --el-button-active-text-color: var(--el-color-primary);
@@ -183,7 +184,7 @@ h3 { font-size: var(--hi-type-body); }
   }
 }
 .table-toolbar .table-actions :is(.el-button, a), .row-actions :is(.el-button, a) { white-space: nowrap; }
-.table-toolbar:not(:has(.table-filters > *, .table-actions > *)) { display: none; }
+.table-toolbar.is-empty { display: none; }
 @media (min-width: 768px) and (max-width: 1439px) {
   .table-toolbar { column-gap: 16px; }
   .table-toolbar .table-actions .el-button:not(.is-link) { padding-inline: 11px; }

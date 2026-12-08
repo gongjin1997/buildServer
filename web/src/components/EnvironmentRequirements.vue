@@ -25,9 +25,9 @@ function options(row: LegacyFields) {
 </script>
 <template>
   <p v-if="!visibleItems.length" class="muted">暂无资源要求</p>
-  <ul v-else class="requirements" :class="{ single: !!onlyKey }">
+  <ul v-else class="requirements" :class="{ single: !!onlyKey, 'with-check': canCheck }">
     <li v-for="row in visibleItems" :key="row.key">
-      <div class="requirement-label">
+      <div class="requirement-label" :class="{ 'has-hint': row.key === 'namespace' }">
         <b :title="row.hint">{{ row.label }}</b
         ><small v-if="row.required" class="requirement-required">必需</small>
         <span v-if="row.key === 'namespace'" class="namespace-hint">单选一个作为检测目标，不影响已关联的其他命名空间。</span>
@@ -75,7 +75,7 @@ function options(row: LegacyFields) {
   border-top: 1px solid var(--hi-border-light);
   padding: 12px 0;
 }
-.requirements li:has(.requirement-check) {
+.requirements.with-check li {
   grid-template-columns: minmax(115px, 0.9fr) minmax(130px, 1fr) minmax(115px, 1fr) minmax(100px, 0.7fr);
 }
 .requirement-label,
@@ -111,10 +111,11 @@ function options(row: LegacyFields) {
 /* One item inside its own dialog: the title and status are already shown above the choice. */
 .requirements.single li { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px 0; }
 .requirements.single :is(.requirement-label b, .requirement-required, .requirement-state) { display: none; }
-.requirements.single .requirement-label:not(:has(small:not(.requirement-required), .namespace-hint)) { display: none; }
+/* Only the namespace item keeps its label there, for the hint under it. */
+.requirements.single .requirement-label:not(.has-hint) { display: none; }
 @media (max-width: 850px) {
   .requirements li,
-  .requirements li:has(.requirement-check) {
+  .requirements.with-check li {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 7px;
   }

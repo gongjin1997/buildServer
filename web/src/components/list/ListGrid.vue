@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, shallowRef } from 'vue'
 import type { ScrollbarInstance } from 'element-plus'
+import type { TableColumn } from '@/components/dataTable'
 import { useScrollEdge } from '@/composables/list/useListLayout'
 import { useListContext, type Row } from './context'
-import ListCell from './ListCell'
+import ListCell, { cellEditorMode } from './ListCell'
 import ListRowActions from './ListRowActions'
 import ListRowPanel from './ListRowPanel'
 
@@ -19,6 +20,8 @@ const { edge } = useScrollEdge(frame)
 
 const selectable = computed(() => list.selection.enabled.value)
 const actionsFirst = computed(() => list.hasActions.value && list.actionsFirst.value)
+// The last of the columns pinned to the left casts the shadow while the table scrolls sideways.
+const pinLast = computed(() => actionsFirst.value ? 'actions' : list.showIndex.value ? 'index' : selectable.value ? 'select' : '')
 const actionTrack = computed(() => ({ min: list.actionWidth.value, size: `${list.actionWidth.value}px` }))
 const tracks = computed(() => [
   ...(selectable.value ? [{ min: 44, size: '44px' }] : []),
@@ -95,11 +98,18 @@ function onRowDblclick(event: MouseEvent, row: Row) {
   window.getSelection()?.removeAllRanges()
   void editor.open(row)
 }
+// Cells and rows that hold editors carry classes for their styles: Edge/Chrome before 105 lack the :has selector.
+const cellEditing = (row: Row, column: TableColumn) => !!cellEditorMode(list, row, column)
+function cellChanged(row: Row, column: TableColumn) {
+  return cellEditorMode(list, row, column) === 'batch' && !!list.editor()?.cellDirty(row, column)
+}
 function rowClass(row: Row, position: number) {
   const editor = list.editor()
   return {
     'is-alt': position % 2 === 1,
     'is-editing': !!editor?.isEditing(row),
+    'has-editors': !!editor?.isEditing(row) && list.columns.value.some(column => cellEditing(row, column)),
+    'is-last-with-panel': position === list.rows.value.length - 1 && list.hasPanel(row),
     'is-changed': !!editor?.batch.active.value && editor.rowDirty(row),
     'has-error': !!editor?.rowError(row),
     'is-selected': selectable.value && list.selection.isSelected(row),
@@ -144,13 +154,13 @@ defineExpose({ focusRow, scrollToTop })
       <table class="list-sheet" role="table" :style="sheet" :aria-label="list.label()" :aria-busy="list.loading() || undefined">
         <thead role="rowgroup">
           <tr class="list-head" role="row">
-            <th v-if="selectable" class="list-cell is-select is-pin-left" role="columnheader" scope="col">
+            <th v-if="selectable" class="list-cell is-select is-pin-left" :class="{ 'is-pin-last': pinLast === 'select' }" role="columnheader" scope="col">
               <el-checkbox :model-value="list.selection.all.value" :indeterminate="list.selection.some.value"
                 :disabled="!list.selection.candidates.value.length" aria-label="选择本页全部"
                 @update:model-value="list.selection.toggleAll(!!$event)" />
             </th>
-            <th v-if="list.showIndex.value" class="list-cell is-index is-pin-left" role="columnheader" scope="col"><div class="cell">序号</div></th>
-            <th v-if="actionsFirst" class="list-cell is-actions is-first is-pin-left" role="columnheader" scope="col"><div class="cell">操作</div></th>
+            <th v-if="list.showIndex.value" class="list-cell is-index is-pin-left" :class="{ 'is-pin-last': pinLast === 'index' }" role="columnheader" scope="col"><div class="cell">序号</div></th>
+            <th v-if="actionsFirst" class="list-cell is-actions is-first is-pin-left is-pin-last" role="columnheader" scope="col"><div class="cell">操作</div></th>
             <th v-for="column in list.columns.value" :key="column.field" class="list-cell" :class="column.align && 'is-' + column.align"
               role="columnheader" scope="col" :data-field="column.field"><div class="cell is-ellipsis">{{ column.title }}</div></th>
             <th v-if="list.hasActions.value && !actionsFirst" class="list-cell is-actions is-pin-right" role="columnheader" scope="col"><div class="cell">操作</div></th>
@@ -168,17 +178,17 @@ defineExpose({ focusRow, scrollToTop })
             <tr class="list-row" :class="rowClass(row, position)" role="row" :data-row-key="list.keyOf(row)"
               :tabindex="interactive ? (list.keyOf(row) === current ? 0 : -1) : undefined"
               @keydown="onRowKey($event, row)" @dblclick="onRowDblclick($event, row)" @focusin="active = list.keyOf(row)">
-              <td v-if="selectable" class="list-cell is-select is-pin-left" role="cell">
+              <td v-if="selectable" class="list-cell is-select is-pin-left" :class="{ 'is-pin-last': pinLast === 'select' }" role="cell">
                 <el-checkbox :model-value="list.selection.isSelected(row)" :disabled="!list.selection.canSelect(row)"
                   :aria-label="'选择第 ' + list.indexOf(position) + ' 行'" @update:model-value="list.selection.toggle(row, !!$event)" />
               </td>
-              <td v-if="list.showIndex.value" class="list-cell is-index is-pin-left" role="cell"><div class="cell">{{ list.indexOf(position) }}</div></td>
-              <td v-if="actionsFirst" class="list-cell is-actions is-first is-pin-left" role="cell">
+              <td v-if="list.showIndex.value" class="list-cell is-index is-pin-left" :class="{ 'is-pin-last': pinLast === 'index' }" role="cell"><div class="cell">{{ list.indexOf(position) }}</div></td>
+              <td v-if="actionsFirst" class="list-cell is-actions is-first is-pin-left is-pin-last" role="cell">
                 <div class="cell"><div class="row-actions" :class="{ 'env-row-actions': list.environment }" :data-record-key="list.keyOf(row)"><ListRowActions :row="row" /></div></div>
               </td>
-              <td v-for="column in list.columns.value" :key="column.field" class="list-cell" :class="column.align && 'is-' + column.align"
-                role="cell" :data-field="column.field">
-                <div class="cell" :class="{ 'is-ellipsis': column.overflowTooltip !== false }"><ListCell :row="row" :column="column" /></div>
+              <td v-for="column in list.columns.value" :key="column.field" class="list-cell"
+                :class="[column.align && 'is-' + column.align, { 'is-cell-changed': cellChanged(row, column) }]" role="cell" :data-field="column.field">
+                <div class="cell" :class="{ 'is-ellipsis': column.overflowTooltip !== false, 'has-editor': cellEditing(row, column) }"><ListCell :row="row" :column="column" /></div>
               </td>
               <td v-if="list.hasActions.value && !actionsFirst" class="list-cell is-actions is-pin-right" role="cell">
                 <div class="cell"><div class="row-actions" :class="{ 'env-row-actions': list.environment }" :data-record-key="list.keyOf(row)"><ListRowActions :row="row" /></div></div>
@@ -215,12 +225,12 @@ defineExpose({ focusRow, scrollToTop })
   padding: var(--list-pad-block) 0; border-bottom: 1px solid var(--list-line); background: var(--hi-bg-card);
   font-weight: 400; transition: background-color .15s ease;
 }
-.list-row:last-child > .list-cell, .list-row:has(+ .list-panel-row:last-child) > .list-cell { border-bottom-color: transparent; }
+.list-row:last-child > .list-cell, .list-row.is-last-with-panel > .list-cell { border-bottom-color: transparent; }
 .list-head > .list-cell { background: var(--hi-bg-soft); color: var(--hi-text-2); font-weight: 600; }
 .list-cell > .cell { flex: 1 1 auto; box-sizing: border-box; min-width: 0; padding: 0 12px; overflow-wrap: anywhere; }
 .list-cell > .cell.is-ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* An editor needs its focus ring, its message and room for long values. */
-.list-cell > .cell:has(> .list-edit) { overflow: visible; white-space: normal; }
+.list-cell > .cell.has-editor { overflow: visible; white-space: normal; }
 .list-cell.is-center > .cell { text-align: center; }
 .list-cell.is-right > .cell { text-align: right; }
 .list-cell.is-select { justify-content: center; }
@@ -241,7 +251,7 @@ defineExpose({ focusRow, scrollToTop })
 .list-cell.is-pin-left::after, .list-cell.is-pin-right::before {
   content: ''; position: absolute; top: 0; bottom: -1px; width: 10px; pointer-events: none; opacity: 0; transition: opacity .15s ease;
 }
-.list-cell.is-pin-left:not(:has(+ .is-pin-left))::after { right: -10px; box-shadow: inset 10px 0 10px -10px rgba(16, 24, 40, .12); }
+.list-cell.is-pin-left.is-pin-last::after { right: -10px; box-shadow: inset 10px 0 10px -10px rgba(16, 24, 40, .12); }
 .list-cell.is-pin-right::before { left: -10px; box-shadow: inset -10px 0 10px -10px rgba(16, 24, 40, .12); }
 .list-grid:is([data-scroll="middle"], [data-scroll="end"]) .list-cell.is-pin-left::after { opacity: 1; }
 .list-grid:is([data-scroll="start"], [data-scroll="middle"]) .list-cell.is-pin-right::before { opacity: 1; }
@@ -266,17 +276,17 @@ defineExpose({ focusRow, scrollToTop })
   .list-cell { transition: none; }
 }
 /* Batch mode: a changed cell carries a corner mark, whatever control it holds. */
-.list-cell:has(.list-edit.is-changed) { position: relative; }
-.list-cell:has(.list-edit.is-changed)::before {
+.list-cell.is-cell-changed { position: relative; }
+.list-cell.is-cell-changed::before {
   content: ''; position: absolute; top: 0; left: 0; border: 4px solid transparent;
   border-top-color: var(--el-color-primary); border-left-color: var(--el-color-primary);
 }
 /* A row with cell editors aligns to the top, so a message under one editor does not move the others; text
    beside the editors sits on the line of their content (controls are 32px high, text lines 20px). */
-.list-row.is-editing:has(.list-edit) > .list-cell { align-items: flex-start; }
-.list-row.is-editing:has(.list-edit) > .list-cell > .cell:not(:has(> .list-edit)) { padding-top: 6px; }
-.list-row.is-editing:has(.list-edit) > .list-cell.is-actions > .cell { padding-top: 4px; }
-.list-row.is-editing:has(.list-edit) > .list-cell.is-select { padding-top: calc(var(--list-pad-block) + 6px); }
+.list-row.is-editing.has-editors > .list-cell { align-items: flex-start; }
+.list-row.is-editing.has-editors > .list-cell > .cell:not(.has-editor) { padding-top: 6px; }
+.list-row.is-editing.has-editors > .list-cell.is-actions > .cell { padding-top: 4px; }
+.list-row.is-editing.has-editors > .list-cell.is-select { padding-top: calc(var(--list-pad-block) + 6px); }
 /* The panel under a row keeps to the visible width while the table scrolls sideways. */
 .list-panel-row, .list-panel-cell { display: block; }
 .list-panel-cell { padding: 0; border-bottom: 1px solid var(--list-line); background: var(--hi-bg-soft); }

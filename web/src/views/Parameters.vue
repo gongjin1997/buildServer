@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cloneData } from '@/domain/clone'
 import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -72,7 +73,7 @@ async function load() {
     const data = await api.get<LegacyFields>('/api/parameters', { scope_type, scope_id }, signal)
     if (!signal.aborted) {
       draft.value = data
-      savedSnapshot.value = structuredClone(data)
+      savedSnapshot.value = cloneData(data)
       clean()
       ready.value = true
     }
@@ -83,7 +84,7 @@ async function load() {
   }
 }
 function resetDraft() {
-  draft.value = structuredClone(savedSnapshot.value)
+  draft.value = cloneData(savedSnapshot.value)
   clean()
 }
 async function refresh() {

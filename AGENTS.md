@@ -4,6 +4,7 @@
 
 - 仅修改本目录；相邻所有工程为只读参考，根 DESIGN.md 是授权例外。
 - 前端在 web/src，npm 锁文件；禁止 Vben、Ant Design Vue、VXE。产物 web/dist。
+- 前端须在 Chromium 内核 88 及以上的 Edge / Chrome 里可用（现场有较旧的 Edge）：不用 `:has()`、`URLSearchParams.size`、`structuredClone` 等新特性，`dvh` 由构建补 `vh` 回退，`at` 等内置方法见 `src/polyfills.ts`；`tests/browser-compat.test.ts` 守护。
 - API / 业务 / Store / 外部适配分层；PostgreSQL 与 openGauss 公共 SQL。
 - Cookie 会话 swr_v4_session、CSRF、范围权限、幂等、审批分离与 fencing 不得省略。
 - 取值顺序：部署单元值 › 项目值 › 环境值 › 公共默认值，每个键在每层最多一处（部署单元列表不列集群快照，全局列表每键一行并带出项目值，公共默认值只在配置模板）；配置没有锁定（2026-12-03 起取消）。旧配置集的 global 代表强制层级。托管预览和发布共用解析器。

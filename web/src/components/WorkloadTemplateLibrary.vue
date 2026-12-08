@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cloneData } from '@/domain/clone'
 import { computed, provide, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
@@ -84,7 +85,7 @@ async function reload() {
 watch(() => props.environmentId, reload, { immediate: true })
 defineExpose({ reload })
 function fill(definition?: TemplateDefinition) {
-  const data = structuredClone(definition ?? { parameters: [], objects: [] })
+  const data = cloneData(definition ?? { parameters: [], objects: [] })
   draft.value = { ...data, parameters: data.parameters || [], objects: data.objects || [] }
   activeObject.value = Math.max(0, draft.value.objects.findIndex((item) => item.base === 'workload'))
   editorTab.value = 'fields'

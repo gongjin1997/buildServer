@@ -10,6 +10,7 @@ import { useSession } from '@/stores/session'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { editorReturnLabel } from '@/composables/useEditorPages'
 import { environmentIdentityKey } from '@/composables/environmentIdentity'
+import { usePageFrame } from '@/composables/usePageFrame'
 import { confirmAction } from '@/composables/workflow'
 import { configDeliveryLabel, platformName } from '@/domain/environment'
 import { errorMessage, formatValue } from '@/domain/format'
@@ -131,6 +132,7 @@ const panel = computed(() => toolPanel.value || section.value?.panels.find((p) =
 // 交付概览 and 资源绑定 are one-screen pages: on a large screen they take exactly the viewport height and scroll inside,
 // so their two columns end together.
 const fillsViewport = computed(() => !!env.value && !toolPanel.value && (section.value?.key === 'overview' || panel.value === 'units'))
+usePageFrame(() => ({ environment: true, fill: fillsViewport.value }))
 const visiblePanels = computed(() => {
   const panels: Panel[] = section.value?.panels || []
   return panels.filter(p => !p.parent || !panels.some(other => other.key === p.parent))

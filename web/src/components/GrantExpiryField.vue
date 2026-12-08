@@ -36,7 +36,7 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <div class="grant-expiry">
+  <div class="grant-expiry has-field-help">
     <el-radio-group v-model="choice" :disabled="disabled" aria-label="有效期">
       <el-radio-button v-for="preset in presets" :key="preset.value" :value="preset.value">{{ preset.label }}</el-radio-button>
     </el-radio-group>

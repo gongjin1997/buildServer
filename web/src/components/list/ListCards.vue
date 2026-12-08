@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { TableColumn } from '@/components/dataTable'
 import { useListContext, type Row } from './context'
-import ListCell from './ListCell'
+import ListCell, { cellEditorMode } from './ListCell'
 import ListRowActions from './ListRowActions'
 import ListRowPanel from './ListRowPanel'
 
@@ -47,7 +47,7 @@ function onKey(event: KeyboardEvent, row: Row) {
         :disabled="!list.selection.canSelect(row)" :aria-label="'选择第 ' + list.indexOf(position) + ' 条'"
         @update:model-value="list.selection.toggle(row, !!$event)">选择</el-checkbox>
       <dl>
-        <div v-for="column in cardColumns(row)" :key="column.field" :data-field="column.field">
+        <div v-for="column in cardColumns(row)" :key="column.field" :class="{ 'has-editor': !!cellEditorMode(list, row, column) }" :data-field="column.field">
           <dt>{{ column.title }}</dt>
           <dd><ListCell :row="row" :column="column" /></dd>
         </div>
@@ -71,7 +71,7 @@ function onKey(event: KeyboardEvent, row: Row) {
 .mobile-record.editing-record { border-color: var(--el-color-primary-light-5); background: var(--hi-bg-hover); }
 .mobile-record.is-selected { background: var(--el-color-primary-light-9); }
 /* An editor takes the whole width of the card. */
-.mobile-record.editing-record dl > div, .mobile-record dl > div:has(.list-edit), .mobile-record [data-field="value"] { grid-column: 1 / -1; }
+.mobile-record.editing-record dl > div, .mobile-record dl > div.has-editor, .mobile-record [data-field="value"] { grid-column: 1 / -1; }
 .mobile-record dd :deep(.el-input), .mobile-record dd :deep(.el-select) { min-width: 0; max-width: 100%; }
 .mobile-record.is-fresh { animation: record-fresh-card 2.6s ease-out; }
 @keyframes record-fresh-card {

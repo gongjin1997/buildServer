@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onScopeDispose, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
 import { ArrowDown, Close } from '@element-plus/icons-vue'
 import { environmentIdentityKey } from '@/composables/environmentIdentity'
 
@@ -38,12 +38,31 @@ function reset() {
   clearTimeout(timer)
   emit('reset')
 }
+// How many conditions the page put in, and whether a keyword box leads them: the layout depends on it. It is read
+// from the rendered fields and kept on data attributes (Edge/Chrome before 105 lack the :has selector).
+const fieldsElement = ref<HTMLElement>()
+const shape = reactive({ count: 0, keywordFirst: false })
+function readFields() {
+  const element = fieldsElement.value
+  if (!element) return
+  shape.count = element.children.length
+  shape.keywordFirst = !!element.firstElementChild?.classList.contains('search-keyword')
+}
+let fieldsWatch: MutationObserver | undefined
+onMounted(() => {
+  readFields()
+  if (!fieldsElement.value) return
+  fieldsWatch = new MutationObserver(readFields)
+  fieldsWatch.observe(fieldsElement.value, { childList: true, attributes: true, attributeFilter: ['class'], subtree: false })
+})
+onBeforeUnmount(() => fieldsWatch?.disconnect())
 </script>
 
 <template>
   <form class="search-form" :class="{ 'is-inline': isInline }" role="search" :aria-label="label" @submit.prevent="submit">
-    <div class="search-layout" :data-compact="expandable && !expanded">
-      <div class="search-fields"><slot :expanded="expanded" /></div>
+    <div class="search-layout" :class="{ 'has-more': expandable }" :data-compact="expandable && !expanded" :data-fields="shape.count"
+      :data-keyword-first="shape.keywordFirst || undefined">
+      <div ref="fieldsElement" class="search-fields"><slot :expanded="expanded" /></div>
       <div class="search-actions">
         <button v-if="expandable" type="button" class="search-more" :aria-expanded="expanded" @click="expanded = !expanded">
           {{ expanded ? '收起条件' : '更多条件' }}<span v-if="!expanded && hiddenConditions">（{{ hiddenConditions }}）</span>
@@ -68,8 +87,8 @@ function reset() {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 154px), 1fr));
   align-items: end; gap: 10px 12px; min-width: 0;
 }
-.search-layout:where(:has(.search-fields > :last-child:nth-child(2))) { max-width: 660px; }
-.search-layout:where(:has(.search-fields > :last-child:nth-child(3))) { max-width: 960px; }
+.search-layout:where([data-fields="2"]) { max-width: 660px; }
+.search-layout:where([data-fields="3"]) { max-width: 960px; }
 .search-fields > :deep(*) { display: grid; min-width: 0; gap: 5px; color: var(--hi-text-2); font-size: var(--hi-type-label); }
 .search-fields :deep(:is(.el-input, .el-select)) { width: 100%; min-width: 0; }
 .search-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
@@ -79,10 +98,10 @@ function reset() {
   border: 0; padding: 0 4px; color: var(--el-color-primary); background: transparent; font: inherit; white-space: nowrap;
 }
 .search-more[aria-expanded=true] .el-icon { transform: rotate(180deg); }
-.search-layout:where(:has(> .search-fields > :only-child)) {
+.search-layout:where([data-fields="1"]) {
   grid-template-columns: minmax(150px, 300px) max-content; justify-content: start;
 }
-.search-layout:has(> .search-fields > .search-keyword:only-child) :deep(.keyword-label) {
+.search-layout[data-fields="1"][data-keyword-first] :deep(.keyword-label) {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
 }
 @container search (max-width: 780px) {
@@ -96,25 +115,25 @@ function reset() {
   .search-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .search-fields :deep(.search-keyword) { grid-column: 1/-1; }
   .search-more { margin-right: auto; }
-  .search-layout:where(:has(> .search-fields > :only-child)) { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-  .search-fields:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  .search-layout:where([data-fields="1"]) { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .search-layout[data-fields="1"] > .search-fields { grid-template-columns: minmax(0, 1fr); }
 }
 @container search (max-width: 455px) {
-  .search-layout:has(.search-more) { grid-template-columns: minmax(0, 1fr); }
+  .search-layout.has-more { grid-template-columns: minmax(0, 1fr); }
 }
 @container search (max-width: 280px) {
-  .search-layout:where(:has(> .search-fields > :only-child)), .search-fields { grid-template-columns: minmax(0, 1fr); }
+  .search-layout:where([data-fields="1"]), .search-fields { grid-template-columns: minmax(0, 1fr); }
   .search-actions { flex-wrap: wrap; }
 }
 /* The table reserves its right edge for business actions. Typical PC filters stay on the same baseline. */
 @media (min-width: 768px) {
   @container search (min-width: 390px) {
     .search-layout { grid-template-columns: minmax(0, 1fr) max-content; gap: 10px; }
-    .search-fields:has(> :last-child:nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .search-fields:has(> :last-child:nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .search-layout[data-fields="2"] > .search-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .search-layout[data-fields="3"] > .search-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     /* A leading keyword box holds free text, so it gets more room than the selects beside it. */
-    .search-fields:has(> .search-keyword:first-child):has(> :last-child:nth-child(2)) { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
-    .search-fields:has(> .search-keyword:first-child):has(> :last-child:nth-child(3)) { grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr)); }
+    .search-layout[data-fields="2"][data-keyword-first] > .search-fields { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+    .search-layout[data-fields="3"][data-keyword-first] > .search-fields { grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr)); }
   }
 }
 @media (max-width: 767px) {
@@ -143,11 +162,11 @@ function reset() {
 }
 @media (min-width: 768px) {
   @container search (min-width: 250px) and (max-width: 540px) {
-    .search-layout:has(> .search-fields > :last-child:nth-child(2)) {
+    .search-layout[data-fields="2"] {
       grid-template-columns: minmax(0, 1fr) max-content; gap: 8px;
     }
-    .search-fields:has(> :last-child:nth-child(2)) :deep(.search-keyword) { grid-column: auto; }
-    .search-fields:has(> :last-child:nth-child(2)) {
+    .search-layout[data-fields="2"] > .search-fields :deep(.search-keyword) { grid-column: auto; }
+    .search-layout[data-fields="2"] > .search-fields {
       grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 7px;
     }
     .search-actions { flex-wrap: nowrap; }

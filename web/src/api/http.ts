@@ -90,7 +90,10 @@ function withQuery(path: string, params: Query) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params))
     if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
-  return query.size ? `${path}?${query}` : path;
+  // Not the size property: URLSearchParams only has it from Chrome/Edge 113, and in older Edge every request went
+  // out without its parameters.
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
 }
 const httpMethods = {
   get: <T = unknown>(path: string, params: Query = {}, signal?: AbortSignal, timeoutMs?: number) =>

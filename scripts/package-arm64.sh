@@ -60,7 +60,8 @@ for s in common.sh update.sh rollback.sh reset.sh; do
 done
 printf '%s\n' "$commit" > "$release/COMMIT"
 go build -buildvcs=false -mod=readonly -trimpath -ldflags="$ldflags" -o "$work/swrctl" ./cmd/swrctl
-cp -r web/{index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,src} "$work/frontend/"
+cp -r web/{index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts,src,public} "$work/frontend/"
+mkdir -p "$work/frontend/scripts" && cp web/scripts/viewport-unit-fallback.mjs "$work/frontend/scripts/"
 (cd "$work/frontend" && npm ci --prefer-offline --no-audit --no-fund && npm run build -- --outDir "$release/web/dist")
 [[ -d $sql ]] || { echo "缺少 SQL 目录 $sql" >&2; exit 1; }
 while IFS= read -r -d '' f; do

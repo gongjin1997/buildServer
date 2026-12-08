@@ -75,7 +75,7 @@
 // One-screen pages (交付概览, 资源绑定) take the viewport height: their two columns share it, end together and
 // scroll inside. The selectors outrank the components' scoped rules on purpose (load order differs dev vs prod).
 @media (min-width: 1280px) and (min-height: 640px) {
-  .page-frame:has(> .environment-workspace.fill-viewport) { height: 100%; }
+  .page-frame.is-fill { height: 100%; }
   .page-frame > .stack.environment-workspace.fill-viewport { flex: 1 1 0; min-height: 0; }
   .environment-workspace.fill-viewport > .env-work-surface { flex: 1 1 0; min-height: 0; }
   .environment-workspace.fill-viewport > .env-work-surface > .environment-panel { flex: 1 1 0; min-height: 0; }

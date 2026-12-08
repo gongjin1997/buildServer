@@ -1,3 +1,5 @@
+// First: built-ins that older Edge/Chrome lack (see polyfills.ts).
+import './polyfills'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import 'element-plus/theme-chalk/base.css'

@@ -9,6 +9,7 @@ import MenuIcon from '@/components/MenuIcon.vue'
 import WorkspaceSearch from '@/components/WorkspaceSearch.vue'
 import { provideEditorPages } from '@/composables/useEditorPages'
 import { useContentScroll } from '@/composables/useContentScroll'
+import { pageFrame } from '@/composables/usePageFrame'
 import { ElMessage } from 'element-plus'
 import { canOpenPage, visibleMenu, environmentEntry, environmentTools } from '@/domain/navigation'
 import { errorMessage } from '@/domain/format'
@@ -221,7 +222,8 @@ onMounted(() => {
         </div>
       </header>
       <main ref="content" class="content" id="main" tabindex="-1">
-        <div v-show="!editorActive" class="page-frame">
+        <div v-show="!editorActive" class="page-frame"
+          :class="{ 'is-environment': pageFrame.environment, 'is-fill': pageFrame.fill, 'is-build': pageFrame.build }">
           <nav v-for="level in familyNavigation" :key="level.label" ref="familyTabs" class="family-links" :aria-label="level.label">
             <RouterLink v-for="link in level.links" :key="link.path" :to="link.path" :aria-current="link.active ? 'page' : undefined">{{ link.title }}</RouterLink>
           </nav>
@@ -453,7 +455,7 @@ onMounted(() => {
 }
 .page-frame > .family-links { margin-bottom: var(--hi-gap); }
 @media (min-width: 768px) {
-  .page-frame:has(> .environment-workspace) { padding: 12px 16px; }
+  .page-frame.is-environment { padding: 12px 16px; }
 }
 .page-frame > :deep(.stack), .page-frame > :deep(.task-wizard), .edit-frame > :deep(.page-editor) {
   flex: 1 0 auto;
@@ -498,7 +500,7 @@ onMounted(() => {
   .shell-header > .workspace-search { max-width: 225px; min-width: 140px; }
 }
 @media (min-width: 1101px) {
-  .page-frame:has(.build-page) {
+  .page-frame.is-build {
     height: 100%;
     min-height: 0;
   }

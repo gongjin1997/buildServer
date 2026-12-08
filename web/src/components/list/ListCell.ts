@@ -3,9 +3,20 @@ import type { TableColumn } from '@/components/dataTable'
 import { formatValue } from '@/domain/format'
 import StatusTag from '@/components/StatusTag.vue'
 import ListEditorField from './ListEditorField.vue'
-import { useListContext, type Row } from './context'
+import { useListContext, type ListContext, type Row } from './context'
 
 let errorSeq = 0
+
+/**
+ * The edit mode in which a cell shows its column's editor (the row is being edited, or batch mode), or undefined when it
+ * shows the value. The grid and the cards use it to style such cells: Edge/Chrome before 105 lack the :has selector.
+ */
+export function cellEditorMode(list: ListContext, row: Row, column: TableColumn) {
+  const editor = list.editor()
+  const mode = editor?.cellMode(row, column)
+  if (!editor || !mode || !editor.draftOf(row)) return undefined
+  return list.slots['edit-' + column.field] || column.editor && column.editor.type !== 'custom' ? mode : undefined
+}
 
 /**
  * Content of one cell: the column's editor while the row is being edited (or in batch mode), otherwise the
@@ -23,7 +34,7 @@ export default defineComponent({
     return () => {
       const { row, column } = props
       const editor = list.editor()
-      const mode = editor?.cellMode(row, column)
+      const mode = cellEditorMode(list, row, column)
       const draft = mode ? editor!.draftOf(row) : undefined
       if (editor && mode && draft) {
         const error = editor.cellError(row, column.field)

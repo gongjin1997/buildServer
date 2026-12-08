@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends object, D extends object = Record<string, unknown>">
-import { computed, inject, onBeforeUnmount, provide, ref, shallowRef, useAttrs, useSlots, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, provide, reactive, ref, shallowRef, useAttrs, useSlots, watch } from 'vue'
 import type { PageResult, Query } from '@/api/types'
 import { environmentIdentityKey } from '@/composables/environmentIdentity'
 import { useListData } from '@/composables/list/useListData'
@@ -146,6 +146,28 @@ const sheetHeight = useSheetHeight(panelElement, resultsElement, () => environme
 const grid = shallowRef<InstanceType<typeof ListGrid>>()
 watch([page, size], () => grid.value?.scrollToTop(), { flush: 'post' })
 
+// What the toolbar holds, read from its content: a toolbar whose filters and actions render nothing is hidden, and the
+// search button steps back when the actions bring their own primary button. (Edge/Chrome before 105 lack :has, so
+// this cannot be left to the style sheet.)
+const toolbarElement = ref<HTMLElement>()
+const toolbar = reactive({ empty: false, primaryAction: false })
+function readToolbar() {
+  const element = toolbarElement.value
+  if (!element) return
+  const filled = (part: string) => !!element.querySelector(':scope > ' + part)?.children.length
+  toolbar.empty = !filled('.table-filters') && !filled('.table-actions')
+  toolbar.primaryAction = !!element.querySelector(':scope > .table-actions .el-button--primary')
+}
+let toolbarWatch: MutationObserver | undefined
+watch(toolbarElement, (element) => {
+  toolbarWatch?.disconnect()
+  toolbarWatch = undefined
+  if (!element) return
+  readToolbar()
+  toolbarWatch = new MutationObserver(readToolbar)
+  toolbarWatch.observe(element, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+}, { flush: 'post' })
+
 // ---- editing ----
 const hasPanel = (row: T) => {
   const editor = props.editor
@@ -162,6 +184,7 @@ watch(() => props.editor, (editor) => {
 }, { immediate: true })
 onBeforeUnmount(() => {
   unbind?.()
+  toolbarWatch?.disconnect()
   flashTimers.forEach(clearTimeout)
 })
 const batchActive = computed(() => !!props.editor?.batch.active.value)
@@ -205,7 +228,8 @@ defineExpose(handle)
       <h2>{{ title }}</h2>
       <div v-if="!inactive && $slots.operations && !$slots.toolbar && !$slots.filters" class="table-actions"><slot name="operations" /></div>
     </div>
-    <div v-if="$slots.toolbar || $slots.filters || (!title && !inactive && $slots.operations)" class="table-toolbar">
+    <div v-if="$slots.toolbar || $slots.filters || (!title && !inactive && $slots.operations)" ref="toolbarElement" class="table-toolbar"
+      :class="{ 'is-empty': toolbar.empty, 'has-primary-action': toolbar.primaryAction }">
       <div v-if="$slots.toolbar || $slots.filters" class="filter-bar table-filters">
         <slot name="toolbar" /><slot name="filters" />
       </div>
@@ -272,7 +296,7 @@ defineExpose(handle)
 .table-panel .table-toolbar > .table-filters { flex: 1 1 min(100%, 27rem); }
 .table-panel .table-toolbar > .table-actions { flex: 0 1 auto; flex-wrap: wrap; }
 @container record-list (max-width: 800px) {
-  .table-toolbar:has(.table-filters) > .table-actions { margin-inline-start: 0; }
+  .table-toolbar > .table-filters ~ .table-actions { margin-inline-start: 0; }
 }
 @container record-list (max-width: 580px) {
   .table-panel .table-toolbar > .table-filters { flex-basis: 100%; }
