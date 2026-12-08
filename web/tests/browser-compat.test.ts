@@ -51,6 +51,19 @@ describe('旧版 Edge / Chrome 兼容', () => {
     expect(hits).toEqual([])
   })
 
+  it('样式表以外不写 dvh 等动态视口单位（构建只处理样式表，行内样式在旧浏览器里整条失效）', () => {
+    const hits: string[] = []
+    for (const file of sources()) {
+      if (!/\.(vue|ts)$/.test(file)) continue
+      const text = fs.readFileSync(file, 'utf8')
+      const code = file.endsWith('.vue') ? text.split(/<style[\s>]/)[0]! : text
+      code.split('\n').forEach((line, index) => {
+        if (/\d(?:d|s|l)v[hw]\b/.test(line)) hits.push(`${path.relative(root, file)}:${index + 1}`)
+      })
+    }
+    expect(hits).toEqual([])
+  })
+
   it('没有 URLSearchParams.size 的浏览器里查询参数照常带上', async () => {
     const original = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size')
     Object.defineProperty(URLSearchParams.prototype, 'size', { configurable: true, get: () => undefined })
@@ -66,12 +79,15 @@ describe('旧版 Edge / Chrome 兼容', () => {
     }
   })
 
-  it('dvh 等动态视口单位前补上 vh 写法', async () => {
-    const css = '.layout{height:100dvh}.list{max-height:min(46dvh,400px)}.roles{max-height:calc(100dvh - 190px)}.plain{height:100vh}'
+  it('dvh 等动态视口单位改为 vh，原值放进 @supports 里只给认得的浏览器', async () => {
+    const css = ':root{--edge:clamp(12px,3dvh,24px);--x:1px}.layout{height:100dvh;display:flex}'
+      + '.dialog{max-height:calc(100dvh - 2 * var(--edge));padding:0}@media (max-width:767px){.list{max-height:min(46dvh,400px)}}.plain{height:100vh}'
     const out = (await postcss([viewportUnitFallback()]).process(css, { from: undefined })).css
-    expect(out).toBe('.layout{height:100vh;height:100dvh}.list{max-height:min(46vh,400px);max-height:min(46dvh,400px)}'
-      + '.roles{max-height:calc(100vh - 190px);max-height:calc(100dvh - 190px)}.plain{height:100vh}')
-    // Running it again adds nothing.
+    expect(out).toBe(':root{--edge:clamp(12px,3vh,24px);--x:1px}@supports (height: 1dvh){:root{--edge:clamp(12px,3dvh,24px)}}'
+      + '.layout{height:100vh;display:flex}@supports (height: 1dvh){.layout{height:100dvh}}'
+      + '.dialog{max-height:calc(100vh - 2 * var(--edge));padding:0}@supports (height: 1dvh){.dialog{max-height:calc(100dvh - 2 * var(--edge))}}'
+      + '@media (max-width:767px){.list{max-height:min(46vh,400px)}@supports (height: 1dvh){.list{max-height:min(46dvh,400px)}}}.plain{height:100vh}')
+    // Running it again changes nothing.
     expect((await postcss([viewportUnitFallback()]).process(out, { from: undefined })).css).toBe(out)
   })
 

@@ -267,7 +267,7 @@ function displayValue(value: string | undefined, secret: boolean | undefined) {
           </li>
         </ul>
         <p v-else-if="!visibleRows.length" class="muted">工作簿没有可预览的行</p>
-        <el-table v-else ref="previewTable" :data="visibleRows" max-height="clamp(180px, 42dvh, 420px)"
+        <el-table v-else ref="previewTable" :data="visibleRows" max-height="clamp(180px, 42vh, 420px)"
           :scrollbar-tabindex="0" aria-label="导入预览结果">
           <el-table-column prop="row" label="行号" width="64" />
           <el-table-column prop="key" :label="keyLabel" min-width="160" show-overflow-tooltip />
